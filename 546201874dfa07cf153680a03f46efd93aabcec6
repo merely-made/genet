@@ -1,0 +1,1 @@
+Message describes the whole WindowProxy and navigation lane, but the lane's code was swept into main by ac4e2de3b6c ("tree sweep/push") minutes before this commit; this commit carries only the engine manifest repins to the published fork revisions and the plan's fork-commit line. Recorded here rather than by amending.

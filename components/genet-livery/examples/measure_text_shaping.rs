@@ -195,12 +195,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out.flush()?;
     }
     for iteration in 0..warmups + iterations {
+        #[cfg(feature = "diagnostic-shaping")]
+        let mut strategy = "full";
         if step {
             let mut command = String::new();
-            if io::stdin().read_line(&mut command)? == 0 || command.trim() != "step" {
+            if io::stdin().read_line(&mut command)? == 0 {
+                return Err("missing step".into());
+            }
+            #[cfg(feature = "diagnostic-shaping")]
+            {
+                strategy = match command.trim() {
+                    "full" => "full",
+                    "safe" => "safe",
+                    _ => return Err("expected full or safe".into()),
+                };
+                genet_livery::diagnostic_shaping::select(if strategy == "full" { 0 } else { 1 });
+            }
+            #[cfg(not(feature = "diagnostic-shaping"))]
+            if command.trim() != "step" {
                 return Err("expected step on stdin".into());
             }
         }
+        #[cfg(feature = "diagnostic-shaping")]
+        writeln!(out, "strategy={strategy}")?;
         let cycle_start = Instant::now();
         if protocol == "cold" || protocol == "churn" {
             retained = Some(create());

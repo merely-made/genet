@@ -83,6 +83,14 @@ impl TextBatch {
     {
         text.account_collection_ns(std::mem::take(&mut self.collect_ns));
         let mut jobs = Vec::new();
+        #[cfg(feature = "diagnostic-shaping")]
+        let force_full = crate::diagnostic_shaping::mode() == 0;
+        #[cfg(not(feature = "diagnostic-shaping"))]
+        let force_full = false;
+        #[cfg(feature = "diagnostic-predicate-timing")]
+        let mut predicate_times = Vec::new();
+        #[cfg(feature = "diagnostic-predicate-timing")]
+        let mut eligible_count = 0usize;
         for (_, measure, style) in &self.pending {
             #[cfg(test)]
             FIXTURE_GATE.with(|c| {
@@ -97,7 +105,15 @@ impl TextBatch {
                 ));
             });
             if measure.template.ready::<D::NodeId, _>(atomic) {
-                if measure.template.can_share_eager_key(style) {
+                #[cfg(feature = "diagnostic-predicate-timing")]
+                let predicate_start = std::time::Instant::now();
+                let eligible = !force_full && measure.template.can_share_eager_key(style);
+                #[cfg(feature = "diagnostic-predicate-timing")]
+                {
+                    predicate_times.push(predicate_start.elapsed().as_nanos());
+                    eligible_count += usize::from(eligible);
+                }
+                if eligible {
                     jobs.push(crate::text::ShapeJob {
                         group: measure.group,
                         generation: self.generation,
@@ -121,6 +137,15 @@ impl TextBatch {
                     }
                 }
             }
+        }
+        #[cfg(feature = "diagnostic-predicate-timing")]
+        {
+            eprintln!(
+                "predicate eligible={} jobs={} ns={:?}",
+                eligible_count,
+                jobs.len(),
+                predicate_times
+            );
         }
         #[cfg(test)]
         FIXTURE_FAULT.with(|fault| {

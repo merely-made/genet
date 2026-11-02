@@ -2213,15 +2213,20 @@ impl TextSystem {
         };
         let (key, active) = if let Some((key, shaped)) = preselected {
             #[cfg(feature = "diagnostic-shaping")]
-            let key = if crate::diagnostic_shaping::duplicate() {
-                let duplicate =
-                    self.shape_key(text, spans, inline_boxes, root_style, intrinsic_kind);
-                debug_assert_eq!(key, duplicate);
-                duplicate
-            } else {
-                key
-            };
-            (key, Some(shaped))
+            {
+                if crate::diagnostic_shaping::duplicate() {
+                    let duplicate =
+                        self.shape_key(text, spans, inline_boxes, root_style, intrinsic_kind);
+                    let active = (duplicate == key).then_some(shaped);
+                    (duplicate, active)
+                } else {
+                    (key, Some(shaped))
+                }
+            }
+            #[cfg(not(feature = "diagnostic-shaping"))]
+            {
+                (key, Some(shaped))
+            }
         } else {
             let key = self.shape_key(text, spans, inline_boxes, root_style, intrinsic_kind);
             #[cfg(test)]

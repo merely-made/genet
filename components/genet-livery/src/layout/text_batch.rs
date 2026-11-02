@@ -66,29 +66,14 @@ impl TextBatch {
     pub fn flush<D: LayoutDom>(
         &mut self,
         text: &mut TextSystem,
-        atomic: &AtomicLayoutPlane,
+        _atomic: &AtomicLayoutPlane,
         tree: &mut AlgorithmTree<InlineMeasure, Vec<BoxId>>,
     ) -> Result<(), LayoutError>
     where
         D::NodeId: Copy + Eq + Hash,
     {
         text.account_collection_ns(std::mem::take(&mut self.collect_ns));
-        let mut jobs = Vec::new();
-        for (_, measure, style) in &self.pending {
-            if measure.template.ready::<D::NodeId, _>(atomic) {
-                for key in text.prepared_shape_keys_for_ready::<D::NodeId, _>(
-                    &measure.template,
-                    atomic,
-                    style,
-                ) {
-                    jobs.push(crate::text::ShapeJob {
-                        group: measure.group,
-                        generation: self.generation,
-                        key,
-                    });
-                }
-            }
-        }
+        let jobs = Vec::new();
         let results = text
             .shape_batch(&jobs, self.generation)
             .map_err(|e| LayoutError::retained_state(format!("inline batch rejected: {e:?}")))?;

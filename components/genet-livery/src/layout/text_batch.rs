@@ -82,63 +82,70 @@ impl TextBatch {
         D::NodeId: Copy + Eq + Hash,
     {
         text.account_collection_ns(std::mem::take(&mut self.collect_ns));
-        let mut jobs = Vec::new();
-        for (_, measure, style) in &self.pending {
-            #[cfg(test)]
-            FIXTURE_GATE.with(|c| {
-                let (ready, empty, eligible) = c.get();
-                let r = measure.template.ready::<D::NodeId, _>(atomic);
-                let e = r && measure.template.test_empty_events();
-                let q = r && measure.template.can_share_eager_key(style);
-                assert_eq!(
-                    q,
-                    e && crate::text::test_equivalent_overflow(&measure.template, style)
-                );
-                c.set((
-                    ready + usize::from(r),
-                    empty + usize::from(e),
-                    eligible + usize::from(q),
-                ));
-            });
-            if measure.template.ready::<D::NodeId, _>(atomic) {
-                if measure.template.can_share_eager_key(style) {
-                    jobs.push(crate::text::ShapeJob {
-                        group: measure.group,
-                        generation: self.generation,
-                        key: text.prepared_min_shape_key_for_ready::<D::NodeId, _>(
-                            &measure.template,
-                            atomic,
-                            style,
-                        ),
-                    });
-                } else {
-                    for key in text.prepared_shape_keys_for_ready::<D::NodeId, _>(
-                        &measure.template,
-                        atomic,
-                        style,
-                    ) {
+        #[cfg(all(feature = "diagnostic-serial-batch", not(target_arch = "wasm32")))]
+        let deferred = crate::diagnostic_serial_batch::deferred();
+        #[cfg(not(all(feature = "diagnostic-serial-batch", not(target_arch = "wasm32"))))]
+        let deferred = false;
+        let results = if deferred {
+            Vec::new()
+        } else {
+            let mut jobs = Vec::new();
+            for (_, measure, style) in &self.pending {
+                #[cfg(test)]
+                FIXTURE_GATE.with(|c| {
+                    let (ready, empty, eligible) = c.get();
+                    let r = measure.template.ready::<D::NodeId, _>(atomic);
+                    let e = r && measure.template.test_empty_events();
+                    let q = r && measure.template.can_share_eager_key(style);
+                    assert_eq!(
+                        q,
+                        e && crate::text::test_equivalent_overflow(&measure.template, style)
+                    );
+                    c.set((
+                        ready + usize::from(r),
+                        empty + usize::from(e),
+                        eligible + usize::from(q),
+                    ));
+                });
+                if measure.template.ready::<D::NodeId, _>(atomic) {
+                    if measure.template.can_share_eager_key(style) {
                         jobs.push(crate::text::ShapeJob {
                             group: measure.group,
                             generation: self.generation,
-                            key,
+                            key: text.prepared_min_shape_key_for_ready::<D::NodeId, _>(
+                                &measure.template,
+                                atomic,
+                                style,
+                            ),
                         });
+                    } else {
+                        for key in text.prepared_shape_keys_for_ready::<D::NodeId, _>(
+                            &measure.template,
+                            atomic,
+                            style,
+                        ) {
+                            jobs.push(crate::text::ShapeJob {
+                                group: measure.group,
+                                generation: self.generation,
+                                key,
+                            });
+                        }
                     }
                 }
             }
-        }
-        #[cfg(test)]
-        FIXTURE_FAULT.with(|fault| {
-            if let Some(index) = fault.replace(None) {
-                assert_eq!(
-                    jobs.iter().map(|job| job.group.0).collect::<Vec<_>>(),
-                    [0, 1, 1, 1, 2]
-                );
-                jobs[index].generation = self.generation.wrapping_add(1);
-            }
-        });
-        let results = text
-            .shape_batch(&jobs, self.generation)
-            .map_err(|e| LayoutError::retained_state(format!("inline batch rejected: {e:?}")))?;
+            #[cfg(test)]
+            FIXTURE_FAULT.with(|fault| {
+                if let Some(index) = fault.replace(None) {
+                    assert_eq!(
+                        jobs.iter().map(|job| job.group.0).collect::<Vec<_>>(),
+                        [0, 1, 1, 1, 2]
+                    );
+                    jobs[index].generation = self.generation.wrapping_add(1);
+                }
+            });
+            text.shape_batch(&jobs, self.generation)
+                .map_err(|e| LayoutError::retained_state(format!("inline batch rejected: {e:?}")))?
+        };
         let mut by_group: HashMap<_, Vec<_>> = HashMap::new();
         for result in results {
             by_group.entry(result.group).or_default().push(result);

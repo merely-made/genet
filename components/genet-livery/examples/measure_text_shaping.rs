@@ -195,7 +195,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for iteration in 0..warmups + iterations {
         if step {
             let mut command = String::new();
-            if io::stdin().read_line(&mut command)? == 0 || command.trim() != "step" {
+            if io::stdin().read_line(&mut command)? == 0 {
+                return Err("expected step on stdin".into());
+            }
+            #[cfg(all(feature = "diagnostic-serial-batch", not(target_arch = "wasm32")))]
+            {
+                let deferred = match command.trim() {
+                    "eager" => false,
+                    "deferred" => true,
+                    _ => return Err("expected eager or deferred".into()),
+                };
+                genet_livery::diagnostic_serial_batch::select(deferred);
+                writeln!(out, "strategy={}", command.trim())?;
+            }
+            #[cfg(not(all(feature = "diagnostic-serial-batch", not(target_arch = "wasm32"))))]
+            if command.trim() != "step" {
                 return Err("expected step on stdin".into());
             }
         }
@@ -230,7 +244,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let before = doc.text_system().shaping_stats();
         let _ = genet_livery::phase::take();
         let start = Instant::now();
-        let list = doc.frame(width, 600)?;
+        let frame = doc.frame(width, 600);
+        #[cfg(all(feature = "diagnostic-serial-batch", not(target_arch = "wasm32")))]
+        genet_livery::diagnostic_serial_batch::select(false);
+        let list = frame?;
         let elapsed = start.elapsed().as_nanos();
         let phase_us = genet_livery::phase::take();
         let after = doc.text_system().shaping_stats();

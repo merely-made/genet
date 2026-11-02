@@ -38,6 +38,17 @@ pub mod table_shadow;
 // K4e1: the table wrapper box carries the properties CSS 2.1 section 17.4
 // and CSS Tables 3 section 3.6.1 take off the grid.
 mod table_wrapper;
+#[cfg(all(feature = "diagnostic-serial-batch", not(target_arch = "wasm32")))]
+pub mod diagnostic_serial_batch {
+    use std::cell::Cell;
+    thread_local! { static DEFERRED: Cell<bool> = const { Cell::new(false) }; }
+    pub fn select(deferred: bool) {
+        DEFERRED.with(|v| v.set(deferred));
+    }
+    pub(crate) fn deferred() -> bool {
+        DEFERRED.with(Cell::get)
+    }
+}
 mod text;
 mod text_fragment;
 mod transform_context;

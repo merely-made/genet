@@ -15,6 +15,7 @@ default = ["image-decode"]
 # size and are not painted, as for a failed decode.
 image-decode = ["dep:image"]
 parallel-text = ["dep:rayon"]
+diagnostic-serial-batch = []
 
 [dependencies]
 buckram = { version = "0.0.3", path = "../buckram" }

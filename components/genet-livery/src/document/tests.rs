@@ -4806,6 +4806,50 @@ fn shaping_benchmark_real_fixtures_are_ready_and_equivalent() {
     }
 }
 
+#[cfg(all(feature = "diagnostic-serial-batch", not(target_arch = "wasm32")))]
+#[test]
+fn diagnostic_deferred_fixture_constructs_one_key_per_group() {
+    mod fixture {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/examples/support/shaping_fixture.rs"
+        ));
+    }
+    crate::diagnostic_serial_batch::select(true);
+    for case in ["small", "article"] {
+        let html = fixture::html(case, 2048, fixture::paragraph(case));
+        let css = fixture::css("Fixture");
+        assert_eq!(
+            css,
+            "@font-face { font-family: 'Fixture'; src: url('fixture.ttf'); } body { font-family: 'Fixture'; margin: 0; } p { margin: 0 0 8px; }"
+        );
+        let dom = ScriptedDom::from_serialized_document(&html);
+        let mut document = LiveryDocument::new(
+            dom,
+            StyleSet::cambium(&[&css]),
+            Device::screen(800.0, 600.0),
+        );
+        document.set_font_resource(
+            "fixture.ttf",
+            include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+        );
+        crate::layout::FIXTURE_GATE.with(|c| c.set((0, 0, 0)));
+        crate::text::READY_KEY_WORK.with(|c| c.set((0, 0, 0, 0)));
+        document.frame(800, 600).expect("fixture frame");
+        assert_eq!(
+            crate::layout::FIXTURE_GATE.with(|c| c.get()),
+            (0, 0, 0),
+            "{case}"
+        );
+        assert_eq!(
+            crate::text::READY_KEY_WORK.with(|c| c.get().3),
+            2048,
+            "{case}: one current key per group"
+        );
+    }
+    crate::diagnostic_serial_batch::select(false);
+}
+
 #[test]
 fn later_invalid_actual_group_rejects_before_context_updates() {
     let html = "<html><body><p>eligible one</p><p>fallback <span>inline</span></p><p>eligible three</p></body></html>";
@@ -4830,6 +4874,33 @@ fn later_invalid_actual_group_rejects_before_context_updates() {
         (stats.batches, stats.unique_jobs, stats.cache_misses),
         (0, 0, 0)
     );
+}
+
+#[cfg(all(feature = "diagnostic-serial-batch", not(target_arch = "wasm32")))]
+#[test]
+fn diagnostic_deferred_late_failure_does_not_publish_document_frame() {
+    let html = "<html><body><p>ready text first</p><p><span style='padding-left:10%'>deferred text second</span></p></body></html>";
+    let mut document = LiveryDocument::new(
+        ScriptedDom::from_serialized_document(html),
+        StyleSet::cambium(&["p { margin: 0; }"]),
+        Device::screen(800.0, 600.0),
+    );
+    let generation = document.generation();
+    let layout_generation = document.layout_generation();
+    crate::diagnostic_serial_batch::select(true);
+    crate::text::LATE_FAULT.with(|f| f.set(1));
+    let result = document.frame(800, 600);
+    crate::diagnostic_serial_batch::select(false);
+    let error = result.err().expect("late failure rejects the frame");
+    assert!(
+        format!("{error:?}").contains("late inline batch rejected"),
+        "{error:?}"
+    );
+    assert!(!document.has_current_frame());
+    assert!(document.cached.is_none());
+    assert!(document.layout.is_none());
+    assert_eq!(document.generation(), generation);
+    assert_eq!(document.layout_generation(), layout_generation);
 }
 
 #[test]

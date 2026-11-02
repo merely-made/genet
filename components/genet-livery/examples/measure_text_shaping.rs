@@ -102,6 +102,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if ![
         "small",
         "article",
+        "fallback",
         "mixed",
         "single-long",
         "long-short",
@@ -168,6 +169,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let css = format!(
         "@font-face {{ font-family: '{family}'; src: url('fixture.ttf'); }} body {{ font-family: '{family}'; margin: 0; }} p {{ margin: 0 0 8px; }}"
     );
+    let css = if case == "fallback" {
+        format!("{css} p {{ overflow-wrap: break-word; }}")
+    } else {
+        css
+    };
     genet_livery::phase::enable();
     // Cold samples create a fresh document. Warm samples keep document and pool
     // scratch alive for all warmups and measurements of a single protocol.

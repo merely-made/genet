@@ -195,7 +195,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for iteration in 0..warmups + iterations {
         if step {
             let mut command = String::new();
-            if io::stdin().read_line(&mut command)? == 0 || command.trim() != "step" {
+            if io::stdin().read_line(&mut command)? == 0 {
+                return Err("missing step".into());
+            }
+            #[cfg(feature = "diagnostic-shaping")]
+            {
+                let duplicate = match command.trim() {
+                    "full" => true,
+                    "safe" => false,
+                    _ => return Err("expected full or safe".into()),
+                };
+                genet_livery::diagnostic_shaping::select(duplicate);
+                writeln!(out, "strategy={}", command.trim())?;
+            }
+            #[cfg(not(feature = "diagnostic-shaping"))]
+            if command.trim() != "step" {
                 return Err("expected step on stdin".into());
             }
         }

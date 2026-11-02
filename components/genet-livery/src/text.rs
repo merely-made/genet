@@ -826,7 +826,8 @@ impl TextSystem {
         let parent_style = request.parent_style;
         #[cfg(test)]
         ready_key_work(|w| w.2 += 1);
-        let inline_boxes =
+        #[allow(unused_mut)]
+        let mut inline_boxes =
             prepared.materialize::<Id, _>(fragments, request.width, request.intrinsic_kind);
         let text = prepared.text.clone();
         let mut spans = prepared.spans.clone();
@@ -888,6 +889,11 @@ impl TextSystem {
             } => (None, Some((results, generation, group))),
             Candidates::DirectNoTransaction => (None, None),
         };
+        #[cfg(feature = "diagnostic-shaping")]
+        if preselected.is_some() && crate::diagnostic_shaping::duplicate() {
+            inline_boxes =
+                prepared.materialize::<Id, _>(fragments, request.width, request.intrinsic_kind);
+        }
         // A forced break adds text without a span, so a block holding only
         // `<br>` still formats its line. Empty-inline markers alone leave the
         // line phantom (CSS 2.1 9.4.2).
@@ -2206,6 +2212,15 @@ impl TextSystem {
             0.0
         };
         let (key, active) = if let Some((key, shaped)) = preselected {
+            #[cfg(feature = "diagnostic-shaping")]
+            let key = if crate::diagnostic_shaping::duplicate() {
+                let duplicate =
+                    self.shape_key(text, spans, inline_boxes, root_style, intrinsic_kind);
+                debug_assert_eq!(key, duplicate);
+                duplicate
+            } else {
+                key
+            };
             (key, Some(shaped))
         } else {
             let key = self.shape_key(text, spans, inline_boxes, root_style, intrinsic_kind);

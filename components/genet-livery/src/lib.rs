@@ -38,6 +38,17 @@ pub mod table_shadow;
 // K4e1: the table wrapper box carries the properties CSS 2.1 section 17.4
 // and CSS Tables 3 section 3.6.1 take off the grid.
 mod table_wrapper;
+#[cfg(feature = "diagnostic-shaping")]
+pub mod diagnostic_shaping {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static DUPLICATE: AtomicBool = AtomicBool::new(false);
+    pub fn select(duplicate: bool) {
+        DUPLICATE.store(duplicate, Ordering::Relaxed);
+    }
+    pub(crate) fn duplicate() -> bool {
+        DUPLICATE.load(Ordering::Relaxed)
+    }
+}
 mod text;
 mod text_fragment;
 mod transform_context;

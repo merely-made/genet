@@ -76,13 +76,9 @@ impl TextBatch {
         let mut jobs = Vec::new();
         for (_, measure, style) in &self.pending {
             if measure.template.ready::<D::NodeId, _>(atomic) {
-                let keys = text.prepared_shape_keys_for_ready::<D::NodeId, _>(
-                    &measure.template,
-                    atomic,
-                    style,
-                );
-                assert!(keys[0] == keys[1] && keys[1] == keys[2], "probe fixture keys differ");
-                for key in keys {
+                for key in [text.prepared_shape_key::<D::NodeId, _>(
+                    &measure.template, atomic, 0.0, None, style,
+                )] {
                     jobs.push(crate::text::ShapeJob {
                         group: measure.group,
                         generation: self.generation,

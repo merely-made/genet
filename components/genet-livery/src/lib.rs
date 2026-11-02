@@ -12,6 +12,20 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "diagnostic-shaping")]
+#[doc(hidden)]
+pub mod diagnostic_shaping {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static MODE: AtomicU8 = AtomicU8::new(0);
+    pub fn select(mode: u8) {
+        assert!(mode <= 2);
+        MODE.store(mode, Ordering::Relaxed);
+    }
+    pub(crate) fn mode() -> u8 {
+        MODE.load(Ordering::Relaxed)
+    }
+}
+
 mod box_tree;
 mod document;
 mod dom;

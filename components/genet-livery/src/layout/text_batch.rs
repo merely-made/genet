@@ -74,21 +74,63 @@ impl TextBatch {
     {
         text.account_collection_ns(std::mem::take(&mut self.collect_ns));
         let mut jobs = Vec::new();
-        for (_, measure, style) in &self.pending {
-            if measure.template.ready::<D::NodeId, _>(atomic) {
-                for key in text.prepared_shape_keys_for_ready::<D::NodeId, _>(
+        macro_rules! collect_jobs {
+            ($measure:ident, $style:ident, $keys:expr) => {
+                for (_, $measure, $style) in &self.pending {
+                    if $measure.template.ready::<D::NodeId, _>(atomic) {
+                        for key in $keys {
+                            jobs.push(crate::text::ShapeJob {
+                                group: $measure.group,
+                                generation: self.generation,
+                                key,
+                            });
+                        }
+                    }
+                }
+            };
+        }
+        #[cfg(feature = "diagnostic-shaping")]
+        match crate::diagnostic_shaping::mode() {
+            0 => collect_jobs!(
+                measure,
+                style,
+                text.prepared_shape_keys_for_ready::<D::NodeId, _>(
+                    &measure.template,
+                    atomic,
+                    style
+                )
+            ),
+            1 => collect_jobs!(
+                measure,
+                style,
+                [text.prepared_shape_key::<D::NodeId, _>(
+                    &measure.template,
+                    atomic,
+                    0.0,
+                    None,
+                    style
+                )]
+            ),
+            2 => collect_jobs!(measure, style, {
+                let keys = text.prepared_shape_keys_for_ready::<D::NodeId, _>(
                     &measure.template,
                     atomic,
                     style,
-                ) {
-                    jobs.push(crate::text::ShapeJob {
-                        group: measure.group,
-                        generation: self.generation,
-                        key,
-                    });
-                }
-            }
+                );
+                assert!(
+                    keys[0] == keys[1] && keys[1] == keys[2],
+                    "fixture keys differ"
+                );
+                keys
+            }),
+            _ => unreachable!(),
         }
+        #[cfg(not(feature = "diagnostic-shaping"))]
+        collect_jobs!(
+            measure,
+            style,
+            text.prepared_shape_keys_for_ready::<D::NodeId, _>(&measure.template, atomic, style)
+        );
         let results = text
             .shape_batch(&jobs, self.generation)
             .map_err(|e| LayoutError::retained_state(format!("inline batch rejected: {e:?}")))?;

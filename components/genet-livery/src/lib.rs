@@ -39,6 +39,41 @@ pub mod table_shadow;
 // and CSS Tables 3 section 3.6.1 take off the grid.
 mod table_wrapper;
 mod text;
+
+/// Process-wide selector for isolated shared-buffer diagnostics only.
+#[cfg(feature = "shared-buffer-diagnostic")]
+pub mod shared_buffer_diagnostic {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    static SHARED: AtomicBool = AtomicBool::new(false);
+    #[cfg(feature = "shared-buffer-observe")]
+    static SHARED_WORKER_SHAPES: core::sync::atomic::AtomicUsize =
+        core::sync::atomic::AtomicUsize::new(0);
+    #[cfg(feature = "shared-buffer-observe")]
+    pub fn reset_worker_shapes() {
+        SHARED_WORKER_SHAPES.store(0, Ordering::SeqCst);
+    }
+    #[cfg(feature = "shared-buffer-observe")]
+    pub fn worker_shapes() -> usize {
+        SHARED_WORKER_SHAPES.load(Ordering::SeqCst)
+    }
+    #[cfg(all(
+        feature = "shared-buffer-observe",
+        feature = "parallel-text",
+        not(target_arch = "wasm32")
+    ))]
+    pub(crate) fn record_worker_shape() {
+        if rayon::current_thread_index().is_some() {
+            SHARED_WORKER_SHAPES.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    /// Set only outside frames and after all workers have joined.
+    pub fn set_shared(value: bool) {
+        SHARED.store(value, Ordering::SeqCst);
+    }
+    pub(crate) fn shared() -> bool {
+        SHARED.load(Ordering::SeqCst)
+    }
+}
 mod text_fragment;
 mod transform_context;
 mod translated_geometry;

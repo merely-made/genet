@@ -11,6 +11,8 @@ mod glyph;
 mod line;
 mod line_break;
 mod run;
+#[cfg(feature = "shared-buffer-diagnostic")]
+pub(crate) mod shared_buffer;
 
 // TODO - Add to allowed lint set?
 #[expect(

@@ -610,3 +610,75 @@ fn parallel_shape_repeated_document_lifecycle() {
         assert!(weak.upgrade().is_none());
     }
 }
+
+#[cfg(all(
+    feature = "shared-buffer-observe",
+    feature = "parallel-text",
+    not(target_arch = "wasm32")
+))]
+#[test]
+fn shared_diagnostic_matches_output_and_reaches_parallel_rebuilds() {
+    use genet_livery::shared_buffer_diagnostic::set_shared;
+    let html = "<html><body><p>hello\tworld and more words</p><p>different text العربية</p><p>third paragraph office</p></body></html>";
+    let css = "@font-face { font-family: Fixture; src: url('fixture.ttf'); } p { white-space: pre-wrap; text-align: justify; letter-spacing: 1px; font: 20px Fixture, sans-serif; }";
+    let run = |shared: bool, entries: usize| {
+        set_shared(shared);
+        parley::shared_buffer_observe::reset_observations();
+        genet_livery::shared_buffer_diagnostic::reset_worker_shapes();
+        let mut doc = LiveryDocument::new(
+            ScriptedDom::from_serialized_document(html),
+            StyleSet::cambium(&[css]),
+            Device::screen(320., 200.),
+        );
+        doc.set_text_shaping_options(genet_livery::TextShapingOptions {
+            retained_entries: entries,
+            parallel_min_groups: 2,
+            parallel_min_text_bytes: 0,
+            ..Default::default()
+        });
+        doc.set_text_shaping_pool(Some(std::sync::Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(2)
+                .build()
+                .unwrap(),
+        )));
+        let mut output = Vec::new();
+        for font in [
+            include_bytes!("../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf").as_slice(),
+            include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").as_slice(),
+        ] {
+            doc.set_font_resource("fixture.ttf", font.to_vec());
+            for width in [320, 140] {
+                let paint = doc.frame(width, 200).unwrap();
+                let commands = format!("{:?}", paint.commands());
+                let fonts = paint
+                    .fonts()
+                    .iter()
+                    .map(|f| f.data.as_slice().to_vec())
+                    .collect::<Vec<_>>();
+                let caret = doc
+                    .text_position_at_point(12., 12.)
+                    .map(|(node, offset)| (offset, doc.caret_rect(node, offset)));
+                output.push((commands, fonts, caret));
+            }
+        }
+        let stats = doc.text_system().shaping_stats();
+        let observations = parley::shared_buffer_observe::observations();
+        let worker_shapes = genet_livery::shared_buffer_diagnostic::worker_shapes();
+        set_shared(false);
+        (output, stats, observations, worker_shapes)
+    };
+    for entries in [0, 1, 128] {
+        let (a, a_stats, a_obs, _) = run(false, entries);
+        let (b, b_stats, b_obs, workers) = run(true, entries);
+        assert_eq!(a, b);
+        assert_eq!(a_stats.retained_entries, b_stats.retained_entries);
+        assert_eq!(a_stats.retained_layout_bytes, b_stats.retained_layout_bytes);
+        eprintln!(
+            "entries={entries} unshared={a_obs:?} shared={b_obs:?} shared_worker_shapes={workers}"
+        );
+        assert!(b_stats.parallel_batches >= 2 && b_stats.parallel_jobs >= 6);
+        assert_eq!(a_obs.conversions, 0);
+        assert!(b_obs.conversions >= 6 && b_obs.shared_clones > 0 && workers >= 6);
+    }
+}

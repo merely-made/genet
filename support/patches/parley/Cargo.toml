@@ -59,6 +59,8 @@ accesskit = ["dep:accesskit"]
 # Japanese breaking (`LayoutContext::load_segmenter_dictionaries`).
 complex-scripts = ["dep:icu_provider", "dep:zerovec"]
 font-diagnostic = ["std"]
+shared-buffer-diagnostic = []
+shared-buffer-observe = ["shared-buffer-diagnostic"]
 default = ["system"]
 libm = [
     "fontique/libm",

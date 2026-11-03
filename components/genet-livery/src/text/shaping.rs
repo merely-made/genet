@@ -26,8 +26,18 @@ impl ShapeWorker {
             input.quantize,
         );
         input.apply(&mut builder);
-        UnbrokenText {
-            layout: builder.build(&input.text),
+        #[allow(unused_mut)]
+        let mut layout = builder.build(&input.text);
+        #[cfg(feature = "shared-buffer-diagnostic")]
+        if crate::shared_buffer_diagnostic::shared() {
+            layout.diagnostic_share_shaping_buffers();
+            #[cfg(all(
+                feature = "shared-buffer-observe",
+                feature = "parallel-text",
+                not(target_arch = "wasm32")
+            ))]
+            crate::shared_buffer_diagnostic::record_worker_shape();
         }
+        UnbrokenText { layout }
     }
 }

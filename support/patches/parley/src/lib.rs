@@ -157,3 +157,9 @@ pub use style::*;
     since = "0.6.0"
 )]
 pub type Font = FontData;
+
+/// Instrumentation for the isolated shared-buffer diagnostic.
+#[cfg(feature = "shared-buffer-observe")]
+pub mod shared_buffer_observe {
+    pub use crate::layout::shared_buffer::{Observations, observations, reset_observations};
+}

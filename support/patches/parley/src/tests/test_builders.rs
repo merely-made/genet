@@ -576,3 +576,83 @@ fn builders_mixed_styles() {
         false,
     );
 }
+
+#[cfg(feature = "shared-buffer-diagnostic")]
+#[test]
+fn shared_layouts_match_through_tabs_justify_and_rebreaking() {
+    use crate::{Alignment, AlignmentOptions};
+    let text = "hello\tworld and more words אבג another line of words";
+    let mut fcx = create_font_context();
+    let mut lcx: LayoutContext<ColorBrush> = LayoutContext::new();
+    let mut b = lcx.ranged_builder(&mut fcx, text, 1.0, false);
+    b.push_default(FontFamily::from(FONT_FAMILY_LIST));
+    b.push_default(StyleProperty::FontSize(20.));
+    b.push_default(StyleProperty::LetterSpacing(1.5));
+    b.push_default(StyleProperty::WordSpacing(2.));
+    let mut original = b.build(text);
+    let mut shared = original.clone();
+    let storage = shared.vector_storage_bytes();
+    shared.diagnostic_share_shaping_buffers();
+    assert_eq!(storage, shared.vector_storage_bytes());
+    assert_eq!(
+        alloc::format!("{:?}", original),
+        alloc::format!("{:?}", shared)
+    );
+    assert_eq!(
+        alloc::format!("{:#?}", original),
+        alloc::format!("{:#?}", shared)
+    );
+    let untouched = shared.clone();
+    for (width, alignment) in [
+        (90., Alignment::Justify),
+        (140., Alignment::Start),
+        (80., Alignment::Justify),
+    ] {
+        original.break_all_lines(Some(width));
+        shared.break_all_lines(Some(width));
+        original.align(alignment, AlignmentOptions::default());
+        shared.align(alignment, AlignmentOptions::default());
+        assert_eq!(original.data, shared.data);
+    }
+    assert_ne!(untouched.data, shared.data);
+    let mut independent = untouched.clone();
+    independent.break_all_lines(Some(90.));
+    independent.align(Alignment::Justify, AlignmentOptions::default());
+    assert_eq!(untouched.data.lines.len(), 0);
+    assert_ne!(independent.data, untouched.data);
+}
+
+#[cfg(feature = "shared-buffer-diagnostic")]
+#[test]
+fn all_builders_can_reuse_aliased_shared_layouts() {
+    let text = "alpha beta gamma";
+    let mut fcx = create_font_context();
+    let mut lcx: LayoutContext<ColorBrush> = LayoutContext::new();
+    let mut b = lcx.ranged_builder(&mut fcx, text, 1.0, false);
+    b.push_default(FontFamily::from(FONT_FAMILY_LIST));
+    let mut layout = b.build(text);
+    layout.diagnostic_share_shaping_buffers();
+    let retained = layout.clone();
+    let prior = retained.data.clone();
+    let mut b = lcx.ranged_builder(&mut fcx, text, 1.0, false);
+    b.push_default(FontFamily::from(FONT_FAMILY_LIST));
+    b.build_into(&mut layout, text);
+    assert_eq!(retained.data, prior);
+    layout.diagnostic_share_shaping_buffers();
+    let retained = layout.clone();
+    let prior = retained.data.clone();
+    let mut b = lcx.style_run_builder(&mut fcx, text, 1.0, false);
+    let style = b.push_style(create_root_style());
+    b.push_style_run(style, 0..text.len());
+    b.build_into(&mut layout, text);
+    assert_eq!(retained.data, prior);
+    layout.diagnostic_share_shaping_buffers();
+    let retained = layout.clone();
+    let prior = retained.data.clone();
+    let root = create_root_style();
+    let mut b = lcx.tree_builder(&mut fcx, 1.0, false, &root);
+    b.push_text(text);
+    let result = b.build_into(&mut layout);
+    assert_eq!(result, text);
+    assert_eq!(retained.data, prior);
+}

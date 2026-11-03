@@ -58,7 +58,9 @@ impl<B: Brush> Layout<B> {
         Self::default()
     }
 
-    /// Requested backing storage of the ten directly owned vectors, in bytes.
+    /// Requested backing storage of the ten layout vectors, in bytes.
+    /// The diagnostic shared-buffer feature conservatively charges shared cluster
+    /// and glyph capacity once per layout; this is not unique physical memory.
     ///
     /// Includes spare capacity and inline element storage. Excludes the layout
     /// object, nested or shared allocations (including fonts and brushes),
@@ -81,6 +83,13 @@ impl<B: Brush> Layout<B> {
             bytes(&d.lines),
             bytes(&d.line_items),
         ])
+    }
+
+    /// Diagnostic only: share completed shaping buffers before cloning.
+    #[cfg(feature = "shared-buffer-diagnostic")]
+    pub fn diagnostic_share_shaping_buffers(&mut self) {
+        self.data.clusters.share();
+        self.data.glyphs.share();
     }
 
     /// Returns the scale factor provided when creating the layout.

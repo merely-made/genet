@@ -28,6 +28,15 @@ fn find(dom: &ScriptedDom, node: NodeId) -> Option<NodeId> {
     }
     dom.dom_children(node).find_map(|child| find(dom, child))
 }
+#[cfg(feature = "shared-buffer-diagnostic")]
+struct SharedModeReset;
+#[cfg(feature = "shared-buffer-diagnostic")]
+impl Drop for SharedModeReset {
+    fn drop(&mut self) {
+        genet_livery::shared_buffer_diagnostic::set_shared(false);
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
     let mut mode = "uncached-serial".to_owned();
@@ -193,12 +202,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out.flush()?;
     }
     for iteration in 0..warmups + iterations {
+        #[cfg(feature = "shared-buffer-diagnostic")]
+        let mut shared = false;
         if step {
             let mut command = String::new();
-            if io::stdin().read_line(&mut command)? == 0 || command.trim() != "step" {
+            if io::stdin().read_line(&mut command)? == 0 {
+                return Err("expected step on stdin".into());
+            }
+            #[cfg(feature = "shared-buffer-diagnostic")]
+            {
+                shared = match command.trim() {
+                    "step" | "unshared" => false,
+                    "shared" => true,
+                    _ => return Err("expected unshared or shared on stdin".into()),
+                };
+            }
+            #[cfg(not(feature = "shared-buffer-diagnostic"))]
+            if command.trim() != "step" {
                 return Err("expected step on stdin".into());
             }
         }
+        #[cfg(feature = "shared-buffer-diagnostic")]
+        genet_livery::shared_buffer_diagnostic::set_shared(shared);
+        #[cfg(feature = "shared-buffer-diagnostic")]
+        let _reset_shared_mode = SharedModeReset;
+        #[cfg(feature = "shared-buffer-observe")]
+        parley::shared_buffer_observe::reset_observations();
         let cycle_start = Instant::now();
         if protocol == "cold" || protocol == "churn" {
             retained = Some(create());
@@ -232,6 +261,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let start = Instant::now();
         let list = doc.frame(width, 600)?;
         let elapsed = start.elapsed().as_nanos();
+        #[cfg(feature = "shared-buffer-diagnostic")]
+        genet_livery::shared_buffer_diagnostic::set_shared(false);
+        #[cfg(feature = "shared-buffer-observe")]
+        eprintln!(
+            "shared={shared} observations={:?}",
+            parley::shared_buffer_observe::observations()
+        );
         let phase_us = genet_livery::phase::take();
         let after = doc.text_system().shaping_stats();
         if protocol == "cold" || protocol == "churn" {

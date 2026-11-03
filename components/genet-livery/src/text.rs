@@ -12083,4 +12083,19 @@ pub(crate) mod prepared_geometry_tests {
             }
         }
     }
+    #[cfg(feature = "shared-buffer-observe")]
+    #[test]
+    fn shared_diagnostic_existing_output_and_error_oracles() {
+        crate::shared_buffer_diagnostic::set_shared(true);
+        parley::shared_buffer_observe::reset_observations();
+        transactional_late_validation_precedes_formatting_and_append();
+        formatted_output_outlives_prepared_group();
+        old_and_current_late_batch_failure_have_same_early_effects();
+        old_selection_key_survives_late_batch_and_hanging_measurement();
+        prepared_batch_formats_current_owners_without_dom_rereads();
+        split_shape_geometry_materialization_matches_fresh();
+        let obs = parley::shared_buffer_observe::observations();
+        crate::shared_buffer_diagnostic::set_shared(false);
+        assert!(obs.conversions > 0 && obs.shared_clones > 0, "{obs:?}");
+    }
 }

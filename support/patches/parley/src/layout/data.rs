@@ -1,6 +1,11 @@
 // Copyright 2021 the Parley Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+#[cfg(feature = "shared-buffer-diagnostic")]
+use super::shared_buffer::Buffer;
+#[cfg(not(feature = "shared-buffer-diagnostic"))]
+type Buffer<T> = alloc::vec::Vec<T>;
+
 use crate::inline_box::InlineBox;
 use crate::layout::{ContentWidths, Glyph, LineMetrics, RunMetrics, Style};
 use crate::style::Brush;
@@ -288,8 +293,8 @@ pub(crate) struct LayoutData<B: Brush> {
     pub(crate) coords: Vec<i16>,
     pub(crate) runs: Vec<RunData>,
     pub(crate) items: Vec<LayoutItem>,
-    pub(crate) clusters: Vec<ClusterData>,
-    pub(crate) glyphs: Vec<Glyph>,
+    pub(crate) clusters: Buffer<ClusterData>,
+    pub(crate) glyphs: Buffer<Glyph>,
 
     // Output of line breaking
     /// The lines in the
@@ -338,8 +343,8 @@ impl<B: Brush> Default for LayoutData<B> {
             inline_boxes: Vec::new(),
             runs: Vec::new(),
             items: Vec::new(),
-            clusters: Vec::new(),
-            glyphs: Vec::new(),
+            clusters: Buffer::default(),
+            glyphs: Buffer::default(),
             lines: Vec::new(),
             line_items: Vec::new(),
             #[cfg(feature = "accesskit")]
@@ -369,8 +374,16 @@ impl<B: Brush> LayoutData<B> {
         self.inline_boxes.clear();
         self.runs.clear();
         self.items.clear();
-        self.clusters.clear();
-        self.glyphs.clear();
+        #[cfg(feature = "shared-buffer-diagnostic")]
+        {
+            self.clusters.clear_reusing_capacity();
+            self.glyphs.clear_reusing_capacity();
+        }
+        #[cfg(not(feature = "shared-buffer-diagnostic"))]
+        {
+            self.clusters.clear();
+            self.glyphs.clear();
+        }
         self.lines.clear();
         self.line_items.clear();
     }

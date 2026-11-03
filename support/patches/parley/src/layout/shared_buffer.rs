@@ -208,31 +208,53 @@ mod tests {
         use core::sync::atomic::{AtomicUsize, Ordering};
         static CLONES: AtomicUsize = AtomicUsize::new(0);
         #[derive(Debug)]
-        struct Counted;
+        struct Counted(u64);
         impl Clone for Counted {
             fn clone(&self) -> Self {
                 CLONES.fetch_add(1, Ordering::SeqCst);
-                Self
+                Self(self.0)
             }
         }
         let mut vec = Vec::with_capacity(12);
-        vec.push(Counted);
+        vec.push(Counted(42));
         let mut a = Buffer::Owned(vec);
         a.share();
         let capacity = a.capacity();
+        let unique_ptr = a.as_ptr();
         a.clear_reusing_capacity();
         assert!(matches!(a, Buffer::Owned(_)));
         assert!(a.capacity() >= capacity);
-        a.push(Counted);
+        assert_eq!(a.as_ptr(), unique_ptr);
+        a.push(Counted(42));
         a.share();
         let b = a.clone();
         let before = CLONES.load(Ordering::SeqCst);
+        let old_ptr = b.as_ptr();
+        #[cfg(feature = "shared-buffer-observe")]
+        let before_observations = observations();
         a.clear_reusing_capacity();
         assert!(matches!(a, Buffer::Owned(_)));
         assert!(a.is_empty());
         assert!(a.capacity() >= capacity);
+        assert_ne!(a.as_ptr(), old_ptr);
         assert_eq!(b.len(), 1);
+        assert_eq!(b[0].0, 42);
         assert_eq!(CLONES.load(Ordering::SeqCst), before);
+        #[cfg(feature = "shared-buffer-observe")]
+        {
+            let after = observations();
+            assert_eq!(after.aliased_clears - before_observations.aliased_clears, 1);
+            assert_eq!(
+                after.aliased_clear_capacity_bytes
+                    - before_observations.aliased_clear_capacity_bytes,
+                capacity * size_of::<Counted>()
+            );
+            std::eprintln!(
+                "aliased clear: prior capacity={capacity}, requested bytes={}, resulting capacity={}",
+                capacity * size_of::<Counted>(),
+                a.capacity()
+            );
+        }
     }
     #[test]
     fn empty_buffer_stays_owned() {

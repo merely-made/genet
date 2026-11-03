@@ -348,6 +348,160 @@ mod tests {
         assert_cache_invariants(&cache);
     }
 
+    #[cfg(feature = "shared-buffer-observe")]
+    #[test]
+    fn shared_and_owned_real_font_layout_byte_boundaries_match() {
+        use super::super::prepared::{Family, Property};
+        use super::super::shaping::ShapeWorker;
+        use crate::shared_buffer_diagnostic::set_shared;
+
+        let font = include_bytes!("../../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf");
+        let run = |shared: bool| {
+            set_shared(shared);
+            parley::shared_buffer_observe::reset_observations();
+            let seed = RandomState::new();
+            let keys: Vec<_> = ["office affinity alpha", "different office beta"]
+                .into_iter()
+                .map(|text| {
+                    let mut k = key(text, &seed);
+                    Arc::make_mut(&mut k.input).defaults = vec![
+                        Property::Family(Family::Source("Lato Medium Liga".into())),
+                        Property::Size(20_f32.to_bits()),
+                    ];
+                    ShapeKey::new(0, (*k.input).clone(), &seed)
+                })
+                .collect();
+            let mut worker = ShapeWorker::new();
+            worker.font_context.collection =
+                parley::fontique::Collection::new(parley::fontique::CollectionOptions {
+                    shared: false,
+                    system_fonts: false,
+                });
+            let registered = worker
+                .font_context
+                .collection
+                .register_fonts(parley::fontique::Blob::new(Arc::new(font.to_vec())), None);
+            assert!(!registered.is_empty());
+            let values: Vec<_> = keys
+                .iter()
+                .map(|k| Arc::new(worker.shape(k.input())))
+                .collect();
+            let charges: Vec<_> = values
+                .iter()
+                .map(|v| v.layout.vector_storage_bytes())
+                .collect();
+            assert!(charges.iter().all(|&charge| charge > 1));
+            let snapshot = |value: &UnbrokenText| {
+                let mut layout = value.layout.clone();
+                layout.break_all_lines(Some(100.));
+                let mut result = Vec::new();
+                for line in layout.lines() {
+                    for item in line.items() {
+                        if let parley::PositionedLayoutItem::GlyphRun(run) = item {
+                            assert!(
+                                run.run().font().data.data() == font.as_slice(),
+                                "fixture font bytes differ"
+                            );
+                            let glyphs: Vec<_> = run
+                                .positioned_glyphs()
+                                .map(|glyph| format!("{glyph:?}"))
+                                .collect();
+                            assert!(!glyphs.is_empty());
+                            result.push((
+                                format!("{:?}", line.text_range()),
+                                glyphs,
+                                run.run().font().data.data().to_vec(),
+                            ));
+                        }
+                    }
+                }
+                assert!(!result.is_empty());
+                result
+            };
+            let outputs: Vec<_> = values.iter().map(|value| snapshot(value)).collect();
+            let max_entries = 32;
+            let max_text = 1_000_000;
+            assert!(keys.iter().map(|k| k.input().text.len()).sum::<usize>() < max_text);
+            let mut cache = ShapeCache::default();
+            let mut sequence = Vec::new();
+            // A positive one-byte-short cap rejects an oversized layout.
+            cache.insert(
+                keys[0].clone(),
+                values[0].clone(),
+                max_entries,
+                max_text,
+                charges[0] - 1,
+            );
+            sequence.push((cache.len(), cache.bytes(), cache.layout_bytes()));
+            assert_eq!(sequence.last(), Some(&(0, 0, 0)));
+            // Exact individual charge admits A, with both other caps nonbinding.
+            cache.insert(
+                keys[0].clone(),
+                values[0].clone(),
+                max_entries,
+                max_text,
+                charges[0],
+            );
+            sequence.push((cache.len(), cache.bytes(), cache.layout_bytes()));
+            assert_eq!(cache.layout_bytes(), charges[0]);
+            let admitted = cache.get(&keys[0]).expect("A admitted at exact byte cap");
+            assert_eq!(snapshot(&admitted), outputs[0]);
+            // Both fit exactly at their combined charge.
+            let sum = charges[0] + charges[1];
+            cache.insert(
+                keys[1].clone(),
+                values[1].clone(),
+                max_entries,
+                max_text,
+                sum,
+            );
+            sequence.push((cache.len(), cache.bytes(), cache.layout_bytes()));
+            assert_eq!((cache.len(), cache.layout_bytes()), (2, sum));
+            assert_cache_invariants(&cache);
+            // A fresh cache with a one-byte-smaller positive cap evicts A when B enters.
+            let mut below = ShapeCache::default();
+            below.insert(
+                keys[0].clone(),
+                values[0].clone(),
+                max_entries,
+                max_text,
+                sum - 1,
+            );
+            sequence.push((below.len(), below.bytes(), below.layout_bytes()));
+            assert_eq!((below.len(), below.layout_bytes()), (1, charges[0]));
+            let prior = below.get(&keys[0]).expect("A fits below the combined cap");
+            assert_eq!(snapshot(&prior), outputs[0]);
+            below.insert(
+                keys[1].clone(),
+                values[1].clone(),
+                max_entries,
+                max_text,
+                sum - 1,
+            );
+            sequence.push((below.len(), below.bytes(), below.layout_bytes()));
+            assert_eq!((below.len(), below.layout_bytes()), (1, charges[1]));
+            assert!(below.get(&keys[0]).is_none(), "byte budget must evict A");
+            let survivor = below
+                .get(&keys[1])
+                .expect("B must survive byte-driven eviction");
+            assert!(Arc::ptr_eq(&survivor, &values[1]));
+            assert_eq!(snapshot(&survivor), outputs[1]);
+            assert_cache_invariants(&below);
+            let obs = parley::shared_buffer_observe::observations();
+            if shared {
+                assert!(obs.conversions > 0 && obs.shared_clones > 0);
+            } else {
+                assert_eq!(obs.conversions, 0);
+            }
+            eprintln!(
+                "shared={shared} charges={charges:?} sequence={sequence:?} observations={obs:?}"
+            );
+            set_shared(false);
+            (charges, sequence, outputs)
+        };
+        assert_eq!(run(false), run(true));
+    }
+
     #[test]
     fn retained_key_text_is_shared_and_touch_keeps_its_allocation() {
         let seed = RandomState::new();

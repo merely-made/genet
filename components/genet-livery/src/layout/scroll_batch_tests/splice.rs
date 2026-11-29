@@ -107,6 +107,15 @@ fn d81_one_row_entry_has_bounded_identity_visits() {
         assert_eq!(work.formatted_fragments, baseline.formatted_fragments);
         assert_eq!(work.identity_box_visits, baseline.identity_box_visits);
         assert!(work.identity_box_visits <= 2 * BOXES_PER_ROW);
+        assert_eq!(
+            work.positioned_box_visits, baseline.positioned_box_visits,
+            "{window} rows"
+        );
+        assert!(
+            (1..=BOXES_PER_ROW).contains(&work.positioned_box_visits),
+            "{window} rows examined {} boxes for positioned placement",
+            work.positioned_box_visits
+        );
         assert_eq!(work.copied_boxes, 0, "{window} rows");
         assert_eq!(
             work.rewritten_slots, baseline.rewritten_slots,
@@ -150,6 +159,7 @@ fn rows_only_leaving_or_only_entering_splice() {
         }
     });
     assert_eq!(session.work.copied_boxes, 0);
+    assert_eq!(session.work.positioned_box_visits, 0);
     assert!((2 * BOXES_PER_ROW..=4 * BOXES_PER_ROW).contains(&session.work.rewritten_slots));
     session.admitted(|dom| {
         let before = row_node(dom, FIRST + 4);
@@ -280,4 +290,5 @@ fn the_box_tree_comparison_sees_a_removed_row() {
 }
 
 mod identity;
+mod positioned;
 mod rollback;

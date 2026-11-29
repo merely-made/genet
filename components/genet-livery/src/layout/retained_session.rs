@@ -20,6 +20,8 @@ pub struct BorrowedLayoutWork {
     pub copied_boxes: usize,
     /// BoxId-to-slot entries written or removed while preparing or rolling back that tree.
     pub rewritten_slots: usize,
+    /// CSS boxes screened for positioned placement in attempted entering subtrees.
+    pub positioned_box_visits: usize,
     /// Fragment nodes emitted by local formatters, including promoted attempts.
     pub formatted_fragments: usize,
     /// Reason box generation fell back to regenerating the tree during a scroll batch.

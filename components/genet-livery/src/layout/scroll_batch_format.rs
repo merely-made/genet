@@ -28,7 +28,7 @@ pub(in crate::layout) fn format_positioned_root<D>(
     viewport: (f32, f32),
     text: &mut TextSystem,
     image_sources: &dyn crate::ImageSourceLookup,
-    formatted_fragments: &mut usize,
+    work: &mut BorrowedLayoutWork,
 ) -> Result<Option<(FragmentTree, TextFrame<D::NodeId>, FragmentId)>, LayoutError>
 where
     D: LayoutDom,
@@ -137,20 +137,20 @@ where
         &mut text_frame,
         styles,
     )?;
-    *formatted_fragments += fragments.len();
+    work.formatted_fragments += fragments.len();
     drop(state);
     // Positioned descendants are placed against the root, which is here;
     // the root's own containing block is not, so this pass skips it.
-    apply_absolute_and_fixed_positioning(
+    apply_local_absolute_and_fixed_positioning(
         &mut fragments,
         boxes,
         styles,
         dom,
-        Some(&mut text_frame),
+        &mut text_frame,
         image_sources,
-        &HashMap::new(),
-        viewport.0,
-        viewport.1,
+        viewport,
+        root_box,
+        &mut work.positioned_box_visits,
     );
     let [root] = *fragments.fragment_ids_for_box(root_box) else {
         return Ok(None);

@@ -248,16 +248,8 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         taffy_style::reset_calc_scratch();
         let mut entering = Vec::new();
         for (node, root_box) in batch.inserted.iter().zip(&roots.inserted) {
-            let Some(root) = self.prepare_entering_root(
-                dom,
-                styles,
-                boxes,
-                *node,
-                *root_box,
-                text,
-                images,
-                &mut work.formatted_fragments,
-            )?
+            let Some(root) = self
+                .prepare_entering_root(dom, styles, boxes, *node, *root_box, text, images, work)?
             else {
                 return Ok(None);
             };
@@ -285,7 +277,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         root_box: BoxId,
         text: &mut TextSystem,
         images: &dyn crate::ImageSourceLookup,
-        formatted_fragments: &mut usize,
+        work: &mut BorrowedLayoutWork,
     ) -> Result<Option<EnteringRoot<Id>>, LayoutError> {
         let fragments = self.buckram.fragments();
         let Some((parent_fragment, parent_style)) = self.entering_parent(styles, boxes, root_box)
@@ -310,7 +302,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 self.viewport,
                 text,
                 images,
-                formatted_fragments,
+                work,
             )?
         ) else {
             return Ok(None);

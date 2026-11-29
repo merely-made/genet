@@ -7,6 +7,8 @@
 //! Out-of-flow placement: static positions, relative offsets, and the
 //! absolute/fixed containing-block and inset resolution.
 
+use std::collections::VecDeque;
+
 use super::*;
 
 /// Publish a static-position rectangle at the formatting boundary that
@@ -422,7 +424,7 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let candidate = positioned_candidate(fragments, boxes, styles, box_id)?;
+    let candidate = positioned_candidate(fragments, &boxes[box_id], styles, box_id)?;
     positioned_placement(
         fragments,
         boxes,
@@ -459,7 +461,7 @@ where
     };
     let mut candidates = boxes
         .iter()
-        .filter_map(|(box_id, _)| positioned_candidate(fragments, boxes, styles, box_id))
+        .filter_map(|(box_id, css_box)| positioned_candidate(fragments, css_box, styles, box_id))
         .collect::<Vec<_>>();
     candidates.sort_by_key(|candidate| depth(candidate.box_id));
     candidates
@@ -467,14 +469,13 @@ where
 
 fn positioned_candidate<Id>(
     fragments: &FragmentTree,
-    boxes: &buckram::CssBoxTree<Id>,
+    css_box: &buckram::CssBox<Id>,
     styles: &StylePlane<Id>,
     box_id: BoxId,
 ) -> Option<PositionedCandidate<Id>>
 where
     Id: Copy + Eq + Hash,
 {
-    let css_box = &boxes[box_id];
     if !matches!(
         css_box.positioning,
         PositioningScheme::Absolute | PositioningScheme::Fixed
@@ -937,7 +938,7 @@ pub(in crate::layout) fn apply_absolute_and_fixed_positioning<D>(
     boxes: &GeneratedBoxTree<D::NodeId>,
     styles: &StylePlane<D::NodeId>,
     dom: &D,
-    mut text_frame: Option<&mut TextFrame<D::NodeId>>,
+    text_frame: Option<&mut TextFrame<D::NodeId>>,
     image_sources: &dyn crate::ImageSourceLookup,
     intrinsic_sizes: &HashMap<BoxId, IntrinsicSizes>,
     viewport_width: f32,
@@ -946,11 +947,84 @@ pub(in crate::layout) fn apply_absolute_and_fixed_positioning<D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    let candidates = positioned_candidates(fragments, boxes, styles);
+    apply_positioned_candidates(
+        fragments,
+        boxes,
+        styles,
+        dom,
+        text_frame,
+        image_sources,
+        intrinsic_sizes,
+        (viewport_width, viewport_height),
+        candidates,
+    );
+}
+
+/// Apply the positioned pass to a generated subtree in the scratch formatter.
+/// Breadth-first order matches the full pass's stable sort by box depth.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared placement and local candidate inputs"
+)]
+pub(in crate::layout) fn apply_local_absolute_and_fixed_positioning<D>(
+    fragments: &mut FragmentTree,
+    boxes: &GeneratedBoxTree<D::NodeId>,
+    styles: &StylePlane<D::NodeId>,
+    dom: &D,
+    text_frame: &mut TextFrame<D::NodeId>,
+    image_sources: &dyn crate::ImageSourceLookup,
+    viewport: (f32, f32),
+    root: BoxId,
+    positioned_box_visits: &mut usize,
+) where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+{
+    let mut pending = VecDeque::from([root]);
+    let mut candidates = Vec::new();
+    while let Some(box_id) = pending.pop_front() {
+        let css_box = &boxes[box_id];
+        *positioned_box_visits += 1;
+        candidates.extend(positioned_candidate(fragments, css_box, styles, box_id));
+        pending.extend(css_box.children().iter().copied());
+    }
+    apply_positioned_candidates(
+        fragments,
+        boxes,
+        styles,
+        dom,
+        Some(text_frame),
+        image_sources,
+        &HashMap::new(),
+        viewport,
+        candidates,
+    );
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "resolved placement reads live fragment geometry"
+)]
+fn apply_positioned_candidates<D>(
+    fragments: &mut FragmentTree,
+    boxes: &GeneratedBoxTree<D::NodeId>,
+    styles: &StylePlane<D::NodeId>,
+    dom: &D,
+    mut text_frame: Option<&mut TextFrame<D::NodeId>>,
+    image_sources: &dyn crate::ImageSourceLookup,
+    intrinsic_sizes: &HashMap<BoxId, IntrinsicSizes>,
+    viewport: (f32, f32),
+    candidates: Vec<PositionedCandidate<D::NodeId>>,
+) where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+{
     // Each box is placed from the tree as its ancestors' moves left it. A
     // fixed box's containing block, the viewport, stays put while an absolute
     // ancestor's move carries the fixed box along, so a placement resolved
     // before that move would undo only its own.
-    for candidate in positioned_candidates(fragments, boxes, styles) {
+    for candidate in candidates {
         let Some(placement) = positioned_placement(
             fragments,
             boxes,
@@ -958,7 +1032,7 @@ pub(in crate::layout) fn apply_absolute_and_fixed_positioning<D>(
             dom,
             image_sources,
             intrinsic_sizes,
-            (viewport_width, viewport_height),
+            viewport,
             candidate,
         ) else {
             continue;

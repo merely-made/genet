@@ -410,6 +410,42 @@ fn dom_parser_and_base_uri_work<E: ScriptEngine>() {
     );
 }
 
+fn dom_parser_xml_namespaces<E: ScriptEngine>() {
+    assert_eq!(
+        console::<E>(
+            r#"
+            var parser = new DOMParser();
+            var parse = source => parser.parseFromString(source, 'application/xml').documentElement;
+            var name = node => node ? [node.nodeName, node.tagName, String(node.prefix),
+              node.localName, node.namespaceURI].join('|') : 'missing element';
+            console.log(name(parse('<xml:x/>')));
+            var root = parse('<root xmlns="urn:default" xmlns:p="urn:prefix"><child><p:item><xml:x xml:lang="en"/></p:item></child></root>');
+            var child = root.firstElementChild;
+            var item = child && child.firstElementChild;
+            var xml = item && item.firstElementChild;
+            console.log(name(child));
+            console.log(name(item));
+            console.log(name(xml));
+            console.log(xml ? xml.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'lang') : 'missing element');
+            for (var source of ['<p:x/>', '<x p:a="1"/>', '<xml:x xmlns:xml="urn:wrong"/>']) {
+              var error = parse(source);
+              console.log([error.localName, error.namespaceURI].join('|'));
+            }
+            "#,
+        ),
+        vec![
+            "xml:x|xml:x|xml|x|http://www.w3.org/XML/1998/namespace",
+            "child|child|null|child|urn:default",
+            "p:item|p:item|p|item|urn:prefix",
+            "xml:x|xml:x|xml|x|http://www.w3.org/XML/1998/namespace",
+            "en",
+            "parsererror|http://www.mozilla.org/newlayout/xml/parsererror.xml",
+            "parsererror|http://www.mozilla.org/newlayout/xml/parsererror.xml",
+            "parsererror|http://www.mozilla.org/newlayout/xml/parsererror.xml",
+        ],
+    );
+}
+
 fn document_content_type_follows_the_document<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(
@@ -536,6 +572,11 @@ per_backend!(
     dom_parser_and_base_uri_work,
     dom_parser_on_boa,
     dom_parser_on_nova
+);
+per_backend!(
+    dom_parser_xml_namespaces,
+    dom_parser_xml_namespaces_on_boa,
+    dom_parser_xml_namespaces_on_nova
 );
 per_backend!(
     document_content_type_follows_the_document,

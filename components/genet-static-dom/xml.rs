@@ -11,8 +11,15 @@ pub(super) fn is_well_formed(input: &str) -> bool {
         allow_dtd: true,
         ..Default::default()
     };
-    let Ok(doc) = roxmltree::Document::parse_with_options(input, options) else {
-        return false;
+    let doc = match roxmltree::Document::parse_with_options(input, options) {
+        Ok(doc) => doc,
+        // roxmltree 0.21 omits the built-in xml binding when resolving element
+        // names. Validate the original document through EOF, since another
+        // well-formedness error can follow the misreported prefix.
+        Err(roxmltree::Error::UnknownNamespace(prefix, _)) if prefix == "xml" => {
+            return well_formed_with_xml_prefix(input);
+        },
+        Err(_) => return false,
     };
 
     // roxmltree 0.21 normalizes an empty prefix to an absent prefix and accepts
@@ -27,6 +34,21 @@ pub(super) fn is_well_formed(input: &str) -> bool {
             .descendants()
             .filter(|node| node.is_element())
             .all(|node| input.get(node.range()).is_some_and(valid_namespace_names))
+}
+
+fn well_formed_with_xml_prefix(input: &str) -> bool {
+    // This reader takes decoded text and expects the encoding signature removed.
+    let Ok(mut reader) = oxml::stream::Reader::new(input.strip_prefix('\u{feff}').unwrap_or(input))
+    else {
+        return false;
+    };
+    loop {
+        match reader.next_borrowed() {
+            Ok(Some(_)) => {},
+            Ok(None) => return true,
+            Err(_) => return false,
+        }
+    }
 }
 
 fn valid_namespace_names(element: &str) -> bool {
@@ -85,6 +107,30 @@ mod tests {
             "<!DOCTYPE r [<!ENTITY used \"<p:x xmlns:p='urn:p'/>\">]><r>&used;</r>",
         ] {
             assert!(is_well_formed(xml), "{xml}");
+        }
+    }
+
+    #[test]
+    fn checks_the_whole_document_with_an_xml_prefixed_element() {
+        for xml in [
+            "<xml:x/>",
+            "<xml:x xmlns:xml='http://www.w3.org/XML/1998/namespace'></xml:x>",
+            "\u{feff}<?xml version='1.0'?><xml:é xml:lang='fr'/>",
+            "<?xml version='1.0' encoding='utf-16'?><xml:é/>",
+            "<!DOCTYPE r [<!ENTITY e '<p:x/>'>]><xml:r xmlns:p='urn:p'>&e;</xml:r>",
+        ] {
+            assert!(is_well_formed(xml), "{xml}");
+        }
+        for xml in [
+            "<xml:x><p:child/></xml:x>",
+            "<xml:x><child :attr='v'/></xml:x>",
+            "<xml:x><child xmlns:xml='urn:wrong'/></xml:x>",
+            "<xml:x><child xmlns:xmlns=''/></xml:x>",
+            "<xml:x>&missing;</xml:x>",
+            "<xml:x/><extra/>",
+            "<!DOCTYPE r [<!ENTITY e '<p:x/>'>]><xml:r>&e;</xml:r>",
+        ] {
+            assert!(!is_well_formed(xml), "{xml}");
         }
     }
 }

@@ -271,6 +271,7 @@ netrender_device = { git = "https://github.com/merely-made/netrender.git", branc
 # `masonry_winit` git deps left with pelt-viewer's retirement, 2026-06-12. The
 # remaining native UI substrate moved to the sibling Cambium repository in
 # 2026-07, leaving Genet independent of that consumer-facing stack.)
+oxml = { version = "0.0.13", default-features = false }
 pbkdf2 = "0.13"
 peniko = "0.6"
 percent-encoding = "2.3"

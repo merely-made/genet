@@ -137,12 +137,14 @@ lands on `Element`, `CharacterData` and `DocumentType`; `ParentNode` on
 
 `__parseDocument(source, kind)` builds a whole new `Document` **in the same
 arena** through the static tier's parsers and copies it in with `clone_into`.
-HTML uses html5ever. For the four XML types, roxmltree checks well-formedness
-before xml5ever builds the tree. The checked path also inspects the original
-tag and attribute names when a prefix could be empty or reserved. A failed
-check returns `undefined` to the bootstrap, where DOMParser constructs its
-`parsererror` document. Both the parsed document and the error document expose
-the requested MIME type through `contentType`.
+HTML uses html5ever. For the four XML types, roxmltree checks well-formedness.
+Genet also checks the original tag and attribute names when a prefix could be
+empty or reserved. If roxmltree reports the built-in `xml` prefix as unknown,
+oxml checks the entire decoded document with its default limits, including
+256 levels of element nesting. On success, xml5ever builds the tree from the
+original source. On failure, the host returns `undefined` and DOMParser
+constructs a `parsererror` document. Both kinds of document expose the
+requested MIME type through `contentType`.
 `XMLSerializer.serializeToString` is a pure-JS walk (CDATA sections, PIs,
 comments and the doctype included) rather than a second Rust serializer, because
 html5ever's is an HTML serializer.
@@ -300,10 +302,11 @@ both engines and exposed the malformed-input failures above.
    leading colons in names and declarations of `xmlns:xmlns`. The error document
    preserves each of the four XML MIME types.
    [Before and after](../../../testing/genet/domparser-error-document-40c100f10f8/summary.json).
-   One separate namespace case remains open. The validator rejects the valid
-   element `<xml:x/>` because it fails to resolve the implicitly bound `xml`
-   prefix on element names. It resolves that prefix on attributes.
-   [Validator control](../../../testing/genet/domparser-error-document-40c100f10f8/xml-prefix-control.log).
+   The separate `<xml:x/>` regression also passes on both engines. DOMParser
+   resolves the implicit `xml` prefix on root and nested elements, preserves
+   `xml:lang`, and returns a parser error for undeclared or misbound prefixes.
+   [Before](../../../testing/genet/xml-element-prefix-b269d5b9bfa/before.log)
+   and [after](../../../testing/genet/xml-element-prefix-b269d5b9bfa/after.log).
 4. **`XMLSerializer` does not invent namespace prefixes.** An element is emitted
    under the prefix it already carries plus the `xmlns` declaration its
    namespace needs; the spec's prefix-generation path is not implemented.

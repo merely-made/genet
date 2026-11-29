@@ -372,6 +372,10 @@ macro_rules! response_cases {
                 super::response::response_document_content_type::<$engine>();
             }
             #[test]
+            fn xhr_response_document_media_type() {
+                super::response::response_document_media_type::<$engine>();
+            }
+            #[test]
             fn xhr_response_charset_shift_jis() {
                 super::response::shift_jis_response_charset::<$engine>();
             }

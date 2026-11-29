@@ -2051,14 +2051,44 @@ const FETCH_BOOTSTRAP: &str = concat!(
     var doc = xhrDocHref();
     return (doc && doc !== 'about:blank') ? null : href;
   }
-  // Split a MIME type into its lower-cased essence and charset parameter.
+  // MIME Sniffing keeps the first valid charset parameter. A quoted empty
+  // value is present; an unquoted empty value is skipped.
+  function mimeCharset(s, semi) {
+    while (semi >= 0) {
+      var start = semi + 1, i = start;
+      while (i < s.length && s[i] !== ';' && s[i] !== '=') i++;
+      if (s[i] !== '=') {
+        semi = i < s.length ? i : -1;
+        continue;
+      }
+      var name = s.slice(start, i).replace(/^[\t\n\r ]+/, '').toLowerCase();
+      i++;
+      var value;
+      if (s[i] === '"') {
+        value = '';
+        i++;
+        while (i < s.length) {
+          var ch = s[i++];
+          if (ch === '"') break;
+          if (ch === '\\' && i < s.length) ch = s[i++];
+          value += ch;
+        }
+        semi = s.indexOf(';', i);
+      } else {
+        semi = s.indexOf(';', i);
+        value = s.slice(i, semi < 0 ? s.length : semi).replace(/[\t\n\r ]+$/, '');
+        if (!value) continue;
+      }
+      if (name === 'charset' && !/[^\t\x20-\x7e\x80-\xff]/.test(value)) return value.toLowerCase();
+    }
+    return null;
+  }
   function parseMime(s) {
     s = String(s).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
     var semi = s.indexOf(';');
     var essence = (semi < 0 ? s : s.slice(0, semi)).replace(/[\t\n\r ]+$/, "");
     if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+\/[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(essence)) return null;
-    var cm = /;[\t ]*charset[\t ]*=[\t ]*("?)([^";]*)\1/i.exec(s);
-    return { essence: essence.toLowerCase(), charset: cm ? cm[2].toLowerCase() : '' };
+    return { essence: essence.toLowerCase(), charset: mimeCharset(s, semi) };
   }
   var hasAnyListener = globalThis.__agentTimers.eventHasListeners;
   function xhrFire(target, type) { target.dispatchEvent(new Event(type)); }
@@ -2287,17 +2317,44 @@ const FETCH_BOOTSTRAP: &str = concat!(
     return out;
   };
 
-  // The final MIME type: the override if one was set, else the response's
-  // Content-Type. The override's charset wins only when it has one.
+  // Fetch combines Content-Type headers. Commas inside quoted values belong
+  // to that MIME type, including when a quoted pair escapes a quote.
+  function splitHeaderValues(value) {
+    var parts = [], start = 0, quoted = false;
+    for (var i = 0; i < value.length; i++) {
+      var ch = value[i];
+      if (ch === '"') quoted = !quoted;
+      else if (quoted && ch === '\\') i++;
+      else if (!quoted && ch === ',') {
+        parts.push(value.slice(start, i));
+        start = i + 1;
+      }
+    }
+    parts.push(value.slice(start));
+    return parts;
+  }
+  // Fetch's MIME extraction keeps the last usable value. Within a run of
+  // matching essences, a missing charset inherits the first value's charset.
   function xhrMime(x) {
-    var ct = x._resp ? x._resp.headers.get('content-type') : null;
-    var m = ct ? parseMime(ct) : null;
-    if (x._override) return { essence: x._override.essence, charset: x._override.charset || (m ? m.charset : '') };
-    return { essence: m ? m.essence : '', charset: m ? m.charset : '' };
+    var header = x._resp && x._resp.headers.get('content-type');
+    var mime = null, charset = null;
+    if (header) {
+      var values = splitHeaderValues(header);
+      for (var i = 0; i < values.length; i++) {
+        var parsed = parseMime(values[i]);
+        if (!parsed || parsed.essence === '*/*') continue;
+        if (!mime || parsed.essence !== mime.essence) charset = parsed.charset;
+        else if (parsed.charset === null) parsed.charset = charset;
+        mime = parsed;
+      }
+    }
+    if (!mime) mime = { essence: 'text/xml', charset: null };
+    if (!x._override) return mime;
+    return { essence: x._override.essence, charset: x._override.charset ?? mime.charset };
   }
   function xhrText(x) {
     if (!x._bytes || x._bytes.length === 0) return '';
-    return decodeXhrText(xhrMime(x).charset, bytesToBinaryString(x._bytes));
+    return decodeXhrText(xhrMime(x).charset || '', bytesToBinaryString(x._bytes));
   }
 
   function xhrGetter(name, fn) {
@@ -2319,16 +2376,14 @@ const FETCH_BOOTSTRAP: &str = concat!(
   });
   // XHR "response document": parse HTML and XML essences through the host
   // parsers. Cache the document or null after the first read.
-  var XHR_XML_ESSENCE = {
-    'text/xml': 1, 'application/xml': 1, 'application/xhtml+xml': 1, 'image/svg+xml': 1
-  };
   function xhrResponseDocument(x) {
     if (x._state !== XD || !x._resp) return null;
     if (x._respDoc !== undefined) return x._respDoc;
     var essence = xhrMime(x).essence;
-    var isXml = !!XHR_XML_ESSENCE[essence] || /\+xml$/.test(essence);
+    var isXml = essence === 'text/xml' || essence === 'application/xml' || /\+xml$/.test(essence);
+    var isHtmlDocument = essence === 'text/html' && x._respType === 'document';
     var doc = null;
-    if ((essence === 'text/html' || isXml) && parseResponseDocument) {
+    if ((isXml || isHtmlDocument) && parseResponseDocument) {
       try {
         doc = parseResponseDocument(xhrText(x), essence);
       } catch (e) { doc = null; }
@@ -2353,7 +2408,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     var bytes = this._bytes || new Uint8Array(0);
     var v = null;
     if (t === 'arraybuffer') v = Core.viewInfo(Core.copyBytes(bytes)).buffer;
-    else if (t === 'blob') v = FormOps.makeBlob(bytes, xhrMime(this).essence || '');
+    else if (t === 'blob') v = FormOps.makeBlob(bytes, xhrMime(this).essence);
     else if (t === 'json') { try { v = JSON.parse(utf8Decode(bytes)); } catch (e) { v = null; } }
     this._respObj = v;
     return v;

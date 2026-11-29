@@ -8,7 +8,7 @@ use script_engine_api::ScriptEngine;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime};
 
 struct EncodedResponse {
-    content_type: &'static str,
+    content_type: Option<&'static str>,
     bytes: &'static [u8],
 }
 
@@ -21,7 +21,11 @@ impl FetchHandler for EncodedResponse {
             response_type: "basic".to_owned(),
             url: request.url,
             redirected: false,
-            headers: vec![("content-type".to_owned(), self.content_type.to_owned())],
+            headers: self
+                .content_type
+                .into_iter()
+                .map(|value| ("content-type".to_owned(), value.to_owned()))
+                .collect(),
             body: self.bytes.to_vec(),
         }
     }
@@ -35,16 +39,23 @@ fn document_response<E: ScriptEngine>(
     content_type: &'static str,
     bytes: &'static [u8],
 ) -> Runtime<E> {
+    send_response(Some(content_type), bytes, "x.responseType = 'document';")
+}
+
+fn send_response<E: ScriptEngine>(
+    content_type: Option<&'static str>,
+    bytes: &'static [u8],
+    options: &str,
+) -> Runtime<E> {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.load_dom(&StaticDocument::parse("<!doctype html><html></html>"));
     rt.set_fetch_handler(Box::new(EncodedResponse {
         content_type,
         bytes,
     }));
-    rt.eval(
-        "var x = new XMLHttpRequest(); x.open('GET', 'http://x/first');
-         x.responseType = 'document'; x.send();",
-    )
+    rt.eval(&format!(
+        "var x = new XMLHttpRequest(); x.open('GET', 'http://x/first'); {options} x.send();",
+    ))
     .unwrap();
     rt.run_microtasks();
     rt
@@ -68,6 +79,50 @@ pub(super) fn response_document_content_type<E: ScriptEngine>() {
         ),
         "application/xhtml+xml|http://www.w3.org/1999/xhtml|MixedCase|MixedCase",
     );
+}
+
+pub(super) fn response_document_media_type<E: ScriptEngine>() {
+    let cases = [
+        (Some("text/html"), "", "null"),
+        (
+            Some("text/html"),
+            "x.responseType = 'document';",
+            "text/html:html",
+        ),
+        (None, "", "text/xml:root"),
+        (Some("bogus+xml"), "", "text/xml:root"),
+        (Some("*/*"), "", "text/xml:root"),
+        (Some("text/plain, bogus, */*"), "", "null"),
+        (
+            Some("text/plain"),
+            "x.overrideMimeType('image/svg+xml');",
+            "image/svg+xml:root",
+        ),
+        (
+            Some("text/xml"),
+            "x.overrideMimeType('text/plain');",
+            "null",
+        ),
+        (Some(r#"text/xml; title="one,two", text/plain"#), "", "null"),
+        (
+            Some(r#"text/xml; title="one, text/plain; test=value""#),
+            "",
+            "text/xml:root",
+        ),
+    ];
+    for (content_type, options, expected) in cases {
+        let mut rt = send_response::<E>(content_type, b"<root/>", options);
+        assert_eq!(
+            read(
+                &mut rt,
+                "var doc = x.responseXML;
+                 [x.readyState, x.status, doc === null ? 'null' :
+                  doc.contentType + ':' + doc.documentElement.localName].join('|')",
+            ),
+            format!("4|200|{expected}"),
+            "Content-Type {content_type:?}, options {options:?}",
+        );
+    }
 }
 
 pub(super) fn malformed_xml_response<E: ScriptEngine>() {
@@ -143,7 +198,7 @@ fn assert_response_charset<E: ScriptEngine>(
 ) {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.set_fetch_handler(Box::new(EncodedResponse {
-        content_type,
+        content_type: Some(content_type),
         bytes,
     }));
     rt.eval(
@@ -165,6 +220,12 @@ fn assert_response_charset<E: ScriptEngine>(
 pub(super) fn shift_jis_response_charset<E: ScriptEngine>() {
     let bytes = b"\x83e\x83X\x83g";
     assert_response_charset::<E>("text/plain;charset=Shift_JIS", bytes, None, "テスト");
+    assert_response_charset::<E>(
+        "text/plain;charset=Shift_JIS, text/plain",
+        bytes,
+        None,
+        "テスト",
+    );
     assert_response_charset::<E>(
         "text/plain;charset=UTF-8",
         bytes,
@@ -192,6 +253,21 @@ pub(super) fn windows_1252_response_charset<E: ScriptEngine>() {
         Some("text/plain"),
         "€",
     );
+    for (mime, expected) in [
+        ("text/plain;charset=", "€"),
+        (r#"text/plain;charset="""#, "�"),
+        (
+            r#"text/plain;title=";charset=UTF-8";charset=windows-1252"#,
+            "€",
+        ),
+    ] {
+        assert_response_charset::<E>(
+            "text/plain;charset=windows-1252",
+            b"\x80",
+            Some(mime),
+            expected,
+        );
+    }
 }
 
 pub(super) fn response_charset_fallback_and_bom<E: ScriptEngine>() {

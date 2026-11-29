@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use layout_dom_api::LayoutDom;
+use layout_dom_api::{LayoutDom, NodeKind};
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::{HostState, OwnerResolvedCx};
@@ -129,6 +129,23 @@ impl<E: ScriptEngine> NativeFn<E> for LocationField {
     }
 }
 
+struct DocumentLastModified;
+impl<E: ScriptEngine> NativeFn<E> for DocumentLastModified {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let timestamp = with_host::<E, _>(cx, |host| {
+            host.document_response_headers
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("last-modified"))
+                .and_then(|(_, value)| crate::fetch::parse_http_date_millis(value))
+        })
+        .flatten();
+        match timestamp {
+            Some(timestamp) => cx.make_string(&timestamp.to_string()),
+            None => Ok(cx.make_null()),
+        }
+    }
+}
+
 /// Read through the reflector's current owner, retaining the native host as a
 /// fallback only after its execution registration has been retired.
 struct NodeBaseURI;
@@ -136,7 +153,8 @@ impl<E: ScriptEngine> NativeFn<E> for NodeBaseURI {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let selector = cx.arg(1);
         let selector = cx.value_to_string(&selector)?;
-        let fallback = selector == "fallback";
+        let fallback_arg = cx.arg(2);
+        let document_fallback = cx.value_to_string(&fallback_arg)?;
         let value = cx.arg(0);
         let raw = cx
             .reflector_data(&value)
@@ -144,7 +162,8 @@ impl<E: ScriptEngine> NativeFn<E> for NodeBaseURI {
         let start = crate::dom::adoption::current_host(cx)
             .ok_or_else(|| cx.error("DOM host is unavailable"))?;
         let id = crate::NodeId::from_raw(raw);
-        let host = if crate::dom::adoption::owner_host(&start, id).is_some() {
+        let owner_registered = crate::dom::adoption::owner_host(&start, id).is_some();
+        let host = if owner_registered {
             crate::dom::adoption::resolve_owner(cx, raw)?.host().clone()
         } else if start.borrow().dom.is_live(id) {
             start
@@ -152,16 +171,22 @@ impl<E: ScriptEngine> NativeFn<E> for NodeBaseURI {
             return Err(cx.error("DOM node is no longer live"));
         };
         let host = host.borrow();
-        if selector == "primary" {
-            return cx.make_string(if id == host.dom.document() { "true" } else { "false" });
+        if selector == "nonPrimaryTree" {
+            let non_primary = owner_registered && host.dom.tree_root(id) != Some(host.dom.document());
+            return cx.make_string(if non_primary { "true" } else { "false" });
+        }
+        let secondary_document = id != host.dom.document() && host.dom.kind(id) == NodeKind::Document;
+        if secondary_document && !document_fallback.is_empty() {
+            let out = match selector.as_str() {
+                "fallback" | "document" => document_fallback,
+                _ => host.secondary_document_base_url(id, &document_fallback),
+            };
+            return cx.make_string(&out);
         }
         let base = if selector == "document" {
-            if id == host.dom.document() {
-                Some(script_visible_document_url(host.base_url.as_deref().unwrap_or("about:blank")))
-            } else {
-                Some("about:blank".into())
-            }
-        } else if fallback {
+            let url = if secondary_document { None } else { host.base_url.as_deref() };
+            Some(script_visible_document_url(url.unwrap_or("about:blank")))
+        } else if selector == "fallback" {
             host.fallback_base_url().map(str::to_owned)
         } else {
             host.document_base_url()
@@ -657,7 +682,8 @@ pub(crate) fn install_platform_surface<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.set_function::<LocationField>("__locationField", 1)?;
-    engine.set_function::<NodeBaseURI>("__nodeBaseURI", 2)?;
+    engine.set_function::<DocumentLastModified>("__documentLastModified", 0)?;
+    engine.set_function::<NodeBaseURI>("__nodeBaseURI", 3)?;
     engine.set_function::<ParseDocumentUrl>("__parseDocumentUrl", 4)?;
     engine.set_function::<SetHyperlinkUrlComponent>("__setHyperlinkUrlComponent", 3)?;
     engine.set_function::<AncestorOrigins>("__ancestorOrigins", 1)?;
@@ -819,15 +845,22 @@ const PLATFORM_BOOTSTRAP: &str = r#"
   location.reload = function() { __navigate(__locationField('href'), 'reload'); };
   location.toString = function() { return __locationField('href'); };
   globalThis.location = location;
-  Object.defineProperty(globalThis.document, 'URL', {
-    enumerable: true,
-    configurable: true,
-    get: function() { return __locationField('documentURL'); },
-  });
-  Object.defineProperty(globalThis.document, 'documentURI', {
-    enumerable: true, configurable: true,
-    get: function() { return __locationField('documentURL'); }
-  });
+  if (globalThis.window === globalThis) {
+    var readEnvironmentOrigin = __environmentOrigin, originRealm = readEnvironmentOrigin('realm');
+    var readLocation = __locationField, readLastModified = __documentLastModified;
+    var parsePlatformURL = __url_parse, parsePlatformJSON = JSON.parse;
+    globalThis.__domBindDocumentPlatform({
+      location: location,
+      readURL: function() { return readLocation('documentURL'); },
+      readOrigin: function() { return readEnvironmentOrigin(originRealm); },
+      readLastModified: function() { return readLastModified(); }
+    }, function(origin) {
+      var components = parsePlatformURL(origin, '');
+      return components ? parsePlatformJSON(components).hostname : '';
+    });
+    delete globalThis.__domBindDocumentPlatform;
+  }
+  delete globalThis.__documentLastModified;
 
   // ── localStorage ── an in-memory Storage (one origin per runtime). The methods
   // sit on a backing object; a Proxy adds the named-property access Storage has

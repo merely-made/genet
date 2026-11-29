@@ -43,6 +43,8 @@ url = { workspace = true }
 # adapter and keeps the engine reusable.
 xpath = { workspace = true }
 encoding_rs = { workspace = true }
+# HTTP date parsing for XHR response documents. This adds no transport.
+httpdate = "1"
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 # Web Crypto's digests, HMAC, HKDF and PBKDF2 (subtle.rs). The RustCrypto 0.11

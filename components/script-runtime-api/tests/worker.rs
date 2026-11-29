@@ -192,7 +192,7 @@ fn worker_scope_has_no_document<E: ScriptEngine>() {
     rt.set_script_resource_loader(scripts(&[(
         "scope.js",
         "postMessage({ \
-           doc: typeof document, win: typeof window,            inGlobal: ('document' in globalThis),            winInGlobal: ('window' in globalThis), \
+           windowOnly: ['document', 'window', 'HTMLAllCollection'].filter(key => key in globalThis).join(','), \
            isScope: self instanceof DedicatedWorkerGlobalScope, \
            isWorkerScope: self instanceof WorkerGlobalScope, \
            name: self.name, \
@@ -214,10 +214,7 @@ fn worker_scope_has_no_document<E: ScriptEngine>() {
     )
     .expect("start");
     assert!(drive_until(&mut rt, "String(got !== null)"), "no reply");
-    assert_eq!(read(&mut rt, "got.doc"), "undefined");
-    assert_eq!(read(&mut rt, "String(got.inGlobal)"), "false");
-    assert_eq!(read(&mut rt, "got.win"), "undefined");
-    assert_eq!(read(&mut rt, "String(got.winInGlobal)"), "false");
+    assert_eq!(read(&mut rt, "got.windowOnly"), "");
     assert_eq!(read(&mut rt, "String(got.isScope)"), "true");
     assert_eq!(read(&mut rt, "String(got.isWorkerScope)"), "true");
     assert_eq!(read(&mut rt, "got.name"), "w1");

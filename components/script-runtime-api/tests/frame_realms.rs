@@ -97,6 +97,30 @@ fn child_script_and_parent_share_node_identity<E: ScriptEngine>() {
     );
 }
 
+fn borrowed_document_collections_use_the_child_cache<E: ScriptEngine>() {
+    let mut runtime = runtime::<E>();
+    run(
+        &mut runtime,
+        r#"var frame = document.createElement('iframe');
+           frame.srcdoc = '<img id="childImage"><form id="childForm"></form><a id="childLink" href="/">link</a>';
+           document.body.appendChild(frame);"#,
+    );
+    drain(&mut runtime);
+    check(
+        &mut runtime,
+        r#"var win = frame.contentWindow, child = win.document;
+           var names = ['images', 'forms', 'links', 'styleSheets'];
+           var borrowed = names.map(name =>
+               Object.getOwnPropertyDescriptor(Document.prototype, name).get.call(child));
+           names.every((name, i) => borrowed[i] === child[name] && borrowed[i] !== document[name]) &&
+           borrowed.slice(0, 3).every(list => Object.getPrototypeOf(list) === win.HTMLCollection.prototype) &&
+           Object.getPrototypeOf(borrowed[3]) === win.StyleSheetList.prototype &&
+           borrowed[0][0] === child.getElementById('childImage') &&
+           borrowed[1][0] === child.getElementById('childForm') &&
+           borrowed[2][0] === child.getElementById('childLink')"#,
+    );
+}
+
 fn nested_windows_expose_parent_top_frames_and_container<E: ScriptEngine>() {
     let mut runtime = runtime::<E>();
     check(
@@ -509,6 +533,10 @@ macro_rules! backend {
             #[test]
             fn child_script_and_parent_share_node_identity() {
                 super::child_script_and_parent_share_node_identity::<$engine>();
+            }
+            #[test]
+            fn borrowed_document_collections_use_the_child_cache() {
+                super::borrowed_document_collections_use_the_child_cache::<$engine>();
             }
             #[test]
             fn nested_windows_expose_parent_top_frames_and_container() {

@@ -1,9 +1,12 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use genet_scripted_dom::NodeId;
 use script_engine_api::ScriptEngine;
-use script_runtime_api::{NoScriptLoader, Runtime};
+use script_runtime_api::{CookieProvider, NoScriptLoader, Runtime};
 
 fn runtime<E: ScriptEngine>() -> Runtime<E> {
     let mut rt = Runtime::<E>::new().unwrap();
@@ -48,6 +51,64 @@ fn borrowed_document_stream_refuses_without_mutation<E: ScriptEngine>() {
     "#).unwrap();
 }
 
+struct ParentCookies(Rc<RefCell<Vec<String>>>);
+
+impl CookieProvider for ParentCookies {
+    fn get_cookies(&self) -> String {
+        "parent=1".to_owned()
+    }
+
+    fn set_cookie(&self, value: &str) {
+        self.0.borrow_mut().push(value.to_owned());
+    }
+}
+
+fn borrowed_document_metadata_reads_the_document_realm<E: ScriptEngine>() {
+    let mut rt = runtime::<E>();
+    let written = Rc::new(RefCell::new(Vec::new()));
+    rt.set_cookie_provider(Box::new(ParentCookies(written.clone())));
+    rt.set_document_response_headers(vec![(
+        "Last-Modified".to_owned(),
+        "Sun, 06 Nov 1994 08:49:37 GMT".to_owned(),
+    )]);
+    rt.eval(r#"
+        function from(object, name, doc) {
+            return Object.getOwnPropertyDescriptor(object, name).get.call(doc);
+        }
+        function check(condition, name) { if (!condition) throw new Error(name); }
+        var local = Document.prototype, foreign = child.Document.prototype;
+        var childDocument = child.document;
+        check(from(local, 'URL', childDocument) === 'about:blank', 'child URL');
+        check(from(foreign, 'documentURI', document) === 'https://parent.test/index.html', 'parent URL');
+        check(from(local, 'domain', childDocument) === 'parent.test', 'inherited child domain');
+        var detached = new Document();
+        for (var doc of [document, childDocument, detached]) {
+            var descriptor = Object.getOwnPropertyDescriptor(doc, 'location');
+            check(descriptor && !descriptor.configurable && typeof descriptor.set === 'function', 'unforgeable location');
+        }
+        check(from(document, 'location', childDocument) === child.location, 'child location');
+        check(from(childDocument, 'location', detached) === null, 'detached location');
+        var cannotForward = false;
+        try { detached.location = '#nowhere'; } catch (error) { cannotForward = error instanceof TypeError; }
+        check(cannotForward, 'detached location assignment');
+        check(from(local, 'defaultView', childDocument) === child, 'child view');
+        check(from(foreign, 'defaultView', document) === window, 'parent view');
+        check(from(local, 'cookie', childDocument) === '', 'child cookie');
+        check(from(foreign, 'cookie', document) === 'parent=1', 'parent cookie');
+        Object.getOwnPropertyDescriptor(local, 'cookie').set.call(childDocument, 'child=1');
+        Object.getOwnPropertyDescriptor(foreign, 'cookie').set.call(document, 'borrowed=1');
+        var modified = from(foreign, 'lastModified', document);
+        var parts = /^(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d):(\d\d)$/.exec(modified);
+        var timestamp = new Date(+parts[3], parts[1] - 1, +parts[2], +parts[4], +parts[5], +parts[6]).getTime();
+        check(timestamp === 784111777000, 'parent Last-Modified header');
+        childDocument.open();
+        check(from(local, 'readyState', childDocument) === 'loading', 'child parser readiness');
+        check(from(foreign, 'readyState', document) === 'complete', 'parent parser readiness');
+        childDocument.close();
+    "#).unwrap();
+    assert_eq!(&*written.borrow(), &["borrowed=1"]);
+}
+
 fn adopted_scroll_targets_storage_owner<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval("var node=document.createElement('div'); child.document.body.appendChild(node); node.scrollIntoView();").unwrap();
@@ -82,6 +143,10 @@ macro_rules! backend {
             #[test]
             fn borrowed_document_stream() {
                 super::borrowed_document_stream_refuses_without_mutation::<$engine>();
+            }
+            #[test]
+            fn borrowed_document_metadata() {
+                super::borrowed_document_metadata_reads_the_document_realm::<$engine>();
             }
             #[test]
             fn adopted_scroll_owner() {

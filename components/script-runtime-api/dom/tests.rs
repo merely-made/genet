@@ -1523,6 +1523,88 @@ fn dom_collections_works<E: ScriptEngine>() {
     );
 }
 
+fn html_all_collection_works<E: ScriptEngine>() -> Runtime<E> {
+    use genet_static_dom::StaticDocument;
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.load_dom(&StaticDocument::parse(
+        "<!doctype html><html id='root'><body><a id='first' name='same'></a>\
+         <span id='same'></span><div name='ignored' id='42'></div>\
+         <svg name='ignored'><g id='svg-id'></g></svg><input id='undefined'></body></html>",
+    ));
+    rt.eval(
+        r#"
+        function check(condition, message) { if (!condition) throw new Error(message); }
+        function typeError(action) {
+            try { action(); } catch (error) { return error instanceof TypeError; }
+            return false;
+        }
+        const all = document.all;
+        const root = document.documentElement;
+        const anchor = document.getElementById('first');
+        const span = document.getElementById('same');
+        const duplicates = all.same;
+        check(all === document.all, 'SameObject');
+        check(all instanceof HTMLAllCollection && !(all instanceof HTMLCollection), 'interface');
+        check(Object.prototype.toString.call(all) === '[object HTMLAllCollection]', 'class string');
+        check(all[0] === root && all[-0] === root && all.root === root, 'properties');
+        check(all.item('0') === root && all.item('root') === root, 'item');
+        check(all.item.length === 0 && all.namedItem.length === 1, 'method arities');
+        check(all[42] === undefined && all.item(42) === null && all.namedItem(42).id === '42', 'index precedence');
+        check(all.namedItem('ignored') === null && all['svg-id'].localName === 'g', 'eligible names');
+        check(all.item(undefined) === null, 'optional argument');
+        check(all.namedItem(undefined).id === 'undefined', 'required argument coercion');
+        check(!('call' in all) && !(Symbol.iterator in all), 'prototype surface');
+        check(typeError(() => new HTMLAllCollection()) && typeError(() => new all()), 'construction');
+        check(typeError(() => all.namedItem()) && typeError(() => all.item(Symbol())), 'argument errors');
+        check(typeError(() => all.item.call({})), 'method brand');
+        check(typeError(() => Object.getOwnPropertyDescriptor(Document.prototype, 'all').get.call({})), 'getter brand');
+        check(duplicates instanceof HTMLCollection && duplicates.length === 2, 'named subcollection');
+        check(duplicates[0] === anchor && duplicates[1] === span, 'tree order');
+        check(all.namedItem('same') !== duplicates && all.item('same') !== duplicates, 'fresh subcollections');
+        check(!Object.keys(all).includes('same') && Object.keys(all).includes('0'), 'enumerability');
+        const count = all.length;
+        anchor.name = 'changed';
+        check(duplicates.length === 1 && duplicates[0] === span && all.same === span, 'live name update');
+        const added = document.createElement('input');
+        added.name = 'same';
+        document.body.appendChild(added);
+        check(all.length === count + 1 && all[count] === added && duplicates[1] === added, 'live insertion');
+        added.remove();
+        check(all.length === count && duplicates.length === 1, 'live removal');
+        const xmlDocument = new Document();
+        const xmlRoot = xmlDocument.createElementNS('urn:test', 'root');
+        xmlDocument.appendChild(xmlRoot);
+        check(xmlDocument.all !== all && xmlDocument.all[0] === xmlRoot, 'independent document');
+        "#,
+    )
+    .expect("HTMLAllCollection script");
+    rt
+}
+
+#[test]
+fn html_all_collection_on_boa() {
+    let mut rt = html_all_collection_works::<script_engine_boa::BoaEngine>();
+    rt.eval(
+        r#"{
+        const all = document.all;
+        const root = document.documentElement;
+        const span = document.getElementById('same');
+        check(all(0) === root && all('root') === root, 'indexed and named call');
+        check(all(undefined) === null && all() === null, 'optional call argument');
+        check(all(42) === null, 'out-of-range index');
+        check(all('same') === span, 'live named call');
+        check(Function.prototype.call.call(all, {}, 'same') === span, 'receiver ignored by call');
+        }"#,
+    )
+    .expect("callable HTMLAllCollection");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn html_all_collection_on_nova() {
+    html_all_collection_works::<script_engine_nova::NovaEngine>();
+}
+
 #[test]
 fn proxy_capability_on_boa() {
     proxy_capability::<script_engine_boa::BoaEngine>();
@@ -2155,6 +2237,8 @@ fn stylesheet_cssom_routes_to_handler<E: ScriptEngine>() {
     }));
     rt.eval(
         "var list = document.styleSheets; var sheet = list[0];\
+         var detached = new Document(); var empty = detached.styleSheets;\
+         console.log([empty !== list, empty === detached.styleSheets, empty.length, empty.item(0)].join('|'));\
          console.log(String(list === document.styleSheets) + '|' +\
            String(list instanceof StyleSheetList) + '|' + String(sheet instanceof CSSStyleSheet));\
          console.log(list.length + '|' + sheet.cssRules.length + '|' +\
@@ -2170,6 +2254,7 @@ fn stylesheet_cssom_routes_to_handler<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
+            "true|true|0|",
             "true|true|true",
             "1|1|true",
             "1|2|true",

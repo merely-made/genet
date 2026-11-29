@@ -1,7 +1,9 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 use script_engine_api::ScriptEngine;
-use script_runtime_api::{NoScriptLoader, Runtime, ScriptResourceLoader};
+use script_runtime_api::{
+    FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader, Runtime, ScriptResourceLoader,
+};
 struct Resources;
 impl ScriptResourceLoader for Resources {
     fn load(&self, url: &str) -> Option<String> {
@@ -142,8 +144,83 @@ fn resources<E: ScriptEngine>() {
         "c.contentWindow.location.href === 'https://a.test/assets/child'",
     );
 }
+
+struct RedirectedXml;
+impl FetchHandler for RedirectedXml {
+    fn fetch(&self, _: FetchRequest) -> FetchOutcome {
+        FetchOutcome {
+            network_error: false,
+            status: 200,
+            status_text: "OK".into(),
+            response_type: "basic".into(),
+            url: "https://a.test/final/document.xml".into(),
+            redirected: true,
+            headers: vec![("content-type".into(), "application/xml".into())],
+            body: br#"<root xmlns:h="http://www.w3.org/1999/xhtml">
+                <base href="https://ignored.example/"/>
+                <h:base href="first/"/><h:base href="second/"/>
+            </root>"#
+                .to_vec(),
+        }
+    }
+}
+
+fn response_document_base<E: ScriptEngine>() {
+    let mut rt = runtime::<E>();
+    rt.set_fetch_handler(Box::new(RedirectedXml));
+    check(
+        &mut rt,
+        r#"var frame = document.createElement('iframe');
+           document.body.appendChild(frame);
+           var xhr = new XMLHttpRequest();
+           xhr.open('GET', 'redirect.xml', false);
+           xhr.send();
+           var response = xhr.responseXML;
+           var root = response.documentElement;
+           var first = root.children[1], second = root.children[2];
+           var href = first.getAttributeNode('href');
+           first instanceof HTMLBaseElement && first.href === 'https://a.test/final/first/' &&
+           response.baseURI === first.href && href.baseURI === response.baseURI &&
+           document.baseURI === 'https://a.test/dir/page'"#,
+    );
+    check(
+        &mut rt,
+        r#"root.insertBefore(second, first);
+           response.baseURI === 'https://a.test/final/second/' && first.baseURI === response.baseURI"#,
+    );
+    check(
+        &mut rt,
+        r#"frame.contentWindow.Node.prototype.removeChild.call(response, root);
+           response.baseURI === 'https://a.test/final/document.xml' &&
+           first.baseURI === response.baseURI && first.href === 'https://a.test/final/first/'"#,
+    );
+    check(
+        &mut rt,
+        r#"var replacement = document.createElement('base');
+           response.appendChild(replacement);
+           var missingHref = replacement.href;
+           replacement.href = 'replacement/';
+           missingHref === 'https://a.test/final/document.xml' &&
+           replacement.getAttribute('href') === 'replacement/' &&
+           response.baseURI === 'https://a.test/final/replacement/' && replacement.href === response.baseURI"#,
+    );
+    check(
+        &mut rt,
+        r#"document.head.appendChild(replacement);
+           response.baseURI === 'https://a.test/final/document.xml' &&
+           document.baseURI === 'https://a.test/dir/replacement/' && replacement.href === document.baseURI"#,
+    );
+}
+
 macro_rules! both { ($($test:ident => ($boa:ident,$nova:ident)),*) => { $(
     #[test] fn $boa() { $test::<script_engine_boa::BoaEngine>(); }
     #[cfg(target_pointer_width="64")] #[test] fn $nova() { $test::<script_engine_nova::NovaEngine>(); }
 )* }; }
-both! { cross_origin_base => (cross_origin_boa,cross_origin_nova), snapshot => (snapshot_boa,snapshot_nova), frozen => (frozen_boa,frozen_nova), first_and_invalid => (first_boa,first_nova), resources => (resources_boa,resources_nova) }
+both! {
+    cross_origin_base => (cross_origin_boa,cross_origin_nova),
+    snapshot => (snapshot_boa,snapshot_nova),
+    frozen => (frozen_boa,frozen_nova),
+    first_and_invalid => (first_boa,first_nova),
+    resources => (resources_boa,resources_nova),
+    response_document_base => (response_document_base_boa,response_document_base_nova)
+}

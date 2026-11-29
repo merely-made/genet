@@ -307,7 +307,10 @@ fn the_response_types_decode_the_same_bytes() {
 #[test]
 fn override_mime_type_drives_the_decode() {
     let mut rt = Runtime::<BoaEngine>::new().unwrap();
-    rt.set_fetch_handler(Box::new(Latin1));
+    rt.set_fetch_handler(Box::new(response::EncodedResponse {
+        content_type: Some("text/plain"),
+        bytes: b"\xE9",
+    }));
     rt.eval(
         r#"var A = new XMLHttpRequest(); A.open('GET','http://x/a'); A.send();
            var B = new XMLHttpRequest(); B.open('GET','http://x/a');
@@ -335,23 +338,6 @@ fn override_mime_type_drives_the_decode() {
     );
 }
 
-/// One byte, 0xE9, with no charset: UTF-8 by default, latin-1 under an override.
-struct Latin1;
-impl FetchHandler for Latin1 {
-    fn fetch(&self, _req: FetchRequest) -> FetchOutcome {
-        FetchOutcome {
-            network_error: false,
-            status: 200,
-            status_text: "OK".to_owned(),
-            response_type: "basic".to_owned(),
-            url: "http://x/a".to_owned(),
-            redirected: false,
-            headers: vec![("content-type".to_owned(), "text/plain".to_owned())],
-            body: vec![0xE9],
-        }
-    }
-}
-
 macro_rules! response_cases {
     ($module:ident, $engine:ty) => {
         mod $module {
@@ -372,8 +358,16 @@ macro_rules! response_cases {
                 super::response::response_document_content_type::<$engine>();
             }
             #[test]
+            fn xhr_detached_response_document_metadata() {
+                super::response::detached_response_document_metadata::<$engine>();
+            }
+            #[test]
             fn xhr_response_document_media_type() {
                 super::response::response_document_media_type::<$engine>();
+            }
+            #[test]
+            fn xhr_response_document_collections() {
+                super::response::response_document_collections::<$engine>();
             }
             #[test]
             fn xhr_response_charset_shift_jis() {

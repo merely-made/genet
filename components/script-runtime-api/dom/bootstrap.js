@@ -23,11 +23,19 @@
   var pointerEventPrototype = globalThis.PointerEvent.prototype;
   var keyboardEventPrototype = globalThis.KeyboardEvent.prototype;
   var formRefs = globalThis.__agentTimers.domFormRefs;
+  var documentCollectionGetters = globalThis.__agentTimers.domDocumentCollectionGetters;
+  if (!documentCollectionGetters) {
+    documentCollectionGetters = globalThis.__agentTimers.domDocumentCollectionGetters = new WeakMap();
+  }
   var nodeDispatchers = globalThis.__agentTimers.domNodeDispatch;
   var mouseEvents = globalThis.__agentTimers.domMouseEvents;
   var reportListenerException = globalThis.__agentTimers.reportException;
   var formEventCreators = globalThis.__agentTimers.domFormEventCreators;
   var documentMetadata = globalThis.__agentTimers.domDocumentMetadata;
+  var responseDocumentState = globalThis.__agentTimers.domResponseDocumentState;
+  if (!responseDocumentState) {
+    responseDocumentState = globalThis.__agentTimers.domResponseDocumentState = { hasParsed: false };
+  }
   if (!formEventCreators) formEventCreators = globalThis.__agentTimers.domFormEventCreators = new WeakMap();
   var creatorFormKind = globalThis.__formControlGet;
 
@@ -132,7 +140,7 @@
   // changed since the last one.
   var nodeBaseReaders = globalThis.__agentTimers.domBaseReaders;
   if (!nodeBaseReaders) nodeBaseReaders = globalThis.__agentTimers.domBaseReaders = new WeakMap();
-  function nativeNodeBaseURI(ref, selector) { return __nodeBaseURI(ref, selector); }
+  function nativeNodeBaseURI(ref, selector, fallback) { return __nodeBaseURI(ref, selector, fallback ?? ''); }
   function registerBaseReader(node) {
     applyDOMBrand(gcWeakMapSet, formRefs, [node, node.__ref]);
     applyDOMBrand(gcWeakMapSet, nodeDispatchers, [node, dispatchNodeEvent]);
@@ -217,10 +225,67 @@
   function asciiUpper(s) {
     return String(s).replace(/[a-z]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) - 32); });
   }
-  // The document kind and MIME type are independent, for example on inert
-  // template documents. Store both on the canonical wrapper across realms.
-  function setDocumentMetadata(doc, isHtml, contentType) {
-    privateSet(documentMetadata, doc, { isHtml: isHtml, contentType: contentType });
+  // Document kind and MIME type are independent, for example on inert template
+  // documents. Keep those and any response metadata with the canonical wrapper.
+  function setDocumentMetadata(doc, isHtml, contentType, response) {
+    privateSet(documentMetadata, doc, { isHtml: isHtml, contentType: contentType, response: response });
+    if (response) responseDocumentState.hasParsed = true;
+  }
+  function responseDocumentURL(doc) {
+    var metadata = privateGet(documentMetadata, doc);
+    return metadata && metadata.response && metadata.response.url;
+  }
+  function requireDocumentMetadata(doc) {
+    var metadata = privateGet(documentMetadata, doc);
+    if (!metadata) throw new formTypeError('Illegal invocation');
+    return metadata;
+  }
+  // A borrowed accessor must invoke the native callbacks from the document's realm.
+  var documentPlatforms = globalThis.__agentTimers.domDocumentPlatforms;
+  if (!documentPlatforms) documentPlatforms = globalThis.__agentTimers.domDocumentPlatforms = new WeakMap();
+  var documentHostname;
+  var nativeReadCookie = __cookieGet, nativeWriteCookie = __cookieSet, nativeReadReadyState = __readyState;
+  if (globalThis.window === globalThis) {
+    globalThis.__domBindDocumentPlatform = function(platform, hostname) {
+      documentHostname = hostname;
+      platform.view = globalThis;
+      platform.readCookie = function() { return nativeReadCookie(); };
+      platform.writeCookie = function(value) { nativeWriteCookie(value); };
+      platform.readReadyState = function() { return nativeReadReadyState(); };
+      privateSet(documentPlatforms, document, platform);
+    };
+  }
+  function documentPlatformFor(doc) {
+    requireDocumentMetadata(doc);
+    return privateGet(documentPlatforms, doc);
+  }
+  var documentLocationAccessors = Object.getOwnPropertyDescriptor({
+    get location() {
+      var platform = documentPlatformFor(this);
+      return platform ? platform.location : null;
+    },
+    set location(value) {
+      var platform = documentPlatformFor(this);
+      if (!platform) throw new formTypeError('Document has no location');
+      platform.location.href = value;
+    }
+  }, 'location');
+  var documentLocationDescriptor = Object.create(null);
+  documentLocationDescriptor.get = documentLocationAccessors.get;
+  documentLocationDescriptor.set = documentLocationAccessors.set;
+  documentLocationDescriptor.enumerable = true;
+  documentLocationDescriptor.configurable = false;
+  function installDocumentLocation(doc) {
+    gcDefineProperty(doc, 'location', documentLocationDescriptor);
+  }
+  var DocumentDate = Date, documentDateNow = Date.now;
+  function documentLastModified(timestamp) {
+    var date = new DocumentDate(timestamp);
+    function pair(part) { return part < 10 ? '0' + part : '' + part; }
+    var year = '' + date.getFullYear();
+    while (year.length < 4) year = '0' + year;
+    return pair(date.getMonth() + 1) + '/' + pair(date.getDate()) + '/' + year + ' ' +
+           pair(date.getHours()) + ':' + pair(date.getMinutes()) + ':' + pair(date.getSeconds());
   }
   function isHtmlDocument(doc) {
     var metadata = privateGet(documentMetadata, doc);
@@ -294,6 +359,10 @@
     node.nodeType = nt;
     wrappers.set(ref, node);
     registerBaseReader(node);
+    if (nt === 9) {
+      registerDocumentCollections(node);
+      installDocumentLocation(node);
+    }
     if (customDef) upgradeCustomElement(node, customDef);
     return node;
   }
@@ -718,13 +787,24 @@
   // `baseURI` is the node document's base URL: its fallback URL, overridden by
   // the first `<base href>` in the tree (HTML "document base URL"). It is the
   // same value for every node in a document, attributes included.
+  function nodeDocumentForBase(node, reader) {
+    if (privateHas(documentMetadata, node)) return node;
+    // The native reader already follows primary-tree nodes across realms and
+    // can read a retained host after the realm's DOM registration is retired.
+    return reader(node.__ref, 'nonPrimaryTree') === 'true' ? ownerDocumentOf(node) : null;
+  }
+  function readNodeBase(node, selector) {
+    var reader = privateGet(nodeBaseReaders, node);
+    if (!reader) throw new TypeError('Illegal Node receiver');
+    if (attrSlot(node)) return reader();
+    if (!responseDocumentState.hasParsed && selector !== 'urlResolution') return reader(node.__ref, selector);
+    var doc = nodeDocumentForBase(node, reader);
+    if (!doc) return reader(node.__ref, selector);
+    var fallback = responseDocumentURL(doc) ?? (selector === 'urlResolution' ? 'about:blank' : '');
+    return privateGet(nodeBaseReaders, doc)(doc.__ref, selector, fallback);
+  }
   Object.defineProperty(Node.prototype, 'baseURI', {
-    configurable: true, get: function() {
-      var node = this;
-      var reader = nodeBaseReaders.get(node);
-      if (!reader) throw new TypeError('Illegal Node receiver');
-      return reader(node.__ref);
-    }
+    configurable: true, get: function() { return readNodeBase(this); }
   });
   Node.prototype.isSameNode = function(other) { return other === this; };
   Node.prototype.getRootNode = function(options) {
@@ -1971,20 +2051,24 @@
     cssomRuleCache[cacheKey] = rule; return rule;
   }
   function StyleSheetList() {}
+  function styleSheetListLength(list) {
+    // The host supplies author sheets for the browsing context's document.
+    return list === documentStyleSheets ? Number(__styleSheetCount()) : 0;
+  }
   Object.defineProperty(StyleSheetList.prototype, 'length', {
-    configurable: true, get: function() { return Number(__styleSheetCount()); }
+    configurable: true, get: function() { return styleSheetListLength(this); }
   });
   StyleSheetList.prototype.item = function(index) {
     index = Number(index) >>> 0;
-    if (index >= this.length) return null;
+    if (index >= styleSheetListLength(this)) return null;
     var key = String(__styleSheetKey(String(index)));
     if (key === '-1') return null;
     return cssomSheet(key);
   };
   var documentStyleSheets = new Proxy(new StyleSheetList(), {
-    get: function(target, prop) {
-      if (typeof prop === 'string' && /^[0-9]+$/.test(prop)) return target.item(Number(prop));
-      return target[prop];
+    get: function(target, prop, receiver) {
+      if (typeof prop === 'string' && /^[0-9]+$/.test(prop)) return receiver.item(Number(prop));
+      return Reflect.get(target, prop, receiver);
     }
   });
   globalThis.CSSRuleList = CSSRuleList;
@@ -2030,6 +2114,15 @@
   }
   var queryTagNameNS = globalThis.__elementsByTagNameNS;
   delete globalThis.__elementsByTagNameNS;
+  function liveElementsByTagNameNS(scope, namespace, localName, matches) {
+    return makeHtmlCollection(function() {
+      var out = [];
+      queryTagNameNS(privateGet(formRefs, scope), namespace, localName, function(nodeRef) {
+        if (!matches || matches(nodeRef)) out.push(wrapNode(nodeRef));
+      });
+      return out;
+    });
+  }
   function makeGetElementsByTagNameNS(nodeType) {
     return {
       getElementsByTagNameNS(namespace, localName) {
@@ -2040,13 +2133,7 @@
         namespace = namespace === null || namespace === undefined ? '' : userAgentString(namespace);
         if (typeof localName === 'symbol') throw new TypeError('Cannot convert a Symbol to a DOMString');
         localName = userAgentString(localName);
-        return makeCollection(function() {
-          var out = [];
-          queryTagNameNS(ref, namespace, localName, function(nodeRef) {
-            out.push(wrapNode(nodeRef));
-          });
-          return out;
-        }, true);
+        return liveElementsByTagNameNS(this, namespace, localName);
       }
     }.getElementsByTagNameNS;
   }
@@ -2246,7 +2333,7 @@
     // saved document, including when the getter is borrowed across realms.
     privateSet(nodeBaseReaders, a, function() {
       var slot = attrSlot(a), target = slot.owner || slot.doc;
-      return privateGet(nodeBaseReaders, target)(target.__ref);
+      return readNodeBase(target);
     });
     return a;
   }
@@ -2876,12 +2963,33 @@
   }
   Document.prototype = Object.create(Node.prototype);
   Object.defineProperty(Document.prototype, 'contentType', Object.getOwnPropertyDescriptor({
-    get contentType() {
-      var metadata = privateGet(documentMetadata, this);
-      if (!metadata) throw new formTypeError('Illegal invocation');
-      return metadata.contentType;
-    }
+    get contentType() { return requireDocumentMetadata(this).contentType; }
   }, 'contentType'));
+  function documentURL() {
+    var response = requireDocumentMetadata(this).response;
+    var platform = privateGet(documentPlatforms, this);
+    return response ? response.url : platform ? platform.readURL() : 'about:blank';
+  }
+  Object.defineProperties(Document.prototype, {
+    URL: { configurable: true, enumerable: true, get: documentURL },
+    documentURI: { configurable: true, enumerable: true, get: documentURL },
+    domain: { configurable: true, enumerable: true, get: function() {
+      var response = requireDocumentMetadata(this).response;
+      var platform = privateGet(documentPlatforms, this);
+      var origin = response ? response.origin : platform ? platform.readOrigin() : 'null';
+      return documentHostname(origin);
+    } },
+    referrer: { configurable: true, enumerable: true, get: function() {
+      requireDocumentMetadata(this);
+      return '';
+    } },
+    lastModified: { configurable: true, enumerable: true, get: function() {
+      var response = requireDocumentMetadata(this).response;
+      var platform = privateGet(documentPlatforms, this);
+      var timestamp = response ? response.lastModified : platform && platform.readLastModified();
+      return documentLastModified(timestamp == null ? documentDateNow() : +timestamp);
+    } }
+  });
   // This projection follows only private native-host focus, never authored properties.
   Object.defineProperty(Document.prototype, 'activeElement', {
     configurable: true, get: function() {
@@ -2902,18 +3010,63 @@
     }
   });
   Object.defineProperty(Document.prototype, 'defaultView', {
-    get: function() { return this === globalThis.document ? globalThis : null; },
+    get: function() {
+      var platform = documentPlatformFor(this);
+      return platform ? platform.view : null;
+    },
     configurable: true
   });
-  Object.defineProperty(Document.prototype, 'styleSheets', {
-    configurable: true, get: function() { return documentStyleSheets; }
+  var documentCollectionFactories = Object.create(null);
+  function registerDocumentCollections(doc) {
+    // Even a borrowed getter creates each collection in its document's realm.
+    var collections;
+    privateSet(documentCollectionGetters, doc, function(name) {
+      if (!collections) collections = formObjectCreate(null);
+      if (collections[name] === undefined) {
+        collections[name] = documentCollectionFactories[name](doc);
+      }
+      return collections[name];
+    });
+  }
+  function defineDocumentCollection(name, create) {
+    documentCollectionFactories[name] = create;
+    Object.defineProperty(Document.prototype, name, {
+      configurable: true, enumerable: true, get: function() {
+        var getCollection = privateGet(documentCollectionGetters, this);
+        if (!getCollection) throw new TypeError('Illegal invocation');
+        return getCollection(name);
+      }
+    });
+  }
+  defineDocumentCollection('styleSheets', function(doc) {
+    return doc === document ? documentStyleSheets : new StyleSheetList();
   });
-  // document.cookie reads/writes the host's cookie store (the session jar). The get
-  // returns the document's script-visible cookies ("n1=v1; n2=v2"); the set records
-  // one Set-Cookie-style assignment. No store -> "" / no-op.
+  defineDocumentCollection('images', function(doc) {
+    return liveElementsByTagNameNS(doc, XHTML_NS, 'img');
+  });
+  defineDocumentCollection('forms', function(doc) {
+    return liveElementsByTagNameNS(doc, XHTML_NS, 'form');
+  });
+  defineDocumentCollection('scripts', function(doc) {
+    return liveElementsByTagNameNS(doc, XHTML_NS, 'script');
+  });
+  defineDocumentCollection('links', function(doc) {
+    return liveElementsByTagNameNS(doc, XHTML_NS, '*', function(nodeRef) {
+      var name = __localName(nodeRef);
+      return (name === 'a' || name === 'area') && __getAttributeNS(nodeRef, '', 'href') !== null;
+    });
+  });
+  // Only the browsing-context document uses the session's script-visible cookies.
+  // A detached document reads an empty string and ignores writes.
   Object.defineProperty(Document.prototype, 'cookie', {
-    get: function() { return __cookieGet(); },
-    set: function(v) { __cookieSet(String(v)); },
+    get: function() {
+      var platform = documentPlatformFor(this);
+      return platform ? platform.readCookie() : '';
+    },
+    set: function(value) {
+      var platform = documentPlatformFor(this);
+      if (platform) platform.writeCookie(String(value));
+    },
     configurable: true,
     enumerable: true
   });
@@ -3323,23 +3476,44 @@
       };
     }
   });
-  // Document IDL accessors (Lever 10): title walks to <title> (whitespace-collapsed);
-  // dir reflects documentElement's dir; compatMode reads the document's mode.
+  function documentTitleElement(doc, root) {
+    if (root && root.namespaceURI === SVG_NS && root.localName === 'svg') {
+      for (var child = root.firstElementChild; child; child = child.nextElementSibling) {
+        if (child.namespaceURI === SVG_NS && child.localName === 'title') return child;
+      }
+      return null;
+    }
+    return doc.getElementsByTagNameNS(XHTML_NS, 'title').item(0);
+  }
   Object.defineProperty(Document.prototype, 'title', {
     configurable: true,
     get: function() {
-      var titles = this.getElementsByTagName('title');
-      if (!titles.length) return '';
-      return (titles[0].textContent || '').replace(/[ \t\n\f\r]+/g, ' ').replace(/^ | $/g, '');
+      var title = documentTitleElement(this, this.documentElement), value = '';
+      if (title) for (var child = title.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType === 3 || child.nodeType === 4) value += child.data;
+      }
+      return value.replace(/[ \t\n\f\r]+/g, ' ').replace(/^ | $/g, '');
     },
     set: function(v) {
-      var titles = this.getElementsByTagName('title');
-      var t = titles.length ? titles[0] : null;
-      if (!t) {
-        var head = this.head; if (!head) return;
-        t = this.createElement('title'); head.appendChild(t);
+      var root = this.documentElement;
+      if (!root) return;
+      var title = documentTitleElement(this, root);
+      if (root.namespaceURI === SVG_NS && root.localName === 'svg') {
+        if (!title) {
+          title = this.createElementNS(SVG_NS, 'title');
+          root.insertBefore(title, root.firstChild);
+        }
+      } else if (root.namespaceURI === XHTML_NS) {
+        if (!title) {
+          var head = this.head;
+          if (!head) return;
+          title = this.createElementNS(XHTML_NS, 'title');
+          head.appendChild(title);
+        }
+      } else {
+        return;
       }
-      t.textContent = String(v);
+      title.textContent = String(v);
     }
   });
   Object.defineProperty(Document.prototype, 'dir', {
@@ -3355,12 +3529,12 @@
   Object.defineProperty(Document.prototype, 'compatMode', {
     configurable: true, get: function() { return __documentCompatMode(this.__ref); }
   });
-  // readyState is a *host* fact: the parser driver moves it through
-  // loading -> interactive -> complete at HTML's points. A document nobody
-  // parsed (the harness route, DOMParser output) reads 'complete', which is
-  // what this getter returned unconditionally before.
+  // The live parser drives the active document. Detached documents start complete.
   Object.defineProperty(Document.prototype, 'readyState', {
-    configurable: true, get: function() { return __readyState(); }
+    configurable: true, get: function() {
+      var platform = documentPlatformFor(this);
+      return platform ? platform.readReadyState() : 'complete';
+    }
   });
 
   globalThis.Node = Node;
@@ -3568,23 +3742,6 @@
     };
   }
 
-  function documentUrlBase(doc, reader) {
-    if (reader(doc.__ref, 'primary') === 'true') return reader(doc.__ref);
-    // Secondary Documents share an arena with the primary Document, but
-    // resolve their own first HTML base against their about:blank URL.
-    var fallback = reader(doc.__ref, 'document');
-    var bases = doc.querySelectorAll('base[href]');
-    for (var i = 0; i < bases.length; i++) {
-      if (bases[i].namespaceURI !== XHTML_NS) continue;
-      try {
-        var base = new URL(bases[i].getAttribute('href'), fallback);
-        if (base.protocol !== 'data:' && base.protocol !== 'javascript:') return base.href;
-      } catch (_) {}
-      break;
-    }
-    return fallback;
-  }
-
   function toUSVString(value) {
     if (typeof value === 'symbol') throw new TypeError('Cannot convert a Symbol to a string');
     return String(value).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g,
@@ -3600,7 +3757,7 @@
     function components(element, href) {
       if (href === null) return null;
       var doc = ownerDocumentOf(element);
-      var base = documentUrlBase(doc, privateGet(nodeBaseReaders, doc));
+      var base = readNodeBase(doc, 'urlResolution');
       var parsed = __parseDocumentUrl(doc.__ref, href, base, 'components');
       return parsed ? JSON.parse(parsed) : null;
     }
@@ -4358,8 +4515,18 @@
     rangeWillRemove(wrapNode(n)); __moveBefore(p, n, r);
     rangeDidInsert(wrapNode(n)); moAfterMutation(p);
   }
+  // Parsed response nodes have no owner record from Document.createElement.
+  // Keep their response document when a parsed subtree leaves the document.
+  function rememberResponseOwner(parent, child) {
+    var doc = nodeDocumentForBase(parent, privateGet(nodeBaseReaders, parent));
+    if (responseDocumentURL(doc) === undefined) return;
+    if (child) privateSet(ownerDocuments, child, doc);
+    else setOwnerDocumentSnapshot(rawChildNodes(parent), doc);
+  }
   function moRemoveChild(p, c) {
-    rangeWillRemove(wrapNode(c)); discardFrameSubtree(wrapNode(c), true); __removeChild(p, c);
+    var child = wrapNode(c);
+    if (responseDocumentState.hasParsed) rememberResponseOwner(wrapNode(p), child);
+    rangeWillRemove(child); discardFrameSubtree(child, true); __removeChild(p, c);
     moAfterMutation(p); refreshFramesAfterRemoval();
   }
   function moSetAttribute(e, n, v, content) {
@@ -4373,11 +4540,15 @@
   function moSetTextContent(n, t) {
     var nodeType = +__nodeType(n);
     if (nodeType === 9 || nodeType === 10) return;
-    rangeWillReplaceAll(wrapNode(n)); discardFrameSubtree(wrapNode(n), false);
+    var node = wrapNode(n);
+    if (responseDocumentState.hasParsed && (nodeType === 1 || nodeType === 11)) rememberResponseOwner(node);
+    rangeWillReplaceAll(node); discardFrameSubtree(node, false);
     __setTextContent(n, t); moAfterMutation(n); refreshFramesAfterRemoval();
   }
   function moSetInnerHtml(n, h) {
-    rangeWillReplaceAll(wrapNode(n)); discardFrameSubtree(wrapNode(n), false);
+    var node = wrapNode(n);
+    if (responseDocumentState.hasParsed) rememberResponseOwner(node);
+    rangeWillReplaceAll(node); discardFrameSubtree(node, false);
     __setInnerHtml(n, h); moAfterMutation(n);
     syncFrameSubtree(wrapNode(n)); refreshFramesAfterRemoval();
   }
@@ -5617,6 +5788,33 @@
   setClassString(HTMLCollection.prototype, 'HTMLCollection');
   globalThis.HTMLCollection = HTMLCollection;
 
+  var htmlAllCollectionItems = globalThis.__agentTimers.domHTMLAllCollectionItems;
+  if (!htmlAllCollectionItems) {
+    htmlAllCollectionItems = globalThis.__agentTimers.domHTMLAllCollectionItems = new WeakMap();
+  }
+  function HTMLAllCollection() { throw new TypeError('Illegal constructor'); }
+  function htmlAllCollectionGetter(collection) {
+    var getItems = privateGet(htmlAllCollectionItems, collection);
+    if (!getItems) throw new TypeError('Illegal invocation');
+    return getItems;
+  }
+  Object.defineProperties(HTMLAllCollection.prototype, Object.getOwnPropertyDescriptors({
+    get length() { return htmlAllCollectionGetter(this)().length; },
+    item() { return htmlAllItem(htmlAllCollectionGetter(this), arguments[0]); },
+    namedItem(name) {
+      var getItems = htmlAllCollectionGetter(this);
+      if (arguments.length === 0) throw new TypeError('namedItem requires a string');
+      return htmlAllNamedItem(getItems, collectionString(name));
+    }
+  }));
+  Object.defineProperty(HTMLAllCollection, 'prototype', { writable: false });
+  setClassString(HTMLAllCollection.prototype, 'HTMLAllCollection');
+  if (globalThis.window === globalThis) {
+    Object.defineProperty(globalThis, 'HTMLAllCollection', {
+      configurable: true, writable: true, value: HTMLAllCollection
+    });
+  }
+
   installHtmlInterfaceTable();
   installOffsetGeometry();
   installShapeInterfaces();
@@ -5650,7 +5848,7 @@
     }
     return null;
   }
-  function makeIndexedNamedCollection(prototype, getItems, itemValue, findNamedItem, visitNames) {
+  function makeIndexedNamedCollection(prototype, getItems, itemValue, findNamedItem, visitNames, target) {
     function virtualProperty(target, key) {
       if (isArrayIndex(key)) {
         var items = getItems();
@@ -5661,7 +5859,7 @@
         return item ? itemValue(item) : undefined;
       }
     }
-    return new Proxy(Object.create(prototype), {
+    return new Proxy(target || Object.create(prototype), {
       get: function(target, key, receiver) {
         return virtualProperty(target, key) || Reflect.get(target, key, receiver);
       },
@@ -5715,6 +5913,66 @@
     privateSet(htmlCollectionItems, collection, getItems);
     return collection;
   }
+
+  function collectionString(value) {
+    if (typeof value === 'symbol') throw new TypeError('Cannot convert a Symbol to a DOMString');
+    return userAgentString(value);
+  }
+  function htmlAllName(element) {
+    var name = collectionName(element);
+    if (name === null) return null;
+    switch (__localName(element.__ref)) {
+      case 'a': case 'button': case 'embed': case 'form': case 'frame': case 'frameset':
+      case 'iframe': case 'img': case 'input': case 'map': case 'meta': case 'object':
+      case 'select': case 'textarea':
+        return name;
+      default:
+        return null;
+    }
+  }
+  function htmlAllNamedItems(items, name) {
+    return items.filter(function(element) {
+      return collectionId(element) === name || htmlAllName(element) === name;
+    });
+  }
+  function htmlAllNamedItem(getItems, name, items) {
+    if (name === '') return null;
+    var matches = htmlAllNamedItems(items || getItems(), name);
+    if (matches.length < 2) return matches.length === 1 ? matches[0] : null;
+    return makeHtmlCollection(function() { return htmlAllNamedItems(getItems(), name); });
+  }
+  function htmlAllItem(getItems, nameOrIndex) {
+    if (nameOrIndex === undefined) return null;
+    var key = collectionString(nameOrIndex);
+    if (!isArrayIndex(key)) return htmlAllNamedItem(getItems, key);
+    var items = getItems();
+    return +key < items.length ? items[+key] : null;
+  }
+  function makeHtmlAllCollection(doc) {
+    function getItems() {
+      var items = [];
+      queryTagNameNS(privateGet(formRefs, doc), '*', '*', function(ref) {
+        items.push(wrapNode(ref));
+      });
+      return items;
+    }
+    // The arrow target supplies [[Call]] without [[Construct]]. Vano's call
+    // dispatcher currently rejects callable Proxies. [[IsHTMLDDA]] needs engine support.
+    var target = nameOrIndex => htmlAllItem(getItems, nameOrIndex);
+    delete target.length;
+    delete target.name;
+    userAgentSetPrototypeOf(target, HTMLAllCollection.prototype);
+    var collection = makeIndexedNamedCollection(HTMLAllCollection.prototype, getItems,
+      function(item) { return item; },
+      function(items, name) { return htmlAllNamedItem(getItems, name, items); },
+      function(element, appendName) {
+        appendName(collectionId(element));
+        appendName(htmlAllName(element));
+      }, target);
+    privateSet(htmlAllCollectionItems, collection, getItems);
+    return collection;
+  }
+  defineDocumentCollection('all', makeHtmlAllCollection);
 
   function makeCollection(getItems, isHtml) {
     if (isHtml) return makeHtmlCollection(getItems);
@@ -6088,10 +6346,9 @@
       } else if (kind === 'form-action') {
         desc.get = function() {
           var doc = ownerDocumentOf(this);
-          var reader = privateGet(nodeBaseReaders, doc);
           var v = this.getAttribute(attr);
-          if (v === null || v === '') return reader(doc.__ref, 'document');
-          return __parseDocumentUrl(doc.__ref, v, documentUrlBase(doc, reader), 'href');
+          if (v === null || v === '') return readNodeBase(doc, 'document');
+          return __parseDocumentUrl(doc.__ref, v, readNodeBase(doc, 'urlResolution'), 'href');
         };
         desc.set = function(v) { setContentAttribute(this, attr, toUSVString(v)); };
       } else if (kind === 'u') {
@@ -6099,15 +6356,14 @@
         // (absent -> ""); the raw string is stored on set. `__resolve_url` returns the
         // input unchanged when it is already absolute or no base URL is set.
         desc.get = function() {
-          var v = this.getAttribute(attr);
-          if (v === null) return '';
-          // Base href reflects against the fallback, never against itself or a
-          // preceding base element. The reader follows adoption across realms.
+          // Base href resolves against the current node document's fallback.
           if (attr === 'href' && this.localName === 'base' && this.namespaceURI === XHTML_NS) {
-            var base = nodeBaseReaders.get(this)(this.__ref, 'fallback');
-            try { return new URL(v, base).href; } catch (_) { return v; }
+            var href = __getAttributeNS(this.__ref, '', attr) ?? '';
+            var fallback = readNodeBase(this, 'fallback');
+            try { return new URL(href, fallback).href; } catch (_) { return href; }
           }
-          return __resolve_url(v);
+          var v = this.getAttribute(attr);
+          return v === null ? '' : __resolve_url(v);
         };
         desc.set = function(v) { setContentAttribute(this, attr, String(v)); };
       }
@@ -6310,6 +6566,8 @@
   wrappers.set(docRef, document);
   applyDOMBrand(gcWeakMapSet, documentWindows, [document, eventCore.windowKey()]);
   registerBaseReader(document);
+  registerDocumentCollections(document);
+  installDocumentLocation(document);
   // On a Window, `document` is `[LegacyUnforgeable]`: a getter with no setter,
   // non-configurable and non-deletable. A worker global keeps it a plain property,
   // which is what lets the worker scope delete it — testharness.js selects its
@@ -6994,14 +7252,20 @@
     'application/xhtml+xml': 1, 'image/svg+xml': 1
   };
   var nativeParseDocument = globalThis.__parseDocument;
-  function parseDocument(source, type) {
+  function parseDocument(source, type, response) {
     var isHtml = type === 'text/html';
     var doc = wrapNode(nativeParseDocument(String(source), isHtml ? 'html' : 'xml'));
-    if (doc) setDocumentMetadata(doc, isHtml, type);
+    if (doc) setDocumentMetadata(doc, isHtml, type, response);
     return doc;
   }
   // Fetch captures this during bootstrap to consume the same parse result.
-  if (globalThis.window === globalThis) globalThis.__domParseDocumentForFetch = parseDocument;
+  if (globalThis.window === globalThis) globalThis.__domParseDocumentForFetch = function(source, type, url, lastModified) {
+    return parseDocument(source, type, {
+      url: url || 'about:blank',
+      origin: privateGet(documentPlatforms, document).readOrigin(),
+      lastModified: lastModified
+    });
+  };
   function DOMParser() {
     if (!(this instanceof DOMParser)) return new DOMParser();
   }

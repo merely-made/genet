@@ -432,6 +432,41 @@ struct DocumentBaseCache {
     frozen: Option<String>,
 }
 
+fn is_html_base(dom: &ScriptedDom, node: NodeId) -> bool {
+    dom.is_live(node)
+        && dom.element_name(node).is_some_and(|name| {
+            name.ns.as_str() == "http://www.w3.org/1999/xhtml" && name.local.as_str() == "base"
+        })
+}
+
+fn first_document_base(dom: &ScriptedDom, root: NodeId) -> Option<(NodeId, &str)> {
+    use layout_dom_api::{LocalName, Namespace};
+
+    let null_namespace = Namespace::from("");
+    let href_name = LocalName::from("href");
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if is_html_base(dom, node) {
+            if let Some(href) = dom.attribute(node, &null_namespace, &href_name) {
+                return Some((node, href));
+            }
+        }
+        let children: Vec<_> = dom.dom_children(node).collect();
+        stack.extend(children.into_iter().rev());
+    }
+    None
+}
+
+fn freeze_document_base(fallback: &str, href: &str) -> String {
+    url::Url::options()
+        .base_url(url::Url::parse(fallback).ok().as_ref())
+        .parse(href)
+        .ok()
+        .filter(|url| !matches!(url.scheme(), "data" | "javascript"))
+        .map(|url| url.to_string())
+        .unwrap_or_else(|| fallback.to_owned())
+}
+
 impl HostState {
     /// The document URL, or its captured about-document fallback base.
     pub fn fallback_base_url(&self) -> Option<&str> {
@@ -451,7 +486,7 @@ impl HostState {
     /// A base element freezes against the fallback when it becomes first or its
     /// href changes; changing the document URL alone does not re-resolve it.
     pub fn document_base_url(&self) -> Option<String> {
-        use layout_dom_api::{DomMutation, LocalName, Namespace};
+        use layout_dom_api::DomMutation;
         let mut cache = self.document_base_cache.borrow_mut();
         if cache.arena != self.dom.arena_id() {
             *cache = DocumentBaseCache {
@@ -468,13 +503,7 @@ impl HostState {
                 .clone()
                 .or_else(|| self.fallback_base_url().map(str::to_owned));
         }
-        let is_base = |node| {
-            self.dom.is_live(node)
-                && self.dom.element_name(node).is_some_and(|name| {
-                    name.ns.as_str() == "http://www.w3.org/1999/xhtml"
-                        && name.local.as_str() == "base"
-                })
-        };
+        let is_base = |node| is_html_base(&self.dom, node);
         let subtree_has_base = |root| {
             let mut stack = vec![root];
             while let Some(node) = stack.pop() {
@@ -529,31 +558,12 @@ impl HostState {
             !self.dom.is_live(*node) || self.dom.tree_root(*node) != Some(self.dom.document())
         });
         if !cache.initialized || missed || structure_affects_base || any_base_changed {
-            let mut stack = vec![self.dom.document()];
-            let mut first = None;
-            while let Some(node) = stack.pop() {
-                if is_base(node) {
-                    if let Some(href) =
-                        self.dom
-                            .attribute(node, &Namespace::from(""), &LocalName::from("href"))
-                    {
-                        first = Some((node, href.to_owned()));
-                        break;
-                    }
-                }
-                let children: Vec<_> = self.dom.dom_children(node).collect();
-                stack.extend(children.into_iter().rev());
-            }
+            let first = first_document_base(&self.dom, self.dom.document())
+                .map(|(node, href)| (node, href.to_owned()));
             if first != cache.first || href_changed || first_removed || !cache.initialized {
                 cache.frozen = first.as_ref().map(|(_, href)| {
                     let fallback = self.fallback_base_url().unwrap_or("about:blank");
-                    url::Url::options()
-                        .base_url(url::Url::parse(fallback).ok().as_ref())
-                        .parse(href)
-                        .ok()
-                        .filter(|url| !matches!(url.scheme(), "data" | "javascript"))
-                        .map(|url| url.to_string())
-                        .unwrap_or_else(|| fallback.to_owned())
+                    freeze_document_base(fallback, href)
                 });
                 cache.first = first;
             }
@@ -565,6 +575,15 @@ impl HostState {
             .frozen
             .clone()
             .or_else(|| self.fallback_base_url().map(str::to_owned))
+    }
+
+    /// Secondary documents have an immutable URL and no browsing context, so
+    /// their current first base can be resolved against the same fallback on each read.
+    fn secondary_document_base_url(&self, root: NodeId, fallback: &str) -> String {
+        first_document_base(&self.dom, root).map_or_else(
+            || fallback.to_owned(),
+            |(_, href)| freeze_document_base(fallback, href),
+        )
     }
 
     /// The tree root (opaque root) of `id`, memoised against the arena's
@@ -2665,10 +2684,10 @@ impl<E: ScriptEngine> Runtime<E> {
         Ok(())
     }
 
-    /// Hand the runtime the initial document's response headers. Only the host
-    /// that fetched the document saw them; the runtime reads `Referrer-Policy`
-    /// from them for the document policy container. Call it before the document's
-    /// scripts run; a later call replaces the earlier headers.
+    /// Hand the runtime the initial document's response headers. The runtime
+    /// reads `Referrer-Policy` for the policy container and `Last-Modified` for
+    /// `document.lastModified`. Call before the document's scripts run. A later
+    /// call replaces the earlier headers.
     pub fn set_document_response_headers(&mut self, headers: Vec<(String, String)>) {
         self.host.borrow_mut().document_response_headers = headers;
     }

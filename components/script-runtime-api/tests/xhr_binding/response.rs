@@ -5,11 +5,13 @@
 use super::read;
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
-use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime};
+use script_runtime_api::{
+    CookieProvider, FetchHandler, FetchOutcome, FetchRequest, Runtime, SharedClock,
+};
 
-struct EncodedResponse {
-    content_type: Option<&'static str>,
-    bytes: &'static [u8],
+pub(super) struct EncodedResponse {
+    pub(super) content_type: Option<&'static str>,
+    pub(super) bytes: &'static [u8],
 }
 
 impl FetchHandler for EncodedResponse {
@@ -59,6 +61,26 @@ fn send_response<E: ScriptEngine>(
     .unwrap();
     rt.run_microtasks();
     rt
+}
+
+pub(super) fn response_document_collections<E: ScriptEngine>() {
+    let mut rt = xml_response::<E>(
+        br#"<r xmlns:h="http://www.w3.org/1999/xhtml"><img/><h:img id="pic"/><h:form/>
+            <h:a/><h:area href=""/><a href="ignored"/></r>"#,
+    );
+    assert_eq!(
+        read(&mut rt, "var doc = x.responseXML, links = doc.links, images = doc.images;
+            [images instanceof HTMLCollection, images.length, images.namedItem('pic').id,
+             doc.forms.length, links.length, links[0].localName,
+             doc.styleSheets !== document.styleSheets, doc.styleSheets === doc.styleSheets].join('|')"),
+        "true|1|pic|1|1|area|true|true",
+    );
+    assert_eq!(
+        read(&mut rt, "var a = doc.getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'a')[0];
+            a.setAttribute('href', ''); document.body.appendChild(images[0]);
+            [links === doc.links, links.length, links[0] === a, images.length, document.images.length].join('|')"),
+        "true|2|true|0|1",
+    );
 }
 
 pub(super) fn response_document_content_type<E: ScriptEngine>() {
@@ -279,4 +301,90 @@ pub(super) fn response_charset_fallback_and_bom<E: ScriptEngine>() {
         "é",
     );
     assert_response_charset::<E>("text/plain;charset=Shift_JIS", b"\xFF\xFEA\0", None, "A");
+}
+
+struct DocumentMetadataResponse;
+
+impl FetchHandler for DocumentMetadataResponse {
+    fn fetch(&self, request: FetchRequest) -> FetchOutcome {
+        let mut headers = vec![("content-type".to_owned(), "application/xml".to_owned())];
+        if request.url.ends_with("/dated") {
+            headers.push((
+                "last-modified".to_owned(),
+                "Sun, 06 Nov 1994 08:49:37 GMT".to_owned(),
+            ));
+        } else if request.url.ends_with("/invalid") {
+            headers.push(("last-modified".to_owned(), "invalid".to_owned()));
+        }
+        FetchOutcome {
+            network_error: false,
+            status: 200,
+            status_text: "OK".to_owned(),
+            response_type: "cors".to_owned(),
+            url: "https://final.test:8443/result.xml#part".to_owned(),
+            redirected: true,
+            headers,
+            body: b"<root><title>Unrelated title</title></root>".to_vec(),
+        }
+    }
+}
+
+struct LiveCookies;
+
+impl CookieProvider for LiveCookies {
+    fn get_cookies(&self) -> String {
+        "active=1".to_owned()
+    }
+
+    fn set_cookie(&self, _: &str) {
+        panic!("a response document may not write to the active cookie store");
+    }
+}
+
+pub(super) fn detached_response_document_metadata<E: ScriptEngine>() {
+    let receipt_time = 1_700_000_000_000.0;
+    let clock = SharedClock::from_reader(receipt_time, || 0.0);
+    let mut rt = Runtime::<E>::with_clock(clock.clone()).unwrap();
+    rt.set_base_url("https://requester.test:8443/page").unwrap();
+    rt.set_fetch_handler(Box::new(DocumentMetadataResponse));
+    rt.set_cookie_provider(Box::new(LiveCookies));
+    rt.eval(
+        r#"function request(path, async) {
+             var xhr = new XMLHttpRequest(); xhr.open('GET', path, async); xhr.send(); return xhr;
+           }
+           var dated = request('/dated', false), fallback = request('/fallback', true),
+               invalid = request('/invalid', true);"#,
+    )
+    .unwrap();
+    rt.run_microtasks();
+    // Move past receipt before the first access, when the response document is created.
+    clock.skip(120_000.0);
+    assert_eq!(
+        read(
+            &mut rt,
+            r#"var response = dated.responseXML;
+               response.cookie = 'detached=1';
+               [response.URL, response.documentURI, dated.responseURL, response.domain,
+                response.referrer, response.title, response.readyState, response.location === null,
+                response.defaultView === null, response.cookie, document.cookie,
+                document.location === location, document.URL].join('|')"#,
+        ),
+        concat!(
+            "https://final.test:8443/result.xml#part|https://final.test:8443/result.xml#part|",
+            "https://final.test:8443/result.xml|requester.test|||complete|true|true||active=1|true|",
+            "https://requester.test:8443/page"
+        ),
+    );
+    assert_eq!(
+        read(
+            &mut rt,
+            r#"function localTimestamp(value) {
+                 var parts = /^(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d):(\d\d)$/.exec(value);
+                 return new Date(+parts[3], parts[1] - 1, +parts[2], +parts[4], +parts[5], +parts[6]).getTime();
+               }
+               [localTimestamp(response.lastModified), localTimestamp(fallback.responseXML.lastModified),
+                localTimestamp(invalid.responseXML.lastModified)].join('|')"#,
+        ),
+        format!("784111777000|{receipt_time}|{receipt_time}"),
+    );
 }

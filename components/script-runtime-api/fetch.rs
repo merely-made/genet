@@ -18,6 +18,7 @@
 //! hooks. The runtime still owns no network transport.
 
 use std::cell::RefCell;
+use std::time::UNIX_EPOCH;
 
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
@@ -503,10 +504,29 @@ pub(crate) fn install_fetch_surface<E: ScriptEngine>(
     engine.set_function::<ResolveUrl>("__resolve_url", 1)?;
     engine.set_function::<UrlParse>("__url_parse", 2)?;
     engine.set_function::<UrlWith>("__url_with", 3)?;
+    engine.set_function::<ParseHttpDate>("__parse_http_date", 1)?;
     crate::text_encoding::install_text_encoding_surface(engine)?;
     crate::form_data::install(engine)?;
     engine.eval(FETCH_BOOTSTRAP)?;
     Ok(())
+}
+
+/// Parse HTTP's date formats independently of the script engine's Date.parse.
+pub(crate) fn parse_http_date_millis(header: &str) -> Option<u128> {
+    let time = httpdate::parse_http_date(header).ok()?;
+    Some(time.duration_since(UNIX_EPOCH).ok()?.as_millis())
+}
+
+struct ParseHttpDate;
+impl<E: ScriptEngine> NativeFn<E> for ParseHttpDate {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let value = cx.arg(0);
+        let header = cx.value_to_string(&value)?;
+        match parse_http_date_millis(&header) {
+            Some(timestamp) => cx.make_string(&timestamp.to_string()),
+            None => Ok(cx.make_null()),
+        }
+    }
 }
 
 /// The Fetch API JS surface: `Headers` (with validation + sorted iteration +
@@ -2036,7 +2056,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var XHR_BAD_METHOD = { CONNECT: 1, TRACE: 1, TRACK: 1 };
   var XHR_TYPES = { '': 1, 'arraybuffer': 1, 'blob': 1, 'document': 1, 'json': 1, 'text': 1 };
   var decodeXhrText = globalThis.__xhr_decode_text;
+  var parseHttpDate = globalThis.__parse_http_date;
+  var xhrNow = Date.now;
   delete globalThis.__xhr_decode_text;
+  delete globalThis.__parse_http_date;
 
   function xhrErr(name, msg) { return new DOMException(msg || name, name); }
   function xhrDocHref() {
@@ -2242,6 +2265,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
 
     fetch(this._url, init).then(function(res) {
       if (!self._sendFlag) return;
+      var receivedAt = xhrNow();
       if (!self._uploadComplete) {
         self._uploadComplete = true;
         if (self._uploadListener) {
@@ -2251,6 +2275,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
         }
       }
       self._resp = res;
+      self._responseReceivedAt = receivedAt;
       self._state = XH;
       xhrFire(self, 'readystatechange');
       if (!self._sendFlag) return;
@@ -2294,6 +2319,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     if (o.networkError) { xhrRequestError(x, 'error', true); return; }
     var res = responseFromOutcome(o);
     x._resp = res;
+    x._responseReceivedAt = xhrNow();
     x._bytes = bodyRecord(res).bytes || new Uint8Array(0);
     x._state = XD;
     x._sendFlag = false;
@@ -2385,7 +2411,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
     var doc = null;
     if ((isXml || isHtmlDocument) && parseResponseDocument) {
       try {
-        doc = parseResponseDocument(xhrText(x), essence);
+        var header = x._resp.headers.get('last-modified');
+        var lastModified = header === null ? null : parseHttpDate(header);
+        doc = parseResponseDocument(xhrText(x), essence, x._resp.url,
+                                    lastModified === null ? x._responseReceivedAt : +lastModified);
       } catch (e) { doc = null; }
     }
     x._respDoc = doc;

@@ -24,7 +24,7 @@
 
 use script_engine_api::{MAIN_REALM, ScriptEngine as _};
 use script_engine_nova::NovaEngine;
-use script_runtime_api::Runtime;
+use script_runtime_api::{NoScriptLoader, Runtime};
 
 #[test]
 fn a_runtime_with_a_separate_top_realm_still_snapshot_clones() {
@@ -58,4 +58,26 @@ fn a_runtime_with_a_separate_top_realm_still_snapshot_clones() {
         "undefined",
         "the clone's top realm must not be the donor's"
     );
+}
+
+#[test]
+fn cached_document_collections_follow_a_snapshot_rebind() {
+    let mut donor = Runtime::<NovaEngine>::new().expect("nova runtime");
+    donor
+        .eval("var images = document.images, forms = document.forms, links = document.links;")
+        .expect("cache collections");
+    let mut clone = donor.snapshot_clone().expect("snapshot");
+    drop(donor);
+    clone.parse_document_interleaved(
+        "<img id=image><form id=form></form><a id=link href=/>link</a>",
+        &NoScriptLoader,
+    );
+    let value = clone
+        .eval(
+            r#"images === document.images && images[0] === document.getElementById('image') &&
+               forms === document.forms && forms[0] === document.getElementById('form') &&
+               links === document.links && links[0] === document.getElementById('link')"#,
+        )
+        .expect("read cached collections from the rebound document");
+    assert_eq!(clone.value_to_string(&value).unwrap(), "true");
 }

@@ -105,6 +105,7 @@ skip = [
     { crate = "miniz_oxide@0.8.9", reason = "exr@1.74.2, png@0.18.1 require this older API line; the other resolved callers use 0.9.1." },
     { crate = "num-bigint@0.4.8", reason = "der-parser@10.0.0, der-parser@9.0.0, nova_vm@1.0.0, num-rational@0.4.2, and other recorded callers require this older API line; the other resolved callers use 0.5.1." },
     { crate = "pem@3.0.6", reason = "rtc-dtls@0.21.1, rtc@0.21.1 require this older API line; the other resolved callers use 4.0.0." },
+    { crate = "quick-xml@0.41.0", reason = "wayland-scanner@0.31.11 (its latest release, under winit-wayland on Linux) requires this older API line; genet-static-dom uses 0.42.0." },
     { crate = "phf@0.13.1", reason = "oxc_ast_macros@0.124.0, oxc_regular_expression@0.124.0, oxc_syntax@0.124.0 require this older API line; the other resolved callers use 0.14.0." },
     { crate = "phf_generator@0.13.1", reason = "phf_macros@0.13.1 require this older API line; the other resolved callers use 0.14.0." },
     { crate = "phf_macros@0.13.1", reason = "phf@0.13.1 require this older API line; the other resolved callers use 0.14.0." },

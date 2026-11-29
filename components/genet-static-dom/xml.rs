@@ -44,11 +44,11 @@ fn valid_namespace_names(element: &str) -> bool {
         Ok(Event::Empty(tag)) => tag,
         _ => return false,
     };
-    !tag.name().as_ref().starts_with(b":")
+    !tag.name().as_ref().starts_with(':')
         && tag.attributes().with_checks(false).all(|attr| {
             attr.is_ok_and(|attr| {
                 let name = attr.key.as_ref();
-                !name.starts_with(b":") && name != b"xmlns:xmlns"
+                !name.starts_with(':') && name != "xmlns:xmlns"
             })
         })
 }

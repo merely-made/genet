@@ -14,6 +14,7 @@ use std::{
 
 use crate::{FloatSide, FlowAxes};
 
+mod order;
 mod splice;
 pub use splice::ChildSpliceRefusal;
 
@@ -308,15 +309,35 @@ impl<Id> CssBox<Id> {
 }
 
 /// CSS-generated boxes plus their source provenance.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct CssBoxTree<Id> {
     boxes: Vec<CssBox<Id>>,
     ids: Vec<BoxId>,
     slots: HashMap<BoxId, usize>,
+    order: order::BoxOrder,
+    slot_writes: usize,
+    copied_boxes: usize,
     highest_id: Option<BoxId>,
     roots: Vec<BoxId>,
     principal_boxes: HashMap<Id, BoxId>,
     boxes_by_node: HashMap<Id, Vec<BoxId>>,
+}
+
+impl<Id: Clone> Clone for CssBoxTree<Id> {
+    fn clone(&self) -> Self {
+        Self {
+            boxes: self.boxes.clone(),
+            ids: self.ids.clone(),
+            slots: self.slots.clone(),
+            order: self.order.clone(),
+            slot_writes: self.slot_writes,
+            copied_boxes: self.copied_boxes.saturating_add(self.boxes.len()),
+            highest_id: self.highest_id,
+            roots: self.roots.clone(),
+            principal_boxes: self.principal_boxes.clone(),
+            boxes_by_node: self.boxes_by_node.clone(),
+        }
+    }
 }
 
 /// One source item presented to CSS box generation.
@@ -1330,6 +1351,9 @@ impl<Id> Default for CssBoxTree<Id> {
             boxes: Vec::new(),
             ids: Vec::new(),
             slots: HashMap::new(),
+            order: order::BoxOrder::default(),
+            slot_writes: 0,
+            copied_boxes: 0,
             highest_id: None,
             roots: Vec::new(),
             principal_boxes: HashMap::new(),
@@ -1379,11 +1403,22 @@ where
         self.slots.contains_key(&id)
     }
 
+    /// Cumulative insertions, removals, and updates of box-to-slot entries.
+    /// Use the difference between snapshots on the same tree to measure edits.
+    pub fn slot_writes(&self) -> usize {
+        self.slot_writes
+    }
+
+    /// Cumulative boxes copied in constructing this tree and its clone ancestors.
+    pub fn copied_boxes(&self) -> usize {
+        self.copied_boxes
+    }
+
+    /// Iterate in generation order, or in append order for manually pushed boxes.
     pub fn iter(&self) -> impl Iterator<Item = (BoxId, &CssBox<Id>)> {
-        self.boxes
+        self.order
             .iter()
-            .zip(self.ids.iter().copied())
-            .map(|(css_box, id)| (id, css_box))
+            .map(|slot| (self.ids[slot], &self.boxes[slot]))
     }
 
     /// Add one generated box.
@@ -1418,11 +1453,13 @@ where
         css_box.parent = parent;
         self.boxes.push(css_box);
         self.ids.push(id);
+        self.order.push();
         let previous = self.slots.insert(id, self.boxes.len() - 1);
         assert!(
             previous.is_none(),
             "a generated box id cannot occupy two slots"
         );
+        self.slot_writes = self.slot_writes.saturating_add(1);
         self.highest_id = self.highest_id.max(Some(id));
 
         if let Some(parent) = parent {
@@ -1477,7 +1514,7 @@ where
         }
 
         let mut next = previous.next_fresh_id();
-        for &current in &self.ids {
+        for (current, _) in self.iter() {
             mapping.entry(current).or_insert_with(|| {
                 let allocated = BoxId(next);
                 next = next
@@ -1527,11 +1564,13 @@ where
                 ContainingBlock::Box(id) => ContainingBlock::Box(mapping[&id]),
             };
         }
+        self.slot_writes = self.slot_writes.saturating_add(self.slots.len());
         self.slots.clear();
         self.highest_id = None;
         for (slot, id) in self.ids.iter_mut().enumerate() {
             *id = mapping[&*id];
             self.slots.insert(*id, slot);
+            self.slot_writes = self.slot_writes.saturating_add(1);
             self.highest_id = self.highest_id.max(Some(*id));
         }
         self.roots = self.roots.iter().map(|id| mapping[id]).collect();
@@ -1549,6 +1588,7 @@ where
     fn assert_invariants(&self) {
         assert_eq!(self.boxes.len(), self.ids.len());
         assert_eq!(self.boxes.len(), self.slots.len());
+        self.order.assert_invariants(self.boxes.len());
         let mut highest_id = None;
         for (slot, id) in self.ids.iter().copied().enumerate() {
             assert_eq!(self.slots.get(&id), Some(&slot));

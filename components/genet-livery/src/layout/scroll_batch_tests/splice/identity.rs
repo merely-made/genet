@@ -33,10 +33,10 @@ fn reconciliation_refuses_an_off_row_identity_change_at_equal_tree_size() {
         assert_eq!(boxes.len(), previous.len());
         assert_eq!(boxes.principal_box(parent), previous.principal_box(parent));
         let outside_box = boxes.principal_box(outside).unwrap();
-        let admitted =
-            session
-                .layout
-                .admit_structure(&session.dom, styles, &boxes, &batch, parent, &mut 0);
+        let admitted = session
+            .layout
+            .previous_structure(styles, &batch, parent)
+            .and_then(|old| old.admit(&session.dom, styles, &boxes, &batch, false, &mut 0));
         (outside_box, admitted.is_some())
     };
 

@@ -1217,6 +1217,12 @@ where
         &self.boxes
     }
 
+    /// Move out the box tree for a retained edit. Restore it with
+    /// `replace_box_tree` before exposing this layout again.
+    pub fn take_box_tree(&mut self) -> CssBoxTree<Id> {
+        std::mem::take(&mut self.boxes)
+    }
+
     pub fn fragments(&self) -> &FragmentTree {
         &self.fragments
     }

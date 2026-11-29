@@ -15,6 +15,8 @@ use layout_dom_api::LayoutDomMut;
 use super::super::scroll_batch_boxes::{BoxSpliceRefusal, same_box_tree, take_box_splices};
 use super::*;
 
+const BOXES_PER_ROW: usize = 9;
+
 fn spliced(count: usize) -> Vec<Result<(), BoxSpliceRefusal>> {
     vec![Ok(()); count]
 }
@@ -44,13 +46,32 @@ fn bare_row(dom: &mut ScriptedDom, index: usize, style: &str) -> NodeId {
 }
 
 #[test]
-fn rows_entering_at_the_bottom_splice_over_several_frames() {
+fn rows_splice_in_both_directions_over_several_frames() {
     let mut session = Session::new(&table_html(FIRST));
     take_box_splices();
     for frame in 0..4 {
+        let previous = session.layout.boxes().clone();
         session.admitted(|dom| scroll_by_one(dom, FIRST + frame));
+        assert_boxes_match_regeneration(&session, &previous);
     }
-    assert_eq!(take_box_splices(), spliced(4));
+    for first in (FIRST..FIRST + 4).rev() {
+        let previous = session.layout.boxes().clone();
+        session.admitted(|dom| {
+            scroll_strip(dom, first);
+            let leaving = row_node(dom, first + WINDOW);
+            dom.remove(leaving);
+            let before = row_node(dom, first + 1);
+            insert_row(dom, first, Some(before));
+        });
+        assert_boxes_match_regeneration(&session, &previous);
+    }
+    assert_eq!(take_box_splices(), spliced(8));
+}
+
+fn assert_boxes_match_regeneration(session: &Session, previous: &buckram::CssBoxTree<NodeId>) {
+    let mut regenerated = GeneratedBoxTree::from_dom(&session.dom, &session.styles);
+    regenerated.reconcile_identifiers(previous);
+    assert!(same_box_tree(session.layout.boxes(), &regenerated));
 }
 
 // Keep row contents and scroll distance fixed. Every row fits in the viewport.
@@ -62,12 +83,12 @@ fn one_row_entry(window: usize) -> BorrowedLayoutWork {
         FIRST * ROW
     );
     let mut session = Session::new(&html);
-    assert!(session.batch(|dom| {
+    session.admitted(|dom| {
         scroll_strip(dom, FIRST + 1);
         let leaving = row_node(dom, FIRST);
         dom.remove(leaving);
         insert_row(dom, FIRST + window, None);
-    }));
+    });
     let work = session.work;
     assert_eq!(work.route, BorrowedLayoutRoute::ScrollBatch);
     assert_eq!((work.entering_roots, work.leaving_roots), (1, 1));
@@ -76,27 +97,28 @@ fn one_row_entry(window: usize) -> BorrowedLayoutWork {
     work
 }
 
-#[test]
-fn one_row_entry_formats_the_same_fragment_count_as_the_visible_window_grows() {
-    let small = one_row_entry(4);
-    for window in [8, 12] {
-        let work = one_row_entry(window);
-        assert_eq!(work.formatted_fragments, small.formatted_fragments);
-    }
-}
-
-/// D81: one row entering and one leaving costs the same as the visible window grows.
+/// D81: work on the box tree stays bounded by the changed rows.
 #[test]
 fn d81_one_row_entry_has_bounded_identity_visits() {
     let samples = [4, 8, 12].map(|window| (window, one_row_entry(window)));
     eprintln!("(visible rows, relayout work): {samples:#?}");
-    let visits = samples[0].1.identity_box_visits;
-    assert!(
-        visits <= 18,
-        "the two nine-box rows bound the identity work"
-    );
-    for (_, work) in samples {
-        assert_eq!(work.identity_box_visits, visits);
+    let baseline = samples[0].1;
+    for (window, work) in samples {
+        assert_eq!(work.formatted_fragments, baseline.formatted_fragments);
+        assert_eq!(work.identity_box_visits, baseline.identity_box_visits);
+        assert!(work.identity_box_visits <= 2 * BOXES_PER_ROW);
+        assert_eq!(work.copied_boxes, 0, "{window} rows");
+        assert_eq!(
+            work.rewritten_slots, baseline.rewritten_slots,
+            "{window} rows"
+        );
+        // An entry writes its slots. An exit retires its slots and may move up
+        // to one box into each vacated slot.
+        assert!(
+            (2 * BOXES_PER_ROW..=3 * BOXES_PER_ROW).contains(&work.rewritten_slots),
+            "{window} rows rewrote {} slots",
+            work.rewritten_slots
+        );
     }
 }
 
@@ -127,10 +149,14 @@ fn rows_only_leaving_or_only_entering_splice() {
             dom.remove(leaving);
         }
     });
+    assert_eq!(session.work.copied_boxes, 0);
+    assert!((2 * BOXES_PER_ROW..=4 * BOXES_PER_ROW).contains(&session.work.rewritten_slots));
     session.admitted(|dom| {
         let before = row_node(dom, FIRST + 4);
         insert_row(dom, FIRST + 3, Some(before));
     });
+    assert_eq!(session.work.copied_boxes, 0);
+    assert_eq!(session.work.rewritten_slots, BOXES_PER_ROW);
     assert_eq!(take_box_splices(), spliced(2));
 }
 
@@ -254,3 +280,4 @@ fn the_box_tree_comparison_sees_a_removed_row() {
 }
 
 mod identity;
+mod rollback;

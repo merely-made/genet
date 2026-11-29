@@ -71,6 +71,10 @@ where
         self.tree
     }
 
+    pub(crate) fn tree_mut(&mut self) -> &mut CssBoxTree<Id> {
+        &mut self.tree
+    }
+
     pub(crate) fn from_tree(tree: CssBoxTree<Id>) -> Self {
         Self { tree }
     }

@@ -12,8 +12,7 @@
 use layout_dom_api::DomMutation;
 
 use super::query::Reposition;
-use super::scroll_batch_admit::definite_px_size;
-use super::scroll_batch_boxes::note_box_splice;
+use super::scroll_batch_admit::{PreviousStructure, definite_px_size};
 use super::scroll_batch_format::format_positioned_root;
 use super::scroll_batch_shape::scroll_batch_shape;
 use super::*;
@@ -25,10 +24,12 @@ macro_rules! phase {
         let started = std::time::Instant::now();
         let value = $body;
         #[cfg(test)]
-        record_phase($name, started.elapsed());
+        $crate::layout::scroll_batch::record_phase($name, started.elapsed());
         value
     }};
 }
+
+pub(super) use phase;
 
 /// The structural half of a scroll batch.
 pub(in crate::layout) struct ScrollBatch<Id> {
@@ -58,6 +59,10 @@ struct EnteringRoot<Id> {
 struct BatchPlan<Id> {
     /// The final box tree, when structure changed.
     boxes: Option<GeneratedBoxTree<Id>>,
+    fragments: FragmentPlan<Id>,
+}
+
+struct FragmentPlan<Id> {
     removed: Vec<FragmentId>,
     reposition: Option<Reposition<Id>>,
     entering: Vec<EnteringRoot<Id>>,
@@ -118,7 +123,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         };
         // The layout checks read the final plane; swapping back undoes it.
         phase!("style swap", previous_styles.swap_patch(&mut patch));
-        let plan = match self.plan_scroll_batch(
+        let BatchPlan { boxes, fragments } = match self.plan_scroll_batch(
             dom,
             previous_styles,
             &batch,
@@ -133,16 +138,27 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 return other.map(|_| false);
             },
         };
-        self.apply_scroll_batch(dom, previous_styles, &batch, plan, images)?;
+        let applied = self.apply_scroll_batch(
+            dom,
+            previous_styles,
+            &batch,
+            fragments,
+            boxes.as_ref(),
+            images,
+        );
+        if let Some(boxes) = boxes {
+            self.buckram.replace_box_tree(boxes.into_tree());
+        }
+        applied?;
         #[cfg(test)]
         note_scroll_batch();
         Ok(true)
     }
 
-    /// Every check of the batch, with no change made: `None` refuses.
+    /// Stage the box edits and roll them back on any refusal or formatting error.
     #[expect(clippy::too_many_arguments, reason = "batch inputs and work receipt")]
     fn plan_scroll_batch<D: LayoutDom<NodeId = Id>>(
-        &self,
+        &mut self,
         dom: &D,
         styles: &StylePlane<Id>,
         batch: &ScrollBatch<Id>,
@@ -168,40 +184,55 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             // No structure changed, so the box tree stands.
             return Ok(Some(BatchPlan {
                 boxes: None,
-                removed: Vec::new(),
-                reposition,
-                entering: Vec::new(),
+                fragments: FragmentPlan {
+                    removed: Vec::new(),
+                    reposition,
+                    entering: Vec::new(),
+                },
             }));
         };
-        let boxes = match phase!(
-            "box splice",
-            self.splice_scroll_batch_boxes(dom, styles, batch, parent)
-        ) {
-            Ok(boxes) => {
-                note_box_splice(Ok(()));
-                boxes
-            },
-            Err(reason) => {
-                work.splice_refusal = Some(reason);
-                note_box_splice(Err(reason));
-                let mut boxes = phase!("box tree", GeneratedBoxTree::from_dom(dom, styles));
-                phase!(
-                    "box reconcile",
-                    boxes.reconcile_identifiers(self.buckram.boxes())
-                );
-                boxes
-            },
-        };
+        let previous = self.previous_structure(styles, batch, parent);
+        let candidate = self.stage_scroll_boxes(dom, styles, batch, parent, work);
+        let planned = self.prepare_scroll_roots(
+            dom,
+            styles,
+            batch,
+            &candidate.boxes,
+            previous,
+            candidate.leaving_staged(),
+            reposition,
+            text,
+            images,
+            work,
+        );
+        let boxes = candidate.finish(matches!(&planned, Ok(Some(_))), self, work);
+        Ok(planned?.map(|fragments| BatchPlan { boxes, fragments }))
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "batch inputs and staged storage")]
+    fn prepare_scroll_roots<D: LayoutDom<NodeId = Id>>(
+        &self,
+        dom: &D,
+        styles: &StylePlane<Id>,
+        batch: &ScrollBatch<Id>,
+        boxes: &GeneratedBoxTree<Id>,
+        previous: Option<PreviousStructure>,
+        leaving_staged: bool,
+        reposition: Option<Reposition<Id>>,
+        text: &mut TextSystem,
+        images: &dyn crate::ImageSourceLookup,
+        work: &mut BorrowedLayoutWork,
+    ) -> Result<Option<FragmentPlan<Id>>, LayoutError> {
         let Some(roots) = phase!(
             "admit structure",
-            self.admit_structure(
+            previous.and_then(|old| old.admit(
                 dom,
                 styles,
-                &boxes,
+                boxes,
                 batch,
-                parent,
+                leaving_staged,
                 &mut work.identity_box_visits
-            )
+            ))
         ) else {
             return Ok(None);
         };
@@ -220,7 +251,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             let Some(root) = self.prepare_entering_root(
                 dom,
                 styles,
-                &boxes,
+                boxes,
                 *node,
                 *root_box,
                 text,
@@ -232,8 +263,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             };
             entering.push(root);
         }
-        Ok(Some(BatchPlan {
-            boxes: Some(boxes),
+        Ok(Some(FragmentPlan {
             removed: roots.removed,
             reposition,
             entering,
@@ -329,7 +359,8 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         dom: &D,
         styles: &StylePlane<Id>,
         batch: &ScrollBatch<Id>,
-        plan: BatchPlan<Id>,
+        plan: FragmentPlan<Id>,
+        boxes: Option<&GeneratedBoxTree<Id>>,
         images: &dyn crate::ImageSourceLookup,
     ) -> Result<(), LayoutError> {
         for root in plan.removed {
@@ -343,7 +374,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         if let Some(reposition) = &plan.reposition {
             phase!("reposition", self.apply_reposition(dom, reposition));
         }
-        if let Some(boxes) = plan.boxes {
+        if let Some(boxes) = boxes {
             let mut frame = self.text_frame.take().unwrap_or_default();
             let mut replaced = batch.left.clone();
             if plan.entering.is_empty() {
@@ -354,7 +385,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             }
             for root in plan.entering {
                 let node = root.node;
-                let local = self.insert_entering_root(dom, styles, &boxes, root, images)?;
+                let local = self.insert_entering_root(dom, styles, boxes, root, images)?;
                 collect_subtree(dom, node, &mut replaced);
                 phase!(
                     "text splice",
@@ -363,7 +394,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 replaced.clear();
             }
             self.text_frame = Some(frame);
-            self.buckram.replace_box_tree(boxes.into_tree());
         }
         phase!(
             "flush overflow",
@@ -522,7 +552,7 @@ thread_local! {
 }
 
 #[cfg(test)]
-fn record_phase(name: &'static str, elapsed: std::time::Duration) {
+pub(super) fn record_phase(name: &'static str, elapsed: std::time::Duration) {
     PHASES.with(|phases| phases.borrow_mut().push((name, elapsed)));
 }
 

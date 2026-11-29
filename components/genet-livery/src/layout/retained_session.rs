@@ -14,8 +14,12 @@ pub struct BorrowedLayoutWork {
     /// Root subtrees in a recognized scroll batch.
     pub entering_roots: usize,
     pub leaving_roots: usize,
-    /// Leaving and entering boxes checked for absence and freshness during structural admission.
+    /// Leaving and entering box identities checked during structural admission.
     pub identity_box_visits: usize,
+    /// Existing CSS boxes copied while constructing the scroll-batch box tree.
+    pub copied_boxes: usize,
+    /// BoxId-to-slot entries written or removed while preparing or rolling back that tree.
+    pub rewritten_slots: usize,
     /// Fragment nodes emitted by local formatters, including promoted attempts.
     pub formatted_fragments: usize,
     /// Reason box generation fell back to regenerating the tree during a scroll batch.

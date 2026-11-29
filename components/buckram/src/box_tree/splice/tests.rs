@@ -83,13 +83,15 @@ fn plain(rows: &[u8]) -> CssBoxTree<u8> {
     document(rows, DisplayRole::BLOCK_FLOW, Vec::new(), Vec::new())
 }
 
-/// Equal boxes under equal ids, stored in the same order, with equal tree
+/// Equal boxes under equal ids, visited in the same order, with equal tree
 /// positions and provenance maps.
 fn assert_same_tree(spliced: &CssBoxTree<u8>, regenerated: &CssBoxTree<u8>) {
     assert_eq!(spliced.roots, regenerated.roots);
-    assert_eq!(spliced.ids, regenerated.ids, "storage order");
-    assert_eq!(spliced.boxes, regenerated.boxes);
-    assert_eq!(spliced.slots, regenerated.slots);
+    assert_eq!(
+        spliced.iter().collect::<Vec<_>>(),
+        regenerated.iter().collect::<Vec<_>>(),
+        "iteration order and box contents"
+    );
     assert_eq!(spliced.highest_id(), regenerated.highest_id());
     assert_eq!(spliced.principal_boxes, regenerated.principal_boxes);
     assert_eq!(spliced.boxes_by_node, regenerated.boxes_by_node);
@@ -129,13 +131,19 @@ fn rows_entering_at_the_top_and_leaving_at_the_bottom_match_regeneration() {
 }
 
 #[test]
-fn a_row_entering_between_kept_rows_is_stored_in_tree_order() {
+fn a_row_entering_between_kept_rows_iterates_in_tree_order() {
     let previous = plain(&[1, 3]);
     let mut spliced = previous.clone();
     spliced
         .insert_generated_child(strip_of(&spliced), 1, row(2))
         .unwrap();
     assert_same_tree(&spliced, &regenerated(&previous, plain(&[1, 2, 3])));
+
+    // Reconciliation assigns fresh ids in iteration order even when the
+    // current tree has already spliced new boxes into its middle.
+    let initial = plain(&[]);
+    spliced.reconcile_identifiers(&initial);
+    assert_same_tree(&spliced, &regenerated(&initial, plain(&[1, 2, 3])));
 }
 
 #[test]
@@ -158,9 +166,9 @@ fn fresh_ids_follow_the_highest_live_id_independent_of_storage_order() {
     let row_three = previous.insert_generated_child(strip, 0, row(3)).unwrap();
     let highest = previous.highest_id().unwrap();
     assert_ne!(
-        previous.ids.last(),
-        Some(&highest),
-        "storage is in tree order"
+        previous.iter().last().map(|(id, _)| id),
+        Some(highest),
+        "iteration is in tree order"
     );
 
     let row_two = previous.principal_box(12).unwrap();
@@ -183,6 +191,76 @@ fn fresh_ids_follow_the_highest_live_id_independent_of_storage_order() {
 
     assert!(spliced.remove_subtree(spliced.roots()[0]));
     assert_eq!(spliced.highest_id(), None);
+}
+
+#[test]
+fn repeated_multirow_shifts_keep_slots_dense_and_writes_local() {
+    let mut tree = plain(&(3..15).collect::<Vec<_>>());
+    let strip = strip_of(&tree);
+    let live_boxes = tree.len();
+    let mut warmed_capacity = None;
+    let shifts = [(15..17, 3..5, 12, 5..17), (3..5, 15..17, 0, 3..15)];
+    for (entering, leaving, index, expected) in shifts.into_iter().cycle().take(64) {
+        let previous = tree.clone();
+        let before = tree.slot_writes();
+        for (offset, row_index) in entering.enumerate() {
+            tree.insert_generated_child(strip, index + offset, row(row_index))
+                .unwrap();
+        }
+        let after_insertion = tree.slot_writes();
+        assert_eq!(after_insertion - before, 6, "one write per inserted box");
+        for row_index in leaving {
+            let root = tree.principal_box(10 + row_index).unwrap();
+            assert!(tree.remove_subtree(root));
+            assert!(!tree.contains_box(root));
+        }
+        assert!((6..=12).contains(&(tree.slot_writes() - after_insertion)));
+        assert_eq!(tree.len(), live_boxes);
+        assert_eq!(tree.ids.len(), live_boxes);
+        let capacity = *warmed_capacity.get_or_insert((tree.boxes.capacity(), tree.ids.capacity()));
+        assert_eq!((tree.boxes.capacity(), tree.ids.capacity()), capacity);
+        assert_same_tree(
+            &tree,
+            &regenerated(&previous, plain(&expected.collect::<Vec<_>>())),
+        );
+    }
+}
+
+#[test]
+fn full_tree_clones_count_copied_boxes_on_the_result() {
+    let tree = plain(&[1, 2, 3]);
+    let copied = tree.clone();
+    assert_eq!(tree.copied_boxes(), 0);
+    assert_eq!(copied.copied_boxes(), tree.len());
+    assert_eq!(copied.clone().copied_boxes(), 2 * tree.len());
+    assert_eq!(copied.slot_writes(), tree.slot_writes());
+}
+
+#[test]
+fn public_push_preserves_append_order_across_parent_branches() {
+    let css_box = |node| {
+        CssBox::new(
+            BoxOrigin::Element(node),
+            DisplayRole::BLOCK_FLOW,
+            FlowAxes::HORIZONTAL_LTR,
+            PositioningScheme::Static,
+            false,
+            None,
+            ContainingBlock::Initial,
+        )
+    };
+    let mut tree = CssBoxTree::default();
+    let first_root = tree.push(css_box(1), None, true);
+    let second_root = tree.push(css_box(2), None, true);
+    let child = tree.push(css_box(3), Some(first_root), true);
+    assert!(
+        tree.iter()
+            .map(|(id, _)| id)
+            .eq([first_root, second_root, child])
+    );
+    assert!(tree.remove_subtree(second_root));
+    assert_eq!(tree[child].parent(), Some(first_root));
+    assert!(tree.iter().map(|(id, _)| id).eq([first_root, child]));
 }
 
 #[test]
@@ -215,6 +293,7 @@ fn assert_refused(
         tree.insert_generated_child(parent, index, input),
         Err(reason)
     );
+    assert_eq!(tree.slot_writes(), before.slot_writes());
     assert_same_tree(&tree, &before);
 }
 

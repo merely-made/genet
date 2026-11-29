@@ -18,38 +18,32 @@ pub(in crate::layout) struct AdmittedRoots {
     pub(in crate::layout) removed: Vec<FragmentId>,
 }
 
+/// Facts about the published tree needed after its storage is moved into the splice.
+pub(in crate::layout) struct PreviousStructure {
+    parent: BoxId,
+    highest: BoxId,
+    box_count: usize,
+    leaving: Vec<BoxId>,
+    fragments: Vec<FragmentId>,
+}
+
 impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
-    /// Conditions 2 and 4 of the scroll batch, against the reconciled box
-    /// tree `boxes` for the final DOM. `self` is still the previous layout.
-    pub(in crate::layout) fn admit_structure<D: LayoutDom<NodeId = Id>>(
+    pub(in crate::layout) fn previous_structure(
         &self,
-        dom: &D,
         styles: &StylePlane<Id>,
-        boxes: &GeneratedBoxTree<Id>,
         batch: &ScrollBatch<Id>,
         parent: Id,
-        identity_box_visits: &mut usize,
-    ) -> Option<AdmittedRoots> {
+    ) -> Option<PreviousStructure> {
         let previous = self.buckram.boxes();
         let parent_box = previous.principal_box(parent)?;
-        if boxes.principal_box(parent) != Some(parent_box)
-            || !admits_parent(&previous[parent_box], styles.get(parent)?)
-            || self
-                .buckram
-                .fragments()
-                .fragment_ids_for_box(parent_box)
-                .len()
-                != 1
-            || !boxes[parent_box]
-                .children()
-                .iter()
-                .all(|child| boxes[*child].positioning == PositioningScheme::Absolute)
+        let fragments = self.buckram.fragments();
+        if !admits_parent(&previous[parent_box], styles.get(parent)?)
+            || fragments.fragment_ids_for_box(parent_box).len() != 1
         {
             return None;
         }
-        let previous_max = previous.highest_id()?;
+        let mut leaving = Vec::new();
         let mut removed = Vec::new();
-        let mut removed_boxes = 0;
         for root in &batch.removed {
             let root_box = previous.principal_box(*root)?;
             if previous[root_box].parent() != Some(parent_box)
@@ -57,16 +51,50 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             {
                 return None;
             }
-            let [fragment] = *self.buckram.fragments().fragment_ids_for_box(root_box) else {
+            let [fragment] = *fragments.fragment_ids_for_box(root_box) else {
                 return None;
             };
             removed.push(fragment);
-            for id in box_subtree(previous, root_box) {
-                *identity_box_visits += 1;
-                if boxes.contains_box(id) {
-                    return None;
-                }
-                removed_boxes += 1;
+            leaving.extend(box_subtree(previous, root_box));
+        }
+        Some(PreviousStructure {
+            parent: parent_box,
+            highest: previous.highest_id()?,
+            box_count: previous.len(),
+            leaving,
+            fragments: removed,
+        })
+    }
+}
+
+impl PreviousStructure {
+    /// A staged splice keeps the leaving absolute siblings attached until local
+    /// formatting succeeds. A regenerated candidate already excludes them.
+    pub(in crate::layout) fn admit<D: LayoutDom>(
+        self,
+        dom: &D,
+        styles: &StylePlane<D::NodeId>,
+        boxes: &GeneratedBoxTree<D::NodeId>,
+        batch: &ScrollBatch<D::NodeId>,
+        leaving_staged: bool,
+        identity_box_visits: &mut usize,
+    ) -> Option<AdmittedRoots>
+    where
+        D::NodeId: Copy + Eq + Hash,
+    {
+        let parent_box = self.parent;
+        if boxes.principal_box(batch.parent?) != Some(parent_box)
+            || !boxes[parent_box]
+                .children()
+                .iter()
+                .all(|child| boxes[*child].positioning == PositioningScheme::Absolute)
+        {
+            return None;
+        }
+        for id in &self.leaving {
+            *identity_box_visits += 1;
+            if boxes.contains_box(*id) != leaving_staged {
+                return None;
             }
         }
         let mut inserted = Vec::new();
@@ -82,7 +110,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             }
             for id in box_subtree(boxes, root_box) {
                 *identity_box_visits += 1;
-                if id <= previous_max || !admits_inserted_box(dom, styles, &boxes[id]) {
+                if id <= self.highest || !admits_inserted_box(dom, styles, &boxes[id]) {
                     return None;
                 }
                 inserted_boxes += 1;
@@ -91,14 +119,22 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         }
         // Both splice and reconciliation allocate fresh IDs above the old maximum.
         // The distinct entering subtrees must fill that entire range. With every
-        // leaving box absent, the size check then accounts for every kept ID.
+        // leaving box accounted for, the size check covers every kept ID.
         let fresh_range = boxes
             .highest_id()?
             .index()
-            .saturating_sub(previous_max.index());
+            .saturating_sub(self.highest.index());
+        let removed_boxes = if leaving_staged {
+            0
+        } else {
+            self.leaving.len()
+        };
         (inserted_boxes == fresh_range
-            && boxes.len() + removed_boxes == previous.len() + inserted_boxes)
-            .then_some(AdmittedRoots { inserted, removed })
+            && boxes.len() + removed_boxes == self.box_count + inserted_boxes)
+            .then_some(AdmittedRoots {
+                inserted,
+                removed: self.fragments,
+            })
     }
 }
 

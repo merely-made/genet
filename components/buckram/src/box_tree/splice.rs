@@ -33,9 +33,9 @@ impl<Id> CssBoxTree<Id>
 where
     Id: Copy + Eq + Hash,
 {
-    /// Remove `root` and every box under it, keeping the others in storage
-    /// order. Containing blocks are ancestors, so no remaining box refers
-    /// into the removed subtree. Returns false when `root` is not in the tree.
+    /// Remove `root` and every box under it, preserving iteration order for
+    /// the remaining boxes. Containing blocks are ancestors, so no remaining
+    /// box refers into the removed subtree. Returns false for an absent `root`.
     pub fn remove_subtree(&mut self, root: BoxId) -> bool {
         if !self.contains_box(root) {
             return false;
@@ -44,7 +44,6 @@ where
             Some(parent) => self[parent].children.retain(|child| *child != root),
             None => self.roots.retain(|id| *id != root),
         }
-        let mut doomed = HashSet::new();
         let mut pending = vec![root];
         while let Some(id) = pending.pop() {
             pending.extend_from_slice(&self[id].children);
@@ -59,25 +58,31 @@ where
                     self.principal_boxes.remove(&node);
                 }
             }
-            doomed.insert(id);
+            self.remove_slot(id);
         }
-        let ids = std::mem::take(&mut self.ids);
-        let mut kept = ids.iter().map(|id| !doomed.contains(id));
-        self.boxes.retain(|_| kept.next().unwrap_or(false));
-        self.ids = ids.into_iter().filter(|id| !doomed.contains(id)).collect();
-        if self.highest_id.is_some_and(|id| doomed.contains(&id)) {
+        if self.highest_id.is_some_and(|id| !self.contains_box(id)) {
             self.highest_id = self.ids.iter().copied().max();
         }
-        self.renumber_slots_from(0);
         #[cfg(any(debug_assertions, test))]
         self.assert_invariants();
         true
     }
 
+    fn remove_slot(&mut self, id: BoxId) {
+        let slot = self.slots.remove(&id).expect("removing a live CSS box");
+        self.slot_writes = self.slot_writes.saturating_add(1);
+        self.ids.swap_remove(slot);
+        self.boxes.swap_remove(slot);
+        self.order.swap_remove(slot);
+        if let Some(&moved) = self.ids.get(slot) {
+            *self.slots.get_mut(&moved).expect("moved box is indexed") = slot;
+            self.slot_writes = self.slot_writes.saturating_add(1);
+        }
+    }
+
     /// Generate `input` as the `index`th child of `parent`, exactly as
     /// [`generate_box_tree`] would among the parent's other children, with
-    /// fresh ids above every id in the tree, in tree order, stored where
-    /// generation would store them.
+    /// fresh ids above every id in the tree and the same iteration order as generation.
     ///
     /// Admitted only where no fixup reads the change: the parent is a
     /// block-level flow container whose children are all out of flow, the
@@ -137,11 +142,11 @@ where
         }
         let containing_blocks = self.containing_blocks_for_children(parent);
         let mut next = Some(self.next_fresh_id());
-        // Generation stores boxes in tree order: the subtree goes after its
-        // previous sibling's last descendant, or straight after the parent.
-        let at = match index.checked_sub(1) {
-            Some(previous) => self.last_slot_under(self[parent].children[previous]) + 1,
-            None => self.slots[&parent] + 1,
+        // In generation order, the new subtree follows the previous sibling's
+        // last descendant, or follows the parent when it is the first child.
+        let predecessor = match index.checked_sub(1) {
+            Some(previous) => self.last_slot_under(self[parent].children[previous]),
+            None => self.slots[&parent],
         };
         let appended = self.boxes.len();
         let id = materialize(self, proto, Some(parent), containing_blocks, &mut next);
@@ -149,10 +154,7 @@ where
         let last = children.pop();
         debug_assert_eq!(last, Some(id));
         children.insert(index, id);
-        let count = self.boxes.len() - appended;
-        self.boxes[at..].rotate_right(count);
-        self.ids[at..].rotate_right(count);
-        self.renumber_slots_from(at);
+        self.order.move_suffix_after(appended, predecessor);
         #[cfg(any(debug_assertions, test))]
         self.assert_invariants();
         Ok(id)
@@ -188,23 +190,13 @@ where
         }
     }
 
-    /// The storage slot of the last box in `root`'s subtree.
+    /// The slot of the final descendant in tree order.
     fn last_slot_under(&self, root: BoxId) -> usize {
         let mut last = root;
         while let Some(child) = self[last].children.last() {
             last = *child;
         }
         self.slots[&last]
-    }
-
-    /// Point `slots` at the ids from storage slot `from` on.
-    fn renumber_slots_from(&mut self, from: usize) {
-        if from == 0 {
-            self.slots.clear();
-        }
-        for (slot, id) in self.ids.iter().copied().enumerate().skip(from) {
-            self.slots.insert(id, slot);
-        }
     }
 
     fn proto_has_boxes(&self, proto: &ProtoBox<Id>) -> bool {

@@ -56,11 +56,7 @@ impl StaticDocument {
         parse_document(StaticTreeSink::new(), Default::default()).one(input)
     }
 
-    /// Parse a full XHTML / XML document with xml5ever, building the same
-    /// [`StaticDocument`] via the shared `StaticTreeSink`. XML is well-formedness-
-    /// strict (a parse error aborts, unlike HTML's error recovery); for the WPT
-    /// `.xht` corpus that is the intended behavior. See
-    /// `docs/2026-05-31_css_rendering_conformance_plan.md`.
+    /// Build an XHTML / XML tree with xml5ever, including any recovered nodes.
     pub fn parse_xml(input: &str) -> Self {
         use xml5ever::driver::{XmlParseOpts, parse_document as parse_xml_document};
         use xml5ever::tendril::TendrilSink;
@@ -68,6 +64,19 @@ impl StaticDocument {
             parse_xml_document(StaticTreeSink::new(), XmlParseOpts::default()).one(input);
         document.realize_declarative_shadow_roots();
         document
+    }
+
+    /// Build the same XML tree for callers that require a well-formed document.
+    pub fn parse_xml_checked(input: &str) -> Option<Self> {
+        // xml5ever can recover a root even from an unfinished element. Validate
+        // the decoded text before building the DOM. Internal DTDs are allowed;
+        // the default resolver leaves external resources unfetched.
+        let options = roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        };
+        roxmltree::Document::parse_with_options(input, options).ok()?;
+        Some(Self::parse_xml(input))
     }
 
     /// Parse choosing HTML vs XML by sniffing the source. XML/XHTML is marked by

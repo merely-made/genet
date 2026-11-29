@@ -5,7 +5,7 @@
 //! `XMLHttpRequest` over the fetch host seam. Proves the state machine (the
 //! readyState sequence and its events), the `open` / `setRequestHeader` rules,
 //! the response accessors, abort and timeout, and the synchronous send — all on
-//! one host seam. Document identity and charset controls run on both engines.
+//! one host seam. XML parsing, document identity and charset controls run on both engines.
 
 #[path = "xhr_binding/response.rs"]
 mod response;
@@ -355,6 +355,14 @@ impl FetchHandler for Latin1 {
 macro_rules! response_cases {
     ($module:ident, $engine:ty) => {
         mod $module {
+            #[test]
+            fn xhr_response_malformed_xml() {
+                super::response::malformed_xml_response::<$engine>();
+            }
+            #[test]
+            fn xhr_response_authored_parsererror() {
+                super::response::authored_parsererror_response::<$engine>();
+            }
             #[test]
             fn xhr_response_document_after_reopen() {
                 super::response::response_document_after_reopen::<$engine>();

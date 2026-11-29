@@ -27,12 +27,12 @@ impl FetchHandler for EncodedResponse {
     }
 }
 
-pub(super) fn response_document_after_reopen<E: ScriptEngine>() {
+fn xml_response<E: ScriptEngine>(bytes: &'static [u8]) -> Runtime<E> {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.load_dom(&StaticDocument::parse("<!doctype html><html></html>"));
     rt.set_fetch_handler(Box::new(EncodedResponse {
         content_type: "application/xml",
-        bytes: b"<root/>",
+        bytes,
     }));
     rt.eval(
         "var x = new XMLHttpRequest(); x.open('GET', 'http://x/first');
@@ -40,6 +40,46 @@ pub(super) fn response_document_after_reopen<E: ScriptEngine>() {
     )
     .unwrap();
     rt.run_microtasks();
+    rt
+}
+
+pub(super) fn malformed_xml_response<E: ScriptEngine>() {
+    let mut rt = xml_response::<E>(b"<unclosed>");
+    assert_eq!(
+        read(
+            &mut rt,
+            "[x.readyState, x.status, x.responseXML === null, x.response === null].join('|')",
+        ),
+        "4|200|true|true",
+    );
+}
+
+pub(super) fn authored_parsererror_response<E: ScriptEngine>() {
+    let cases: [(&[u8], &str); 2] = [
+        (
+            br#"<parsererror xmlns="http://www.mozilla.org/newlayout/xml/parsererror.xml">&#65;&amp;</parsererror>"#,
+            "http://www.mozilla.org/newlayout/xml/parsererror.xml",
+        ),
+        (b"<parsererror>&#65;&amp;</parsererror>", "null"),
+    ];
+    for (bytes, namespace) in cases {
+        let mut rt = xml_response::<E>(bytes);
+        assert_eq!(
+            read(
+                &mut rt,
+                "var doc = x.response; var root = doc && doc.documentElement;
+                 [doc instanceof Document, x.responseXML === doc, x.response === doc,
+                  root && root.localName, String(root && root.namespaceURI),
+                  root && root.textContent].join('|')",
+            ),
+            format!("true|true|true|parsererror|{namespace}|A&"),
+            "authored parsererror with namespace {namespace}",
+        );
+    }
+}
+
+pub(super) fn response_document_after_reopen<E: ScriptEngine>() {
+    let mut rt = xml_response::<E>(b"<root/>");
     assert_eq!(
         read(
             &mut rt,

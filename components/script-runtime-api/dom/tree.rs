@@ -705,8 +705,7 @@ impl<E: ScriptEngine> NativeFn<E> for GetOuterHtml {
 /// `__parseDocument(source, kind)` → a reflector for a **new** `Document` in the
 /// same arena, built by the HTML parser (`kind == "html"`) or the XML parser
 /// (anything else) — the `DOMParser.parseFromString` sink. Returns `undefined`
-/// when the XML parser produced no root element, which is how the JS side knows
-/// to build the spec's `parsererror` document.
+/// for malformed XML. The caller selects the DOMParser or XHR error result.
 pub(crate) struct ParseDocument;
 impl<E: ScriptEngine> NativeFn<E> for ParseDocument {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -717,10 +716,12 @@ impl<E: ScriptEngine> NativeFn<E> for ParseDocument {
         let parsed = if kind == "html" {
             genet_static_dom::StaticDocument::parse(&source)
         } else {
-            genet_static_dom::StaticDocument::parse_xml(&source)
+            let Some(parsed) = genet_static_dom::StaticDocument::parse_xml_checked(&source) else {
+                return Ok(cx.undefined());
+            };
+            parsed
         };
-        let has_root = parsed.document_element().is_some();
-        if !has_root {
+        if parsed.document_element().is_none() {
             return Ok(cx.undefined());
         }
         // A `DOMParser` document has no browsing context, so its scripts are

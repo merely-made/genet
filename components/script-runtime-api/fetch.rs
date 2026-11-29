@@ -525,7 +525,7 @@ pub(crate) fn install_fetch_surface<E: ScriptEngine>(
 /// (`XMLHttpRequestEventTarget` / `XMLHttpRequestUpload`), which is a state
 /// machine over the same seam. An async send runs through `fetch()` and a sync
 /// one through `__fetch_sync`. `responseXML` and document-typed `response`
-/// share the document parsed by `DOMParser`.
+/// share the document built with the same host parsers as `DOMParser`.
 const FETCH_BOOTSTRAP: &str = concat!(
     r#"
 (function() {
@@ -533,6 +533,8 @@ const FETCH_BOOTSTRAP: &str = concat!(
   // brands preserve body identity across realms; author code never sees slots.
   var streamsBridge = globalThis.__streamsFetch;
   delete globalThis.__streamsFetch;
+  var parseResponseDocument = globalThis.__domParseDocumentForFetch;
+  delete globalThis.__domParseDocumentForFetch;
   var Core = streamsBridge.core, ReadableOps = streamsBridge.readable;
   var PipingOps = streamsBridge.piping, WritableOps = streamsBridge.writable;
   var Uint8Array = Core.Uint8Array, ArrayBuffer = Core.ArrayBuffer, Promise = Core.Promise;
@@ -2315,8 +2317,8 @@ const FETCH_BOOTSTRAP: &str = concat!(
     if (this._state !== XL && this._state !== XD) return '';
     return xhrText(this);
   });
-  // XHR "response document": HTML and the XML essences parse through DOMParser
-  // (the same host parsers), anything else is null. Parsed once and cached.
+  // XHR "response document": parse HTML and XML essences through the host
+  // parsers. Cache the document or null after the first read.
   var XHR_XML_ESSENCE = {
     'text/xml': 1, 'application/xml': 1, 'application/xhtml+xml': 1, 'image/svg+xml': 1
   };
@@ -2326,13 +2328,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
     var essence = xhrMime(x).essence;
     var isXml = !!XHR_XML_ESSENCE[essence] || /\+xml$/.test(essence);
     var doc = null;
-    if ((essence === 'text/html' || isXml) && globalThis.DOMParser) {
+    if ((essence === 'text/html' || isXml) && parseResponseDocument) {
       try {
-        doc = new DOMParser().parseFromString(xhrText(x),
+        doc = parseResponseDocument(xhrText(x),
           essence === 'text/html' ? 'text/html' : 'application/xml');
-        // A failed XML parse is a null response document, not a parsererror one.
-        if (isXml && doc.documentElement &&
-            doc.documentElement.localName === 'parsererror') doc = null;
       } catch (e) { doc = null; }
     }
     x._respDoc = doc;

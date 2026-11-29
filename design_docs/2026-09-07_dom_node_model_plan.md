@@ -136,18 +136,17 @@ lands on `Element`, `CharacterData` and `DocumentType`; `ParentNode` on
 ### 5. `DOMParser` and `XMLSerializer`
 
 `__parseDocument(source, kind)` builds a whole new `Document` **in the same
-arena** through the static tier's parsers — html5ever for `text/html`, xml5ever
-for the four XML types — and copies it in with `clone_into`. It returns
-`undefined` when the XML parse produced no root element, which is how the JS
-side knows to build the spec's `parsererror` document instead of throwing.
+arena** through the static tier's parsers and copies it in with `clone_into`.
+HTML uses html5ever. For the four XML types, roxmltree checks well-formedness
+before xml5ever builds the tree. A failed check returns `undefined` to the
+bootstrap, where DOMParser constructs its `parsererror` document.
 `XMLSerializer.serializeToString` is a pure-JS walk (CDATA sections, PIs,
 comments and the doctype included) rather than a second Rust serializer, because
 html5ever's is an HTML serializer.
 
 XHR's `responseXML` uses this parser and caches the resulting document.
-It maps a detected parser error to `null`. Both engines returned a document
-for all seven malformed inputs in the November 28 WPT run. The
-[XHR plan](2026-09-07_xhr_plan.md#november-28-response-wpt) tracks that gap.
+It caches `null` for a failed parse. Both engines passed all seven malformed
+inputs in the November 29 [XHR run](2026-09-07_xhr_plan.md#progress).
 
 ### 6. `Node-baseURI`
 
@@ -191,11 +190,9 @@ touched.
    `rawChildNodes` once and then removed merged siblings, so the loop later
    handed `removeChild` a node it had already detached — `NotFoundError` on both
    backends. Any DOM algorithm whose body removes siblings has to walk live.
-5. **xml5ever recovers.** `parseFromString('<r>', 'text/xml')` yields a
-   document with an `<r>` root, not a parse error; only a source with no root
-   element at all reaches the `parsererror` path. Genet's XML parse errors are
-   therefore under-reported relative to a browser, and that is a residual, not a
-   defect of this lane.
+5. **xml5ever recovers.** At the September checkpoint it produced a root
+   for an unclosed `<r>`. The November 29 well-formedness check lets
+   DOMParser report that error and XHR return `null`.
 6. **`new Document()` is an XML document.** `dom/common.js` builds its CDATA
    sections from one, and until `Document` was constructible the whole file
    threw before its first subtest — this was the *second* floor under
@@ -295,8 +292,12 @@ both engines and exposed the malformed-input failures above.
    from a tree walk, `Attr` is not a `Range` boundary container beyond the
    guard that rejects it, and `document.adoptNode(attr)` is a no-op. Making
    attributes real nodes is a storage change in the arena, not a bootstrap one.
-3. **XML parse errors are under-reported.** xml5ever recovers from most
-   malformedness, so `parsererror` only appears when no root element results.
+3. **XML well-formedness at the script boundary.** On November 29 both engines
+   passed the seven malformed XHR cases. In the broader DOMParser error-document
+   fixture, both scored 15/21. An attribute with a leading colon and an empty
+   `xmlns:xmlns` declaration still escaped validation. The other four failures
+   concern the error document's missing `contentType`.
+   [DOMParser results](../../../testing/genet/xhr-malformed-xml-a2b6163eebf/after/DOMParser-parseFromString-xml-parsererror-boa.json).
 4. **`XMLSerializer` does not invent namespace prefixes.** An element is emitted
    under the prefix it already carries plus the `xmlns` declaration its
    namespace needs; the spec's prefix-generation path is not implemented.

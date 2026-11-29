@@ -6973,33 +6973,38 @@
   //
   // `parseFromString` builds a whole new Document in the same arena through the
   // static tier's parsers: html5ever for `text/html`, xml5ever for the four XML
-  // types. A failed XML parse yields the spec's `parsererror` document rather
-  // than throwing, which is what callers (and `responseXML`) branch on.
+  // types. The native result distinguishes parse failure from authored markup.
   var XML_TYPES = {
     'text/xml': 1, 'application/xml': 1,
     'application/xhtml+xml': 1, 'image/svg+xml': 1
   };
+  var nativeParseDocument = globalThis.__parseDocument;
+  function parseDocument(source, type) {
+    var isHtml = type === 'text/html';
+    var doc = wrapNode(nativeParseDocument(String(source), isHtml ? 'html' : 'xml'));
+    if (doc) privateSet(documentModes, doc, isHtml ? true : (type === 'application/xhtml+xml' ? 'xhtml' : false));
+    return doc;
+  }
+  // Fetch captures this during bootstrap to consume the same parse result.
+  if (globalThis.window === globalThis) globalThis.__domParseDocumentForFetch = parseDocument;
   function DOMParser() {
     if (!(this instanceof DOMParser)) return new DOMParser();
   }
   DOMParser.prototype.parseFromString = function(source, type) {
     type = String(type);
-    var isHtml = type === 'text/html';
-    if (!isHtml && !XML_TYPES[type]) {
+    if (type !== 'text/html' && !XML_TYPES[type]) {
       throw new TypeError("DOMParser.parseFromString: unsupported type '" + type + "'");
     }
-    var ref = __parseDocument(String(source), isHtml ? 'html' : 'xml');
-    if (ref === undefined || ref === null) {
+    var doc = parseDocument(source, type);
+    if (!doc) {
       // Parse failure (XML only; the HTML parser never fails).
       var bad = wrapNode(__createDocument());
       privateSet(documentModes, bad, type === 'application/xhtml+xml' ? 'xhtml' : false);
-      var err = bad.createElementNS('http://www.mozilla.org/newlayout/xml/parseerror.xml', 'parsererror');
+      var err = bad.createElementNS('http://www.mozilla.org/newlayout/xml/parsererror.xml', 'parsererror');
       err.textContent = 'XML parse error';
       bad.appendChild(err);
       return bad;
     }
-    var doc = wrapNode(ref);
-    privateSet(documentModes, doc, isHtml ? true : (type === 'application/xhtml+xml' ? 'xhtml' : false));
     return doc;
   };
   globalThis.DOMParser = DOMParser;

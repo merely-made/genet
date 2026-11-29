@@ -392,6 +392,8 @@ fn dom_parser_and_base_uri_work<E: ScriptEngine>() {
          console.log(new XMLSerializer().serializeToString(xml.documentElement));\
          var bad = new DOMParser().parseFromString('', 'text/xml');\
          console.log(bad.documentElement.localName);\
+         var unclosed = new DOMParser().parseFromString('<r>', 'application/xml');\
+         console.log(unclosed.documentElement.localName + ',' + unclosed.documentElement.namespaceURI);\
          console.log(document.body.baseURI + ',' + document.createAttribute('c').baseURI);",
     )
     .expect("script");
@@ -402,6 +404,7 @@ fn dom_parser_and_base_uri_work<E: ScriptEngine>() {
             "r,1",
             "<r><c a=\"1\"/></r>",
             "parsererror",
+            "parsererror,http://www.mozilla.org/newlayout/xml/parsererror.xml",
             "https://example.com/a/b.html,https://example.com/a/b.html",
         ],
     );

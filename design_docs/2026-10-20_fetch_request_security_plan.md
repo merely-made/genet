@@ -1,18 +1,17 @@
 # Fetch and request-security conformance
 
-**Status (2026-11-17): in progress.** Genet P0 and P1 are on main via
-`5ae8455ff15`. Their October branch receipts record matched Vano and Boa
-accounting with zero lost passes. The Murm fix was qualified on its
-`fetch-close-notify` branch at that checkpoint. P2 (element loads) is next
-under the rulings below.
+**Status (2026-11-28).** P0 and P1 are on main via `5ae8455ff15`. P2 covers
+eager iframes owned by the top document. The request-policy change
+(`4b78e564425`), host HTTP loader (`e1be7c7e660`), terminal response policy
+(`6a91c93f556`) and later `src` navigation (`6c7959b80b0`) are on main.
 
-The bounded P2 eager iframe slice is present on local integration branch
-`codex/genet-priorities-integrate-20261117` at `4b78e564425`, with its historical
-receipt at `39867547c74`. Fresh November 17 gates pass with Bole main
-`b9240e98` and Vano `298c22b7`, including the full 28-case frame suite and six
-request-policy regressions. The final qualification entry below records the
-network checks and supplier identities. The November 8 receipts below retain their
-original supplier and host scope.
+The November 24 matched Fetch Metadata iframe file reached 1/18 on both
+engines before and after the `src` change. Both timed out with 16 assertions
+unrun. P2 still needs nested, lazy and asynchronous iframe acquisition,
+the other element destinations (including image buttons), and completed
+server-mode WPT files. P3 Fetch Metadata and P4 Fetch API residuals remain
+open. CSP has its own lane. [Progress](#progress) records the October and
+November comparisons with their exact sources and host configurations.
 
 Mark's brief, 2026-10-20 (ledger, "Conformance targets, 2026-10-20"): asked
 which conformance targets get briefed next against the 2026-09-29 Vano census

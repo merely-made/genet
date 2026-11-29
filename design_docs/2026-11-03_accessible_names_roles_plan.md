@@ -1,6 +1,8 @@
 # Accessible names, roles and descriptions: remaining work
 
-**Status: active, adopted 2026-11-03.** Successor to the [historical original](archive_docs/2026-11-03/2026-09-26_accessible_names_plan.md). Review baseline `725e6c4fa30dfb1e7ea39a383ddac912374e27e7`; approved owner carry is included. Historical counts and receipts retain their recorded qualification. Adoption does not implement remaining work or decide open design questions. Owners: Genet render semantic projection/name computation, document-session-api neutral data, Ortet native lowering, WPT harness, Livery generated text and visibility, and individual downstream hosts. Forms C remains its own lane; Mark accepted Checkpoint C on 2026-10-20 for the prepared source epoch. The 2026-10-21 delta did not carry forward intact, and the 2026-10-22 repair is recorded on `forms-runtime-repair`. Keep that worktree and selection, validation, submission and shared state with the Forms owner; the delta does not undo historical checkpoint acceptance.
+**Status: active, adopted 2026-11-03.** Successor to the [historical original](archive_docs/2026-11-03/2026-09-26_accessible_names_plan.md). Review baseline `725e6c4fa30dfb1e7ea39a383ddac912374e27e7`; approved owner carry is included. Historical counts and receipts retain their recorded qualification. Adoption does not implement remaining work or decide open design questions. Owners: Genet render semantic projection/name computation, document-session-api neutral data, Ortet native lowering, WPT harness, Livery generated text and visibility, and individual downstream hosts.
+
+The [Forms plan](2026-10-07_forms_value_validation_submission_plan.md) owns selection, validation, submission and shared state. Mark accepted Checkpoint C for the October 20 source. The subsequent runtime repair (`1103187d162`) is on main.
 
 ## Status and scope
 

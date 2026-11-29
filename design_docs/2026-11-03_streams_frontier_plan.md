@@ -28,7 +28,10 @@ They cover 43 Encoding, six stream-specific, four transform, two readable
 and two native decoder-ownership checks. The lock and logs live in
 `Code/testing/genet/priorities-20261117/`.
 
-`TextDecoderStream` / `TextEncoderStream` were outside the Encoding and original Streams slice. Work with the existing Encoding owner to define incremental state, flush, BOM, fatal errors and boundaries. Done when streaming split-input and cancellation/error controls pass on both engines, matched Encoding/Streams cases are attributed, and ordinary TextDecoder/TextEncoder behavior stays intact.
+`TextDecoderStream` and `TextEncoderStream` shipped with incremental decoder
+state, flush, BOM and fatal-error handling. Remaining S3 failures in the
+November 18 comparison below concern worker helpers and the realm of borrowed
+reader results.
 
 The 2026-11-08 implementation uses the existing native decoder and private TransformStream operations. It carries split UTF-16 surrogates and decoder input across writes, releases decoder state on termination, and checks for pending reads before reapplying transform backpressure.
 

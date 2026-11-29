@@ -1,6 +1,15 @@
 # Observers and timing: High Resolution Time, Performance Timeline, the MutationObserver residue and IntersectionObserver
 
-**Status:** in progress, 2026-10-20. Assessment and rulings done; phases H, T, G and I implemented and accounted; M attributed. F5 (15 vacuous cssom-view passes) recorded as lost by Mark's ruling, then recovered honestly on branch `empty-inline-boxes` (2026-10-22, not merged). Branch `observers-timing` at worktree `Code/worktrees/genet-observers-timing`, from main `16b971188f3`. Not merged.
+**Status (2026-11-28).** The clock, Performance Timeline, geometry and
+IntersectionObserver phases (H, T, G and I) merged into main (`3a8c5794e2b`).
+The empty-inline line-box repair (`ba7e5287153`, merged in `e34455287fe`)
+recovered the 15 F5 rows. The October repair comparison recorded 581/1933
+CSSOM View subtests and 213/309 IntersectionObserver subtests on each engine.
+
+[Phase M](#mutationobserver-archival-carry-2026-11-16) still needs current
+both-engine checks for parser-driven mutation records, CDATA `textContent`
+and cross-realm callback exceptions. The historical ResizeObserver case
+also awaits [verification](#census-ownership-carry-2026-11-03).
 
 Ledger rows 4, 5 and 6 of the [standards-to-features ledger](2026-09-07_standards_to_features_ledger.md): Intersection Observer unlocks dwell and attention receipts for the trail pane; High Resolution Time and the Performance Timeline unlock an honest `dwell_ms` and page-load receipts; Mutation Observer unlocks re-extraction on SPA navigation. Mark, 2026-10-20, asked whether the four are briefed as one small lane: "Yes, one bundled lane (Recommended)".
 

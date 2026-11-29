@@ -2,22 +2,24 @@
 
 **Date:** 2026-09-08
 
-**Current status (2026-09-13):** The runtime and `WindowProxy` decisions below
-were resolved by the [Realms continuation](2026-11-03_realms_frontier_plan.md): one
-`Runtime` per agent, one document realm per browsing context, with child and
-top-level navigation and a stable `WindowProxy`. Scripted Ortet's headed G5
-acceptance is complete on both engines. The
-[current remaining-work inventory](2026-11-03_realms_frontier_plan.md)
-supersedes this lane's original runtime decision and headed-proof residuals.
-The [initial blank-load phase](archive_docs/2026-11-03/2026-09-08_realms_plan.md#phase-initial-blank-load-ordering-2026-09-13)
-also closes synchronous initial iframe load ordering and parser callback removal,
-with nine Boa WPT gains and both-engine runtime and headed evidence.
-The original scope and receipts below retain their 2026-09-08 boundaries.
+**Current status (2026-11-28).** Genet uses one runtime per agent and one
+document realm per browsing context. The `WindowProxy` keeps its identity
+when navigation replaces a document. Scripted Ortet passed headed G5 on both
+engines at the recorded September revision. The
+[Realms plan](2026-11-03_realms_frontier_plan.md) tracks document metadata,
+retained documents, history and remaining navigation behavior.
 
-**Original lane status (2026-09-08):** landed for the browsing-context tree, loading, the
-script-free composite and the Window's own view of its children; the second
-`Runtime` per context and the cross-origin `WindowProxy` are **named residuals
-and a decision for Mark**, recorded in "Residuals" and "What is Mark's" below.
+The [Fetch plan](2026-10-20_fetch_request_security_plan.md) covers host HTTP
+policy for eager top-document iframe insertion and later `src` changes.
+Nested and lazy HTTP acquisition, asynchronous loading and completion of
+the generated iframe WPT files remain open. The
+[initial blank-load results](archive_docs/2026-11-03/2026-09-08_realms_plan.md#phase-initial-blank-load-ordering-2026-09-13)
+record nine Boa WPT gains and both-engine runtime and headed evidence.
+
+**Original lane status (2026-09-08).** The browsing-context tree, loading,
+script-free composition and the window's view of its children landed here.
+“Residuals” and “What is Mark's” below record the runtime proposals that
+preceded the Realms decision.
 
 **Parent:** [Deferred web platform lanes: scoping](2026-09-07_deferred_web_platform_lanes_scoping.md),
 section "iframes and nested browsing contexts". That document's five-part

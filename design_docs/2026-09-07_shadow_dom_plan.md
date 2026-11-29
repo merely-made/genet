@@ -1,8 +1,11 @@
 # Shadow DOM
 
-**Status: landed 2026-09-07/08; residual 11 (the accessibility walk) fixed
-2026-10-14 on branch `shadow-a11y-walk`, not yet merged.**
-*(2026-10-14, the `get_computed_label` lane: the fix is on main, rebased as `42cabb5a886` (failing-first test) and `bd5f7ca0994` (fix), recorded by `85252e20bee`. The hashes `690cf560c04` and `c9d8faf7663` below are the pre-rebase branch commits and are not ancestors of main.)*
+**Status (2026-11-28).** Shadow DOM landed September 7–8. The flat-tree
+accessibility walk (residual 11) is on main as `abe67cfa866`. The dated
+entries below retain their original branch and receipt identities. The
+[accessible names plan](2026-11-03_accessible_names_roles_plan.md) tracks
+remaining name computation and host qualification.
+
 Promoted from the Shadow DOM section of
 [`2026-09-07_deferred_web_platform_lanes_scoping.md`](2026-09-07_deferred_web_platform_lanes_scoping.md#shadow-dom)
 under Mark's three decisions for the lane (below). Genet commit at start:

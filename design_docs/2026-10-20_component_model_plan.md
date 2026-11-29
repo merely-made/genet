@@ -1,19 +1,17 @@
 # The component model: custom elements, ElementInternals and shadow trees
 
-**Status (2026-11-17): in progress.** P1 (reaction stack and timing) is on main
-via `0853113f75a`. Its October branch receipts show that the matched maps
-lose no previously passing subtest on either engine. `custom-elements` rises
-2,251 → 2,654 on Boa and 2,255 → 2,658 on Vano. The numbers and their
-attribution are under Progress. P2 (definition and upgrade) is next by the
-ruled order. Mark's answers from three card rounds are recorded below.
+**Status (2026-11-28).** P1 reactions (`0853113f75a`) and the P2 registry
+validation change (`9cef9b62b34`) are on main. P2 remains open for definition
+and upgrade. The [November 18 matched check](#matched-custom-element-registry-check-2026-11-18)
+moved `CustomElementRegistry.html` from 39/46 to 44/46 on both engines with
+zero lost passes across the four selected files. The two remaining assertions
+cover `connectedMoveCallback` lookup and shadow-including upgrade order.
+The customized built-in cases for `Document.createElement` stayed at 0/4.
 
-The bounded P2 definition slice is present on local integration branch
-`codex/genet-priorities-integrate-20261117` at `9cef9b62b34`.
-Fresh November 17 gates pass with Bole main `b9240e98` and Vano
-`298c22b7`: the 16 reaction integration tests, eight custom-element unit tests
-and 14 tag-name regressions. Receipts and the final lock are retained in
-`Code/testing/genet/priorities-20261117/`. The November 8 diagnostic receipts
-below retain their original supplier scope.
+The [progress log](#progress) retains P1's October directory-wide comparison.
+The November 17 gates passed 16 reaction, eight custom-element and 14 tag-name
+checks with Bole `b9240e98` and Vano `298c22b7`. The lock and logs are in
+`Code/testing/genet/priorities-20261117/`.
 
 Authority: [standards ledger](2026-09-07_standards_to_features_ledger.md) row 14
 (Custom Elements and Shadow DOM, so that Cambium widgets can be hosted inside web
@@ -117,9 +115,10 @@ constructor's properties.
   with the diagnostic Bole lock at `ddf4e31b`. The current Bole main revision
   failed to compile Genet's existing job executor setup. Logs are under
   `Code/testing/genet/priorities-20261108/elements/`.
-  Open work includes constructibility for proxies in Vano, primitive options
-  and Symbol conversion, move callback delivery, the other P2 items above,
-  and matched WPT maps.
+  This slice left proxy constructibility on Vano, primitive options and
+  Symbol conversion, move callback delivery and the remaining P2 work open.
+  The [November 18 comparison](#matched-custom-element-registry-check-2026-11-18)
+  covers the four selected registry and upgrade files.
 
 **P3. ARIA reflection, then ElementInternals.** ARIA reflection from
 `wai-aria.idl` through the interface table, then form-associated custom

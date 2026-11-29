@@ -1,13 +1,28 @@
 # WebAssembly pages plan: the `WebAssembly` object in documents and workers
 
-**Status:** 2026-11-25. Met: P1 to P6. P3 is met as far as disk mode reaches. Open: the items under Open questions and Findings 7, 13 and 15.
+**Status (2026-11-28).** P1 through P6 landed. Bole and Vano expose
+`WebAssembly` in scripted pages, iframes, replacement documents and dedicated
+workers. The genet-wpt runner enables it on both engines. The streaming APIs
+read the whole response body. The
+November disk-mode `wasm/webapi` maps record 492/562 passing subtests on each
+engine. The server-backed cases still need a run.
 
-**For:** pages and workers that use WebAssembly. The object exists on both Genet JavaScript engines
-behind a `wasm` feature, but no document, worker or WPT run turns it on, so no page can reach it.
-This plan is cut from the open items of the WebAssembly object plan, which is archived whole at
-`archive_docs/2026-11-25/2026-11-22_webassembly_object_plan.md`. Its Findings 1 to 54 are the
-background. In particular, Findings 25 to 37 describe the object's design, and Findings 43 to 54 give
-the counts and what is missing.
+The remaining implementation and verification work is recorded in [Findings](#findings).
+
+- Worker `importScripts` loses top-level lexical bindings between scripts
+  (7). Finding 13 identifies three additional worker failures whose cause is
+  still unconfirmed.
+- Resizing the older of two empty resizable Wasm memories can resize the
+  newer one (15). The i32 Memory and Table interfaces also accept BigInt
+  arguments where they should throw (9).
+- Cross-realm constructor and `window.open` settings-object tests remain
+  unresolved (10). Seventeen Bole WPT expectation files drifted independently
+  of Annex B and need a comparison on an idle machine (8).
+
+The [open questions](#open-questions) are whether to take up JSPI or the
+js-string builtins, and whether to propose a zero-page growth hook to wasmi. The
+[archived object plan](archive_docs/2026-11-25/2026-11-22_webassembly_object_plan.md)
+records the original design and standalone measurements.
 
 **Not here:**
 - **Blocked on wasmi.** Exception handling and GC types: wasmi 2.0.3 implements neither.

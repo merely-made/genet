@@ -1,10 +1,13 @@
 # HTML forms: value state, validation and submission
 
-**Current status (2026-11-17):** Phases A and B are qualified and published.
-[Checkpoint C was accepted on 2026-10-20](#checkpoint-c-qualification-run-on-o-pc-2026-10-18-to-2026-10-20).
-The stale form-target timeout repair (`82db3bfb5b4`), delta gate
-(`12d75bd3d2f`) and subsequent runtime repair (`1103187d162`) are on main.
-The qualification below retains its dated source and host scope.
+**Current status (2026-11-28).** Phases A and B are qualified and published.
+[Checkpoint C was accepted on October 20](#checkpoint-c-qualification-run-on-o-pc-2026-10-18-to-2026-10-20)
+for the tested source. The target-name fix (`82db3bfb5b4`), delta gate
+(`12d75bd3d2f`) and runtime repair (`1103187d162`) are on main. The repair
+recovered all ten runtime regressions. The matched submission WPT files
+showed zero movement. The remaining choices concern pacing the enctype tests,
+Windows test-host resolution for `submit-file.sub`, and the expected behavior
+of a double submit to multiple targets.
 
 **2026-10-16 status:** F12's published redirect-base repair passes the
 original 285 affected tests on Windows as well as the earlier ThinkPad checks.

@@ -41,7 +41,7 @@ conformance harnesses and the Ortet host. Publication is set per package.
   the turnstone, isometry, woodshed, and hocket apps. Rendering lowers into
   the sibling [netrender](https://github.com/merely-made/netrender) repo.
 
-Start with the [documentation index](design_docs/DOC_README.md#current-engine-work-2026-09-05)
+Start with the [documentation index](design_docs/DOC_README.md#current-engine-work-2026-09-07)
 for current work and its next proof. New plans live in `design_docs/`; selected
 engine execution plans remain in the older `docs/` corpus. Dated historical
 receipts retain their original source and scope.

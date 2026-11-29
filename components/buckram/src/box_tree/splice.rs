@@ -37,7 +37,7 @@ where
     /// order. Containing blocks are ancestors, so no remaining box refers
     /// into the removed subtree. Returns false when `root` is not in the tree.
     pub fn remove_subtree(&mut self, root: BoxId) -> bool {
-        if !self.slots.contains_key(&root) {
+        if !self.contains_box(root) {
             return false;
         }
         match self[root].parent {
@@ -65,6 +65,9 @@ where
         let mut kept = ids.iter().map(|id| !doomed.contains(id));
         self.boxes.retain(|_| kept.next().unwrap_or(false));
         self.ids = ids.into_iter().filter(|id| !doomed.contains(id)).collect();
+        if self.highest_id.is_some_and(|id| doomed.contains(&id)) {
+            self.highest_id = self.ids.iter().copied().max();
+        }
         self.renumber_slots_from(0);
         #[cfg(any(debug_assertions, test))]
         self.assert_invariants();
@@ -87,7 +90,7 @@ where
         index: usize,
         input: BoxTreeInput<Id>,
     ) -> Result<BoxId, ChildSpliceRefusal> {
-        let Some(parent_box) = self.slots.contains_key(&parent).then(|| &self[parent]) else {
+        let Some(parent_box) = self.contains_box(parent).then(|| &self[parent]) else {
             return Err(ChildSpliceRefusal::Parent);
         };
         // Such a parent's flow fixup keeps its children as they are, and an
@@ -133,10 +136,7 @@ where
             return Err(ChildSpliceRefusal::NodeHasBoxes);
         }
         let containing_blocks = self.containing_blocks_for_children(parent);
-        let mut next = Some(self.ids.iter().map(|id| id.0).max().map_or(0, |id| {
-            id.checked_add(1)
-                .expect("a CSS box tree exceeded u32::MAX boxes")
-        }));
+        let mut next = Some(self.next_fresh_id());
         // Generation stores boxes in tree order: the subtree goes after its
         // previous sibling's last descendant, or straight after the parent.
         let at = match index.checked_sub(1) {

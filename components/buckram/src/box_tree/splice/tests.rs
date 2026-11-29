@@ -90,6 +90,7 @@ fn assert_same_tree(spliced: &CssBoxTree<u8>, regenerated: &CssBoxTree<u8>) {
     assert_eq!(spliced.ids, regenerated.ids, "storage order");
     assert_eq!(spliced.boxes, regenerated.boxes);
     assert_eq!(spliced.slots, regenerated.slots);
+    assert_eq!(spliced.highest_id(), regenerated.highest_id());
     assert_eq!(spliced.principal_boxes, regenerated.principal_boxes);
     assert_eq!(spliced.boxes_by_node, regenerated.boxes_by_node);
 }
@@ -148,6 +149,40 @@ fn entering_into_an_empty_parent_and_leaving_it_empty_match_regeneration() {
     assert_same_tree(&spliced, &entered);
     assert!(spliced.remove_subtree(spliced.principal_box(11).unwrap()));
     assert_same_tree(&spliced, &regenerated(&entered, plain(&[])));
+}
+
+#[test]
+fn fresh_ids_follow_the_highest_live_id_independent_of_storage_order() {
+    let mut previous = plain(&[1, 2]);
+    let strip = strip_of(&previous);
+    let row_three = previous.insert_generated_child(strip, 0, row(3)).unwrap();
+    let highest = previous.highest_id().unwrap();
+    assert_ne!(
+        previous.ids.last(),
+        Some(&highest),
+        "storage is in tree order"
+    );
+
+    let row_two = previous.principal_box(12).unwrap();
+    assert!(previous.remove_subtree(row_two));
+    assert!(!previous.contains_box(row_two));
+    assert_eq!(previous.highest_id(), Some(highest));
+
+    let mut spliced = previous.clone();
+    let row_four = spliced.insert_generated_child(strip, 0, row(4)).unwrap();
+    assert_eq!(row_four.index(), highest.index() + 1);
+    assert_same_tree(&spliced, &regenerated(&previous, plain(&[4, 3, 1])));
+
+    assert!(previous.remove_subtree(row_three));
+    assert!(!previous.contains_box(highest));
+    assert_eq!(previous.highest_id(), plain(&[1]).highest_id());
+    let mut spliced = previous.clone();
+    let reused = spliced.insert_generated_child(strip, 0, row(4)).unwrap();
+    assert_eq!(reused.index(), previous.highest_id().unwrap().index() + 1);
+    assert_same_tree(&spliced, &regenerated(&previous, plain(&[4, 1])));
+
+    assert!(spliced.remove_subtree(spliced.roots()[0]));
+    assert_eq!(spliced.highest_id(), None);
 }
 
 #[test]

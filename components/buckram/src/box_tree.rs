@@ -313,6 +313,7 @@ pub struct CssBoxTree<Id> {
     boxes: Vec<CssBox<Id>>,
     ids: Vec<BoxId>,
     slots: HashMap<BoxId, usize>,
+    highest_id: Option<BoxId>,
     roots: Vec<BoxId>,
     principal_boxes: HashMap<Id, BoxId>,
     boxes_by_node: HashMap<Id, Vec<BoxId>>,
@@ -1329,6 +1330,7 @@ impl<Id> Default for CssBoxTree<Id> {
             boxes: Vec::new(),
             ids: Vec::new(),
             slots: HashMap::new(),
+            highest_id: None,
             roots: Vec::new(),
             principal_boxes: HashMap::new(),
             boxes_by_node: HashMap::new(),
@@ -1365,6 +1367,16 @@ where
 
     pub fn is_empty(&self) -> bool {
         self.boxes.is_empty()
+    }
+
+    /// The largest live box identifier, independent of storage order.
+    pub fn highest_id(&self) -> Option<BoxId> {
+        self.highest_id
+    }
+
+    /// Whether this tree currently contains `id`.
+    pub fn contains_box(&self, id: BoxId) -> bool {
+        self.slots.contains_key(&id)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (BoxId, &CssBox<Id>)> {
@@ -1411,6 +1423,7 @@ where
             previous.is_none(),
             "a generated box id cannot occupy two slots"
         );
+        self.highest_id = self.highest_id.max(Some(id));
 
         if let Some(parent) = parent {
             self[parent].children.push(id);
@@ -1433,10 +1446,16 @@ where
         id
     }
 
+    fn next_fresh_id(&self) -> u32 {
+        self.highest_id().map_or(0, |id| {
+            id.0.checked_add(1)
+                .expect("a CSS box tree exceeded u32::MAX boxes")
+        })
+    }
+
     /// Reuse identifiers whose generated-box provenance and direct generation
     /// context survived a relayout. Newly generated contexts receive fresh
-    /// identifiers above the previous allocation range, so an old detached
-    /// identity cannot be resurrected by a later dense construction order.
+    /// identifiers above every identifier in the previous tree.
     pub fn reconcile_identifiers(&mut self, previous: &Self) -> HashMap<BoxId, BoxId> {
         let mut mapping = HashMap::new();
         let mut consumed = HashSet::new();
@@ -1457,11 +1476,8 @@ where
             }
         }
 
-        let mut next = previous.ids.iter().map(|id| id.0).max().map_or(0, |id| {
-            id.checked_add(1)
-                .expect("a CSS box tree exceeded u32::MAX boxes")
-        });
-        for current in self.ids.clone() {
+        let mut next = previous.next_fresh_id();
+        for &current in &self.ids {
             mapping.entry(current).or_insert_with(|| {
                 let allocated = BoxId(next);
                 next = next
@@ -1511,14 +1527,13 @@ where
                 ContainingBlock::Box(id) => ContainingBlock::Box(mapping[&id]),
             };
         }
-        self.ids = self.ids.iter().map(|id| mapping[id]).collect();
-        self.slots = self
-            .ids
-            .iter()
-            .copied()
-            .enumerate()
-            .map(|(slot, id)| (id, slot))
-            .collect();
+        self.slots.clear();
+        self.highest_id = None;
+        for (slot, id) in self.ids.iter_mut().enumerate() {
+            *id = mapping[&*id];
+            self.slots.insert(*id, slot);
+            self.highest_id = self.highest_id.max(Some(*id));
+        }
         self.roots = self.roots.iter().map(|id| mapping[id]).collect();
         for id in self.principal_boxes.values_mut() {
             *id = mapping[id];
@@ -1534,9 +1549,12 @@ where
     fn assert_invariants(&self) {
         assert_eq!(self.boxes.len(), self.ids.len());
         assert_eq!(self.boxes.len(), self.slots.len());
+        let mut highest_id = None;
         for (slot, id) in self.ids.iter().copied().enumerate() {
             assert_eq!(self.slots.get(&id), Some(&slot));
+            highest_id = highest_id.max(Some(id));
         }
+        assert_eq!(self.highest_id, highest_id);
         for root in &self.roots {
             assert!(self.slots.contains_key(root));
             assert_eq!(self[*root].parent(), None);

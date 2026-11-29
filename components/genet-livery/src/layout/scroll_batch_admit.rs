@@ -47,6 +47,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         {
             return None;
         }
+        let previous_max = previous.highest_id()?;
         let mut removed = Vec::new();
         let mut removed_boxes = 0;
         for root in &batch.removed {
@@ -60,40 +61,44 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 return None;
             };
             removed.push(fragment);
-            removed_boxes += box_subtree(previous, root_box).len();
+            for id in box_subtree(previous, root_box) {
+                *identity_box_visits += 1;
+                if boxes.contains_box(id) {
+                    return None;
+                }
+                removed_boxes += 1;
+            }
         }
         let mut inserted = Vec::new();
-        let mut inserted_boxes = HashSet::new();
+        let mut inserted_boxes = 0;
         for root in &batch.inserted {
             let root_box = boxes.principal_box(*root)?;
-            let subtree = box_subtree(boxes, root_box);
             if boxes[root_box].parent() != Some(parent_box)
                 || boxes[root_box].positioning != PositioningScheme::Absolute
                 || boxes[root_box].flow != FlowAxes::HORIZONTAL_LTR
                 || !definite_px_size(styles.get(*root)?)
-                || !subtree
-                    .iter()
-                    .all(|box_id| admits_inserted_box(dom, styles, &boxes[*box_id]))
             {
                 return None;
             }
+            for id in box_subtree(boxes, root_box) {
+                *identity_box_visits += 1;
+                if id <= previous_max || !admits_inserted_box(dom, styles, &boxes[id]) {
+                    return None;
+                }
+                inserted_boxes += 1;
+            }
             inserted.push(root_box);
-            inserted_boxes.extend(subtree);
         }
-        // The reconciled tree must be the previous one less the leaving
-        // subtrees plus the entering ones: every other box kept its identity.
-        let newest = previous
-            .iter()
-            .inspect(|_| *identity_box_visits += 1)
-            .map(|(id, _)| id.index())
-            .max()?;
-        let fresh_only_where_entered = boxes
-            .iter()
-            .inspect(|_| *identity_box_visits += 1)
-            .all(|(id, _)| (id.index() > newest) == inserted_boxes.contains(&id));
-        (fresh_only_where_entered
-            && boxes.len() + removed_boxes == previous.len() + inserted_boxes.len())
-        .then_some(AdmittedRoots { inserted, removed })
+        // Both splice and reconciliation allocate fresh IDs above the old maximum.
+        // The distinct entering subtrees must fill that entire range. With every
+        // leaving box absent, the size check then accounts for every kept ID.
+        let fresh_range = boxes
+            .highest_id()?
+            .index()
+            .saturating_sub(previous_max.index());
+        (inserted_boxes == fresh_range
+            && boxes.len() + removed_boxes == previous.len() + inserted_boxes)
+            .then_some(AdmittedRoots { inserted, removed })
     }
 }
 

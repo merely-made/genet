@@ -14,8 +14,7 @@ pub struct BorrowedLayoutWork {
     /// Root subtrees in a recognized scroll batch.
     pub entering_roots: usize,
     pub leaving_roots: usize,
-    /// Box visits in the old/new identity check during structural admission.
-    /// A box visited in both trees counts twice.
+    /// Leaving and entering boxes checked for absence and freshness during structural admission.
     pub identity_box_visits: usize,
     /// Fragment nodes emitted by local formatters, including promoted attempts.
     pub formatted_fragments: usize,

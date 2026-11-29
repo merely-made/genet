@@ -85,19 +85,19 @@ fn one_row_entry_formats_the_same_fragment_count_as_the_visible_window_grows() {
     }
 }
 
-/// D81 acceptance for the structural admission pass. Run explicitly while the
-/// identity proof still scans both trees. A bounded proof can enable this gate.
+/// D81: one row entering and one leaving costs the same as the visible window grows.
 #[test]
-#[ignore = "D81 acceptance: structural admission still checks whole box trees"]
 fn d81_one_row_entry_has_bounded_identity_visits() {
     let samples = [4, 8, 12].map(|window| (window, one_row_entry(window)));
     eprintln!("(visible rows, relayout work): {samples:#?}");
-    let bound = samples[0].1.identity_box_visits;
+    let visits = samples[0].1.identity_box_visits;
     assert!(
-        samples
-            .iter()
-            .all(|(_, work)| work.identity_box_visits <= bound)
+        visits <= 18,
+        "the two nine-box rows bound the identity work"
     );
+    for (_, work) in samples {
+        assert_eq!(work.identity_box_visits, visits);
+    }
 }
 
 #[test]
@@ -252,3 +252,5 @@ fn the_box_tree_comparison_sees_a_removed_row() {
     assert!(changed.remove_subtree(row));
     assert!(!same_box_tree(boxes, &changed));
 }
+
+mod identity;

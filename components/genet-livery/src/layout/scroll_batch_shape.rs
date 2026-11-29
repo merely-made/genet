@@ -28,14 +28,13 @@ where
     let mut inserted_all = HashSet::new();
     let mut removed_all = HashSet::new();
     for mutation in mutations {
-        match mutation {
-            DomMutation::Inserted { node, .. } => {
-                inserted_all.insert(*node);
-            },
-            DomMutation::Removed { node, .. } => {
-                removed_all.insert(*node);
-            },
-            _ => {},
+        let unique = match mutation {
+            DomMutation::Inserted { node, .. } => inserted_all.insert(*node),
+            DomMutation::Removed { node, .. } => removed_all.insert(*node),
+            _ => continue,
+        };
+        if !unique {
+            return None;
         }
     }
     if !inserted_all.is_disjoint(&removed_all) {

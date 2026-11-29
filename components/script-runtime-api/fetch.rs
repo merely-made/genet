@@ -523,10 +523,9 @@ pub(crate) fn install_fetch_surface<E: ScriptEngine>(
 ///
 /// It also carries `ProgressEvent` and the `XMLHttpRequest` family
 /// (`XMLHttpRequestEventTarget` / `XMLHttpRequestUpload`), which is a state
-/// machine over the same seam rather than a second network path: an async send
-/// runs through `fetch()` and a sync one through `__fetch_sync`. `responseXML`
-/// and `responseType = "document"` are always null — the scripted tier has no
-/// XML/HTML parser to build a document response from.
+/// machine over the same seam. An async send runs through `fetch()` and a sync
+/// one through `__fetch_sync`. `responseXML` and document-typed `response`
+/// share the document parsed by `DOMParser`.
 const FETCH_BOOTSTRAP: &str = concat!(
     r#"
 (function() {
@@ -2321,25 +2320,28 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var XHR_XML_ESSENCE = {
     'text/xml': 1, 'application/xml': 1, 'application/xhtml+xml': 1, 'image/svg+xml': 1
   };
-  xhrGetter('responseXML', function() {
-    if (this._respType !== '' && this._respType !== 'document')
-      throw xhrErr('InvalidStateError', 'responseXML requires responseType "" or "document"');
-    if (this._state !== XD) return null;
-    if (this._respDoc !== undefined) return this._respDoc;
-    var essence = xhrMime(this).essence;
+  function xhrResponseDocument(x) {
+    if (x._state !== XD || !x._resp) return null;
+    if (x._respDoc !== undefined) return x._respDoc;
+    var essence = xhrMime(x).essence;
     var isXml = !!XHR_XML_ESSENCE[essence] || /\+xml$/.test(essence);
     var doc = null;
     if ((essence === 'text/html' || isXml) && globalThis.DOMParser) {
       try {
-        doc = new DOMParser().parseFromString(xhrText(this),
+        doc = new DOMParser().parseFromString(xhrText(x),
           essence === 'text/html' ? 'text/html' : 'application/xml');
         // A failed XML parse is a null response document, not a parsererror one.
         if (isXml && doc.documentElement &&
             doc.documentElement.localName === 'parsererror') doc = null;
       } catch (e) { doc = null; }
     }
-    this._respDoc = doc;
+    x._respDoc = doc;
     return doc;
+  }
+  xhrGetter('responseXML', function() {
+    if (this._respType !== '' && this._respType !== 'document')
+      throw xhrErr('InvalidStateError', 'responseXML requires responseType "" or "document"');
+    return xhrResponseDocument(this);
   });
   xhrGetter('response', function() {
     var t = this._respType;
@@ -2347,6 +2349,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
       if (this._state !== XL && this._state !== XD) return '';
       return xhrText(this);
     }
+    if (t === 'document') return xhrResponseDocument(this);
     if (this._state !== XD || !this._resp) return null;
     if (this._respObj !== undefined) return this._respObj;
     var bytes = this._bytes || new Uint8Array(0);

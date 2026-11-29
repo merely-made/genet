@@ -30,6 +30,7 @@ pub(crate) fn layout_retained_formatting_root<D>(
     node: D::NodeId,
     text: &mut TextSystem,
     image_sources: &dyn crate::ImageSourceLookup,
+    formatted_fragments: &mut usize,
 ) -> Result<RetainedRootFormatting<D::NodeId>, LayoutError>
 where
     D: LayoutDom,
@@ -208,6 +209,7 @@ where
         &mut text_frame,
         styles,
     )?;
+    *formatted_fragments += fragments.len();
     state.verify_table_layout(|box_id| {
         fragments
             .fragments_for_box(box_id)

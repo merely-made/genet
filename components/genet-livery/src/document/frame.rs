@@ -337,6 +337,7 @@ where
                     &self.image_sources,
                     self.style_set.document_base_url(),
                 ),
+                &mut 0,
             )?
         {
             let (content_width, content_height) = self.document_content_extent(

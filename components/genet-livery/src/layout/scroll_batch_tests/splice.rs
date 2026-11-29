@@ -53,6 +53,53 @@ fn rows_entering_at_the_bottom_splice_over_several_frames() {
     assert_eq!(take_box_splices(), spliced(4));
 }
 
+// Keep row contents and scroll distance fixed. Every row fits in the viewport.
+fn one_row_entry(window: usize) -> BorrowedLayoutWork {
+    let rows = (FIRST..FIRST + window).map(row_html).collect::<String>();
+    let html = format!(
+        "<html><body><div id=body style='height:{}px'><div id=rows style='top:-{}px'>{rows}</div></div></body></html>",
+        window * ROW,
+        FIRST * ROW
+    );
+    let mut session = Session::new(&html);
+    assert!(session.batch(|dom| {
+        scroll_strip(dom, FIRST + 1);
+        let leaving = row_node(dom, FIRST);
+        dom.remove(leaving);
+        insert_row(dom, FIRST + window, None);
+    }));
+    let work = session.work;
+    assert_eq!(work.route, BorrowedLayoutRoute::ScrollBatch);
+    assert_eq!((work.entering_roots, work.leaving_roots), (1, 1));
+    assert_eq!(work.splice_refusal, None);
+    assert!(work.formatted_fragments > 0);
+    work
+}
+
+#[test]
+fn one_row_entry_formats_the_same_fragment_count_as_the_visible_window_grows() {
+    let small = one_row_entry(4);
+    for window in [8, 12] {
+        let work = one_row_entry(window);
+        assert_eq!(work.formatted_fragments, small.formatted_fragments);
+    }
+}
+
+/// D81 acceptance for the structural admission pass. Run explicitly while the
+/// identity proof still scans both trees. A bounded proof can enable this gate.
+#[test]
+#[ignore = "D81 acceptance: structural admission still checks whole box trees"]
+fn d81_one_row_entry_has_bounded_identity_visits() {
+    let samples = [4, 8, 12].map(|window| (window, one_row_entry(window)));
+    eprintln!("(visible rows, relayout work): {samples:#?}");
+    let bound = samples[0].1.identity_box_visits;
+    assert!(
+        samples
+            .iter()
+            .all(|(_, work)| work.identity_box_visits <= bound)
+    );
+}
+
 #[test]
 fn rows_entering_at_the_top_splice() {
     let mut session = Session::new(&table_html(FIRST));
@@ -95,6 +142,10 @@ fn rows_under_a_contents_wrapper_regenerate_as_foreign_children() {
     session.admitted(|dom| {
         insert_row(dom, FIRST + WINDOW, None);
     });
+    assert_eq!(
+        session.work.splice_refusal,
+        Some(BoxSpliceRefusal::ForeignChild)
+    );
     assert_eq!(
         take_box_splices(),
         regenerated(BoxSpliceRefusal::ForeignChild)

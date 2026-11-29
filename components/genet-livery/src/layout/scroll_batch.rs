@@ -82,6 +82,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         mutations: &[DomMutation<Id>],
         text: &mut TextSystem,
         images: &dyn crate::ImageSourceLookup,
+        work: &mut BorrowedLayoutWork,
     ) -> Result<bool, LayoutError> {
         let Some(restyled) = restyled else {
             return Ok(false);
@@ -89,6 +90,8 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         let Some(batch) = phase!("shape", scroll_batch_shape(dom, self, mutations)) else {
             return Ok(false);
         };
+        work.entering_roots = batch.inserted.len();
+        work.leaving_roots = batch.removed.len();
         // A leaving root was absolute with a definite size; only the plane
         // before the patch still says so.
         if !batch.removed.iter().all(|root| {
@@ -115,14 +118,21 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         };
         // The layout checks read the final plane; swapping back undoes it.
         phase!("style swap", previous_styles.swap_patch(&mut patch));
-        let plan =
-            match self.plan_scroll_batch(dom, previous_styles, &batch, patch.moved, text, images) {
-                Ok(Some(plan)) => plan,
-                other => {
-                    previous_styles.swap_patch(&mut patch);
-                    return other.map(|_| false);
-                },
-            };
+        let plan = match self.plan_scroll_batch(
+            dom,
+            previous_styles,
+            &batch,
+            patch.moved,
+            text,
+            images,
+            work,
+        ) {
+            Ok(Some(plan)) => plan,
+            other => {
+                previous_styles.swap_patch(&mut patch);
+                return other.map(|_| false);
+            },
+        };
         self.apply_scroll_batch(dom, previous_styles, &batch, plan, images)?;
         #[cfg(test)]
         note_scroll_batch();
@@ -130,6 +140,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
     }
 
     /// Every check of the batch, with no change made: `None` refuses.
+    #[expect(clippy::too_many_arguments, reason = "batch inputs and work receipt")]
     fn plan_scroll_batch<D: LayoutDom<NodeId = Id>>(
         &self,
         dom: &D,
@@ -138,6 +149,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         moved: Option<Id>,
         text: &mut TextSystem,
         images: &dyn crate::ImageSourceLookup,
+        work: &mut BorrowedLayoutWork,
     ) -> Result<Option<BatchPlan<Id>>, LayoutError> {
         let (width, height) = self.viewport;
         // Leaving rows are not the moved element's ancestors or containing
@@ -170,6 +182,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 boxes
             },
             Err(reason) => {
+                work.splice_refusal = Some(reason);
                 note_box_splice(Err(reason));
                 let mut boxes = phase!("box tree", GeneratedBoxTree::from_dom(dom, styles));
                 phase!(
@@ -181,7 +194,14 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         };
         let Some(roots) = phase!(
             "admit structure",
-            self.admit_structure(dom, styles, &boxes, batch, parent)
+            self.admit_structure(
+                dom,
+                styles,
+                &boxes,
+                batch,
+                parent,
+                &mut work.identity_box_visits
+            )
         ) else {
             return Ok(None);
         };
@@ -197,8 +217,16 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         taffy_style::reset_calc_scratch();
         let mut entering = Vec::new();
         for (node, root_box) in batch.inserted.iter().zip(&roots.inserted) {
-            let Some(root) =
-                self.prepare_entering_root(dom, styles, &boxes, *node, *root_box, text, images)?
+            let Some(root) = self.prepare_entering_root(
+                dom,
+                styles,
+                &boxes,
+                *node,
+                *root_box,
+                text,
+                images,
+                &mut work.formatted_fragments,
+            )?
             else {
                 return Ok(None);
             };
@@ -227,6 +255,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         root_box: BoxId,
         text: &mut TextSystem,
         images: &dyn crate::ImageSourceLookup,
+        formatted_fragments: &mut usize,
     ) -> Result<Option<EnteringRoot<Id>>, LayoutError> {
         let fragments = self.buckram.fragments();
         let Some((parent_fragment, parent_style)) = self.entering_parent(styles, boxes, root_box)
@@ -251,6 +280,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 self.viewport,
                 text,
                 images,
+                formatted_fragments,
             )?
         ) else {
             return Ok(None);

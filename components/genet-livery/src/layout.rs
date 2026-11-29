@@ -115,7 +115,9 @@ use taffy_style::*;
 use transaction::*;
 // The transaction and retained-root entries keep their crate and public
 // paths: lib.rs, the document and its frame reach them as `layout::<name>`.
+pub use retained_session::{BorrowedLayoutRoute, BorrowedLayoutWork};
 pub(crate) use retained_session::{formatting_damage_root, reformat_retained_root};
+pub use scroll_batch_boxes::BoxSpliceRefusal;
 pub use transaction::{
     estimated_used_value_context, layout, layout_with_text_system,
     used_value_context_with_text_system,

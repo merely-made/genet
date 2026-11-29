@@ -137,6 +137,7 @@ pub(super) struct Session {
     pub(super) styles_set: StyleSet,
     pub(super) styles: StylePlane<NodeId>,
     pub(super) layout: LiveryLayout<NodeId>,
+    pub(super) work: BorrowedLayoutWork,
     pub(super) text: TextSystem,
     /// The host's style session: the cascade and its restyled set.
     pub(super) session: IncrementalStyle<NodeId>,
@@ -162,6 +163,7 @@ impl Session {
             styles_set,
             styles,
             layout,
+            work: BorrowedLayoutWork::default(),
             text,
             session,
         }
@@ -186,7 +188,7 @@ impl Session {
         edit(&mut self.dom);
         let mutations = self.restyle();
         self.layout
-            .relayout_borrowed_dom(
+            .relayout_borrowed_dom_profiled(
                 &self.dom,
                 &self.styles_set,
                 self.session.styles(),
@@ -196,6 +198,7 @@ impl Session {
                 &mutations,
                 &mut self.text,
                 &HashMap::<String, Vec<u8>>::new(),
+                &mut self.work,
             )
             .expect("retained relayout")
     }

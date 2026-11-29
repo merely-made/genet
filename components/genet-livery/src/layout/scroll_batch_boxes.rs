@@ -18,7 +18,7 @@ use super::*;
 
 /// Why a batch's box tree was regenerated rather than spliced.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) enum BoxSpliceRefusal {
+pub enum BoxSpliceRefusal {
     /// The parent has no principal box in the kept tree.
     ParentBox,
     /// A leaving root's boxes are not one subtree directly under the parent.

@@ -28,6 +28,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         boxes: &GeneratedBoxTree<Id>,
         batch: &ScrollBatch<Id>,
         parent: Id,
+        identity_box_visits: &mut usize,
     ) -> Option<AdmittedRoots> {
         let previous = self.buckram.boxes();
         let parent_box = previous.principal_box(parent)?;
@@ -81,9 +82,14 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         }
         // The reconciled tree must be the previous one less the leaving
         // subtrees plus the entering ones: every other box kept its identity.
-        let newest = previous.iter().map(|(id, _)| id.index()).max()?;
+        let newest = previous
+            .iter()
+            .inspect(|_| *identity_box_visits += 1)
+            .map(|(id, _)| id.index())
+            .max()?;
         let fresh_only_where_entered = boxes
             .iter()
+            .inspect(|_| *identity_box_visits += 1)
             .all(|(id, _)| (id.index() > newest) == inserted_boxes.contains(&id));
         (fresh_only_where_entered
             && boxes.len() + removed_boxes == previous.len() + inserted_boxes.len())

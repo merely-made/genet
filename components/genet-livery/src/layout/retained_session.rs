@@ -7,6 +7,35 @@
 use super::*;
 use layout_dom_api::DomMutation;
 
+/// Work performed by one borrowed relayout attempt, including work before a refusal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BorrowedLayoutWork {
+    pub route: BorrowedLayoutRoute,
+    /// Root subtrees in a recognized scroll batch.
+    pub entering_roots: usize,
+    pub leaving_roots: usize,
+    /// Box visits in the old/new identity check during structural admission.
+    /// A box visited in both trees counts twice.
+    pub identity_box_visits: usize,
+    /// Fragment nodes emitted by local formatters, including promoted attempts.
+    pub formatted_fragments: usize,
+    /// Reason box generation fell back to regenerating the tree during a scroll batch.
+    pub splice_refusal: Option<BoxSpliceRefusal>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BorrowedLayoutRoute {
+    #[default]
+    NotAttempted,
+    ContainerQueries,
+    ViewportChanged,
+    StyleChanged,
+    TextRootRefused,
+    ScrollBatchRefused,
+    TextRoot,
+    ScrollBatch,
+}
+
 impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
     /// Update retained fragments using a borrowed live DOM and its current
     /// cascade. The caller owns the DOM, styles, resources, and scroll state.
@@ -35,13 +64,50 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         text: &mut TextSystem,
         images: &dyn crate::ImageSourceLookup,
     ) -> Result<bool, LayoutError> {
-        if style_set.has_container_queries()
-            || self.viewport != (viewport.dynamic.width, viewport.dynamic.height)
-        {
+        self.relayout_borrowed_dom_profiled(
+            dom,
+            style_set,
+            cascade,
+            previous_styles,
+            restyled,
+            viewport,
+            mutations,
+            text,
+            images,
+            &mut BorrowedLayoutWork::default(),
+        )
+    }
+
+    /// As [`Self::relayout_borrowed_dom`], recording the work of this call only.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "borrowed layout and its caller-owned inputs"
+    )]
+    pub fn relayout_borrowed_dom_profiled<D: LayoutDom<NodeId = Id>>(
+        &mut self,
+        dom: &D,
+        style_set: &StyleSet,
+        cascade: &StylePlane<Id>,
+        previous_styles: &mut StylePlane<Id>,
+        restyled: Option<&HashSet<Id>>,
+        viewport: ViewportSizes,
+        mutations: &[DomMutation<Id>],
+        text: &mut TextSystem,
+        images: &dyn crate::ImageSourceLookup,
+        work: &mut BorrowedLayoutWork,
+    ) -> Result<bool, LayoutError> {
+        *work = BorrowedLayoutWork::default();
+        if style_set.has_container_queries() {
+            work.route = BorrowedLayoutRoute::ContainerQueries;
+            return Ok(false);
+        }
+        if self.viewport != (viewport.dynamic.width, viewport.dynamic.height) {
+            work.route = BorrowedLayoutRoute::ViewportChanged;
             return Ok(false);
         }
         let Some(owner) = text_mutation_owner(dom, mutations) else {
-            return self.relayout_scroll_batch(
+            work.route = BorrowedLayoutRoute::ScrollBatchRefused;
+            let retained = self.relayout_scroll_batch(
                 dom,
                 cascade,
                 previous_styles,
@@ -50,7 +116,12 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 mutations,
                 text,
                 images,
-            );
+                work,
+            )?;
+            if retained {
+                work.route = BorrowedLayoutRoute::ScrollBatch;
+            }
+            return Ok(retained);
         };
         // The complete cascade includes selectors, generated content and
         // inheritance outside the edited subtree. Keep the published plane
@@ -59,12 +130,14 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             let mut resolved = cascade.clone();
             resolved.resolve_ch_lengths(text, viewport);
             if resolved != *previous_styles {
+                work.route = BorrowedLayoutRoute::StyleChanged;
                 return Ok(false);
             }
         }
         taffy_style::reset_calc_scratch();
         let root = formatting_damage_root(dom, self, owner);
-        reformat_retained_root(
+        work.route = BorrowedLayoutRoute::TextRootRefused;
+        let retained = reformat_retained_root(
             dom,
             previous_styles,
             previous_styles,
@@ -72,7 +145,12 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             root,
             text,
             images,
-        )
+            &mut work.formatted_fragments,
+        )?;
+        if retained {
+            work.route = BorrowedLayoutRoute::TextRoot;
+        }
+        Ok(retained)
     }
 }
 
@@ -146,6 +224,10 @@ where
     dom.document()
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "caller owns the formatting inputs and receipt"
+)]
 pub(crate) fn reformat_retained_root<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -154,6 +236,7 @@ pub(crate) fn reformat_retained_root<D>(
     root: D::NodeId,
     text: &mut TextSystem,
     images: &dyn crate::ImageSourceLookup,
+    formatted_fragments: &mut usize,
 ) -> Result<bool, LayoutError>
 where
     D: LayoutDom,
@@ -172,6 +255,7 @@ where
             root,
             text,
             images,
+            formatted_fragments,
         )? {
             RetainedRootFormatting::Formatted(mut local) => {
                 let mut replaced = HashSet::new();

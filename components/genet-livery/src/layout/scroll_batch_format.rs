@@ -28,6 +28,7 @@ pub(in crate::layout) fn format_positioned_root<D>(
     viewport: (f32, f32),
     text: &mut TextSystem,
     image_sources: &dyn crate::ImageSourceLookup,
+    formatted_fragments: &mut usize,
 ) -> Result<Option<(FragmentTree, TextFrame<D::NodeId>, FragmentId)>, LayoutError>
 where
     D: LayoutDom,
@@ -136,6 +137,7 @@ where
         &mut text_frame,
         styles,
     )?;
+    *formatted_fragments += fragments.len();
     drop(state);
     // Positioned descendants are placed against the root, which is here;
     // the root's own containing block is not, so this pass skips it.

@@ -138,8 +138,11 @@ lands on `Element`, `CharacterData` and `DocumentType`; `ParentNode` on
 `__parseDocument(source, kind)` builds a whole new `Document` **in the same
 arena** through the static tier's parsers and copies it in with `clone_into`.
 HTML uses html5ever. For the four XML types, roxmltree checks well-formedness
-before xml5ever builds the tree. A failed check returns `undefined` to the
-bootstrap, where DOMParser constructs its `parsererror` document.
+before xml5ever builds the tree. The checked path also inspects the original
+tag and attribute names when a prefix could be empty or reserved. A failed
+check returns `undefined` to the bootstrap, where DOMParser constructs its
+`parsererror` document. Both the parsed document and the error document expose
+the requested MIME type through `contentType`.
 `XMLSerializer.serializeToString` is a pure-JS walk (CDATA sections, PIs,
 comments and the doctype included) rather than a second Rust serializer, because
 html5ever's is an HTML serializer.
@@ -292,12 +295,15 @@ both engines and exposed the malformed-input failures above.
    from a tree walk, `Attr` is not a `Range` boundary container beyond the
    guard that rejects it, and `document.adoptNode(attr)` is a no-op. Making
    attributes real nodes is a storage change in the arena, not a bootstrap one.
-3. **XML well-formedness at the script boundary.** On November 29 both engines
-   passed the seven malformed XHR cases. In the broader DOMParser error-document
-   fixture, both scored 15/21. An attribute with a leading colon and an empty
-   `xmlns:xmlns` declaration still escaped validation. The other four failures
-   concern the error document's missing `contentType`.
-   [DOMParser results](../../../testing/genet/xhr-malformed-xml-a2b6163eebf/after/DOMParser-parseFromString-xml-parsererror-boa.json).
+3. **DOMParser error documents.** On November 29 the served error-document
+   fixture went from 15/21 to 21/21 on both Boa and Nova. The parser now rejects
+   leading colons in names and declarations of `xmlns:xmlns`. The error document
+   preserves each of the four XML MIME types.
+   [Before and after](../../../testing/genet/domparser-error-document-40c100f10f8/summary.json).
+   One separate namespace case remains open. The validator rejects the valid
+   element `<xml:x/>` because it fails to resolve the implicitly bound `xml`
+   prefix on element names. It resolves that prefix on attributes.
+   [Validator control](../../../testing/genet/domparser-error-document-40c100f10f8/xml-prefix-control.log).
 4. **`XMLSerializer` does not invent namespace prefixes.** An element is emitted
    under the prefix it already carries plus the `xmlns` declaration its
    namespace needs; the spec's prefix-generation path is not implemented.

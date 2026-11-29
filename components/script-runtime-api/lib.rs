@@ -3095,7 +3095,7 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
     state = globalThis.__agentTimers = {
       timers: queue, nextId: 1, now: 0, domNodes: new WeakSet(),
       domWrappers: new WeakMap(), domWrapperGroups: new WeakMap(), domOwners: new WeakMap(),
-      domDocumentModes: new WeakMap(), domAttrViews: new WeakMap(), domAttrNodes: new WeakSet(),
+      domDocumentMetadata: new WeakMap(), domAttrViews: new WeakMap(), domAttrNodes: new WeakSet(),
       domAttrSlots: new WeakMap(),
       domXPathResults: new WeakMap(),
       domTemplateContents: new WeakMap(), domEventTrust: new WeakMap(),

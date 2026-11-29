@@ -2330,8 +2330,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     var doc = null;
     if ((essence === 'text/html' || isXml) && parseResponseDocument) {
       try {
-        doc = parseResponseDocument(xhrText(x),
-          essence === 'text/html' ? 'text/html' : 'application/xml');
+        doc = parseResponseDocument(xhrText(x), essence);
       } catch (e) { doc = null; }
     }
     x._respDoc = doc;

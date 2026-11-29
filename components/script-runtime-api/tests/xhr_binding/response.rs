@@ -28,10 +28,17 @@ impl FetchHandler for EncodedResponse {
 }
 
 fn xml_response<E: ScriptEngine>(bytes: &'static [u8]) -> Runtime<E> {
+    document_response("application/xml", bytes)
+}
+
+fn document_response<E: ScriptEngine>(
+    content_type: &'static str,
+    bytes: &'static [u8],
+) -> Runtime<E> {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.load_dom(&StaticDocument::parse("<!doctype html><html></html>"));
     rt.set_fetch_handler(Box::new(EncodedResponse {
-        content_type: "application/xml",
+        content_type,
         bytes,
     }));
     rt.eval(
@@ -41,6 +48,26 @@ fn xml_response<E: ScriptEngine>(bytes: &'static [u8]) -> Runtime<E> {
     .unwrap();
     rt.run_microtasks();
     rt
+}
+
+pub(super) fn response_document_content_type<E: ScriptEngine>() {
+    let mut rt = document_response::<E>("application/example+xml; charset=UTF-8", b"<root/>");
+    assert_eq!(
+        read(
+            &mut rt,
+            "[x.responseXML.contentType, x.response.cloneNode().contentType].join('|')",
+        ),
+        "application/example+xml|application/example+xml",
+    );
+    let mut rt = document_response::<E>("application/xhtml+xml", b"<root/>");
+    assert_eq!(
+        read(
+            &mut rt,
+            "var doc = x.responseXML; var element = doc.createElement('MixedCase');
+             [doc.contentType, element.namespaceURI, element.localName, element.tagName].join('|')",
+        ),
+        "application/xhtml+xml|http://www.w3.org/1999/xhtml|MixedCase|MixedCase",
+    );
 }
 
 pub(super) fn malformed_xml_response<E: ScriptEngine>() {

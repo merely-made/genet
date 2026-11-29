@@ -27,7 +27,7 @@
   var mouseEvents = globalThis.__agentTimers.domMouseEvents;
   var reportListenerException = globalThis.__agentTimers.reportException;
   var formEventCreators = globalThis.__agentTimers.domFormEventCreators;
-  var documentModes = globalThis.__agentTimers.domDocumentModes;
+  var documentMetadata = globalThis.__agentTimers.domDocumentMetadata;
   if (!formEventCreators) formEventCreators = globalThis.__agentTimers.domFormEventCreators = new WeakMap();
   var creatorFormKind = globalThis.__formControlGet;
 
@@ -217,10 +217,14 @@
   function asciiUpper(s) {
     return String(s).replace(/[a-z]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) - 32); });
   }
-  // A document is an HTML document unless it was minted as an XML one
-  // (`new Document()`, `createDocument`, an XML `DOMParser` parse).
+  // The document kind and MIME type are independent, for example on inert
+  // template documents. Store both on the canonical wrapper across realms.
+  function setDocumentMetadata(doc, isHtml, contentType) {
+    privateSet(documentMetadata, doc, { isHtml: isHtml, contentType: contentType });
+  }
   function isHtmlDocument(doc) {
-    return !doc || privateGet(documentModes, doc) === true;
+    var metadata = privateGet(documentMetadata, doc);
+    return !doc || !!(metadata && metadata.isHtml);
   }
   // `tagName` / `nodeName` for an element: the qualified name, ASCII-uppercased
   // only for an HTML-namespaced element whose *current* node document is an HTML
@@ -545,7 +549,7 @@
     var contents = templateContentsOf(root);
     if (contents) {
       var inertDocument = wrapNode(__templateOwnerDocument(contents.__ref));
-      privateSet(documentModes, inertDocument, true);
+      setDocumentMetadata(inertDocument, true, 'application/xml');
       ownerDocuments.set(contents, inertDocument);
       rehomeTemplateOwnersLocal(contents);
     }
@@ -840,7 +844,7 @@
         // A Document clone begins empty, even when deep. createHTMLDocument()
         // would prepopulate html/head/body and make copied children duplicates.
         copy = wrapNode(__createDocument());
-        privateSet(documentModes, copy, privateGet(documentModes, node));
+        privateSet(documentMetadata, copy, privateGet(documentMetadata, node));
         __copyDocumentEncoding(node.__ref, copy.__ref);
         copyDocument = copy;
         break;
@@ -2867,10 +2871,17 @@
       throw new TypeError("Constructor Document requires 'new'");
     }
     var doc = wrapNode(__createDocument());
-    privateSet(documentModes, doc, false);
+    setDocumentMetadata(doc, false, 'application/xml');
     return doc;
   }
   Document.prototype = Object.create(Node.prototype);
+  Object.defineProperty(Document.prototype, 'contentType', Object.getOwnPropertyDescriptor({
+    get contentType() {
+      var metadata = privateGet(documentMetadata, this);
+      if (!metadata) throw new formTypeError('Illegal invocation');
+      return metadata.contentType;
+    }
+  }, 'contentType'));
   // This projection follows only private native-host focus, never authored properties.
   Object.defineProperty(Document.prototype, 'activeElement', {
     configurable: true, get: function() {
@@ -2910,8 +2921,11 @@
     tag = String(tag); validateName(tag);
     // Only an HTML document folds the name, and only over ASCII: an XML document
     // keeps the case it was given.
-    if (isHtmlDocument(this)) tag = asciiLower(tag);
-    var el = wrapNode(__createElement(tag, String(isHtmlDocument(this) || privateGet(documentModes, this) === 'xhtml')));
+    var metadata = privateGet(documentMetadata, this);
+    var isHtml = !!(metadata && metadata.isHtml);
+    if (isHtml) tag = asciiLower(tag);
+    var htmlNamespace = isHtml || !!(metadata && metadata.contentType === 'application/xhtml+xml');
+    var el = wrapNode(__createElement(tag, String(htmlNamespace)));
     ownerDocuments.set(el, this);
     var isValue = customElementIsOption(options);
     if (isValue !== null) {
@@ -3193,8 +3207,8 @@
     var slot = attrSlot(context);
     var owner = slot ? slot.owner : context;
     var doc = slot ? (owner ? ownerDocumentOf(owner) : slot.doc)
-                   : (privateHas(documentModes, context) ? context : ownerDocumentOf(context));
-    if (!doc || !privateHas(documentModes, doc)) {
+                   : (privateHas(documentMetadata, context) ? context : ownerDocumentOf(context));
+    if (!doc || !privateHas(documentMetadata, doc)) {
       throw new DOMException('Document.evaluate requires a context node', 'NotSupportedError');
     }
     return { slot: slot, owner: owner, doc: doc };
@@ -3290,7 +3304,7 @@
         },
         createHTMLDocument: function(title) {
           var doc = wrapNode(__createDocument());
-          privateSet(documentModes, doc, true);
+          setDocumentMetadata(doc, true, 'text/html');
           var html = doc.createElement('html'); doc.appendChild(html);
           var head = doc.createElement('head'); html.appendChild(head);
           if (title !== undefined) { var t = doc.createElement('title'); t.textContent = String(title); head.appendChild(t); }
@@ -3300,7 +3314,8 @@
         createDocument: function(ns, qname, doctype) {
           ns = nsArg(ns);
           var doc = wrapNode(__createDocument());
-          privateSet(documentModes, doc, ns === XHTML_NS ? 'xhtml' : false); // XML document; XHTML has its own content type
+          var type = ns === XHTML_NS ? 'application/xhtml+xml' : ns === SVG_NS ? 'image/svg+xml' : 'application/xml';
+          setDocumentMetadata(doc, false, type);
           if (doctype) doc.appendChild(doctype);
           if (qname) { doc.appendChild(doc.createElementNS(ns, String(qname))); }
           return doc;
@@ -6291,7 +6306,7 @@
   applyDOMBrand(addDOMNode, domNodes, [document]);
   document.__ref = docRef;
   document.nodeType = 9;
-  privateSet(documentModes, document, true);
+  setDocumentMetadata(document, true, 'text/html');
   wrappers.set(docRef, document);
   applyDOMBrand(gcWeakMapSet, documentWindows, [document, eventCore.windowKey()]);
   registerBaseReader(document);
@@ -6982,7 +6997,7 @@
   function parseDocument(source, type) {
     var isHtml = type === 'text/html';
     var doc = wrapNode(nativeParseDocument(String(source), isHtml ? 'html' : 'xml'));
-    if (doc) privateSet(documentModes, doc, isHtml ? true : (type === 'application/xhtml+xml' ? 'xhtml' : false));
+    if (doc) setDocumentMetadata(doc, isHtml, type);
     return doc;
   }
   // Fetch captures this during bootstrap to consume the same parse result.
@@ -6999,7 +7014,7 @@
     if (!doc) {
       // Parse failure (XML only; the HTML parser never fails).
       var bad = wrapNode(__createDocument());
-      privateSet(documentModes, bad, type === 'application/xhtml+xml' ? 'xhtml' : false);
+      setDocumentMetadata(bad, false, type);
       var err = bad.createElementNS('http://www.mozilla.org/newlayout/xml/parsererror.xml', 'parsererror');
       err.textContent = 'XML parse error';
       bad.appendChild(err);
@@ -7258,7 +7273,7 @@
         // detached so no tree walk could work that out.
         if (fragment && !ownerDocuments.get(fragment)) {
           var inertDocument = wrapNode(__templateOwnerDocument(fragment.__ref));
-          privateSet(documentModes, inertDocument, true);
+          setDocumentMetadata(inertDocument, true, 'application/xml');
           ownerDocuments.set(fragment, inertDocument);
         }
         return fragment;

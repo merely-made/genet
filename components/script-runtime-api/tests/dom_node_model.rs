@@ -410,6 +410,42 @@ fn dom_parser_and_base_uri_work<E: ScriptEngine>() {
     );
 }
 
+fn document_content_type_follows_the_document<E: ScriptEngine>() {
+    assert_eq!(
+        console::<E>(
+            r#"
+            var parser = new DOMParser(), implementation = document.implementation;
+            var types = ['text/xml', 'application/xml', 'application/xhtml+xml', 'image/svg+xml'];
+            for (var type of types) {
+              var parsed = parser.parseFromString('<root/>', type);
+              var broken = parser.parseFromString('<root>', type);
+              console.log([parsed.contentType, parsed.cloneNode(true).contentType, broken.contentType].join('|'));
+            }
+            var html = parser.parseFromString('<p>text', 'text/html');
+            var xhtml = implementation.createDocument('http://www.w3.org/1999/xhtml', 'html');
+            var svg = implementation.createDocument('http://www.w3.org/2000/svg', 'svg');
+            var inert = document.createElement('template').content.ownerDocument;
+            console.log([document.contentType, html.contentType, implementation.createHTMLDocument().contentType,
+              xhtml.contentType, svg.contentType, implementation.createDocument(null, 'root').contentType,
+              new Document().contentType, inert.contentType, inert.cloneNode().contentType].join('|'));
+            var descriptor = Object.getOwnPropertyDescriptor(Document.prototype, 'contentType');
+            console.log([descriptor.enumerable, descriptor.configurable, descriptor.get.name,
+              descriptor.set === undefined, Object.hasOwn(document, 'contentType')].join('|'));
+            try { descriptor.get.call(document.body); } catch (error) { console.log(error.name); }
+            "#,
+        ),
+        vec![
+            "text/xml|text/xml|text/xml",
+            "application/xml|application/xml|application/xml",
+            "application/xhtml+xml|application/xhtml+xml|application/xhtml+xml",
+            "image/svg+xml|image/svg+xml|image/svg+xml",
+            "text/html|text/html|text/html|application/xhtml+xml|image/svg+xml|application/xml|application/xml|application/xml|application/xml",
+            "true|true|get contentType|true|false",
+            "TypeError",
+        ],
+    );
+}
+
 /// `compatMode` reads each document's own mode: the parse's for a loaded page
 /// and a `DOMParser` result, no-quirks for a document no parser decided.
 fn compat_mode_follows_the_document_works<E: ScriptEngine>() {
@@ -500,6 +536,11 @@ per_backend!(
     dom_parser_and_base_uri_work,
     dom_parser_on_boa,
     dom_parser_on_nova
+);
+per_backend!(
+    document_content_type_follows_the_document,
+    document_content_type_on_boa,
+    document_content_type_on_nova
 );
 per_backend!(
     compat_mode_follows_the_document_works,

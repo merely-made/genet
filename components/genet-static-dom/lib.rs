@@ -20,6 +20,7 @@ pub use layout_dom_api::{
 };
 
 mod shadow;
+mod xml;
 
 /// Stable identifier for a node in a [`StaticDocument`].
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -68,15 +69,7 @@ impl StaticDocument {
 
     /// Build the same XML tree for callers that require a well-formed document.
     pub fn parse_xml_checked(input: &str) -> Option<Self> {
-        // xml5ever can recover a root even from an unfinished element. Validate
-        // the decoded text before building the DOM. Internal DTDs are allowed;
-        // the default resolver leaves external resources unfetched.
-        let options = roxmltree::ParsingOptions {
-            allow_dtd: true,
-            ..Default::default()
-        };
-        roxmltree::Document::parse_with_options(input, options).ok()?;
-        Some(Self::parse_xml(input))
+        xml::is_well_formed(input).then(|| Self::parse_xml(input))
     }
 
     /// Parse choosing HTML vs XML by sniffing the source. XML/XHTML is marked by

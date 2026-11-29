@@ -3,9 +3,11 @@
 **Status (2026-11-28).** P1 through P6 landed. Bole and Vano expose
 `WebAssembly` in scripted pages, iframes, replacement documents and dedicated
 workers. The genet-wpt runner enables it on both engines. The streaming APIs
-read the whole response body. The
-November disk-mode `wasm/webapi` maps record 492/562 passing subtests on each
-engine. The server-backed cases still need a run.
+read the whole response body. The November disk-mode `wasm/webapi` maps record
+492/562 passing subtests on each engine. On loopback HTTP, Vano passed all
+22 window assertions in `contenttype.any.js` once and timed out after 16 on
+repeat. Bole's window and both workers timed out on both runs. Finding 13
+lists the remaining server cases.
 
 The remaining implementation and verification work is recorded in [Findings](#findings).
 
@@ -266,8 +268,8 @@ records the original design and standalone measurements.
       FormData cases pass. That is the evidence the checks are right.
     - **No server on this Mac.** `wpt serve` fails here: there is no `python` on PATH, it crashes
       importing `pywebsocket3` under Python 3.15, and there are no `web-platform.test` hosts entries.
-      Until it runs, the server-bound subtests are untested and the `wasm_webapi_*` files hold disk
-      results only.
+      The checked-in `wasm_webapi_*` maps hold disk results. The November 28
+      loopback run below covers the MIME fixture.
     - **Lost in workers, likely from Findings 7.** Three "Empty module" subtests in
       `instantiateStreaming.any.worker.html`. Not confirmed.
 14. 2026-11-25: Vano's `FinalizationRegistry` loses a held value when exactly two cells are
@@ -334,3 +336,17 @@ records the original design and standalone measurements.
 - 2026-11-26: Vano's two-cell `FinalizationRegistry` fix (Vano `ed1e0e5e`, `0fd6b2c6`). The
   bootstrap's companion tokens are removed. Conformance passes, 38 tests on Vano and 36 on Bole, and
   `wasm/jsapi` and `wasm/webapi` on Nova match their expectations.
+- 2026-11-28: ran `wasm/webapi/contenttype.any.js` on Windows from
+  `df4676d20c9`, using the netfetch-enabled debug runner, a 30-second drive
+  deadline and one file at a time. Disk windows scored 16/22 on both engines.
+  Bole's disk worker timed out without an assertion and Vano's scored 16/22.
+  On HTTP, Vano's first window run passed both streaming methods for all three
+  accepted spellings of `application/wasm`, bringing it to 22/22. Its repeat
+  timed out after 16 passes. Bole's window timed out after two passes and
+  after one on repeat. Both HTTP workers timed out before reporting a subtest
+  on both runs. The same happened on the synchronous worker-location control.
+  Bole requested the control's HTML wrapper. Vano also requested the worker
+  wrapper script and `testharness.js`, but the server saw no request for the
+  test source. Worker startup and result delivery remain open.
+  [First run](../../../testing/genet/wasm-webapi-contenttype-36bb2a435d4/summary.json)
+  and [repeat and worker controls](../../../testing/genet/wasm-webapi-contenttype-36bb2a435d4/http-controls/).

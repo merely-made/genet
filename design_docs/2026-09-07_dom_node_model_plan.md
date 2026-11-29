@@ -144,10 +144,10 @@ side knows to build the spec's `parsererror` document instead of throwing.
 comments and the doctype included) rather than a second Rust serializer, because
 html5ever's is an HTML serializer.
 
-XHR's `responseXML` is wired to it: an HTML or XML final MIME type parses once
-and caches, everything else stays `null`, and a failed XML parse is `null`
-rather than a `parsererror` document, per XHR. The cache is invalidated wherever
-`_respObj` is.
+XHR's `responseXML` uses this parser and caches the resulting document.
+It maps a detected parser error to `null`. Both engines returned a document
+for all seven malformed inputs in the November 28 WPT run. The
+[XHR plan](2026-09-07_xhr_plan.md#november-28-response-wpt) tracks that gap.
 
 ### 6. `Node-baseURI`
 
@@ -278,10 +278,9 @@ because the `useParser` variant now has a `DOMParser` to run through, and
 `html/syntax`'s `outerHTML` and `innerHTML` fragment-serializing files pass on
 the new `outerHTML`.
 
-`xhr` does not move: its disk-mode corpus is network-bound, and `responseXML`
-needs a served response body to parse. The wiring is proven by
-`tests/dom_node_model.rs` and the existing `xhr_binding` suite; its census
-receipt belongs to a server-mode run, which is the XHR plan's open next proof.
+The September `xhr` disk census did not move. The runtime suites covered the
+parser wiring. The November 28 server run passed both basic XML assertions on
+both engines and exposed the malformed-input failures above.
 
 ## Residuals
 
@@ -320,8 +319,9 @@ receipt belongs to a server-mode run, which is the XHR plan's open next proof.
 8. **`normalize` does not run the spec's explicit range steps**; it composes
    `appendData` + `removeChild`, whose funnel steps give the same result for
    every case the corpus exercises but are not the literal algorithm.
-9. **`responseXML` has no census receipt.** Server mode is the XHR plan's next
-   proof and would measure it.
+9. **Response document handling.** The [XHR results](2026-09-07_xhr_plan.md#november-28-response-wpt)
+   cover malformed XML, MIME selection and document identity. Document metadata
+   checks stop at the missing `HTMLAllCollection` global.
 10. **`DOMParser` and `XMLSerializer` carry no class string.** They are defined
     after `installShapeInterfaces` runs and are not in `dom.idl`, so
     `Object.prototype.toString.call(new DOMParser())` is `[object Object]`.

@@ -2136,7 +2136,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     this._terminate();
     this._sync = !isAsync;
     this._method = method; this._url = href;
-    this._reqHeaders = []; this._override = null;
+    this._reqHeaders = [];
     this._sendFlag = false; this._uploadListener = false; this._uploadComplete = false;
     this._resp = null; this._bytes = null; this._respObj = undefined; this._respDoc = undefined;
     this._timedOut = false;

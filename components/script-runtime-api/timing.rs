@@ -288,22 +288,28 @@ impl<E: ScriptEngine> NativeFn<E> for HrEpoch {
     }
 }
 
-pub(crate) fn install_timing_surface<E: ScriptEngine>(
+pub(crate) fn install_clock<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
-    is_window: bool,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.set_function::<HrNow>("__hrNow", 1)?;
     engine.set_function::<HrMoment>("__hrMoment", 0)?;
     engine.set_function::<HrEpoch>("__hrEpoch", 2)?;
+    engine.eval(CLOCK_BOOTSTRAP)?;
+    Ok(())
+}
+
+pub(crate) fn install_timing_surface<E: ScriptEngine>(
+    engine: &mut crate::Surface<'_, '_, E>,
+    is_window: bool,
+) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.eval(
         &TIMING_BOOTSTRAP.replace("/* IS_WINDOW */", if is_window { "true" } else { "false" }),
     )?;
     Ok(())
 }
 
-const TIMING_BOOTSTRAP: &str = r#"
+const CLOCK_BOOTSTRAP: &str = r#"
 (function() {
-  var isWindow = /* IS_WINDOW */;
   // HTML's crossOriginIsolated: no realm here has the COOP/COEP-backed
   // capability yet, so it is false until a host grants it.
   if (!('crossOriginIsolated' in globalThis)) {
@@ -315,17 +321,27 @@ const TIMING_BOOTSTRAP: &str = r#"
   var readHrEpoch = __hrEpoch;
   // This realm's time origin: the shared clock when its global was created.
   var origin = Number(__hrMoment());
-  function isolated() { return globalThis.crossOriginIsolated === true; }
-  var timeOrigin = Number(readHrEpoch(isolated(), origin));
-  var schedulePerformanceTask = globalThis.setTimeout;
-  var reportPerformanceException = globalThis.__reportListenerException;
+  var isolated = globalThis.crossOriginIsolated === true;
+  var timeOrigin = Number(readHrEpoch(isolated, origin));
+  var finite = Number.isFinite;
   var lastNow = 0;
   function now() {
-    var elapsed = Number(readHrNow(isolated())) - origin;
+    var elapsed = readHrNow(isolated) - origin;
     // A configured reader may briefly regress; never report time going back.
-    if (isFinite(elapsed) && elapsed > lastNow) lastNow = elapsed;
+    if (finite(elapsed) && elapsed > lastNow) lastNow = elapsed;
     return lastNow;
   }
+  globalThis.__realmClock = { now: now, timeOrigin: timeOrigin };
+})();
+"#;
+
+const TIMING_BOOTSTRAP: &str = r#"
+(function() {
+  var isWindow = /* IS_WINDOW */;
+  var now = globalThis.__realmClock.now, timeOrigin = globalThis.__realmClock.timeOrigin;
+  delete globalThis.__realmClock;
+  var schedulePerformanceTask = globalThis.setTimeout;
+  var reportPerformanceException = globalThis.__reportListenerException;
 
   function defineTag(ctor, name) {
     if (typeof Symbol !== 'undefined' && Symbol.toStringTag) {

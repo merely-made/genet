@@ -3032,6 +3032,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     // ES5-style (function constructors, no arrows/classes) for the widest backend
     // coverage.
     engine.eval(EVENT_LOOP_BOOTSTRAP)?;
+    timing::install_clock(engine)?;
     events::install(engine)?;
     engine.eval(EVENT_TARGET_BOOTSTRAP)?;
 
@@ -3119,6 +3120,7 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       domDocumentMetadata: new WeakMap(),
       domXPathResults: new WeakMap(),
       domTemplateContents: new WeakMap(), domEventTrust: new WeakMap(),
+      eventTimestamps: new WeakMap(),
       domMouseEvents: new WeakMap(), domNodeDispatch: new WeakMap(), domFormRefs: new WeakMap(),
       domValidityObjects: new WeakMap(), domValidityOwners: new WeakMap(),
       domValidityCreators: new WeakMap(), domInvalidEventCreators: new WeakMap()
@@ -3282,6 +3284,21 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
   var uaEventTrust = globalThis.__agentTimers.domEventTrust;
   var trustGet = WeakMap.prototype.get, trustSet = WeakMap.prototype.set;
   var trustApply = Reflect.apply;
+  var eventNow = globalThis.__realmClock.now;
+  var eventTimestamps = globalThis.__agentTimers.eventTimestamps;
+  var defineEventProperty = Object.defineProperty;
+  function getEventTrust() {
+    var trusted = trustApply(trustGet, uaEventTrust, [this]);
+    if (trusted === undefined) throw new evTypeError('Illegal invocation');
+    return trusted;
+  }
+  function initializeEventState(event, trusted) {
+    if (trustApply(trustGet, eventTimestamps, [event]) !== undefined)
+      throw new evTypeError('Event is already initialized');
+    trustApply(trustSet, eventTimestamps, [event, eventNow()]);
+    trustApply(trustSet, uaEventTrust, [event, trusted]);
+    defineEventProperty(event, 'isTrusted', { __proto__: null, enumerable: true, get: getEventTrust });
+  }
   var nodeDispatch = globalThis.__agentTimers.domNodeDispatch;
   var mouseEvents = globalThis.__agentTimers.domMouseEvents;
   function clearUAEventTrust(event) {
@@ -3449,6 +3466,7 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
   };
   Object.defineProperty(globalThis, '__eventCore', { configurable: true, writable: true, value: {
     add: addListener, remove: removeListener, dispatch: dispatchTo, composedPath: composedPathOf,
+    initializeEventState: initializeEventState,
     windowKey: function() { return windowKey().slice(1); },
     hasNonPassive: function(ref, type, windowKey) { return evNonPassive(ref, evString(type), windowKey || '') === '1'; },
     setNodeOps: function(ops) { nodeOps = ops; }
@@ -3472,6 +3490,7 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
   globalThis.EventTarget = EventTarget;
 
   function Event(type, init) {
+    initializeEventState(this, false);
     this.type = type;
     init = init || {};
     this.bubbles = !!init.bubbles;
@@ -3491,6 +3510,13 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
     // runs — dispatchEvent throws InvalidStateError before then.
     this.__initialized = true;
   }
+  defineEventProperty(Event.prototype, 'timeStamp', { configurable: true, enumerable: true,
+    get: function() {
+      var stamp = trustApply(trustGet, eventTimestamps, [this]);
+      if (stamp === undefined) throw new evTypeError('Illegal invocation');
+      return stamp;
+    }
+  });
   Event.prototype.preventDefault = function() {
     // A passive listener (addEventListener {passive:true}) cannot cancel the
     // default action — preventDefault is a no-op while one is firing (DOM;

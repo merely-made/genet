@@ -8,7 +8,6 @@
   // Captured during trusted bootstrap, before authored scripts can run. The
   // realm hooks and raw record lookup never become an authored-script API.
   var eventCore = globalThis.__eventCore;
-  delete globalThis.__eventCore;
   var domAgentDispatch = globalThis.__domAgentDispatch;
   var domRegisterHooks = globalThis.__domRegisterHooks;
   var makeHtmlDdaProxy = globalThis.__domMakeHtmlDdaProxy;
@@ -3626,10 +3625,7 @@
     for (var key in fields) {
       gcDefineProperty(event, key, { configurable: true, enumerable: true, writable: true, value: fields[key] });
     }
-    applyDOMBrand(gcWeakMapSet, formInvalidEventTrust, [event, true]);
-    gcDefineProperty(event, 'isTrusted', { enumerable: true,
-      get: function() { return applyDOMBrand(gcWeakMapGet, formInvalidEventTrust, [event]); }
-    });
+    eventCore.initializeEventState(event, true);
     return applyDOMBrand(dispatchNodeEvent, control, [event]);
   }
   function nativeControlList(control, kind) {
@@ -7949,11 +7945,7 @@
       srcElement: null, __initialized: true, __dispatch: false, __stop: false, __stopImmediate: false, __inPassive: false, __eid: 0 };
     for (var key in fields) gcDefineProperty(event, key, { value: fields[key], writable: true, configurable: true, enumerable: true });
     if (extra) for (var key in extra) gcDefineProperty(event, key, { value: extra[key], writable: true, configurable: true, enumerable: true });
-    privateTrust(event, trusted); return event;
-  }
-  function privateTrust(event, trusted) {
-    applyDOMBrand(gcWeakMapSet, formInvalidEventTrust, [event, !!trusted]);
-    gcDefineProperty(event, 'isTrusted', { enumerable: true, get: function() { return applyDOMBrand(gcWeakMapGet, formInvalidEventTrust, [event]); } });
+    eventCore.initializeEventState(event, trusted); return event;
   }
   function hostFocusCurrent(node) {
     var ref = applyDOMBrand(gcWeakMapGet, formRefs, [node]);
@@ -7977,7 +7969,7 @@
     validate: function(form) { return privateValidateForm(form); },
     owner: function(node) { return wrapNode(nativeFormOwner(privateElementRef(node))); },
     dispatch: function(target,event) { return applyDOMBrand(dispatchNodeEvent,target,[event]); },
-    trust: privateTrust,
+    trust: eventCore.initializeEventState,
     formEvent: function(form, kind, value) {
       formInterfaceRef(form, 'form');
       var creator = applyDOMBrand(gcWeakMapGet, formEventCreators, [form]);

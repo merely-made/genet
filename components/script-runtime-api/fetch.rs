@@ -565,7 +565,11 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var controllerSlots = Core.sharedMap('fetch.abortControllers');
   var NativeEventTarget = EventTarget, NativeEvent = Event, NativeDOMException = DOMException;
   var nativeEventPrototype = Event.prototype;
-  var nativeDispatch = EventTarget.prototype.dispatchEvent;
+  var dispatchEventInternally = globalThis.__eventCore.dispatch;
+  var addEventListener = NativeEventTarget.prototype.addEventListener;
+  var removeEventListener = NativeEventTarget.prototype.removeEventListener;
+  var eventTrust = globalThis.__agentTimers.domEventTrust;
+  delete globalThis.__eventCore;
   var nativeArrayBufferIsView = ArrayBuffer.isView;
   var nativeU8Set = Uint8Array.prototype.set;
   var nativeJsonParse = JSON.parse;
@@ -1435,11 +1439,21 @@ const FETCH_BOOTSTRAP: &str = concat!(
   function isSignal(signal) { return Core.has(signalSlots, signal); }
   function signalAborted(signal) { return signalRecord(signal).aborted; }
   function signalReason(signal) { return signalRecord(signal).reason; }
+  function invokeAbortHandler(event) {
+    Core.call(signalRecord(this).onabort, this, [event]);
+  }
   Core.define(signalPrototype, 'aborted', { get: function () { return signalAborted(this); }, enumerable: true, configurable: true });
   Core.define(signalPrototype, 'reason', { get: function () { return signalReason(this); }, enumerable: true, configurable: true });
   Core.define(signalPrototype, 'onabort', {
     get: function () { return signalRecord(this).onabort; },
-    set: function (value) { signalRecord(this).onabort = typeof value === 'function' ? value : null; },
+    set: function (value) {
+      var state = signalRecord(this), handler = typeof value === 'function' ? value : null;
+      if (state.onabort === null && handler !== null)
+        Core.call(addEventListener, this, ['abort', invokeAbortHandler]);
+      if (state.onabort !== null && handler === null)
+        Core.call(removeEventListener, this, ['abort', invokeAbortHandler]);
+      state.onabort = handler;
+    },
     enumerable: true, configurable: true
   });
   Core.define(signalPrototype, 'throwIfAborted', {
@@ -1496,10 +1510,9 @@ const FETCH_BOOTSTRAP: &str = concat!(
       // Initialize without an author prototype; the existing Event constructor
       // assigns type and would otherwise hit the C3 inherited setter.
       var event = Core.record(); Core.call(NativeEvent, event, ['abort', Core.record()]);
-      event.isTrusted = true;
+      Core.set(eventTrust, event, true);
       Core.setPrototypeOf(event, nativeEventPrototype);
-      if (targetState.onabort !== null) { try { Core.call(targetState.onabort, target, [event]); } catch (_) {} }
-      Core.call(nativeDispatch, target, [event]);
+      dispatchEventInternally(target, undefined, event, '', false);
     }
   }
   // A fresh signal that follows its source signals: aborts (with the source's

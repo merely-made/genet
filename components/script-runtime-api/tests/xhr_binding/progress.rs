@@ -14,11 +14,19 @@ fn progress_event_getters<E: ScriptEngine>() {
         r#"
         const child = document.querySelector('iframe').contentWindow;
         const reads = [];
+        const before = child.performance.now();
         const event = new child.ProgressEvent('progress', {
           get lengthComputable() { reads.push('lengthComputable'); return true; },
           get loaded() { reads.push('loaded'); return '2.5'; },
           get total() { reads.push('total'); return 5; }
         });
+        const stamp = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp').get.call(event);
+        if (!(before <= stamp && stamp <= child.performance.now())) throw Error('creation timestamp');
+        if (Reflect.set(event, 'timeStamp', -1) || Reflect.set(event, 'isTrusted', true) ||
+            Reflect.deleteProperty(event, 'isTrusted')) throw Error('event state is writable');
+        event.initEvent('load', false, false);
+        document.body.dispatchEvent(event);
+        if (event.isTrusted !== false || event.timeStamp !== stamp) throw Error('redispatched event state');
         if (reads.join(',') !== 'lengthComputable,loaded,total') throw Error('dictionary reads');
         for (const [key, value] of [['lengthComputable', true], ['loaded', 2.5], ['total', 5]]) {
           const getter = Object.getOwnPropertyDescriptor(ProgressEvent.prototype, key).get;

@@ -545,7 +545,14 @@ fn case_abort_controller_and_pre_aborted_fetch<E: ScriptEngine>() {
         var A = {};
         var c = new AbortController();
         A.before = c.signal.aborted;
+        var order = [], signal = c.signal;
+        signal.addEventListener('abort', function(e) { A.event = e; order.push(e.isTrusted); });
+        signal.onabort = function() { order.push('replaced'); };
+        signal.addEventListener('abort', function() { order.push('last'); });
+        signal.onabort = function(e) { order.push(e.currentTarget === signal && e === A.event); };
         c.abort();
+        signal.onabort = null;
+        signal.dispatchEvent(A.event);
         A.after = c.signal.aborted;
         fetch("http://x/", { signal: c.signal }).then(
           function(){ A.r = "resolved"; },
@@ -557,6 +564,7 @@ fn case_abort_controller_and_pre_aborted_fetch<E: ScriptEngine>() {
     rt.run_microtasks();
     assert_eq!(read(&mut rt, "String(A.before)"), "false");
     assert_eq!(read(&mut rt, "String(A.after)"), "true");
+    assert_eq!(read(&mut rt, "order.join(',')"), "true,true,last,false,last");
     assert_eq!(read(&mut rt, "A.r"), "abort");
     // The custom abort reason propagates.
     rt.eval(

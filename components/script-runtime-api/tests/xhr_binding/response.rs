@@ -308,13 +308,17 @@ struct DocumentMetadataResponse;
 impl FetchHandler for DocumentMetadataResponse {
     fn fetch(&self, request: FetchRequest) -> FetchOutcome {
         let mut headers = vec![("content-type".to_owned(), "application/xml".to_owned())];
-        if request.url.ends_with("/dated") {
-            headers.push((
-                "last-modified".to_owned(),
-                "Sun, 06 Nov 1994 08:49:37 GMT".to_owned(),
-            ));
-        } else if request.url.ends_with("/invalid") {
-            headers.push(("last-modified".to_owned(), "invalid".to_owned()));
+        let modified = match request.url.rsplit('/').next() {
+            Some("dated") => Some("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some("epoch") => Some("Thu, 01 Jan 1970 00:00:00 GMT"),
+            Some("before-epoch") => Some("Wed, 31 Dec 1969 23:59:59 GMT"),
+            Some("leap-day") => Some("Thu Feb 29 12:34:56 1968"),
+            Some("wrong-weekday") => Some("Fri, 29 Feb 1968 12:34:56 GMT"),
+            Some("invalid") => Some("invalid"),
+            _ => None,
+        };
+        if let Some(value) = modified {
+            headers.push(("last-modified".to_owned(), value.to_owned()));
         }
         FetchOutcome {
             network_error: false,
@@ -353,7 +357,9 @@ pub(super) fn detached_response_document_metadata<E: ScriptEngine>() {
              var xhr = new XMLHttpRequest(); xhr.open('GET', path, async); xhr.send(); return xhr;
            }
            var dated = request('/dated', false), fallback = request('/fallback', true),
-               invalid = request('/invalid', true);"#,
+               invalid = request('/invalid', true), epoch = request('/epoch', false),
+               beforeEpoch = request('/before-epoch', false), leapDay = request('/leap-day', true),
+               wrongWeekday = request('/wrong-weekday', true);"#,
     )
     .unwrap();
     rt.run_microtasks();
@@ -386,5 +392,12 @@ pub(super) fn detached_response_document_metadata<E: ScriptEngine>() {
                 localTimestamp(invalid.responseXML.lastModified)].join('|')"#,
         ),
         format!("784111777000|{receipt_time}|{receipt_time}"),
+    );
+    assert_eq!(
+        read(
+            &mut rt,
+            "[epoch, beforeEpoch, leapDay, wrongWeekday].map(x => localTimestamp(x.responseXML.lastModified)).join('|')",
+        ),
+        format!("0|-1000|-58015504000|{receipt_time}"),
     );
 }

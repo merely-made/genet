@@ -512,9 +512,38 @@ pub(crate) fn install_fetch_surface<E: ScriptEngine>(
 }
 
 /// Parse HTTP's date formats independently of the script engine's Date.parse.
-pub(crate) fn parse_http_date_millis(header: &str) -> Option<u128> {
-    let time = httpdate::parse_http_date(header).ok()?;
-    Some(time.duration_since(UNIX_EPOCH).ok()?.as_millis())
+pub(crate) fn parse_http_date_millis(header: &str) -> Option<i64> {
+    fn parse(header: &str) -> Option<i64> {
+        let time = httpdate::parse_http_date(header).ok()?;
+        i64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
+    }
+    if let Some(millis) = parse(header) {
+        return Some(millis);
+    }
+
+    // httpdate rejects years before 1970. Moving a four-digit year by whole
+    // Gregorian cycles preserves both the leap day and the weekday, so the
+    // same parser still validates the entire header. RFC 850 uses two digits
+    // and httpdate already resolves those to 1970..=2069.
+    let header = header.trim_ascii();
+    let year_range = match header.len() {
+        29 => 12..16, // IMF-fixdate
+        24 => 20..24, // asctime
+        _ => return None,
+    };
+    let digits = header.get(year_range.clone())?;
+    if !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let year: u32 = digits.parse().ok()?;
+    if year >= 1970 {
+        return None;
+    }
+    let cycles = (1970 - year).div_ceil(400);
+    let mut equivalent = header.to_owned();
+    equivalent.replace_range(year_range, &(year + cycles * 400).to_string());
+    const CYCLE_MILLIS: i64 = 146_097 * 86_400_000;
+    Some(parse(&equivalent)? - i64::from(cycles) * CYCLE_MILLIS)
 }
 
 struct ParseHttpDate;

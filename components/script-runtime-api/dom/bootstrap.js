@@ -5956,8 +5956,8 @@
       });
       return items;
     }
-    // The arrow target supplies [[Call]] without [[Construct]]. Vano's call
-    // dispatcher currently rejects callable Proxies. [[IsHTMLDDA]] needs engine support.
+    // The arrow target supplies [[Call]] without [[Construct]].
+    // The legacy [[IsHTMLDDA]] coercions need separate engine support.
     var target = nameOrIndex => htmlAllItem(getItems, nameOrIndex);
     delete target.length;
     delete target.name;

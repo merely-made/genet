@@ -1523,7 +1523,7 @@ fn dom_collections_works<E: ScriptEngine>() {
     );
 }
 
-fn html_all_collection_works<E: ScriptEngine>() -> Runtime<E> {
+fn html_all_collection_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.load_dom(&StaticDocument::parse(
@@ -1575,28 +1575,19 @@ fn html_all_collection_works<E: ScriptEngine>() -> Runtime<E> {
         const xmlRoot = xmlDocument.createElementNS('urn:test', 'root');
         xmlDocument.appendChild(xmlRoot);
         check(xmlDocument.all !== all && xmlDocument.all[0] === xmlRoot, 'independent document');
-        "#,
-    )
-    .expect("HTMLAllCollection script");
-    rt
-}
-
-#[test]
-fn html_all_collection_on_boa() {
-    let mut rt = html_all_collection_works::<script_engine_boa::BoaEngine>();
-    rt.eval(
-        r#"{
-        const all = document.all;
-        const root = document.documentElement;
-        const span = document.getElementById('same');
         check(all(0) === root && all('root') === root, 'indexed and named call');
         check(all(undefined) === null && all() === null, 'optional call argument');
         check(all(42) === null, 'out-of-range index');
         check(all('same') === span, 'live named call');
         check(Function.prototype.call.call(all, {}, 'same') === span, 'receiver ignored by call');
-        }"#,
+        "#,
     )
-    .expect("callable HTMLAllCollection");
+    .expect("HTMLAllCollection script");
+}
+
+#[test]
+fn html_all_collection_on_boa() {
+    html_all_collection_works::<script_engine_boa::BoaEngine>();
 }
 
 #[cfg(not(target_arch = "wasm32"))]

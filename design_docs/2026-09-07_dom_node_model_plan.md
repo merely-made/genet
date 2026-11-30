@@ -331,9 +331,11 @@ both engines and exposed the malformed-input failures above.
    every case the corpus exercises but are not the literal algorithm.
 9. **Response document handling.** Both engines pass all 24 checks on XHR
    document properties, including the `document.all` prototype. The collection
-   supports live indexed and named lookup. Its legacy falsiness, `typeof`, and
-   loose equality remain open on both engines. Nova also needs callable Proxy
-   support for `document.all(name)`. The separate `document.forms.html` fixture
+   supports live indexed and named lookup, including calls such as
+   `document.all(name)`. Boa and Nova pass all 41 checks in the
+   [HTMLAllCollection fixture](../../../testing/genet/htmlallcollection-98661f21722/summary.json).
+   Legacy falsiness, `typeof`, and loose equality remain open on both engines.
+   The separate `document.forms.html` fixture
    passes 6/6 on Nova and 5/6 on Boa. Boa misses inherited collection members
    during `for…in` enumeration. [XHR results](2026-09-07_xhr_plan.md#progress).
 10. **`DOMParser` and `XMLSerializer` carry no class string.** They are defined

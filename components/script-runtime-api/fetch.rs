@@ -1991,16 +1991,39 @@ const FETCH_BOOTSTRAP: &str = concat!(
   };
 
   // ---- ProgressEvent ----
-  function ProgressEvent(type, init) {
-    if (arguments.length < 1) throw new TypeError("ProgressEvent requires a type");
-    Event.call(this, String(type), init);
-    init = init || {};
-    this.lengthComputable = !!init.lengthComputable;
-    this.loaded = init.loaded === undefined ? 0 : Number(init.loaded);
-    this.total = init.total === undefined ? 0 : Number(init.total);
+  var progressSlots = Core.sharedMap('xhr.progressEvents');
+  var isFiniteNumber = Number.isFinite;
+  function progressDouble(value) {
+    var number = value === undefined ? 0 : +value;
+    if (!isFiniteNumber(number)) throw new TypeError('ProgressEvent requires a finite number');
+    return number;
   }
-  ProgressEvent.prototype = Object.create(Event.prototype);
-  ProgressEvent.prototype.constructor = ProgressEvent;
+  function progressState(event) {
+    var state = Core.get(progressSlots, event);
+    if (state === undefined) throw new TypeError('Illegal invocation');
+    return state;
+  }
+  function ProgressEvent(type, init) {
+    if (!new.target) throw new TypeError('ProgressEvent requires new');
+    if (arguments.length < 1) throw new TypeError("ProgressEvent requires a type");
+    type = encToString(type);
+    if (init === null || init === undefined) init = Core.record();
+    else if (encObject(init) !== init) throw new TypeError('ProgressEventInit requires an object');
+    Core.call(NativeEvent, this, [type, init]);
+    Core.set(progressSlots, this, {
+      lengthComputable: !!init.lengthComputable,
+      loaded: progressDouble(init.loaded),
+      total: progressDouble(init.total)
+    });
+  }
+  ProgressEvent.prototype = {
+    __proto__: nativeEventPrototype,
+    get lengthComputable() { return progressState(this).lengthComputable; },
+    get loaded() { return progressState(this).loaded; },
+    get total() { return progressState(this).total; }
+  };
+  Core.define(ProgressEvent.prototype, 'constructor', { configurable: true, writable: true, value: ProgressEvent });
+  Core.define(ProgressEvent.prototype, Core.Symbol.toStringTag, { configurable: true, value: 'ProgressEvent' });
   // WebIDL shape: an interface object is a non-enumerable global property (a
   // `for (p in window)` must not see it), its `prototype` is non-writable, and
   // its `length` counts only the required arguments.
@@ -2014,6 +2037,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
   defineInterface('ProgressEvent', ProgressEvent, 1);
 
   // ---- XMLHttpRequest ----
+  var xhrWindow = globalThis.window === globalThis;
   // A state machine over the same fetch seam, not a second network path: an async
   // send runs through globalThis.fetch (so abort, streaming and the host mailbox
   // come free) and a sync send through the blocking __fetch_sync sink.
@@ -2185,7 +2209,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     var href = xhrResolve(String(url));
     if (href === null) throw xhrErr('SyntaxError', "Invalid URL");
     var isAsync = (async === undefined) ? true : !!async;
-    if (!isAsync && (this._timeout !== 0 || this._respType !== ''))
+    if (!isAsync && (this._timeout !== 0 || (xhrWindow && this._respType !== '')))
       throw xhrErr('InvalidAccessError', "A synchronous request cannot use timeout or responseType");
     this._terminate();
     this._sync = !isAsync;
@@ -2420,11 +2444,13 @@ const FETCH_BOOTSTRAP: &str = concat!(
     x._respDoc = doc;
     return doc;
   }
-  xhrGetter('responseXML', function() {
-    if (this._respType !== '' && this._respType !== 'document')
-      throw xhrErr('InvalidStateError', 'responseXML requires responseType "" or "document"');
-    return xhrResponseDocument(this);
-  });
+  if (xhrWindow) {
+    xhrGetter('responseXML', function() {
+      if (this._respType !== '' && this._respType !== 'document')
+        throw xhrErr('InvalidStateError', 'responseXML requires responseType "" or "document"');
+      return xhrResponseDocument(this);
+    });
+  }
   xhrGetter('response', function() {
     var t = this._respType;
     if (t === '' || t === 'text') {
@@ -2448,10 +2474,11 @@ const FETCH_BOOTSTRAP: &str = concat!(
     get: function() { return this._respType; },
     set: function(v) {
       var s = String(v);
+      if (s === 'document' && !xhrWindow) return;
       if (!XHR_TYPES[s] && s !== '') return;   // an invalid enum value is ignored
       if (this._state === XL || this._state === XD)
         throw xhrErr('InvalidStateError', 'responseType cannot be set while LOADING or DONE');
-      if (this._sync) throw xhrErr('InvalidAccessError', 'responseType on a synchronous request');
+      if (xhrWindow && this._sync) throw xhrErr('InvalidAccessError', 'responseType on a synchronous request');
       this._respType = s;
     }
   });

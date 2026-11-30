@@ -7,6 +7,8 @@
 //! the response accessors, abort and timeout, and the synchronous send — all on
 //! one host seam. XML parsing, document identity and charset controls run on both engines.
 
+#[path = "xhr_binding/progress.rs"]
+mod progress;
 #[path = "xhr_binding/response.rs"]
 mod response;
 

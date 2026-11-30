@@ -1,13 +1,15 @@
 # WebAssembly pages plan: the `WebAssembly` object in documents and workers
 
-**Status (2026-11-28).** P1 through P6 landed. Bole and Vano expose
+**Status (2026-11-29).** P1 through P6 landed. Bole and Vano expose
 `WebAssembly` in scripted pages, iframes, replacement documents and dedicated
 workers. The genet-wpt runner enables it on both engines. The streaming APIs
 read the whole response body. The November disk-mode `wasm/webapi` maps record
-492/562 passing subtests on each engine. On loopback HTTP, Vano passed all
-22 window assertions in `contenttype.any.js` once and timed out after 16 on
-repeat. Bole's window and both workers timed out on both runs. Finding 13
-lists the remaining server cases.
+492/562 passing subtests on each engine. On Windows loopback HTTP, the
+worker-location control passed on both engines. With the two JS engine crates
+at `opt-level=2`, both engines passed all 22 `contenttype.any.js` assertions
+in the window and dedicated worker twice at the original WPT timeout. The
+unoptimized MIME worker still reached that timeout. Finding 13 lists the
+other server cases.
 
 The remaining implementation and verification work is recorded in [Findings](#findings).
 
@@ -269,7 +271,7 @@ records the original design and standalone measurements.
     - **No server on this Mac.** `wpt serve` fails here: there is no `python` on PATH, it crashes
       importing `pywebsocket3` under Python 3.15, and there are no `web-platform.test` hosts entries.
       The checked-in `wasm_webapi_*` maps hold disk results. The November 28
-      loopback run below covers the MIME fixture.
+      and 29 Windows loopback runs below cover the MIME fixture.
     - **Lost in workers, likely from Findings 7.** Three "Empty module" subtests in
       `instantiateStreaming.any.worker.html`. Not confirmed.
 14. 2026-11-25: Vano's `FinalizationRegistry` loses a held value when exactly two cells are
@@ -347,6 +349,26 @@ records the original design and standalone measurements.
   on both runs. The same happened on the synchronous worker-location control.
   Bole requested the control's HTML wrapper. Vano also requested the worker
   wrapper script and `testharness.js`, but the server saw no request for the
-  test source. Worker startup and result delivery remain open.
+  test source. Worker startup and result delivery remained open in this run.
   [First run](../../../testing/genet/wasm-webapi-contenttype-36bb2a435d4/summary.json)
   and [repeat and worker controls](../../../testing/genet/wasm-webapi-contenttype-36bb2a435d4/http-controls/).
+- 2026-11-29: the Bole helper acknowledged the worker protocol on Windows and
+  then exited with `STATUS_STACK_OVERFLOW` before its first script request.
+  Starting the engine on an 8 MiB stack lets both helpers request the script.
+  The HTTP driver now measures timers from test entry and continues polling
+  live workers after serving a request. A controlled clock test covers time
+  spent setting up the page before entry. The normal Cargo debug build passed
+  the original `returns-same-object.any.worker.html` control on both engines.
+  [Helper control](../../../testing/genet/served-workers-98661f21722/helper-start.txt),
+  [corrected helper](../../../testing/genet/served-workers-98661f21722/helper-start-8mb.txt),
+  and [Cargo-built HTTP runs](../../../testing/genet/served-workers-98661f21722/cargo-debug-http/).
+  In that unoptimized run the MIME windows each passed 22/22. Both workers
+  reached the harness timeout. Bole reported zero passes and Vano reported
+  four. With the parent harness timeout scaled to four times its default
+  for diagnosis, both workers delivered all 22 passing assertions over HTTP.
+  [Bole trace](../../../testing/genet/served-workers-98661f21722/combined-mime-boa-profile.json)
+  and [Vano trace](../../../testing/genet/served-workers-98661f21722/combined-mime-nova-profile.json).
+  With only `boa_engine` and `nova_vm` built at `opt-level=2`, the same
+  manifest-driven HTTP run passed twice on each engine at the original
+  timeout. Worker location scored 1/1, the MIME window 22/22 and its worker 22/22.
+  [Build, controls and repeat receipts](../../../testing/genet/served-workers-98661f21722/README.md).

@@ -5,6 +5,19 @@
 use script_runtime_api::{WorkerBackend, run_worker_process};
 
 fn main() {
+    // Bole's realm initialization can exhaust the Windows main thread's stack
+    // before it requests the worker script. Give the engine room to start.
+    let engine = std::thread::Builder::new()
+        .name("genet-worker".into())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(run)
+        .expect("start worker engine thread");
+    if engine.join().is_err() {
+        std::process::exit(101);
+    }
+}
+
+fn run() {
     let mut args = std::env::args().skip(1);
     let result = match (args.next().as_deref(), args.next().as_deref(), args.next()) {
         (Some("--engine"), Some("boa"), None) => {

@@ -1230,13 +1230,14 @@ fn run_loaded_with<E: ScriptEngine>(
         Ok(render) => render,
         Err(error) => return HarnessOutcome::Threw(error),
     };
+    let timer_origin_ms = rt.clock_elapsed_ms();
     if let Err(e) = rt.begin_loaded_testharness(test_src) {
         return HarnessOutcome::Threw(truncate(&format!("{e:?}"), 200));
     }
     rt.run_microtasks();
     match completion {
         None => drive_virtual(rt, &render),
-        Some(cs) => drive_wall(rt, &render, cs),
+        Some(cs) => drive_wall(rt, &render, cs, timer_origin_ms),
     }
 }
 
@@ -1259,13 +1260,14 @@ fn run_parsed_with<E: ScriptEngine>(
     };
     rt.set_document_response_headers(loader.document_response_headers());
     let parser_loader = HarnessParserLoader { inner: loader };
+    let timer_origin_ms = rt.clock_elapsed_ms();
     if let Err(e) = rt.begin_parsed_testharness(html, &parser_loader) {
         return HarnessOutcome::Threw(truncate(&format!("{e:?}"), 200));
     }
     rt.run_microtasks();
     match completion {
         None => drive_virtual(rt, &render),
-        Some(cs) => drive_wall(rt, &render, cs),
+        Some(cs) => drive_wall(rt, &render, cs, timer_origin_ms),
     }
 }
 
@@ -1398,6 +1400,7 @@ fn drive_wall<E: ScriptEngine>(
     rt: &mut Runtime<E>,
     render: &RenderSession,
     cs: &dyn CompletionSource,
+    timer_origin_ms: f64,
 ) -> HarnessOutcome {
     let start = Instant::now();
     let deadline = drive_deadline();
@@ -1459,7 +1462,10 @@ fn drive_wall<E: ScriptEngine>(
             return HarnessOutcome::Threw(error);
         }
         let clock = rt.clock_elapsed_ms();
-        let fired = match rt.run_timers(TIMER_BUDGET, clock) {
+        // The page arms timers on a queue starting at zero. Runtime bootstrap
+        // and harness loading precede the test. Synchronous test script and
+        // any waits skipped after entry both count toward its timers.
+        let fired = match rt.run_timers(TIMER_BUDGET, clock - timer_origin_ms) {
             Ok(value) => value,
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
@@ -1508,9 +1514,16 @@ fn drive_wall<E: ScriptEngine>(
         {
             break; // quiescent: no fetch, no timer, no frame consumer, no worker
         }
-        if fired == 0 && applied == 0 && rendered == 0 && acted == 0 && worked == 0 && rtc_work == 0 && (workers_live || rtc_live)
-        {
-            std::thread::sleep(Duration::from_millis(1));
+        // Worker and RTC replies arrive outside the fetch completion channel.
+        // After servicing one, poll again before skipping to the next timer or
+        // blocking on that channel. The worker may still be reading its script.
+        if worked != 0 || rtc_work != 0 {
+            continue;
+        }
+        if workers_live || rtc_live {
+            if fired == 0 && applied == 0 && rendered == 0 && acted == 0 {
+                std::thread::sleep(Duration::from_millis(1));
+            }
             continue;
         }
         if fired == 0 && applied == 0 && rendered == 0 && acted == 0 {
@@ -2067,6 +2080,32 @@ late.step_timeout(function() {
                 PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests")
             });
         fs::read_to_string(root.join("resources/testharness.js")).expect("real WPT harness")
+    }
+
+    #[cfg(feature = "netfetch")]
+    #[test]
+    fn served_page_timers_start_at_test_entry_after_runtime_setup() {
+        let clock = script_runtime_api::SharedClock::from_reader(0.0, || 0.0);
+        let mut rt = Runtime::<script_engine_boa::BoaEngine>::with_clock(clock.clone())
+            .expect("runtime");
+        clock.skip(20_000.0);
+        rt.load_testharness(&real_testharness_source()).expect("harness");
+        let (_tx, rx) = std::sync::mpsc::channel();
+        let completions = crate::net::ChannelCompletion::new(rx);
+        let page = r#"<script>
+          async_test(t => {
+            const start = performance.now();
+            t.step_timeout(() => {
+              assert_greater_than_equal(performance.now() - start, 1000);
+              t.done();
+            }, 1000);
+          }, 'a served timer receives its full delay');
+        </script>"#;
+        let results = unwrap_ran(run_parsed_with(
+            &mut rt, page, &EmptyLoader, Some(&completions), StyleRoute::Livery,
+        ));
+        assert_eq!(results.len(), 1);
+        assert!(results[0].passed(), "{results:?}");
     }
 
     #[test]

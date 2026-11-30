@@ -11,6 +11,10 @@
   delete globalThis.__eventCore;
   var domAgentDispatch = globalThis.__domAgentDispatch;
   var domRegisterHooks = globalThis.__domRegisterHooks;
+  var makeHtmlDdaProxy = globalThis.__domMakeHtmlDdaProxy;
+  delete globalThis.__domMakeHtmlDdaProxy;
+  var makeNodeListLengthGetter = globalThis.__domMakeNodeListLengthGetter;
+  delete globalThis.__domMakeNodeListLengthGetter;
   var domRealmHooks, formOperations, privateValidateForm;
   var hostFocusedRef = null;
   var focusParent = globalThis.__parentNode, focusType = globalThis.__nodeType;
@@ -103,7 +107,7 @@
   var gcStringIndexOf = String.prototype.indexOf;
   var gcStringSlice = String.prototype.slice;
   var gcDefineProperty = Object.defineProperty;
-  var formObjectCreate = Object.create;
+  var domObjectCreate = Object.create;
   var formInvalidEventTrust = globalThis.__agentTimers.domEventTrust;
   var formValidityObjects = globalThis.__agentTimers.domValidityObjects;
   var formValidityOwners = globalThis.__agentTimers.domValidityOwners;
@@ -178,6 +182,11 @@
       throw new DOMException("The string '" + name + "' is not a valid name.", "InvalidCharacterError");
     }
   }
+  function validateAttributeName(name) {
+    if (!name || /[\0\t\n\f\r \/=>]/.test(name)) {
+      throw new DOMException("The string '" + name + "' is not a valid attribute name.", "InvalidCharacterError");
+    }
+  }
   // QName: a Name with at most one colon, neither side empty (DOM validate-and-extract,
   // throwing InvalidCharacterError for a malformed qualified name).
   function validateQName(qname) {
@@ -189,9 +198,15 @@
   }
   // validate-and-extract namespace constraints (DOM): a prefix requires a namespace;
   // the `xml`/`xmlns` prefixes are bound to their canonical namespaces.
-  function validateNS(ns, qname) {
-    validateQName(qname);
-    var prefix = qname.indexOf(':') !== -1 ? qname.split(':')[0] : null;
+  function validateNS(ns, qname, attribute) {
+    var colon = qname.indexOf(':');
+    var prefix = colon === -1 ? null : qname.slice(0, colon);
+    if (attribute) {
+      if (prefix !== null && (!prefix || /[\0\t\n\f\r \/>]/.test(prefix))) {
+        throw new DOMException("The prefix '" + prefix + "' is not valid.", "InvalidCharacterError");
+      }
+      validateAttributeName(qname.slice(colon + 1));
+    } else validateQName(qname);
     if (prefix !== null && ns === null) {
       throw new DOMException("A prefix requires a namespace.", "NamespaceError");
     }
@@ -344,6 +359,7 @@
       }
     } else {
       proto = nt === 9 ? Document.prototype
+            : nt === 2 ? Attr.prototype
             : nt === 3 ? Text.prototype
             : nt === 4 ? CDATASection.prototype
             : nt === 8 ? Comment.prototype
@@ -552,6 +568,10 @@
   function ownerDocumentOf(node) {
     if (!node) return null;
     if (node.nodeType === 9) return null;
+    if (node.nodeType === 2) {
+      var owner = attrOwner(node);
+      if (owner) return ownerDocumentOf(owner);
+    }
     // Recorded ownership is agent-shared, including for borrowed methods and
     // wrappers whose creation context has since been discarded.
     var root = rootDocument(node);
@@ -595,6 +615,9 @@
   }
   function snapshotTree(root, out) {
     out.push(root);
+    if (root.nodeType === 1) {
+      __materializedAttributes(root.__ref, function(ref) { out.push(wrapNode(ref)); });
+    }
     var kids = root.childNodes;
     for (var i = 0; i < kids.length; i++) snapshotTree(kids[i], out);
     var shadow = shadowRootOfAny(root);
@@ -613,19 +636,26 @@
     if (domAgentDispatch) return domAgentDispatch('templateOwners', root);
     return rehomeTemplateOwnersLocal(root);
   }
-  function rehomeTemplateOwnersLocal(root) {
+  function rehomeTemplateOwnersLocal(root, inheritedDocument) {
     if (!root) return;
+    if (inheritedDocument) {
+      ownerDocuments.set(root, inheritedDocument);
+      if (root.nodeType === 1) {
+        __materializedAttributes(root.__ref, function(ref) {
+          ownerDocuments.set(wrapNode(ref), inheritedDocument);
+        });
+      }
+    }
     var contents = templateContentsOf(root);
     if (contents) {
       var inertDocument = wrapNode(__templateOwnerDocument(contents.__ref));
       setDocumentMetadata(inertDocument, true, 'application/xml');
-      ownerDocuments.set(contents, inertDocument);
-      rehomeTemplateOwnersLocal(contents);
+      rehomeTemplateOwnersLocal(contents, inertDocument);
     }
     var kids = root.childNodes;
-    for (var i = 0; i < kids.length; i++) rehomeTemplateOwnersLocal(kids[i]);
+    for (var i = 0; i < kids.length; i++) rehomeTemplateOwnersLocal(kids[i], inheritedDocument);
     var shadow = shadowRootOfAny(root);
-    if (shadow) rehomeTemplateOwnersLocal(shadow);
+    if (shadow) rehomeTemplateOwnersLocal(shadow, inheritedDocument);
   }
   function snapshotMovedNodes(node) {
     return snapshotTree(node, []);
@@ -751,7 +781,7 @@
   });
   Object.defineProperty(Node.prototype, 'childNodes', {
     configurable: true,
-    get: function() { var self = this; return makeCollection(function() { return rawChildNodes(self); }, false); }
+    get: function() { return liveChildNodeList(this); }
   });
   Object.defineProperty(Node.prototype, 'nodeName', {
     configurable: true,
@@ -796,7 +826,7 @@
   function readNodeBase(node, selector) {
     var reader = privateGet(nodeBaseReaders, node);
     if (!reader) throw new TypeError('Illegal Node receiver');
-    if (attrSlot(node)) return reader();
+    if (node.nodeType === 2) return readNodeBase(ownerDocumentOf(node), selector);
     if (!responseDocumentState.hasParsed && selector !== 'urlResolution') return reader(node.__ref, selector);
     var doc = nodeDocumentForBase(node, reader);
     if (!doc) return reader(node.__ref, selector);
@@ -819,10 +849,29 @@
   for (var dk in DP) { Node[dk] = Node.prototype[dk] = DP[dk]; }
   Node.prototype.compareDocumentPosition = function(other) {
     if (other === this) return 0;
+    var leftAttr = this.nodeType === 2 ? this : null;
+    var rightAttr = other.nodeType === 2 ? other : null;
+    var left = leftAttr ? attrOwner(leftAttr) : this;
+    var right = rightAttr ? attrOwner(rightAttr) : other;
+    if (left && left === right && leftAttr && rightAttr) {
+      var attributes = attributeRecords(left);
+      var leftRef = attrReference(leftAttr), rightRef = attrReference(rightAttr);
+      var leftNs = formNamespace(leftRef), leftLocal = __localName(leftRef);
+      var rightNs = formNamespace(rightRef), rightLocal = __localName(rightRef);
+      for (var i = 0; i < attributes.length; i++) {
+        var entry = attributes[i];
+        if (entry.ns === rightNs && entry.local === rightLocal) {
+          return DP.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | DP.DOCUMENT_POSITION_PRECEDING;
+        }
+        if (entry.ns === leftNs && entry.local === leftLocal) {
+          return DP.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | DP.DOCUMENT_POSITION_FOLLOWING;
+        }
+      }
+    }
     // Ancestor chains, root -> node.
     function chain(n) { var c = []; while (n) { c.unshift(n); n = n.parentNode; } return c; }
-    var a = chain(this), b = chain(other);
-    if (a[0] !== b[0]) {
+    var a = chain(left), b = chain(right);
+    if (!left || !right || a[0] !== b[0]) {
       // Different trees: disconnected (+ stable implementation-specific order).
       // Full-width node IDs are decimal strings. Compare their lengths first
       // to retain all identity bits instead of narrowing through Number.
@@ -832,9 +881,10 @@
       return DP.DOCUMENT_POSITION_DISCONNECTED | DP.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC |
              (before ? DP.DOCUMENT_POSITION_FOLLOWING : DP.DOCUMENT_POSITION_PRECEDING);
     }
-    // Containment.
-    if (this.contains(other)) return DP.DOCUMENT_POSITION_CONTAINED_BY | DP.DOCUMENT_POSITION_FOLLOWING;
-    if (other.contains(this)) return DP.DOCUMENT_POSITION_CONTAINS | DP.DOCUMENT_POSITION_PRECEDING;
+    if (left === right && leftAttr) return DP.DOCUMENT_POSITION_CONTAINS | DP.DOCUMENT_POSITION_PRECEDING;
+    if (left === right && rightAttr) return DP.DOCUMENT_POSITION_CONTAINED_BY | DP.DOCUMENT_POSITION_FOLLOWING;
+    if (left.contains(right)) return DP.DOCUMENT_POSITION_FOLLOWING | (leftAttr ? 0 : DP.DOCUMENT_POSITION_CONTAINED_BY);
+    if (right.contains(left)) return DP.DOCUMENT_POSITION_PRECEDING | (rightAttr ? 0 : DP.DOCUMENT_POSITION_CONTAINS);
     // Find the divergence point; compare child order there.
     var i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
     var parent = a[i - 1];
@@ -850,15 +900,18 @@
       case 1: // Element: localName/namespace/prefix + attributes + children
         if (this.localName !== other.localName || this.namespaceURI !== other.namespaceURI ||
             this.prefix !== other.prefix) return false;
-        var aAttrs = this.__ref !== undefined ? __attributeNames(this.__ref) : '';
-        var bAttrs = other.__ref !== undefined ? __attributeNames(other.__ref) : '';
-        var an = aAttrs ? aAttrs.split(' ').sort() : [];
-        var bn = bAttrs ? bAttrs.split(' ').sort() : [];
-        if (an.length !== bn.length) return false;
-        for (var j = 0; j < an.length; j++) {
-          if (an[j] !== bn[j] || this.getAttribute(an[j]) !== other.getAttribute(bn[j])) return false;
+        var aAttrs = attributeRecords(this), bAttrs = attributeRecords(other);
+        if (aAttrs.length !== bAttrs.length) return false;
+        for (var j = 0; j < aAttrs.length; j++) {
+          var record = aAttrs[j];
+          if (__getAttributeNS(this.__ref, record.ns || '', record.local) !==
+              __getAttributeNS(other.__ref, record.ns || '', record.local)) return false;
         }
         break;
+      case 2:
+        var aRef = attrReference(this), bRef = attrReference(other);
+        return formNamespace(aRef) === formNamespace(bRef) &&
+               __localName(aRef) === __localName(bRef) && __nodeValue(aRef) === __nodeValue(bRef);
       case 3: case 8: // Text / Comment: same data
         if (this.data !== other.data) return false;
         break;
@@ -868,10 +921,8 @@
     for (var c = 0; c < ac.length; c++) { if (!ac[c].isEqualNode(bc[c])) return false; }
     return true;
   };
-  // DOM `normalize()`: drop empty exclusive Text nodes and merge each run of
-  // contiguous ones into its first node. The merge goes through `appendData` and
-  // the removal through `removeChild`, so the live-range steps at the mutation
-  // funnel see a real replace-data and a real removal.
+  // Normalize each run of exclusive Text. Transfer boundaries while the
+  // original sibling indices are still intact, before any merged node is removed.
   Node.prototype.normalize = function() {
     // Walked live, not over a snapshot: the merge removes siblings as it goes.
     var node = this.firstChild;
@@ -879,12 +930,21 @@
       var after = node.nextSibling;
       if (node.nodeType !== 3) { node.normalize(); node = after; continue; }
       if (node.data.length === 0) { this.removeChild(node); node = after; continue; }
-      while (node.nextSibling && node.nextSibling.nodeType === 3) {
-        var next = node.nextSibling;
-        if (next.data.length) node.appendData(next.data);
-        this.removeChild(next);
+      var siblings = [], data = [], length = node.data.length;
+      while (after && after.nodeType === 3) {
+        siblings.push(after);
+        data.push(after.data);
+        after = after.nextSibling;
       }
-      node = node.nextSibling;
+      cdReplaceData(node, length, 0, data.join(''));
+      var index = siblings.length ? nodeIndex(node) + 1 : 0;
+      for (var i = 0; i < siblings.length; i++) {
+        if (domAgentDispatch) domAgentDispatch('rangeMerge', siblings[i], node, length, index + i);
+        else rangeMergeLocal(siblings[i], node, length, index + i);
+        length += data[i].length;
+      }
+      for (var j = 0; j < siblings.length; j++) this.removeChild(siblings[j]);
+      node = after;
     }
   };
   // Shallow copy of `node` by type into `copyDocument`, then (deep) recurse over
@@ -899,8 +959,10 @@
           node.prefix ? node.prefix + ':' + node.localName : node.localName);
         var recs = node.__ref !== undefined ? attributeRecords(node) : [];
         for (var i = 0; i < recs.length; i++) {
-          copy.setAttributeNS(recs[i].ns, recs[i].qname,
-                              __getAttributeNS(node.__ref, recs[i].ns || '', recs[i].local));
+          var record = recs[i];
+          var value = __getAttributeNS(node.__ref, record.ns || '', record.local);
+          if (record.ns === null) moSetAttribute(copy.__ref, record.local, value, true);
+          else moSetAttributeNS(copy.__ref, record.ns, record.qname, value);
         }
         // HTML's cloning steps for a script element: the copy inherits the
         // already-started flag, so cloning a script that has run does not run
@@ -909,6 +971,10 @@
             copy.__ref !== undefined && typeof __copyScriptStarted === 'function') {
           __copyScriptStarted(node.__ref, copy.__ref);
         }
+        break;
+      case 2:
+        var attrRef = attrReference(node);
+        copy = createAttr(copyDocument, formNamespace(attrRef), __prefix(attrRef), __localName(attrRef), __nodeValue(attrRef));
         break;
       case 3: copy = copyDocument.createTextNode(node.data); break;
       case 4: copy = wrapNode(__createCDATASection(node.data)); break;
@@ -1293,7 +1359,7 @@
     return name;
   }
   Element.prototype.setAttribute = function(name, value) {
-    name = String(name); validateName(name);
+    name = String(name); validateAttributeName(name);
     name = attributeName(this, name);
     var oldValue = __getAttribute(this.__ref, name);
     var newValue = String(value);
@@ -1333,27 +1399,24 @@
     configurable: true,
     get: function() { return String(__getOuterHtml(this.__ref)); },
     set: function(value) {
-      var parent = this.parentNode;
-      if (!parent) {
-        throw new DOMException("outerHTML has no parent to replace into.", "NoModificationAllowedError");
+      if (!privateSetHas(domNodes, this) || +__nodeType(privateGet(formRefs, this)) !== 1) {
+        throw new TypeError('Illegal Element receiver');
       }
+      if (typeof value === 'symbol') throw new TypeError('Cannot convert a Symbol to a DOMString');
+      var source = value === null ? '' : String(value);
+      var parent = this.parentNode;
+      if (!parent) return;
       if (parent.nodeType === 9) {
         throw new DOMException("outerHTML cannot replace the document element's parent.", "NoModificationAllowedError");
       }
-      // Fragment-parse in the parent's context, then swap this element for the
-      // result in one group so an observer sees a single childList record.
-      var holder = ownerDocumentOf(this).createElement(
-        parent.nodeType === 1 ? parent.localName : 'div');
-      holder.innerHTML = String(value);
-      var kids = rawChildNodes(holder);
-      var fragment = ownerDocumentOf(this).createDocumentFragment();
-      for (var i = 0; i < kids.length; i++) fragment.appendChild(kids[i]);
-      var next = this.nextSibling;
-      moBeginGroup(parent);
-      try {
-        parent.removeChild(this);
-        parent.insertBefore(fragment, next);
-      } finally { moEndGroup(); }
+      var doc = ownerDocumentOf(this);
+      var mode = 'xml';
+      if (isHtmlDocument(doc)) mode = documentPlatformFor(doc) ? 'html-scripting' : 'html';
+      var fragment = wrapNode(__parseOuterHtmlFragment(parent.__ref, doc.__ref, source, mode));
+      if (!fragment) throw new DOMException('The markup is not well-formed XML.', 'SyntaxError');
+      setOwnerDocumentSnapshot(snapshotMovedNodes(fragment), doc);
+      upgradeCustomElementTree(fragment);
+      parent.replaceChild(fragment, this);
     }
   });
   // scrollIntoView: record this element as the host's pending scroll-into-view
@@ -1366,8 +1429,8 @@
   // `attributeNamespace` is the namespace rather than null.
   function nsArg(ns) { return (ns === null || ns === undefined || ns === '') ? '' : String(ns); }
   Element.prototype.setAttributeNS = function(ns, qname, value) {
-    ns = (ns === null || ns === undefined) ? null : String(ns);
-    qname = String(qname); validateNS(ns, qname);
+    ns = nsArg(ns) || null;
+    qname = String(qname); validateNS(ns, qname, true);
     var local = qname.indexOf(':') !== -1 ? qname.split(':')[1] : qname;
     var oldValue = __getAttributeNS(this.__ref, nsArg(ns), local);
     var newValue = String(value);
@@ -1382,10 +1445,10 @@
   };
   Element.prototype.removeAttributeNS = function(ns, local) {
     local = String(local);
-    var oldValue = __getAttributeNS(this.__ref, nsArg(ns), local);
-    if (oldValue === null) return;
-    detachAttrView(this, nsArg(ns), local, oldValue);
-    moRemoveAttributeNS(this.__ref, nsArg(ns), local);
+    ns = nsArg(ns);
+    if (__getAttributeNS(this.__ref, ns, local) === null) return;
+    moRemoveAttributeNS(this.__ref, ns, local);
+    if (!ns && local === 'style') inlineStyleStates.delete(this);
   };
   Element.prototype.hasAttribute = function(name) { return __getAttribute(this.__ref, attributeName(this, String(name))) !== null; };
   Element.prototype.hasAttributes = function() { return __attributeRecords(this.__ref) !== ''; };
@@ -1395,21 +1458,13 @@
   Element.prototype.removeAttribute = function(name) {
     name = String(name);
     name = attributeName(this, name);
-    var oldValue = __getAttribute(this.__ref, name);
-    if (oldValue !== null) {
-      var recs = attributeRecords(this);
-      for (var i = 0; i < recs.length; i++) {
-        if (recs[i].qname === name) {
-          detachAttrView(this, recs[i].ns, recs[i].local, oldValue);
-          break;
-        }
-      }
-    }
     moRemoveAttribute(this.__ref, name);
     if (name === 'style') inlineStyleStates.delete(this);
     resizeWebGlCanvas(this, name);
   };
   Element.prototype.toggleAttribute = function(name, force) {
+    name = String(name);
+    validateAttributeName(name);
     var has = this.hasAttribute(name);
     if (force === undefined) force = !has;
     if (force) { if (!has) this.setAttribute(name, ''); return true; }
@@ -2096,7 +2151,7 @@
     selectorResult(__querySelectorAll(this.__ref, String(sel), String(html), function(ref) {
       out.push(wrapNode(ref));
     }));
-    return makeCollection(function() { return out; }, false);
+    return makeStaticNodeList(out);
   }
   Element.prototype.querySelector = querySelector;
   Element.prototype.querySelectorAll = querySelectorAll;
@@ -2105,12 +2160,12 @@
   function getElementsByTagName(tag) {
     var scope = this, ref = this.__ref; tag = String(tag);
     var html = String(isHtmlDocument(scope.nodeType === 9 ? scope : ownerDocumentOf(scope)));
-    return makeCollection(function() {
+    return makeHtmlCollection(function() {
       var n = +__elementsByTagNameCount(ref, tag, html);
       var out = [];
       for (var i = 0; i < n; i++) { out.push(wrapNode(__elementsByTagNameItem(ref, tag, String(i), html))); }
       return out;
-    }, true);
+    });
   }
   var queryTagNameNS = globalThis.__elementsByTagNameNS;
   delete globalThis.__elementsByTagNameNS;
@@ -2140,7 +2195,7 @@
   function getElementsByClassName(cls) {
     var ref = this.__ref;
     var want = String(cls).trim().split(/\s+/).filter(function(s) { return s.length; });
-    return makeCollection(function() {
+    return makeHtmlCollection(function() {
       var n = +__elementsByTagNameCount(ref, '*');
       var out = [];
       for (var i = 0; i < n; i++) {
@@ -2151,7 +2206,7 @@
         if (ok && want.length) out.push(el);
       }
       return out;
-    }, true);
+    });
   }
   Element.prototype.getElementsByTagName = getElementsByTagName;
   Element.prototype.getElementsByTagNameNS = makeGetElementsByTagNameNS(1);
@@ -2163,9 +2218,9 @@
     configurable: true,
     get: function() {
       var self = this;
-      return makeCollection(function() {
+      return makeHtmlCollection(function() {
         return rawChildNodes(self).filter(function(n) { return n.nodeType === 1; });
-      }, true);
+      });
     }
   });
   Object.defineProperty(Element.prototype, 'firstElementChild', {
@@ -2283,26 +2338,14 @@
     }
   }
   // -- Attr and NamedNodeMap -------------------------------------------------
-  //
-  // An `Attr` is a Node in the DOM, but attributes are stored as a column on
-  // their element rather than as arena nodes, so an `Attr` here is a JS view
-  // bound to (ownerElement, namespace, localName) that reads and writes through
-  // the element -- which is what "live" means for every test that reads
-  // `attr.value` after a `setAttribute`. A detached `Attr` (from
-  // `createAttribute`) owns its own value until `setAttributeNode` binds it.
-  // Views are cached per element so `getAttributeNode('x')` has identity.
-  var attrViews = globalThis.__agentTimers.domAttrViews;
-  var attrNodes = globalThis.__agentTimers.domAttrNodes;
-  var attrSlots = globalThis.__agentTimers.domAttrSlots;
-  var RS = '\u001e', US = '\u001f';
-
+  // Native Attr nodes use an owner link outside the DOM tree.
   function attributeRecords(el) {
-    var raw = __attributeRecords(el.__ref);
+    var raw = __attributeRecords(privateGet(formRefs, el));
     if (!raw) return [];
-    var parts = raw.split(RS);
+    var parts = JSON.parse(raw);
     var out = [];
     for (var i = 0; i < parts.length; i++) {
-      var f = parts[i].split(US);
+      var f = parts[i];
       var prefix = f[1] || null;
       out.push({
         ns: f[0] || null,
@@ -2313,126 +2356,72 @@
     }
     return out;
   }
-  function attrKey(ns, local) { return (ns || '') + US + local; }
-
   function Attr() { throw new TypeError('Illegal constructor'); }
   Attr.prototype = Object.create(Node.prototype);
   Object.defineProperty(Attr.prototype, 'constructor', {
     configurable: true, writable: true, value: Attr
   });
-  function attrSlot(attr) { return privateGet(attrSlots, attr); }
-  function makeAttr(owner, ns, prefix, local, doc) {
-    var a = Object.create(Attr.prototype);
-    applyDOMBrand(addDOMNode, attrNodes, [a]);
-    a.nodeType = 2;
-    privateSet(attrSlots, a, {
-      owner: owner || null, ns: ns || null, prefix: prefix || null,
-      local: String(local), value: '', doc: doc || document
-    });
-    // Attribute views have no native reflector; follow their current element or
-    // saved document, including when the getter is borrowed across realms.
-    privateSet(nodeBaseReaders, a, function() {
-      var slot = attrSlot(a), target = slot.owner || slot.doc;
-      return readNodeBase(target);
-    });
-    return a;
+  function attrReference(attr) {
+    var ref = privateGet(formRefs, attr);
+    if (!ref || +formNodeType(ref) !== 2) throw new TypeError('Illegal Attr receiver');
+    return ref;
   }
-  function attrFor(el, ns, prefix, local) {
-    var byKey = privateGet(attrViews, el);
-    if (!byKey) { byKey = Object.create(null); privateSet(attrViews, el, byKey); }
-    var key = attrKey(ns, local);
-    var existing = byKey[key];
-    if (existing) { attrSlot(existing).prefix = prefix || null; return existing; }
-    var a = makeAttr(el, ns, prefix, local, ownerDocumentOf(el));
-    byKey[key] = a;
-    return a;
+  function attrElementReference(el) {
+    var ref = privateGet(formRefs, el);
+    if (!ref || +formNodeType(ref) !== 1) throw new TypeError('Illegal Element receiver');
+    return ref;
   }
-  function detachAttrView(el, ns, local, value) {
-    var byKey = privateGet(attrViews, el);
-    var key = attrKey(ns, local);
-    var attr = byKey && byKey[key];
-    if (!attr) return;
-    var slot = attrSlot(attr);
-    slot.value = value;
-    slot.doc = ownerDocumentOf(el);
-    slot.owner = null;
-    delete byKey[key];
+  function createAttr(doc, ns, prefix, local, value) {
+    var ref = privateGet(formRefs, doc);
+    if (!ref || +formNodeType(ref) !== 9) throw new TypeError('Illegal Document receiver');
+    var attr = wrapNode(__createAttribute(ref, ns || '', prefix || '', local, value));
+    ownerDocuments.set(attr, doc);
+    return attr;
   }
+  function attrFor(el, ns, local) {
+    var attr = wrapNode(__attributeNode(privateGet(formRefs, el), ns || '', local));
+    if (attr && !ownerDocuments.has(attr)) ownerDocuments.set(attr, ownerDocumentOf(el));
+    return attr;
+  }
+  function attrOwner(attr) { return wrapNode(__attributeOwner(attrReference(attr))); }
   Object.defineProperty(Attr.prototype, 'namespaceURI', {
-    configurable: true, get: function() { return attrSlot(this).ns; }
+    configurable: true, get: function() { return __namespaceURI(attrReference(this)); }
   });
   Object.defineProperty(Attr.prototype, 'prefix', {
-    configurable: true, get: function() { return attrSlot(this).prefix; }
+    configurable: true, get: function() { return __prefix(attrReference(this)); }
   });
   Object.defineProperty(Attr.prototype, 'localName', {
-    configurable: true, get: function() { return attrSlot(this).local; }
+    configurable: true, get: function() { return __localName(attrReference(this)); }
   });
   Object.defineProperty(Attr.prototype, 'name', {
-    configurable: true,
-    get: function() {
-      var slot = attrSlot(this);
-      return slot.prefix ? slot.prefix + ':' + slot.local : slot.local;
-    }
-  });
-  Object.defineProperty(Attr.prototype, 'nodeName', {
-    configurable: true, get: function() { return this.name; }
+    configurable: true, get: function() { return __nodeName(attrReference(this)); }
   });
   Object.defineProperty(Attr.prototype, 'ownerElement', {
-    configurable: true, get: function() { return attrSlot(this).owner; }
-  });
-  Object.defineProperty(Attr.prototype, 'ownerDocument', {
-    configurable: true,
-    get: function() {
-      var slot = attrSlot(this);
-      return slot.owner ? ownerDocumentOf(slot.owner) : slot.doc;
-    }
+    configurable: true, get: function() { return attrOwner(this); }
   });
   Object.defineProperty(Attr.prototype, 'specified', {
-    configurable: true, get: function() { return true; }
+    configurable: true, get: function() { attrReference(this); return true; }
   });
-  function attrValue(a) {
-    var slot = attrSlot(a);
-    if (!slot.owner) return slot.value;
-    var v = __getAttributeNS(slot.owner.__ref, slot.ns || '', slot.local);
-    return v === null ? slot.value : v;
+  function attrValue(attr) { return __nodeValue(attrReference(attr)); }
+  function setAttrValue(attr, value) {
+    var ref = attrReference(attr);
+    var ownerRef = __attributeOwner(ref);
+    __setAttributeNodeValue(ref, value);
+    if (ownerRef) {
+      if (__nodeName(ref) === 'style') inlineStyleStates.delete(wrapNode(ownerRef));
+      moAfterMutation(ownerRef);
+    }
   }
-  function setAttrValue(a, v) {
-    var slot = attrSlot(a);
-    v = String(v);
-    if (slot.owner) {
-      var name = slot.prefix ? slot.prefix + ':' + slot.local : slot.local;
-      var oldValue = __getAttributeNS(slot.owner.__ref, slot.ns || '', slot.local);
-      moSetAttributeNS(slot.owner.__ref, slot.ns || '', name, v);
-      slot.value = v;
-      if (name === 'style') inlineStyleStates.delete(slot.owner);
-    } else slot.value = v;
-  }
-  var attrValueDescriptor = {
-    configurable: true,
-    get: function() { return attrValue(this); },
-    set: function(v) { setAttrValue(this, v); }
-  };
-  Object.defineProperty(Attr.prototype, 'value', attrValueDescriptor);
-  Object.defineProperty(Attr.prototype, 'nodeValue', attrValueDescriptor);
-  Object.defineProperty(Attr.prototype, 'textContent', attrValueDescriptor);
-  Object.defineProperty(Attr.prototype, 'childNodes', {
-    configurable: true, get: function() { return makeCollection(function() { return []; }, false); }
+  Object.defineProperty(Attr.prototype, 'value', {
+    configurable: true, get: function() { return attrValue(this); },
+    set: function(value) { setAttrValue(this, String(value)); }
   });
-  Object.defineProperty(Attr.prototype, 'parentNode', {
-    configurable: true, get: function() { return null; }
-  });
-  Attr.prototype.hasChildNodes = function() { return false; };
-  Attr.prototype.cloneNode = function() {
-    var slot = attrSlot(this);
-    var copy = makeAttr(null, slot.ns, slot.prefix, slot.local, this.ownerDocument);
-    attrSlot(copy).value = this.value;
-    return copy;
+  var nullableAttrValue = {
+    configurable: true, get: function() { return attrValue(this); },
+    set: function(value) { setAttrValue(this, value == null ? '' : String(value)); }
   };
-  Attr.prototype.isEqualNode = function(other) {
-    if (!privateHas(attrSlots, other)) return false;
-    var a = attrSlot(this), b = attrSlot(other);
-    return b.ns === a.ns && b.local === a.local && other.value === this.value;
-  };
+  Object.defineProperty(Attr.prototype, 'nodeValue', nullableAttrValue);
+  Object.defineProperty(Attr.prototype, 'textContent', nullableAttrValue);
   globalThis.Attr = Attr;
 
   // NamedNodeMap is a live view of the element's ordered attribute list.
@@ -2458,7 +2447,7 @@
     var recs = attributeRecords(el);
     if (i >= recs.length) return null;
     var r = recs[i];
-    return attrFor(el, r.ns, r.prefix, r.local);
+    return attrFor(el, r.ns, r.local);
   };
   NamedNodeMap.prototype.getNamedItem = function(qname) {
     return namedNodeMapElement(this).getAttributeNode(qname);
@@ -2491,7 +2480,7 @@
     if (existing) return existing;
     var map = makeIndexedNamedCollection(NamedNodeMap.prototype,
       function() { return attributeRecords(el); },
-      function(record) { return attrFor(el, record.ns, record.prefix, record.local); },
+      function(record) { return attrFor(el, record.ns, record.local); },
       function(records, name) {
         return attributeName(el, name) === name ? findAttributeRecord(records, name) : null;
       },
@@ -2505,62 +2494,54 @@
   Object.defineProperty(Element.prototype, 'attributes', {
     configurable: true,
     get: function() {
-      var ref = privateGet(formRefs, this);
-      if (!ref || +formNodeType(ref) !== 1) throw new TypeError('Illegal invocation');
+      attrElementReference(this);
       return namedNodeMapFor(this);
     }
   });
   Element.prototype.getAttributeNode = function(qname) {
+    attrElementReference(this);
     qname = attributeName(this, String(qname));
     var record = findAttributeRecord(attributeRecords(this), qname);
-    return record ? attrFor(this, record.ns, record.prefix, record.local) : null;
+    return record ? attrFor(this, record.ns, record.local) : null;
   };
   Element.prototype.getAttributeNodeNS = function(ns, local) {
-    ns = nsArg(ns); local = String(local);
-    var recs = attributeRecords(this);
-    for (var i = 0; i < recs.length; i++) {
-      if ((recs[i].ns || '') === ns && recs[i].local === local) {
-        return attrFor(this, recs[i].ns, recs[i].prefix, recs[i].local);
-      }
-    }
-    return null;
+    attrElementReference(this);
+    return attrFor(this, nsArg(ns), String(local));
   };
   function setAttrNode(el, attr) {
-    var slot = attrSlot(attr);
-    if (!slot) throw new TypeError('not an Attr');
-    if (slot.owner && slot.owner !== el) {
+    var elementRef = attrElementReference(el);
+    var ref = attrReference(attr);
+    var owner = wrapNode(__attributeOwner(ref));
+    if (owner === el) return attr;
+    if (owner) {
       throw new DOMException("The attribute is in use by another element.", "InUseAttributeError");
     }
-    var name = slot.prefix ? slot.prefix + ':' + slot.local : slot.local;
-    validateNS(slot.ns || null, name);
-    var newValue = attrValue(attr);
-    var old = xpathAttrFor(el, slot.ns || '', slot.local);
-    var oldValue = __getAttributeNS(el.__ref, slot.ns || '', slot.local);
-    moSetAttributeNS(el.__ref, slot.ns || '', name, newValue);
-    if (old && old !== attr) detachAttrView(el, slot.ns, slot.local, oldValue);
-    slot.owner = el;
-    slot.value = newValue;
-    var byKey = privateGet(attrViews, el);
-    if (!byKey) { byKey = Object.create(null); privateSet(attrViews, el, byKey); }
-    byKey[attrKey(slot.ns, slot.local)] = attr;
-    if (name === 'style') inlineStyleStates.delete(el);
-    return (old && old !== attr) ? old : null;
+    var doc = ownerDocumentOf(el);
+    if (domAgentDispatch && domAgentDispatch('prepareAdoption', elementRef, ref)) {
+      moFlush();
+      domAgentDispatch('adopt', elementRef, ref);
+    }
+    var old = wrapNode(__setAttributeNode(elementRef, ref));
+    ownerDocuments.set(attr, doc);
+    if (old) ownerDocuments.set(old, doc);
+    if (__nodeName(ref) === 'style') inlineStyleStates.delete(el);
+    moAfterMutation(elementRef);
+    return old;
   }
   Element.prototype.setAttributeNode = function(attr) { return setAttrNode(this, attr); };
   Element.prototype.setAttributeNodeNS = function(attr) { return setAttrNode(this, attr); };
-  Element.prototype.removeAttributeNode = function(attr) {
-    var slot = attrSlot(attr);
-    if (!slot || slot.owner !== this) {
+  function removeAttrNode(el, attr) {
+    var elementRef = attrElementReference(el);
+    var ref = attrReference(attr);
+    if (wrapNode(__attributeOwner(ref)) !== el) {
       throw new DOMException("The attribute is not on this element.", "NotFoundError");
     }
-    var oldValue = __getAttributeNS(this.__ref, slot.ns || '', slot.local);
-    if (oldValue === null) {
-      throw new DOMException("The attribute is not on this element.", "NotFoundError");
-    }
-    moRemoveAttributeNS(this.__ref, slot.ns || '', slot.local);
-    detachAttrView(this, slot.ns, slot.local, oldValue);
+    ownerDocuments.set(attr, ownerDocumentOf(el));
+    if (__nodeName(ref) === 'style') inlineStyleStates.delete(el);
+    moRemoveAttributeNS(elementRef, formNamespace(ref) || '', __localName(ref));
     return attr;
-  };
+  }
+  Element.prototype.removeAttributeNode = function(attr) { return removeAttrNode(this, attr); };
 
   installMixin(Element.prototype, childNodeMixin);
   installMixin(CharacterData.prototype, childNodeMixin);
@@ -3021,7 +3002,7 @@
     // Even a borrowed getter creates each collection in its document's realm.
     var collections;
     privateSet(documentCollectionGetters, doc, function(name) {
-      if (!collections) collections = formObjectCreate(null);
+      if (!collections) collections = domObjectCreate(null);
       if (collections[name] === undefined) {
         collections[name] = documentCollectionFactories[name](doc);
       }
@@ -3132,17 +3113,17 @@
     return node;
   };
   Document.prototype.createAttribute = function(local) {
-    local = String(local); validateName(local);
+    local = String(local); validateAttributeName(local);
     if (isHtmlDocument(this)) local = asciiLower(local);
-    return makeAttr(null, null, null, local, this);
+    return createAttr(this, null, null, local, '');
   };
   Document.prototype.createAttributeNS = function(ns, qname) {
-    ns = (ns === null || ns === undefined) ? null : String(ns);
-    qname = String(qname); validateNS(ns, qname);
+    ns = nsArg(ns) || null;
+    qname = String(qname); validateNS(ns, qname, true);
     var cut = qname.indexOf(':');
     var prefix = cut === -1 ? null : qname.slice(0, cut);
     var local = cut === -1 ? qname : qname.slice(cut + 1);
-    return makeAttr(null, ns, prefix, local, this);
+    return createAttr(this, ns, prefix, local, '');
   };
   Document.prototype.createDocumentFragment = function() {
     var node = wrapNode(__createFragment());
@@ -3180,6 +3161,8 @@
     // `prepareNodeMove` only snapshots for a move it already sees as crossing
     // documents; overriding the destination here can make it one.
     if (!move.snapshot && move.oldDoc !== move.newDoc) move.snapshot = snapshotMovedNodes(node);
+    var attrElement = node.nodeType === 2 && attrOwner(node);
+    if (attrElement) removeAttrNode(attrElement, node);
     if (move.oldParent) moRemoveChild(move.oldParent.__ref, node.__ref);
     if (move.crossArena) {
       moFlush();
@@ -3346,25 +3329,15 @@
     if (kind === 'error') throw new DOMException(value, 'SyntaxError');
     return { kind: kind, value: value, nodes: nodes };
   }
-  function xpathAttrFor(owner, ns, local) {
-    var records = attributeRecords(owner);
-    for (var i = 0; i < records.length; i++) {
-      var rec = records[i];
-      if ((rec.ns || '') === ns && rec.local === local) {
-        return attrFor(owner, rec.ns, rec.prefix, rec.local);
-      }
-    }
-    return null;
-  }
   function xpathContextInfo(context) {
-    var slot = attrSlot(context);
-    var owner = slot ? slot.owner : context;
-    var doc = slot ? (owner ? ownerDocumentOf(owner) : slot.doc)
-                   : (privateHas(documentMetadata, context) ? context : ownerDocumentOf(context));
+    var ref = privateGet(formRefs, context);
+    var attrRef = ref && +formNodeType(ref) === 2 ? ref : null;
+    var owner = attrRef ? wrapNode(__attributeOwner(attrRef)) : context;
+    var doc = privateHas(documentMetadata, context) ? context : ownerDocumentOf(context);
     if (!doc || !privateHas(documentMetadata, doc)) {
       throw new DOMException('Document.evaluate requires a context node', 'NotSupportedError');
     }
-    return { slot: slot, owner: owner, doc: doc };
+    return { attrRef: attrRef, owner: owner, doc: doc };
   }
   Document.prototype.evaluate = function(expression, contextNode, namespaceResolver, resultType, result) {
     var context = contextNode == null ? this : contextNode;
@@ -3386,18 +3359,17 @@
     };
     var append = function(kind, reference, ns, local) {
       if (kind === 'detached-attr') nodes.push(context);
-      else if (kind === 'attr') nodes.push(xpathAttrFor(wrapNode(reference), ns, local));
+      else if (kind === 'attr') nodes.push(attrFor(wrapNode(reference), ns, local));
       else nodes.push(wrapNode(reference));
     };
     var contextState = function(field) {
       if (field === 'ref' || field === 'html') state = xpathContextInfo(context);
-      var slot = state.slot;
-      if (field === 'ref') return state.owner ? state.owner.__ref : null;
-      if (field === 'kind') return slot ? (slot.owner ? 'attr' : 'detached-attr') : 'node';
-      if (field === 'ns') return slot ? (slot.ns || '') : '';
-      if (field === 'prefix') return slot ? (slot.prefix || '') : '';
-      if (field === 'local') return slot ? slot.local : '';
-      if (field === 'value') return slot ? attrValue(context) : '';
+      if (field === 'ref') return state.owner ? privateGet(formRefs, state.owner) : null;
+      if (field === 'kind') return state.attrRef ? (state.owner ? 'attr' : 'detached-attr') : 'node';
+      if (field === 'ns') return state.attrRef ? (formNamespace(state.attrRef) || '') : '';
+      if (field === 'prefix') return state.attrRef ? (__prefix(state.attrRef) || '') : '';
+      if (field === 'local') return state.attrRef ? __localName(state.attrRef) : '';
+      if (field === 'value') return state.attrRef ? __nodeValue(state.attrRef) : '';
       if (field === 'html') return String(isHtmlDocument(state.doc));
       return '';
     };
@@ -3630,7 +3602,7 @@
     validationControlRef(control);
     var object = applyDOMBrand(gcWeakMapGet, formValidityObjects, [control]);
     if (object) return object;
-    object = formObjectCreate(validityStatePrototype);
+    object = domObjectCreate(validityStatePrototype);
     applyDOMBrand(gcWeakMapSet, formValidityOwners, [object, control]);
     applyDOMBrand(gcWeakMapSet, formValidityObjects, [control, object]);
     return object;
@@ -3645,7 +3617,7 @@
   }
   function fireInvalidLocal(control) {
     // UA construction bypasses page constructors and inherited property setters.
-    var event = formObjectCreate(userAgentEventPrototype);
+    var event = domObjectCreate(userAgentEventPrototype);
     var fields = { __proto__: null, type: 'invalid', bubbles: false,
       cancelable: true, composed: false, defaultPrevented: false, __canceled: false,
       eventPhase: 0, target: null, currentTarget: null, srcElement: null,
@@ -3869,7 +3841,7 @@
         get: function() {
           var select = this;
           formInterfaceRef(select, 'select');
-          return makeCollection(function() { return nativeControlList(select, 'select'); }, true);
+          return makeHtmlCollection(function() { return nativeControlList(select, 'select'); });
         }
       });
       gcDefineProperty(proto, 'length', { configurable: true, enumerable: true,
@@ -4202,8 +4174,8 @@
     var removed = fields.removed || [];
     r.type = type;
     r.target = target;
-    r.addedNodes = makeCollection(function() { return added; }, false);
-    r.removedNodes = makeCollection(function() { return removed; }, false);
+    r.addedNodes = makeStaticNodeList(added);
+    r.removedNodes = makeStaticNodeList(removed);
     r.previousSibling = fields.previousSibling || null;
     r.nextSibling = fields.nextSibling || null;
     r.attributeName = fields.attributeName === undefined ? null : fields.attributeName;
@@ -4541,6 +4513,7 @@
     var nodeType = +__nodeType(n);
     if (nodeType === 9 || nodeType === 10) return;
     var node = wrapNode(n);
+    if (nodeType === 2) { setAttrValue(node, t); return; }
     if (responseDocumentState.hasParsed && (nodeType === 1 || nodeType === 11)) rememberResponseOwner(node);
     rangeWillReplaceAll(node); discardFrameSubtree(node, false);
     __setTextContent(n, t); moAfterMutation(n); refreshFramesAfterRemoval();
@@ -4689,7 +4662,7 @@
   // DOM "length of a node".
   function nodeLengthOf(node) {
     var t = node.nodeType;
-    if (t === 10) return 0;
+    if (t === 2 || t === 10) return 0;
     if (t === 3 || t === 8 || t === 7) return node.data.length;
     return +__childNodesCount(node.__ref);
   }
@@ -4838,6 +4811,24 @@
     }
   }
 
+  function rangeMergeLocal(sibling, survivor, offset, siblingIndex) {
+    if (!liveRangeCount) return;
+    function transfer(container, index) {
+      var live = boundariesAt(container);
+      if (!live) return;
+      for (var i = 0; i < live.length; i++) {
+        var range = live[i][2];
+        if (live[i][1] === 0 && range.__sc === container && (index < 0 || range.__so === index)) {
+          setStartBP(range, survivor, offset + (index < 0 ? range.__so : 0));
+        } else if (live[i][1] === 1 && range.__ec === container && (index < 0 || range.__eo === index)) {
+          setEndBP(range, survivor, offset + (index < 0 ? range.__eo : 0));
+        }
+      }
+    }
+    transfer(sibling, -1);
+    transfer(sibling.parentNode, siblingIndex);
+  }
+
   // DOM "split a Text node" range steps, run after the new node is in place and
   // before the original's data is truncated.
   function rangeDidSplit(node, newNode, offset) {
@@ -4906,21 +4897,30 @@
     if (!(this instanceof StaticRange)) {
       throw new TypeError("Constructor StaticRange requires 'new'");
     }
-    if (init === null || typeof init !== 'object') {
+    if (init === null || (typeof init !== 'object' && typeof init !== 'function')) {
       throw new TypeError('StaticRange: init is not a StaticRangeInit');
     }
-    var sc = init.startContainer, ec = init.endContainer;
-    if (!sc || !sc.__ref || !ec || !ec.__ref) {
-      throw new TypeError('StaticRange: containers must be Nodes');
-    }
-    if (sc.nodeType === 10 || ec.nodeType === 10 ||
-        privateSetHas(attrNodes, sc) || privateSetHas(attrNodes, ec)) {
+    // Web IDL reads and converts the required dictionary members in name order.
+    var ec = init.endContainer;
+    if (!privateSetHas(domNodes, ec)) throw new TypeError('StaticRange: endContainer must be a Node');
+    var eo = init.endOffset;
+    if (eo === undefined) throw new TypeError('StaticRange: endOffset is required');
+    eo >>>= 0;
+    var sc = init.startContainer;
+    if (!privateSetHas(domNodes, sc)) throw new TypeError('StaticRange: startContainer must be a Node');
+    var so = init.startOffset;
+    if (so === undefined) throw new TypeError('StaticRange: startOffset is required');
+    so >>>= 0;
+
+    var startType = +formNodeType(privateGet(formRefs, sc));
+    var endType = +formNodeType(privateGet(formRefs, ec));
+    if (startType === 10 || endType === 10 || startType === 2 || endType === 2) {
       throw new DOMException('DocumentType or Attr boundary', 'InvalidNodeTypeError');
     }
     this.__sc = sc;
-    this.__so = init.startOffset >>> 0;
+    this.__so = so;
     this.__ec = ec;
-    this.__eo = init.endOffset >>> 0;
+    this.__eo = eo;
   }
   StaticRange.prototype = Object.create(AbstractRange.prototype);
   Object.defineProperty(StaticRange.prototype, 'constructor', {
@@ -5756,6 +5756,64 @@
     queueSelectionChange();
   };
 
+  var nodeListItems = globalThis.__agentTimers.domNodeListItems;
+  if (!nodeListItems) nodeListItems = globalThis.__agentTimers.domNodeListItems = new WeakMap();
+  var nodeListBacking = gcWeakMapGet.bind(nodeListItems);
+  var nodeListProxy = Proxy, nodeListHasOwn = Object.hasOwn;
+  var nodeListDefine = Reflect.defineProperty, nodeListDelete = Reflect.deleteProperty;
+  function NodeList() { throw new TypeError('Illegal constructor'); }
+  function liveNodeListLength(node) { return +__childNodesCount(node.__ref); }
+  var nativeNodeListLength = makeNodeListLengthGetter &&
+    makeNodeListLengthGetter(nodeListItems, liveNodeListLength);
+  Object.defineProperty(NodeList.prototype, 'length', {
+    configurable: true, enumerable: true,
+    get: nativeNodeListLength || function() {
+      var backing = nodeListBacking(this);
+      if (typeof backing === 'number') return backing;
+      if (backing) return liveNodeListLength(backing);
+      throw new TypeError('Illegal invocation');
+    }
+  });
+  NodeList.prototype.item = function item(index) {
+    var backing = nodeListBacking(this);
+    if (backing === undefined) throw new TypeError('Illegal invocation');
+    if (!arguments.length) throw new TypeError('item requires an index');
+    index = index >>> 0;
+    if (typeof backing === 'number') return index < backing ? this[index] : null;
+    return childAt(backing, index);
+  };
+  ['entries', 'keys', 'values', 'forEach'].forEach(function(name) {
+    NodeList.prototype[name] = Array.prototype[name];
+  });
+  Object.defineProperty(NodeList.prototype, Symbol.iterator, {
+    configurable: true, writable: true, value: Array.prototype.values
+  });
+  Object.defineProperty(NodeList, 'prototype', { writable: false });
+  setClassString(NodeList.prototype, 'NodeList');
+  Object.defineProperty(globalThis, 'NodeList', { configurable: true, writable: true, value: NodeList });
+
+  // Snapshot indices are ordinary data properties. Only mutations need the
+  // indexed platform-object rules; reads and property lookup go straight through.
+  var staticNodeListMutations = {
+    __proto__: null,
+    defineProperty: function(target, key, descriptor) {
+      return !isArrayIndex(key) && nodeListDefine(target, key, descriptor);
+    },
+    deleteProperty: function(target, key) {
+      return !(isArrayIndex(key) && nodeListHasOwn(target, key)) && nodeListDelete(target, key);
+    },
+    preventExtensions: function() { return false; }
+  };
+  function makeStaticNodeList(items) {
+    var target = domObjectCreate(NodeList.prototype);
+    for (var i = 0; i < items.length; i++) {
+      gcDefineProperty(target, i, { __proto__: null, value: items[i], enumerable: true, configurable: true });
+    }
+    var list = new nodeListProxy(target, staticNodeListMutations);
+    privateSet(nodeListItems, list, items.length);
+    return list;
+  }
+
   var htmlCollectionItems = globalThis.__agentTimers.domHTMLCollectionItems;
   if (!htmlCollectionItems) htmlCollectionItems = globalThis.__agentTimers.domHTMLCollectionItems = new WeakMap();
   function HTMLCollection() { throw new TypeError('Illegal constructor'); }
@@ -5822,16 +5880,9 @@
 
   // Collection proxies re-read their backing query on each access.
   function isArrayIndex(k) {
-    return typeof k === 'string' && /^(0|[1-9][0-9]*)$/.test(k) && k <= 4294967294;
-  }
-  function collectionIterator(getItems) {
-    var i = 0;
-    var it = { next: function() {
-      var a = getItems();
-      return i < a.length ? { value: a[i++], done: false } : { value: undefined, done: true };
-    } };
-    it[Symbol.iterator] = function() { return it; };
-    return it;
+    if (typeof k !== 'string') return false;
+    var index = k >>> 0;
+    return index !== 4294967295 && '' + index === k;
   }
   function collectionId(element) {
     return __getAttributeNS(element.__ref, '', 'id');
@@ -5848,7 +5899,7 @@
     }
     return null;
   }
-  function makeIndexedNamedCollection(prototype, getItems, itemValue, findNamedItem, visitNames, target) {
+  function makeIndexedNamedCollection(prototype, getItems, itemValue, findNamedItem, visitNames, htmlAllTarget) {
     function virtualProperty(target, key) {
       if (isArrayIndex(key)) {
         var items = getItems();
@@ -5859,7 +5910,7 @@
         return item ? itemValue(item) : undefined;
       }
     }
-    return new Proxy(target || Object.create(prototype), {
+    var handler = {
       get: function(target, key, receiver) {
         return virtualProperty(target, key) || Reflect.get(target, key, receiver);
       },
@@ -5901,7 +5952,10 @@
         return virtualProperty(target, key) === undefined && Reflect.deleteProperty(target, key);
       },
       preventExtensions: function() { return false; }
-    });
+    };
+    if (htmlAllTarget === undefined) return new Proxy(Object.create(prototype), handler);
+    var collection = makeHtmlDdaProxy && makeHtmlDdaProxy(htmlAllTarget, handler);
+    return collection === undefined ? new Proxy(htmlAllTarget, handler) : collection;
   }
   function makeHtmlCollection(getItems) {
     var collection = makeIndexedNamedCollection(HTMLCollection.prototype, getItems,
@@ -5957,7 +6011,6 @@
       return items;
     }
     // The arrow target supplies [[Call]] without [[Construct]].
-    // The legacy [[IsHTMLDDA]] coercions need separate engine support.
     var target = nameOrIndex => htmlAllItem(getItems, nameOrIndex);
     delete target.length;
     delete target.name;
@@ -5974,37 +6027,41 @@
   }
   defineDocumentCollection('all', makeHtmlAllCollection);
 
-  function makeCollection(getItems, isHtml) {
-    if (isHtml) return makeHtmlCollection(getItems);
-    var handler = {
-      get: function(t, k) {
-        if (k === 'length') return getItems().length;
-        if (k === 'item') return function(i) { var a = getItems(); i = i >>> 0; return i < a.length ? a[i] : null; };
-        if (k === Symbol.iterator) return function() { return collectionIterator(getItems); };
-        if (k === 'forEach') return function(cb, thisArg) { var a = getItems(); for (var i = 0; i < a.length; i++) cb.call(thisArg, a[i], i, this); };
-        if (k === 'values') return function() { return collectionIterator(getItems); };
-        if (k === 'keys') return function() { var i = 0; var a = getItems(); var o = { next: function() { return i < a.length ? { value: i++, done: false } : { value: undefined, done: true }; } }; o[Symbol.iterator] = function() { return o; }; return o; };
-        if (k === 'entries') return function() { var i = 0; var a = getItems(); var o = { next: function() { return i < a.length ? { value: [i, a[i++]], done: false } : { value: undefined, done: true }; } }; o[Symbol.iterator] = function() { return o; }; return o; };
-        if (isArrayIndex(k)) { var a = getItems(); var idx = +k; return idx < a.length ? a[idx] : undefined; }
-        return t[k];
+  var childNodeLists = globalThis.__agentTimers.domChildNodeLists;
+  if (!childNodeLists) childNodeLists = globalThis.__agentTimers.domChildNodeLists = new WeakMap();
+  function liveChildNodeList(node) {
+    var list = privateGet(childNodeLists, node);
+    if (list) return list;
+    function supported(key) { return isArrayIndex(key) && +key < +__childNodesCount(node.__ref); }
+    list = new nodeListProxy(domObjectCreate(NodeList.prototype), {
+      __proto__: null,
+      get: function(target, key, receiver) {
+        if (isArrayIndex(key)) {
+          var child = childAt(node, +key);
+          if (child) return child;
+        }
+        return Reflect.get(target, key, receiver);
       },
-      has: function(t, k) {
-        if (k === 'length' || k === 'item' || k === Symbol.iterator) return true;
-        if (k === 'forEach' || k === 'values' || k === 'keys' || k === 'entries') return true;
-        if (isArrayIndex(k)) return (+k) < getItems().length;
-        return k in t;
+      has: function(target, key) { return supported(key) || Reflect.has(target, key); },
+      ownKeys: function(target) {
+        var count = +__childNodesCount(node.__ref), keys = [];
+        for (var i = 0; i < count; i++) keys.push(String(i));
+        return keys.concat(Reflect.ownKeys(target));
       },
-      ownKeys: function() {
-        var a = getItems(); var keys = [];
-        for (var i = 0; i < a.length; i++) keys.push(String(i));
-        return keys;
+      getOwnPropertyDescriptor: function(target, key) {
+        if (supported(key)) return { __proto__: null, value: childAt(node, +key), enumerable: true, configurable: true, writable: false };
+        return Reflect.getOwnPropertyDescriptor(target, key);
       },
-      getOwnPropertyDescriptor: function(t, k) {
-        if (isArrayIndex(k)) { var a = getItems(); var idx = +k; if (idx < a.length) return { value: a[idx], writable: false, enumerable: true, configurable: true }; return undefined; }
-        return Object.getOwnPropertyDescriptor(t, k);
-      }
-    };
-    return new Proxy({}, handler);
+      set: function(target, key, value, receiver) {
+        return !supported(key) && Reflect.set(target, key, value, receiver);
+      },
+      deleteProperty: function(target, key) { return !supported(key) && Reflect.deleteProperty(target, key); },
+      defineProperty: staticNodeListMutations.defineProperty,
+      preventExtensions: staticNodeListMutations.preventExtensions
+    });
+    privateSet(nodeListItems, list, node);
+    privateSet(childNodeLists, node, list);
+    return list;
   }
   // Raw (real Array) child nodes — internal, for collection backing and filtering.
   function rawChildNodes(node) {
@@ -7286,55 +7343,157 @@
     }
     return doc;
   };
+  setClassString(DOMParser.prototype, 'DOMParser');
   globalThis.DOMParser = DOMParser;
 
   function XMLSerializer() {
     if (!(this instanceof XMLSerializer)) return new XMLSerializer();
   }
+  var XML_NS = 'http://www.w3.org/XML/1998/namespace';
+  var XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+  var xmlHtmlVoidElements = new Set([
+    'area', 'base', 'basefont', 'bgsound', 'br', 'col', 'embed', 'frame', 'hr', 'img',
+    'input', 'keygen', 'link', 'menuitem', 'meta', 'param', 'source', 'track', 'wbr'
+  ]);
   function xmlEscape(text, inAttribute) {
     var out = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    return inAttribute ? out.replace(/"/g, '&quot;') : out;
+    return inAttribute ? out.replace(/"/g, '&quot;').replace(/\t/g, '&#9;')
+      .replace(/\n/g, '&#xA;').replace(/\r/g, '&#xD;') : out;
   }
-  // XML serialization (DOM Parsing "fragment serializing algorithm"), without
-  // namespace-prefix invention: an element is emitted under the prefix it
-  // already carries, plus the `xmlns` declaration its namespace needs when the
-  // parent did not already supply it.
-  function serializeXml(node, parentNs) {
-    switch (node.nodeType) {
-      case 1: {
-        var ns = node.namespaceURI;
-        var name = node.prefix ? node.prefix + ':' + node.localName : node.localName;
-        var out = '<' + name;
-        if (ns && ns !== parentNs && !node.prefix) out += ' xmlns="' + xmlEscape(ns, true) + '"';
-        var attrs = node.attributes;
-        for (var i = 0; i < attrs.length; i++) {
-          var a = attrs.item(i);
-          out += ' ' + a.name + '="' + xmlEscape(a.value, true) + '"';
+  function xmlAttribute(name, value) {
+    return ' ' + name + '="' + xmlEscape(value, true) + '"';
+  }
+  function assignXmlPrefix(scope, prefix, ns) {
+    // Moving a changed binding to the end keeps nearest declarations last.
+    scope.delete(prefix);
+    scope.set(prefix, ns);
+  }
+  function preferredXmlPrefix(scope, prefix, ns) {
+    if (prefix && scope.get(prefix) === ns) return prefix;
+    var candidate = null;
+    scope.forEach(function(binding, name) { if (binding === ns) candidate = name; });
+    return candidate;
+  }
+  function generateXmlPrefix(scope, state) {
+    var prefix;
+    do { prefix = 'ns' + state.nextPrefix++; } while (scope.has(prefix));
+    return prefix;
+  }
+  function serializeXmlElement(node, defaultNs, inheritedScope, state) {
+    var ns = node.namespaceURI;
+    var name = node.localName;
+    var scope = new Map(inheritedScope);
+    var attrs = attributeRecords(node);
+    var localPrefixes = new Set();
+    var declaredDefault = null;
+    // Namespace declarations apply to the whole start tag, even when the
+    // attribute using a prefix precedes its declaration in the DOM.
+    for (var i = 0; i < attrs.length; i++) {
+      var attr = attrs[i];
+      attr.value = __getAttributeNS(node.__ref, nsArg(attr.ns), attr.local);
+      if (attr.ns !== XMLNS_NS) continue;
+      if (!attr.prefix) {
+        declaredDefault = attr.value;
+      } else if (attr.value !== XML_NS && attr.local !== 'xml' && attr.local !== 'xmlns') {
+        if (scope.get(attr.local) !== attr.value) {
+          assignXmlPrefix(scope, attr.local, attr.value);
+          attr.emitDeclaration = true;
         }
-        var kids = rawChildNodes(node);
-        if (!kids.length) return out + '/>';
-        out += '>';
-        for (var k = 0; k < kids.length; k++) out += serializeXml(kids[k], ns);
-        return out + '</' + name + '>';
+        localPrefixes.add(attr.local);
       }
+    }
+
+    var declaration = '';
+    var keepDefault = false;
+    if (ns === XML_NS) {
+      name = 'xml:' + name;
+      keepDefault = true;
+    } else if (ns !== defaultNs) {
+      var prefix = ns && preferredXmlPrefix(scope, node.prefix, ns);
+      if (node.prefix === 'xmlns') prefix = 'xmlns';
+      if (!prefix && node.prefix) {
+        prefix = localPrefixes.has(node.prefix) ? generateXmlPrefix(scope, state) : node.prefix;
+        assignXmlPrefix(scope, prefix, ns);
+        declaration = xmlAttribute('xmlns:' + prefix, ns);
+      }
+      if (prefix) {
+        name = prefix + ':' + name;
+        keepDefault = true;
+      } else {
+        defaultNs = ns;
+        if (declaredDefault === (ns || '')) keepDefault = true;
+        else declaration = xmlAttribute('xmlns', ns || '');
+      }
+    }
+    if (keepDefault && declaredDefault !== null && declaredDefault !== XML_NS) {
+      defaultNs = declaredDefault || null;
+    }
+
+    var out = '<' + name + declaration;
+    for (var j = 0; j < attrs.length; j++) {
+      var a = attrs[j];
+      var attrPrefix = null;
+      if (a.ns === XMLNS_NS) {
+        if (a.prefix ? !a.emitDeclaration : !keepDefault || a.value === XML_NS) continue;
+        attrPrefix = a.prefix;
+      } else if (a.ns !== null) {
+        attrPrefix = preferredXmlPrefix(scope, a.prefix, a.ns);
+        if (!attrPrefix) {
+          attrPrefix = a.prefix && !scope.has(a.prefix) ? a.prefix : generateXmlPrefix(scope, state);
+          assignXmlPrefix(scope, attrPrefix, a.ns);
+          out += xmlAttribute('xmlns:' + attrPrefix, a.ns);
+        }
+      } else if (a.local === 'xmlns') {
+        // A null-namespace attribute named xmlns is not a namespace binding.
+        continue;
+      }
+      out += xmlAttribute(attrPrefix ? attrPrefix + ':' + a.local : a.local, a.value);
+    }
+
+    var contents = ns === XHTML_NS ? templateContentsOf(node) || node : node;
+    var children = rawChildNodes(contents);
+    if (!children.length) {
+      if (ns !== XHTML_NS) return out + '/>';
+      if (xmlHtmlVoidElements.has(node.localName)) return out + ' />';
+    }
+    out += '>';
+    for (var k = 0; k < children.length; k++) out += serializeXml(children[k], defaultNs, scope, state);
+    return out + '</' + name + '>';
+  }
+  function quoteXmlDoctypeId(id) {
+    var delimiter = id.indexOf('"') === -1 ? '"' : "'";
+    return delimiter + id + delimiter;
+  }
+  function serializeXml(node, defaultNs, scope, state) {
+    switch (node.nodeType) {
+      case 1: return serializeXmlElement(node, defaultNs, scope, state);
       case 3: return xmlEscape(node.data, false);
       case 4: return '<![CDATA[' + node.data + ']]>';
       case 7: return '<?' + node.target + ' ' + node.data + '?>';
       case 8: return '<!--' + node.data + '-->';
-      case 10: return '<!DOCTYPE ' + node.name + '>';
+      case 10: {
+        var doctype = '<!DOCTYPE ' + node.name;
+        if (node.publicId) doctype += ' PUBLIC ' + quoteXmlDoctypeId(node.publicId);
+        else if (node.systemId) doctype += ' SYSTEM';
+        if (node.systemId) doctype += ' ' + quoteXmlDoctypeId(node.systemId);
+        return doctype + '>';
+      }
       case 9: case 11: {
         var body = '';
         var children = rawChildNodes(node);
-        for (var j = 0; j < children.length; j++) body += serializeXml(children[j], null);
+        for (var j = 0; j < children.length; j++) body += serializeXml(children[j], defaultNs, scope, state);
         return body;
       }
       default: return '';
     }
   }
   XMLSerializer.prototype.serializeToString = function(node) {
-    if (!node) throw new TypeError('XMLSerializer.serializeToString: not a Node');
-    return serializeXml(node, null);
+    if (!privateSetHas(domNodes, node)) {
+      throw new TypeError('XMLSerializer.serializeToString requires a Node');
+    }
+    return serializeXml(node, null, new Map([['xml', XML_NS]]), { nextPrefix: 1 });
   };
+  setClassString(XMLSerializer.prototype, 'XMLSerializer');
 
   // ---- Shadow DOM ---------------------------------------------------------
   //
@@ -7784,7 +7943,7 @@
     return ref;
   }
   function privateEvent(type, prototype, bubbles, cancelable, trusted, extra) {
-    var event = formObjectCreate(prototype);
+    var event = domObjectCreate(prototype);
     var fields = { __proto__: null, type: type, bubbles: bubbles, cancelable: cancelable, composed: true,
       defaultPrevented: false, __canceled: false, eventPhase: 0, target: null, currentTarget: null,
       srcElement: null, __initialized: true, __dispatch: false, __stop: false, __stopImmediate: false, __inPassive: false, __eid: 0 };
@@ -7882,6 +8041,7 @@
         case 'rangeReplace': return rangeWillReplaceAllLocal(a);
         case 'rangeData': return rangeDataLocal(a, b, c, d);
         case 'rangeSplit': return rangeDidSplitLocal(a, b, c);
+        case 'rangeMerge': return rangeMergeLocal(a, b, c, d);
         case 'moRecords': return moRecords(a);
         case 'gcPolicy': return gcPolicy(a, b);
         case 'prepareScripts': return prepareScriptsAfterInsertionLocal(a, b);

@@ -622,11 +622,11 @@ impl<E: ScriptEngine> NativeFn<E> for AgentDispatch {
                 Ok(cx.undefined())
             },
             "owners" | "adopted" | "connect" | "disconnect" | "templateOwners" | "rangeRemove"
-            | "rangeInsert" | "rangeReplace" | "rangeData" | "rangeSplit" => {
+            | "rangeInsert" | "rangeReplace" | "rangeData" | "rangeSplit" | "rangeMerge" => {
                 let count = match op.as_str() {
                     "owners" => 2,
                     "adopted" | "rangeSplit" => 3,
-                    "rangeData" => 4,
+                    "rangeData" | "rangeMerge" => 4,
                     _ => 1,
                 };
                 for realm in same_origin_realms::<E>(cx) {

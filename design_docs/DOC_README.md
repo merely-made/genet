@@ -140,7 +140,6 @@ older `docs/` corpus without changing their location or governance.
 | [Globals, clone and timing](2026-11-03_globals_clone_timing_frontier_plan.md) | Reconcile actual transfer custody, platform serialization, timing producers and cross-agent reach. SubtleCrypto, FileList and later Worker/frame messaging already exist; their presence does not establish full qualification. |
 | [MutationObserver and timing](2026-10-20_observers_and_timing_plan.md#mutationobserver-archival-carry-2026-11-16) | The observer implementation is complete. Phase M owns current verification of parser-driven records, CDATA `textContent`, and cross-realm callback exception reporting. |
 | [Selection and Range](2026-09-07_selection_range_plan.md) | `Range` / `StaticRange` / `Selection` over the scripted arena, with the live-range steps at the bootstrap's mutation funnel and a boundary index keyed by node. Landed 2026-09-07: `selection` 0/280 to 28,582/33,621 subtests, `dom/ranges` 0 to 10 all-pass, +29,126 subtest passes and zero pass-to-fail. The DOM node model lane supplied all three on 2026-09-07 (plus a constructible `Document`, the second floor in the same file) and `dom/ranges` unfloored to 15 all-pass / 35,466 subtests. |
-| [DOM node model](2026-09-07_dom_node_model_plan.md) | `DocumentFragment` insertion, `CDATASection` and real `DocumentType` nodes, the `ParentNode` / `ChildNode` mixins, `normalize`, `outerHTML`, namespaced attributes as live `Attr` nodes, `DOMParser` / `XMLSerializer` and `Node.baseURI`. Landed 2026-09-07: `dom/ranges` unfloored (15 errored to 1, 24 to 35,466 subtests), `html/semantics/interfaces.html` 298 to 435 of 438, +82,944 subtest passes over nine directories with zero pass-to-fail. The XHR plan tracks the served response document failures. Static `NodeList` indexed access still uses a `Proxy` trap per read. |
 | [Dedicated Worker](2026-09-07_worker_plan.md) | A second `Runtime` of the same engine on its own thread with `DedicatedWorkerGlobalScope`, `Worker` on the page, `MessagePort` across the boundary, and a JSON encoding of the clone record as the cross-agent wire. Landed 2026-09-07: `workers` 5 to 74 all-pass and 21 to 321 subtests, genet-wpt hosts `.worker.js` and `.any.worker` variants, +972 subtest passes with zero pass-to-fail. Both-engine automated coverage includes cycles, aliases, ports, transfers, fetch, errors and termination; O5 accepts bounded native headed Worker delivery. Conformance remains open: `SharedWorker`, cross-agent `BroadcastChannel`, module workers, nested-worker relay ordering, real `ArrayBuffer` storage/view detachment and cooperative termination remain residuals. Browser-hosted scripting acceptance remains open. |
 | [WebSocket](2026-09-07_websocket_plan.md) | The `WebSocket` host object over netfetcher's transport, with the browser policy the Fetch algorithm does not wrap it in enforced on the connection path. Landed 2026-09-07: `websockets` 0 to 1,090 of 1,877 subtests in disk mode, 254 all-pass and 1,144/1,586 in the first server-mode run; `fetch` and `xhr` byte-identical. Residuals: worker-hosted sockets (214 files), `WebSocketStream`, real backpressure. |
 | [Reflector identity](2026-09-07_reflector_identity_plan.md) | Wrapper liveness follows node reachability: every wrapper has an opaque root, a connected node's wrapper lives as long as its document, a detached subtree's as long as script holds any one of it. Landed 2026-09-07 with zero census movement over six directories under both harness-collection settings; the receipts are the reproducer set and the restored `ErrorEvent` `toStringTag`, not a score. Residual: the between-tick window for detached trees. |
@@ -391,31 +390,6 @@ completed corpus census or bounded slice does not close its enclosing feature.
   `.any.worker.html` — a dedicated Worker has no socket relay yet. `fetch` and
   `xhr` maps are byte-identical, and there is no pass-to-fail movement anywhere.
   Raw maps under `Code/testing/genet/wpt-ledger/2026-09-07_websocket/`.)
-- [dom_node_model_plan](2026-09-07_dom_node_model_plan.md)
-  (**landed 2026-09-07**: the core DOM residuals the MutationObserver and
-  Selection/Range plans left to Mark. Inserting a `DocumentFragment` moves its
-  children, as one coalescing group, so the spec's two `childList` records fall
-  out of the machinery the observer lane already built. `CDATASection` joins
-  `NodeKind` and `DocumentType` becomes a real arena node — name in `text`,
-  external identifiers in reserved `attrs` keys, read back through a new
-  defaulted `LayoutDom::doctype_data` — with `document.doctype`,
-  `createDocumentType`, `createCDATASection` and `nodeType` 4 / 10. The
-  `ParentNode` / `ChildNode` mixins run the spec's node-or-string conversion,
-  which is one insert now that fragments move. `normalize` (walked live, because
-  the merge removes siblings), `outerHTML` both ways, and attributes with real
-  namespaces surfaced as cached live `Attr` views through a `NamedNodeMap` —
-  which also makes `MutationRecord.attributeNamespace` non-null. `clone_into`
-  now carries every node kind, so a parsed page's comments, PIs and doctype
-  reach the live document. `DOMParser.parseFromString` builds a new `Document`
-  in the same arena through html5ever or xml5ever, `XMLSerializer` walks it
-  back, and XHR's `responseXML` is wired to both. `Node.baseURI` closes a
-  four-subtest false pass: `document.URL` landed two days after the baseline was
-  pinned, so `undefined === undefined` had been scoring. `dom/ranges` 10 → 15
-  all-pass and 24 → 35,466 subtests, `dom` 173 → 209 all-pass,
-  `html/semantics/interfaces.html` 298 → 435 of 438, `selection` 12 → 31
-  all-pass; +82,944 subtest passes over nine directories, zero pass-to-fail, and
-  both `error` regressions are throughput walls on files that never passed. Raw
-  maps under `Code/testing/genet/wpt-ledger/2026-09-07_dom_node_model/`.)
 - [selection_range_plan](2026-09-07_selection_range_plan.md)
   (**landed 2026-09-07**: `Range`, `StaticRange`, `AbstractRange`, `Selection`
   and `getSelection` over the scripted arena. The DOM's live-range steps run at
@@ -700,6 +674,10 @@ completed corpus census or bounded slice does not close its enclosing feature.
 Per policy §4 and §8: a plan moves here once complete and once its open
 points have a home elsewhere. Links into a moved plan are repaired in the
 same session; links out of it are rewritten for its new depth.
+
+### Archived 2026-11-30
+
+- [DOM node model](archive_docs/2026-11-30/2026-09-07_dom_node_model_plan.md) completed attribute identity, live ranges, collection behavior, contextual fragments and XML namespace serialization. The [paired-engine receipt](../../../testing/genet/dom-node-model-8d3ab6653a6/2026-09-07_dom_node_model_plan_receipts.md) records the six NodeList stress runs, the XML differences and the XHTML navigation boundary.
 
 ### Archived 2026-11-25
 

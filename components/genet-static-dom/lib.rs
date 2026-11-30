@@ -13,7 +13,7 @@ use std::rc::Rc;
 use html5ever::interface::ElemName;
 use html5ever::interface::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
 use html5ever::tendril::{StrTendril, TendrilSink};
-use html5ever::{Attribute, LocalName, Namespace, QualName, parse_document};
+use html5ever::{Attribute, LocalName, Namespace, ParseOpts, QualName, parse_document};
 use layout_dom_api::{AttributeView, DoctypeView, LayoutDom, NodeKind as LayoutDomNodeKind};
 pub use layout_dom_api::{
     ShadowRootInit, ShadowRootMode, SlotAssignmentMode, may_host_shadow_tree,
@@ -57,14 +57,87 @@ impl StaticDocument {
         parse_document(StaticTreeSink::new(), Default::default()).one(input)
     }
 
+    /// Parse a fragment using the context's qualified name, attributes and form pointer.
+    /// The document's synthetic HTML element holds the resulting fragment nodes.
+    pub fn parse_html_fragment(
+        input: &str,
+        context: QualName,
+        attributes: Vec<Attribute>,
+        quirks_mode: QuirksMode,
+        has_ancestor_form: bool,
+        scripting: bool,
+    ) -> Self {
+        let sink = StaticTreeSink::new();
+        let context =
+            html5ever::interface::tree_builder::create_element(&sink, context, attributes);
+        let form = has_ancestor_form.then(|| {
+            sink.create_element(
+                QualName::new(None, html5ever::ns!(html), html5ever::local_name!("form")),
+                Vec::new(),
+                ElementFlags::default(),
+            )
+        });
+        let mut options = ParseOpts::default();
+        options.tree_builder.quirks_mode = quirks_mode;
+        options.tree_builder.scripting_enabled = scripting;
+        html5ever::driver::parse_fragment_for_element(sink, options, context, scripting, form)
+            .one(input)
+    }
+
     /// Build an XHTML / XML tree with xml5ever, including any recovered nodes.
     pub fn parse_xml(input: &str) -> Self {
-        use xml5ever::driver::{XmlParseOpts, parse_document as parse_xml_document};
-        use xml5ever::tendril::TendrilSink;
-        let mut document: Self =
-            parse_xml_document(StaticTreeSink::new(), XmlParseOpts::default()).one(input);
+        let mut document = Self::parse_xml_source(input);
         document.realize_declarative_shadow_roots();
         document
+    }
+
+    fn parse_xml_source(input: &str) -> Self {
+        use xml5ever::driver::{XmlParseOpts, parse_document as parse_xml_document};
+        let mut document =
+            parse_xml_document(StaticTreeSink::new(), XmlParseOpts::default()).one(input);
+        xml::restore_namespace_declarations(input, &mut document);
+        document
+    }
+
+    /// Parse XML under a wrapper carrying the context's in-scope namespaces.
+    /// A well-formed fragment has no nodes outside that wrapper.
+    pub fn parse_xml_fragment<'a>(
+        input: &str,
+        namespaces: impl IntoIterator<Item = (Option<&'a str>, &'a str)>,
+    ) -> Option<Self> {
+        let mut source = String::from("<genet-fragment");
+        for (prefix, namespace) in namespaces {
+            if let Some(prefix) = prefix {
+                if namespace.is_empty() || matches!(prefix, "xml" | "xmlns") {
+                    continue;
+                }
+                source.push_str(" xmlns:");
+                source.push_str(prefix);
+            } else {
+                source.push_str(" xmlns");
+            }
+            source.push_str("=\"");
+            for character in namespace.chars() {
+                match character {
+                    '&' => source.push_str("&amp;"),
+                    '<' => source.push_str("&lt;"),
+                    '"' => source.push_str("&quot;"),
+                    '\t' => source.push_str("&#9;"),
+                    '\n' => source.push_str("&#10;"),
+                    '\r' => source.push_str("&#13;"),
+                    character => source.push(character),
+                }
+            }
+            source.push('"');
+        }
+        source.push('>');
+        source.push_str(input);
+        source.push_str("</genet-fragment>");
+        if !xml::is_well_formed(&source) {
+            return None;
+        }
+        let document = Self::parse_xml_source(&source);
+        (document.dom_children(document.document()).count() == 1).then_some(document)
     }
 
     /// Build the same XML tree for callers that require a well-formed document.

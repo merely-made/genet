@@ -197,6 +197,8 @@ impl<'cx, E: ScriptEngine + 'cx> Surface<'_, 'cx, E> {
                     | "__formSubmissionPlan"
                     | "__formSubmissionUserValidity"
                     | "__domRegisterHooks"
+                    | "__domMakeHtmlDdaProxy"
+                    | "__domMakeNodeListLengthGetter"
             );
         if setup_only && !E::NATIVE_FUNCTIONS_USE_BUILTIN_DESCRIPTOR {
             self.eval(&format!(
@@ -3114,8 +3116,7 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
     state = globalThis.__agentTimers = {
       timers: queue, nextId: 1, now: 0, domNodes: new WeakSet(),
       domWrappers: new WeakMap(), domWrapperGroups: new WeakMap(), domOwners: new WeakMap(),
-      domDocumentMetadata: new WeakMap(), domAttrViews: new WeakMap(), domAttrNodes: new WeakSet(),
-      domAttrSlots: new WeakMap(),
+      domDocumentMetadata: new WeakMap(),
       domXPathResults: new WeakMap(),
       domTemplateContents: new WeakMap(), domEventTrust: new WeakMap(),
       domMouseEvents: new WeakMap(), domNodeDispatch: new WeakMap(), domFormRefs: new WeakMap(),

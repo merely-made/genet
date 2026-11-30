@@ -2,8 +2,72 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use quick_xml::Reader;
+use html5ever::{Attribute, LocalName, Prefix, QualName};
 use quick_xml::events::Event;
+use quick_xml::{Reader, XmlVersion};
+
+use super::{StaticDocument, StaticNodeKind};
+
+/// xml5ever consumes declarations when binding QNames. Restore those attributes
+/// from start tags so the DOM also retains the authored namespace context and
+/// attribute order. Stop when recovering markup causes the node streams to differ.
+pub(super) fn restore_namespace_declarations(input: &str, document: &mut StaticDocument) {
+    if !input.contains("xmlns") {
+        return;
+    }
+    let mut reader = Reader::from_str(input);
+    let mut version = XmlVersion::Implicit1_0;
+    let mut elements = document
+        .nodes
+        .iter_mut()
+        .filter_map(|node| match &mut node.kind {
+            StaticNodeKind::Element { name, attrs, .. } => Some((name, attrs)),
+            _ => None,
+        });
+    loop {
+        let tag = match reader.read_event() {
+            Ok(Event::Start(tag) | Event::Empty(tag)) => tag,
+            Ok(Event::Decl(declaration)) => {
+                version = declaration.xml_version().unwrap_or(version);
+                continue;
+            },
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(_) => continue,
+        };
+        let Some((name, attrs)) = elements.next() else {
+            break;
+        };
+        let qualified = tag.name();
+        let qualified = qualified.as_ref();
+        let (prefix, local) = qualified
+            .split_once(':')
+            .map_or((None, qualified), |(prefix, local)| (Some(prefix), local));
+        if prefix != name.prefix.as_deref() || local != name.local.as_str() {
+            break;
+        }
+        for (position, attribute) in tag.attributes().enumerate() {
+            let Ok(attribute) = attribute else { continue };
+            let key = attribute.key.as_ref();
+            let (prefix, local) = if key == "xmlns" {
+                (None, key)
+            } else if let Some(local) = key.strip_prefix("xmlns:") {
+                (Some(Prefix::from("xmlns")), local)
+            } else {
+                continue;
+            };
+            let Ok(value) = attribute.normalized_value(version) else {
+                continue;
+            };
+            attrs.insert(
+                position.min(attrs.len()),
+                Attribute {
+                    name: QualName::new(prefix, html5ever::ns!(xmlns), LocalName::from(local)),
+                    value: value.as_ref().into(),
+                },
+            );
+        }
+    }
+}
 
 pub(super) fn is_well_formed(input: &str) -> bool {
     // Internal DTDs are allowed. The default resolver leaves external resources unfetched.
@@ -77,7 +141,46 @@ fn valid_namespace_names(element: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_well_formed;
+    use layout_dom_api::LayoutDom;
+
+    use super::{StaticDocument, is_well_formed};
+
+    #[test]
+    fn authored_namespace_attributes_keep_their_lexical_positions() {
+        let document = StaticDocument::parse_xml_checked(
+            r#"<root before="1" xmlns:p="urn:p" middle="2" xmlns="urn:default" xmlns:q="urn:a&amp;b"><p:child xmlns=""/><q:other/></root>"#,
+        ).unwrap();
+        let root = document.document_element().unwrap();
+        let attributes: Vec<_> = document
+            .attributes(root)
+            .map(|attribute| {
+                (
+                    attribute.name.prefix.as_deref(),
+                    attribute.name.local.as_str(),
+                    attribute.name.ns.as_str(),
+                    attribute.value,
+                )
+            })
+            .collect();
+        let xmlns = "http://www.w3.org/2000/xmlns/";
+        assert_eq!(
+            attributes,
+            [
+                (None, "before", "", "1"),
+                (Some("xmlns"), "p", xmlns, "urn:p"),
+                (None, "middle", "", "2"),
+                (None, "xmlns", xmlns, "urn:default"),
+                (Some("xmlns"), "q", xmlns, "urn:a&b"),
+            ]
+        );
+        let mut children = document.dom_children(root);
+        let child = children.next().unwrap();
+        assert_eq!(document.element_name(child).unwrap().ns.as_str(), "urn:p");
+        assert_eq!(document.attributes(child).next().unwrap().value, "");
+        let other = children.next().unwrap();
+        assert_eq!(document.element_name(other).unwrap().ns.as_str(), "urn:a&b");
+        assert_eq!(document.attributes(other).count(), 0);
+    }
 
     #[test]
     fn rejects_malformed_namespace_names() {

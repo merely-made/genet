@@ -195,6 +195,20 @@ fn source_range_tracks_destination_edits<E: ScriptEngine>() {
         child.CharacterData.prototype.insertData.call(text, 0, 'X');
         if (range.startContainer !== text || range.startOffset !== 2 || range.endOffset !== 4 ||
             range.toString() !== 'bc') throw new Error('foreign mutation did not update live range');
+        var list = node.childNodes;
+        var next = child.document.createTextNode('ef');
+        node.appendChild(next);
+        range.setStart(node, 1); range.setEnd(next, 1);
+        child.Node.prototype.normalize.call(node);
+        if (range.startContainer !== text || range.startOffset !== 5 ||
+            range.endContainer !== text || range.endOffset !== 6 || range.toString() !== 'e')
+            throw new Error('foreign normalize lost a parent or text boundary');
+        var childList = Object.getOwnPropertyDescriptor(child.Node.prototype, 'childNodes').get.call(node);
+        if (childList !== list || list.length !== 1 || list[0] !== text)
+            throw new Error('foreign childNodes access lost the live list');
+        var foreignLength = Object.getOwnPropertyDescriptor(child.NodeList.prototype, 'length').get;
+        if (foreignLength.call(list) !== 1 || foreignLength.call(node.querySelectorAll('*')) !== 0)
+            throw new Error('foreign NodeList getter lost the backing in its creation realm');
         child.document.body.removeChild(node);
         if (!range.collapsed || range.startContainer !== child.document.body || range.startOffset !== 0)
             throw new Error('removal failed to relocate source range');

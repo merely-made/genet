@@ -1403,11 +1403,11 @@ mod tests {
             .lock()
             .unwrap()
             .queue
-            .push_back(Completion {
+            .push_back(QueuedFetch::Buffered(Completion {
                 id: 1,
                 outcome: FetchOutcome::network_error(),
                 _reservation: bridge.state.try_reserve().unwrap(),
-            });
+            }));
         assert!(bridge.has_pending());
         bridge.close();
         assert!(!bridge.has_pending());

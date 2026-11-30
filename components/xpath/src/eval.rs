@@ -193,7 +193,7 @@ pub(crate) fn element_name_test(
     expected_name.local == actual_name.local
 }
 
-fn apply_node_test<D: Dom>(test: &NodeTest, node: &D::Node) -> Result<bool, Error> {
+fn apply_node_test<D: Dom>(test: &NodeTest, axis: &Axis, node: &D::Node) -> Result<bool, Error> {
     let result = match test {
         NodeTest::Name(expected_name) => {
             if let Some(element) = node.as_element() {
@@ -218,7 +218,10 @@ fn apply_node_test<D: Dom>(test: &NodeTest, node: &D::Node) -> Result<bool, Erro
                 false
             }
         },
-        NodeTest::Wildcard => node.as_element().is_some(),
+        NodeTest::Wildcard => match axis {
+            Axis::Attribute => node.as_attribute().is_some(),
+            _ => node.as_element().is_some(),
+        },
         NodeTest::Kind(kind) => match kind {
             KindTest::PI(target) => {
                 if let Some(processing_instruction) = node.as_processing_instruction() {
@@ -278,11 +281,13 @@ impl LocationStepExpression {
         // FIXME: Invent something like try_retain and use it here
         let filtered_nodes: NodeSet<D::Node> = nodes
             .into_iter()
-            .filter_map(|node| match apply_node_test::<D>(&self.node_test, &node) {
-                Ok(false) => None,
-                Ok(true) => Some(Ok(node)),
-                Err(error) => Some(Err(error)),
-            })
+            .filter_map(
+                |node| match apply_node_test::<D>(&self.node_test, &self.axis, &node) {
+                    Ok(false) => None,
+                    Ok(true) => Some(Ok(node)),
+                    Err(error) => Some(Err(error)),
+                },
+            )
             .collect::<Result<NodeSet<_>, _>>()?;
 
         let mut filtered_nodes = if self.predicate_list.predicates.is_empty() {

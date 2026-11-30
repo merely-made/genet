@@ -18,6 +18,8 @@
 
 #![deny(unsafe_code)]
 
+use std::collections::BTreeMap;
+
 use engine_observables_api::{DomArenaStats, DomNodeKindStats};
 use genet_static_dom::{StaticDocument, StaticNodeId};
 use layout_dom_api::{
@@ -27,6 +29,7 @@ use layout_dom_api::{
 };
 
 mod adoption;
+mod attributes;
 pub use adoption::SubtreeTransferError;
 mod custom_elements;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
@@ -207,9 +210,10 @@ struct Node {
     document_encoding: Option<html_encoding::DocumentEncoding>,
     kind: NodeKind,
     name: Option<QualName>,
-    attrs: Vec<(QualName, String)>,
+    attrs: Vec<StoredAttribute>,
     text: Option<String>,
     parent: Option<NodeId>,
+    attribute_owner: Option<NodeId>,
     children: Vec<NodeId>,
     /// Script-visible current state for HTML input and textarea controls.
     form_control: Option<FormControlState>,
@@ -233,6 +237,7 @@ impl Node {
             attrs: Vec::new(),
             text: None,
             parent: None,
+            attribute_owner: None,
             children: Vec::new(),
             form_control: None,
             form_interaction: None,
@@ -240,6 +245,24 @@ impl Node {
             option_state: None,
             custom_validity_message: None,
             custom_state: CustomElementState::Uncustomized,
+        }
+    }
+}
+
+struct StoredAttribute {
+    name: QualName,
+    value: String,
+    // Ordinary layout and markup attributes stay in the compact element list.
+    // A NodeId is allocated when script first asks for the Attr itself.
+    node: Option<NodeId>,
+}
+
+impl StoredAttribute {
+    fn new(name: QualName, value: String) -> Self {
+        Self {
+            name,
+            value,
+            node: None,
         }
     }
 }
@@ -926,6 +949,10 @@ impl ScriptedDom {
     /// tree as script. Document and DocumentType setters do nothing.
     pub fn set_text_content(&mut self, node: NodeId, data: &str) {
         let kind = self.node(node).kind;
+        if kind == NodeKind::Attribute {
+            self.set_attribute_node_value(node, data);
+            return;
+        }
         if matches!(
             kind,
             NodeKind::Text
@@ -1046,7 +1073,7 @@ impl ScriptedDom {
     pub fn create_doctype(&mut self, name: &str, public_id: &str, system_id: &str) -> NodeId {
         let mut node = Node::new(NodeKind::Doctype);
         node.text = Some(name.to_owned());
-        node.attrs.push((
+        node.attrs.push(StoredAttribute::new(
             QualName::new(
                 None,
                 Namespace::from(""),
@@ -1054,7 +1081,7 @@ impl ScriptedDom {
             ),
             public_id.to_owned(),
         ));
-        node.attrs.push((
+        node.attrs.push(StoredAttribute::new(
             QualName::new(
                 None,
                 Namespace::from(""),
@@ -1072,8 +1099,8 @@ impl ScriptedDom {
         self.node(id)
             .attrs
             .iter()
-            .find(|(name, _)| qualified_name(name) == qname)
-            .map(|(name, _)| name.clone())
+            .find(|entry| qualified_name(&entry.name) == qname)
+            .map(|entry| entry.name.clone())
     }
 
     /// Every attribute on `id` as (namespace, prefix, local name), in insertion
@@ -1082,7 +1109,8 @@ impl ScriptedDom {
         self.node(id)
             .attrs
             .iter()
-            .map(|(name, _)| {
+            .map(|entry| {
+                let name = &entry.name;
                 (
                     name.ns.as_str().to_string(),
                     name.prefix
@@ -1093,6 +1121,11 @@ impl ScriptedDom {
                 )
             })
             .collect()
+    }
+
+    /// The script-visible name of a named node, including an Attr or PI.
+    pub fn qualified_node_name(&self, id: NodeId) -> Option<&QualName> {
+        self.node(id).name.as_ref()
     }
 
     /// Rebuild a fresh document from serialized document children (the same
@@ -1141,6 +1174,84 @@ impl ScriptedDom {
             ));
         }
         Ok(self.copy_fragment_node(&fragment, candidates[0]))
+    }
+
+    /// Parse legacy markup into a detached fragment in the context's arena.
+    /// `None` represents an XML well-formedness error.
+    pub fn parse_markup_fragment(
+        &mut self,
+        context: NodeId,
+        source: &str,
+        quirks_mode: QuirksMode,
+        is_html: bool,
+        scripting: bool,
+    ) -> Option<NodeId> {
+        let context_node = self.node(context);
+        let name = context_node
+            .name
+            .as_ref()
+            .filter(|_| context_node.kind == NodeKind::Element);
+        let mut ancestors = std::iter::successors(name.map(|_| context), |id| self.parent(*id));
+        let parsed = if is_html {
+            let has_ancestor_form = ancestors.any(|id| {
+                self.element_name(id).is_some_and(|name| {
+                    name.ns == markup5ever::ns!(html) && name.local.as_str() == "form"
+                })
+            });
+            let attributes = name.map_or_else(Vec::new, |_| {
+                self.attributes(context)
+                    .map(|attribute| markup5ever::Attribute {
+                        name: attribute.name.clone(),
+                        value: attribute.value.into(),
+                    })
+                    .collect()
+            });
+            let name = name.cloned().unwrap_or_else(|| {
+                QualName::new(None, markup5ever::ns!(html), LocalName::from("body"))
+            });
+            StaticDocument::parse_html_fragment(
+                source,
+                name,
+                attributes,
+                quirks_mode,
+                has_ancestor_form,
+                scripting,
+            )
+        } else {
+            // Nearest declarations win. An element's qualified name also supplies
+            // a binding, including for elements created through createElementNS.
+            let html_namespace = markup5ever::ns!(html);
+            let mut namespaces = BTreeMap::new();
+            if name.is_none() {
+                namespaces.insert(None, html_namespace.as_ref());
+            }
+            for id in ancestors {
+                if let Some(name) = self.element_name(id).filter(|name| !name.ns.is_empty()) {
+                    namespaces
+                        .entry(name.prefix.as_deref())
+                        .or_insert(name.ns.as_ref());
+                }
+                for attribute in self
+                    .attributes(id)
+                    .filter(|attribute| attribute.name.ns == markup5ever::ns!(xmlns))
+                {
+                    let prefix = attribute
+                        .name
+                        .prefix
+                        .as_ref()
+                        .map(|_| attribute.name.local.as_ref());
+                    namespaces.entry(prefix).or_insert(attribute.value);
+                }
+            }
+            StaticDocument::parse_xml_fragment(source, namespaces)?
+        };
+        let root = parsed.document_element()?;
+        let fragment = self.create_fragment();
+        for child in parsed.dom_children(root) {
+            let copied = self.copy_fragment_node(&parsed, child);
+            self.attach_silent(fragment, copied);
+        }
+        Some(fragment)
     }
 
     fn node(&self, id: NodeId) -> &Node {
@@ -1220,6 +1331,9 @@ impl ScriptedDom {
         for child in children {
             self.drop_subtree(child);
         }
+        for attr in self.materialized_attributes(node).collect::<Vec<_>>() {
+            self.drop_subtree(attr);
+        }
         let i = self.index(node);
         self.checked_radios.remove(&node);
         self.nodes.remove(&i);
@@ -1262,6 +1376,8 @@ impl ScriptedDom {
                     .parent
                     .into_iter()
                     .chain(node.children.iter().copied())
+                    .chain(node.attribute_owner)
+                    .chain(node.attrs.iter().filter_map(|entry| entry.node))
                     .chain(self.shadow_hosts.get(&v).copied())
                     .chain(self.shadow_roots.get(&v).map(|data| data.host))
                     .chain(self.template_contents.get(&v).copied())
@@ -1297,12 +1413,9 @@ impl ScriptedDom {
         self.structure_epoch
     }
 
-    /// The root of `id`'s tree: the topmost ancestor reachable by parent links.
-    /// For a node in the document that is the document node; for a detached
-    /// subtree it is the subtree's top. `None` if `id` is not live.
-    ///
-    /// This is the *opaque root* of the reflector-identity policy: a wrapper is
-    /// alive while its opaque root is alive, and the document is always alive.
+    /// The reflector's opaque root, following parent, attribute owner, and
+    /// shadow host links. The DOM-facing parent and root keep their tree-only
+    /// meaning. Returns `None` if `id` is no longer live.
     pub fn tree_root(&self, id: NodeId) -> Option<NodeId> {
         let mut cursor = self.try_index(id).filter(|i| self.nodes.contains_key(i))?;
         let mut out = id;
@@ -1312,7 +1425,11 @@ impl ScriptedDom {
         // needs every wrapper in it to share the host's opaque root, or a
         // connected component's wrappers would split into two liveness groups.
         loop {
-            if let Some(parent) = self.nodes.get(&cursor).and_then(|n| n.parent) {
+            if let Some(parent) = self
+                .nodes
+                .get(&cursor)
+                .and_then(|n| n.parent.or(n.attribute_owner))
+            {
                 out = parent;
                 cursor = self.index(parent);
                 continue;
@@ -1352,6 +1469,7 @@ impl ScriptedDom {
                 NodeKind::DocumentFragment => node_kinds.document_fragments += 1,
                 NodeKind::Doctype => node_kinds.doctypes += 1,
                 NodeKind::Element => node_kinds.elements += 1,
+                NodeKind::Attribute => {},
                 // A `CDATASection` is a `Text` in the DOM's own hierarchy, and
                 // the observable stats have no separate counter for it.
                 NodeKind::Text | NodeKind::CdataSection => node_kinds.text += 1,
@@ -1364,13 +1482,13 @@ impl ScriptedDom {
             }
 
             attribute_count += node.attrs.len();
-            estimated_bytes += node.attrs.capacity() * std::mem::size_of::<(QualName, String)>();
+            estimated_bytes += node.attrs.capacity() * std::mem::size_of::<StoredAttribute>();
             estimated_bytes += node.children.capacity() * std::mem::size_of::<NodeId>();
             estimated_bytes += node.name.as_ref().map_or(0, qual_name_bytes);
             estimated_bytes += node.text.as_ref().map_or(0, String::capacity);
-            for (name, value) in &node.attrs {
-                estimated_bytes += qual_name_bytes(name);
-                estimated_bytes += value.capacity();
+            for entry in &node.attrs {
+                estimated_bytes += qual_name_bytes(&entry.name);
+                estimated_bytes += entry.value.capacity();
             }
         }
 
@@ -1434,11 +1552,15 @@ impl ScriptedDom {
                     node.option_state = Some(SelectOptionState { selected: false, dirty: false });
                 }
                 for attr in src.attributes(sid) {
-                    node.attrs.push((attr.name.clone(), attr.value.to_owned()));
+                    node.attrs.push(StoredAttribute::new(
+                        attr.name.clone(),
+                        attr.value.to_owned(),
+                    ));
                 }
                 if node.option_state.is_some() {
-                    node.option_state.as_mut().unwrap().selected = node.attrs.iter().any(|(name, _)| {
-                        name.ns == markup5ever::ns!() && name.local.as_str() == "selected"
+                    node.option_state.as_mut().unwrap().selected = node.attrs.iter().any(|entry| {
+                        entry.name.ns == markup5ever::ns!()
+                            && entry.name.local.as_str() == "selected"
                     });
                 }
                 self.push(node)
@@ -1669,29 +1791,32 @@ impl LayoutDom for ScriptedDom {
     }
 
     fn element_name(&self, id: NodeId) -> Option<&QualName> {
-        self.node(id).name.as_ref()
+        let node = self.node(id);
+        (node.kind != NodeKind::Attribute)
+            .then_some(node.name.as_ref())
+            .flatten()
     }
 
     fn attribute(&self, id: NodeId, ns: &Namespace, local: &LocalName) -> Option<&str> {
         self.node(id)
             .attrs
             .iter()
-            .find(|(name, _)| &name.ns == ns && &name.local == local)
-            .map(|(_, value)| value.as_str())
+            .find(|entry| &entry.name.ns == ns && &entry.name.local == local)
+            .map(|entry| entry.value.as_str())
     }
 
     fn attributes(&self, id: NodeId) -> impl Iterator<Item = AttributeView<'_>> + '_ {
-        self.node(id)
-            .attrs
-            .iter()
-            .map(|(name, value)| AttributeView {
-                name,
-                value: value.as_str(),
-            })
+        self.node(id).attrs.iter().map(|entry| AttributeView {
+            name: &entry.name,
+            value: entry.value.as_str(),
+        })
     }
 
     fn text(&self, id: NodeId) -> Option<&str> {
-        self.node(id).text.as_deref()
+        let node = self.node(id);
+        (node.kind != NodeKind::Attribute)
+            .then_some(node.text.as_deref())
+            .flatten()
     }
 
     fn doctype_data(&self, id: NodeId) -> Option<DoctypeView<'_>> {
@@ -1702,8 +1827,8 @@ impl LayoutDom for ScriptedDom {
         let field = |want: &str| {
             node.attrs
                 .iter()
-                .find(|(name, _)| name.local.as_str() == want)
-                .map_or("", |(_, value)| value.as_str())
+                .find(|entry| entry.name.local.as_str() == want)
+                .map_or("", |entry| entry.value.as_str())
         };
         Some(DoctypeView {
             name: node.text.as_deref().unwrap_or(""),
@@ -2012,75 +2137,11 @@ impl LayoutDomMut for ScriptedDom {
     }
 
     fn set_attribute(&mut self, node: NodeId, name: QualName, value: &str) {
-        let tracks_id = name.ns == markup5ever::ns!() && name.local.as_str() == "id";
-        let radio_before = tracks_id.then(|| self.snapshot_radio_associations(&[node]));
-        let old_type = (name.ns == markup5ever::ns!() && name.local.as_str() == "type")
-            .then(|| {
-                self.attribute(node, &markup5ever::ns!(), &LocalName::from("type"))
-                    .map(str::to_owned)
-            })
-            .flatten();
-        let attrs = &mut self.node_mut(node).attrs;
-        // Capture the prior value before overwriting so a retained style owner
-        // can classify the mutation after the old value is gone from the live
-        // DOM. `None` = newly added.
-        let old_value;
-        if let Some(existing) = attrs
-            .iter_mut()
-            .find(|(n, _)| n.ns == name.ns && n.local == name.local)
-        {
-            old_value = Some(std::mem::replace(&mut existing.1, value.to_owned()));
-        } else {
-            old_value = None;
-            attrs.push((name.clone(), value.to_owned()));
-        }
-        self.mutations.push(DomMutation::AttributeChanged {
-            node,
-            name: name.clone(),
-            old_value: old_value.clone(),
-        });
-        self.record_attribute_reaction(node, &name, old_value.clone(), Some(value.to_owned()));
-        self.record_attribute(node, name.clone(), old_value);
-        self.form_control_attribute_changed(node, &name, old_type.as_deref());
-        self.reassign_for_attribute(node, &name);
-        if let Some(before) = radio_before {
-            self.reconcile_radio_associations(&before, &[node]);
-        }
+        self.set_attribute_value(node, name, value);
     }
 
     fn remove_attribute(&mut self, node: NodeId, name: QualName) {
-        let tracks_id = name.ns == markup5ever::ns!() && name.local.as_str() == "id";
-        let radio_before = tracks_id.then(|| self.snapshot_radio_associations(&[node]));
-        let old_type = (name.ns == markup5ever::ns!() && name.local.as_str() == "type")
-            .then(|| {
-                self.attribute(node, &markup5ever::ns!(), &LocalName::from("type"))
-                    .map(str::to_owned)
-            })
-            .flatten();
-        // Drop the matching attribute and capture its prior value; the
-        // borrow ends before we record the mutation. No-op (and no record)
-        // when the attribute is absent.
-        let removed = {
-            let attrs = &mut self.node_mut(node).attrs;
-            attrs
-                .iter()
-                .position(|(n, _)| n.ns == name.ns && n.local == name.local)
-                .map(|pos| attrs.remove(pos).1)
-        };
-        if let Some(old) = removed {
-            self.mutations.push(DomMutation::AttributeChanged {
-                node,
-                name: name.clone(),
-                old_value: Some(old.clone()),
-            });
-            self.record_attribute_reaction(node, &name, Some(old.clone()), None);
-            self.record_attribute(node, name.clone(), Some(old));
-            self.form_control_attribute_changed(node, &name, old_type.as_deref());
-            self.reassign_for_attribute(node, &name);
-            if let Some(before) = radio_before {
-                self.reconcile_radio_associations(&before, &[node]);
-            }
-        }
+        self.remove_attribute_value(node, &name);
     }
 
     fn set_text(&mut self, node: NodeId, data: &str) {

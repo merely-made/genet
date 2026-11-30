@@ -137,6 +137,15 @@ a writing product; `streams` to extraction during loading; `service-workers`
 to offline web products. These are relevance cues, not additions assigned to
 a future lane.
 
+### DOM node model qualification
+
+On 2026-11-30 the served release runner finished all six static NodeList
+length-tampering fixtures on both engines. At the September census timeout
+of 90 seconds, 6/6 passed on Bole and 6/6 passed on Vano. The
+receipt gives each fixture's elapsed wall time, applied timeout and outcome.
+Use the census profile and budget when comparing these results with the
+checked baselines. [Paired results](../../../testing/genet/dom-node-model-8d3ab6653a6/final-summary.json).
+
 ## Conformance targets, 2026-10-02
 
 **Forms execution, 2026-10-08:** the

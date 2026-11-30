@@ -109,7 +109,9 @@ impl Serialize for SerializableNode<'_> {
                     Some(name) => {
                         serializer.start_elem(
                             name.clone(),
-                            node.attrs.iter().map(|(n, v)| (n, v.as_str())),
+                            node.attrs
+                                .iter()
+                                .map(|entry| (&entry.name, entry.value.as_str())),
                         )?;
                         self.serialize_shadow_root(serializer)?;
                         self.serialize_children(serializer)?;
@@ -132,6 +134,7 @@ impl Serialize for SerializableNode<'_> {
                 NodeKind::Doctype => {
                     serializer.write_doctype(node.text.as_deref().unwrap_or("html"))?;
                 },
+                NodeKind::Attribute => {},
                 // HTML has no CDATA sections; serializing an XML subtree as HTML
                 // emits the character data, which is what the round trip means.
                 NodeKind::CdataSection => {

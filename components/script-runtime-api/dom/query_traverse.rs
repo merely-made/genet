@@ -203,7 +203,10 @@ impl<E: ScriptEngine> NativeFn<E> for NodeName {
         let name = with_dom::<E, _>(cx, |dom| {
             let n = id.id();
             match dom.kind(n) {
-                NodeKind::Element => dom.element_name(n).map(qualified_of).unwrap_or_default(),
+                NodeKind::Element | NodeKind::Attribute => dom
+                    .qualified_node_name(n)
+                    .map(qualified_of)
+                    .unwrap_or_default(),
                 NodeKind::Text => "#text".to_string(),
                 NodeKind::Comment => "#comment".to_string(),
                 NodeKind::Document => "#document".to_string(),
@@ -237,6 +240,7 @@ impl<E: ScriptEngine> NativeFn<E> for NodeValue {
         let value = with_dom::<E, _>(cx, |dom| {
             let n = id.id();
             match dom.kind(n) {
+                NodeKind::Attribute => dom.attribute_node_value(n).map(str::to_owned),
                 NodeKind::Text
                 | NodeKind::Comment
                 | NodeKind::CdataSection
@@ -328,7 +332,7 @@ impl<E: ScriptEngine> NativeFn<E> for LocalNameOf {
             return Ok(cx.make_null());
         };
         let name = id.with_dom(|dom| {
-            dom.element_name(id.id())
+            dom.qualified_node_name(id.id())
                 .map(|q| q.local.as_str().to_string())
         });
         match name {
@@ -346,7 +350,10 @@ impl<E: ScriptEngine> NativeFn<E> for NamespaceUri {
         let Some(id) = cx.owned_node(&el)? else {
             return Ok(cx.make_null());
         };
-        let ns = id.with_dom(|dom| dom.element_name(id.id()).map(|q| q.ns.as_str().to_string()));
+        let ns = id.with_dom(|dom| {
+            dom.qualified_node_name(id.id())
+                .map(|q| q.ns.as_str().to_string())
+        });
         match ns {
             Some(s) if !s.is_empty() => cx.make_string(&s),
             _ => Ok(cx.make_null()),
@@ -362,11 +369,10 @@ impl<E: ScriptEngine> NativeFn<E> for PrefixOf {
         let Some(id) = cx.owned_node(&el)? else {
             return Ok(cx.make_null());
         };
-        let prefix = with_dom::<E, _>(cx, |dom| {
-            dom.element_name(id.id())
+        let prefix = id.with_dom(|dom| {
+            dom.qualified_node_name(id.id())
                 .and_then(|q| q.prefix.as_ref().map(|p| p.as_str().to_string()))
-        })
-        .flatten();
+        });
         match prefix {
             Some(s) => cx.make_string(&s),
             None => Ok(cx.make_null()),
@@ -416,29 +422,6 @@ impl<E: ScriptEngine> NativeFn<E> for AttributeNames {
                 .join(" ")
         });
         cx.make_string(&names)
-    }
-}
-
-/// `__attributeRecords(element)` → one record per attribute, `namespace`,
-/// `prefix` and `local name` separated by U+001F, records separated by U+001E.
-/// Neither separator can occur in a name, so the JS side splits without escaping;
-/// values are read back with `__getAttributeNS`, keeping arbitrary text out of
-/// this record. Backs the live `NamedNodeMap`.
-pub(crate) struct AttributeRecords;
-impl<E: ScriptEngine> NativeFn<E> for AttributeRecords {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let el = cx.arg(0);
-        let Some(id) = cx.owned_node(&el)? else {
-            return cx.make_string("");
-        };
-        let records = id.with_dom(|dom| {
-            dom.attribute_names(id.id())
-                .into_iter()
-                .map(|(ns, prefix, local)| format!("{ns}\u{1f}{prefix}\u{1f}{local}"))
-                .collect::<Vec<_>>()
-                .join("\u{1e}")
-        });
-        cx.make_string(&records)
     }
 }
 

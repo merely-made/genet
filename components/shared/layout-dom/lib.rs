@@ -783,6 +783,9 @@ pub enum NodeKind {
     Document,
     Doctype,
     Element,
+    /// An `Attr` (nodeType 2). The attribute list belongs to its element,
+    /// but an Attr has no DOM parent or children.
+    Attribute,
     Text,
     /// A `CDATASection` (nodeType 4): character data that is a `Text` subtype in
     /// the DOM, so consumers that treat text as text should treat it the same.

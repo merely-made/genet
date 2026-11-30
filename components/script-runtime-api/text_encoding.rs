@@ -257,35 +257,54 @@ pub(crate) fn install_text_encoding_surface<E: ScriptEngine>(
 mod tests {
     use super::*;
 
+    fn single_added_decoder(registry: &DecoderRegistry, existing: &[u64]) -> u64 {
+        let mut added = registry
+            .entries
+            .keys()
+            .copied()
+            .filter(|id| !existing.contains(id));
+        let id = added.next().expect("wrapper owns a native decoder");
+        assert_eq!(added.next(), None, "wrapper creates one native decoder");
+        id
+    }
+
     fn runtime_decoder_lifecycle<E: ScriptEngine>() {
         let mut runtime = crate::Runtime::<E>::new().expect("runtime");
+        let existing = runtime
+            .host()
+            .borrow()
+            .text_decoders
+            .entries
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
         runtime
             .eval(
                 "globalThis.decoder=new TextDecoder('utf-8',{fatal:true}); \
                  try { decoder.decode(new Uint8Array([255,65]),{stream:true}); } catch (_) {}",
             )
             .expect("create and stream decoder");
-        {
+        let id = {
             let host = runtime.host().borrow();
-            assert_eq!(host.text_decoders.len(), 1);
-            let entry = host.text_decoders.entries.values().next().unwrap();
+            let id = single_added_decoder(&host.text_decoders, &existing);
+            let entry = &host.text_decoders.entries[&id];
             assert!(
                 entry.decoder.is_some(),
                 "streaming decode owns active state"
             );
             assert_eq!(entry.pending, b"A", "unconsumed suffix remains native-side");
-        }
+            id
+        };
 
         let flushed = runtime.eval("decoder.decode()").expect("flush decoder");
         assert_eq!(runtime.value_to_string(&flushed).unwrap(), "A");
         {
             let host = runtime.host().borrow();
-            assert_eq!(
-                host.text_decoders.len(),
-                1,
-                "wrapper metadata remains reusable"
-            );
-            let entry = host.text_decoders.entries.values().next().unwrap();
+            let entry = host
+                .text_decoders
+                .entries
+                .get(&id)
+                .expect("wrapper metadata remains reusable");
             assert!(entry.decoder.is_none(), "flush drops the stream decoder");
             assert!(entry.pending.is_empty(), "flush clears pending input");
         }
@@ -294,13 +313,23 @@ mod tests {
         for _ in 0..6 {
             runtime.collect_garbage();
             runtime.run_event_loop(0).expect("pump cleanup jobs");
-            if runtime.host().borrow().text_decoders.len() == 0 {
+            if !runtime
+                .host()
+                .borrow()
+                .text_decoders
+                .entries
+                .contains_key(&id)
+            {
                 break;
             }
         }
-        assert_eq!(
-            runtime.host().borrow().text_decoders.len(),
-            0,
+        assert!(
+            !runtime
+                .host()
+                .borrow()
+                .text_decoders
+                .entries
+                .contains_key(&id),
             "collection plus normal job pumping releases native metadata"
         );
     }
@@ -379,11 +408,18 @@ mod tests {
 
     fn runtime_drop_clears_native_decoder_state<E: ScriptEngine>() {
         let mut runtime = crate::Runtime::<E>::new().expect("runtime");
+        let retained_host = runtime.host().clone();
+        let existing = retained_host
+            .borrow()
+            .text_decoders
+            .entries
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
         runtime
             .eval("globalThis.decoder=new TextDecoder();")
             .expect("create decoder");
-        let retained_host = runtime.host().clone();
-        assert_eq!(retained_host.borrow().text_decoders.len(), 1);
+        single_added_decoder(&retained_host.borrow().text_decoders, &existing);
         drop(runtime);
         assert!(
             retained_host.borrow().text_decoders.entries.is_empty(),

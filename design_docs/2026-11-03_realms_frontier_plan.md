@@ -29,6 +29,13 @@ A new collection then also uses the HTML filter and fails the XML-mode
 assertion. Repeat both assertions after document type reaches the realm.
 Keep the constructed and `DOMParser` cases as controls.
 
+Use `domparsing/xml-serialization.xhtml` as a top-level XHTML control when
+the navigation path carries the response MIME type, XML decoding and final
+URL into the active document. The WPT testharness currently skips XHTML
+files. The DOM node-model integration test evaluates this fixture's original
+inline script against an XHR response document. A navigated run must also
+exercise CDATA script loading and the active document's URL and MIME type.
+
 ## Phase R2: retained documents and inherited bases
 
 Reproduce mutations through retained retired documents separately from already-landed reads, and history restoration of inherited effective bases independently of visible URL/security origin. Done when the selected lifecycle semantics preserve authority and isolation, same-origin/opaque-origin controls and borrowed getters remain correct, and both engines pass focused teardown, navigation and history controls with matched WPT accounting. Preserve borrowed Location entry-realm attribution and lazy-frame activation as separate lifecycle checks.

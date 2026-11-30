@@ -352,5 +352,5 @@ for the frozen runner, lock, maps and logs.
 ### Follow-up owners
 
 - [Realms and document lifetime](../../2026-11-03_realms_frontier_plan.md#phase-r1-synthetic-and-template-metadata) owns document type for navigated XML and XHTML. The verbose iframe adoption WPT reached the new collection assertion on both engines and found HTML filtering in the navigated XML document.
-- [DOM node model](../../2026-09-07_dom_node_model_plan.md#attribute-mutation-and-live-collection-carry-2026-11-17) owns `HTMLCollection` interface and property behavior and the `setAttribute()` qualified-name collision.
+- [DOM node model](../2026-11-30/2026-09-07_dom_node_model_plan.md#attribute-mutation-and-live-collection-carry-2026-11-17) owns `HTMLCollection` interface and property behavior and the `setAttribute()` qualified-name collision.
 - [WPT harness repair](../../2026-09-07_wpt_harness_repair_plan.md#dom-worker-timeout-and-baseline-carry-2026-11-17) owns the matched exact-baseline reconciliation and the optimized Range timeout check with the Range owner.

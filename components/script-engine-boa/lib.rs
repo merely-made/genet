@@ -22,7 +22,7 @@ use boa_engine::{
     module::{Module, ModuleLoader, ModuleRequest, Referrer},
     object::{
         FunctionObjectBuilder, WeakJsObject,
-        builtins::{JsFloat32Array, JsFunction, JsPromise, JsProxy, JsUint8Array},
+        builtins::{JsFloat32Array, JsFunction, JsPromise, JsProxy, JsUint8Array, JsWeakMap},
     },
     property::PropertyDescriptor,
     realm::Realm,
@@ -597,6 +597,53 @@ impl CallCx for BoaCallCx<'_> {
 
     fn arg(&mut self, i: usize) -> JsValue {
         self.args.get(i).cloned().unwrap_or_default()
+    }
+
+    fn make_html_dda_proxy(
+        &mut self,
+        target: &Self::Value,
+        handler: &Self::Value,
+    ) -> Result<Self::Value, Self::Error> {
+        JsProxy::with_html_dda_handler(target, handler, self.ctx).map(JsValue::from)
+    }
+
+    fn make_node_list_length_getter(
+        &mut self,
+        backing: &Self::Value,
+        live_length: &Self::Value,
+    ) -> Result<Self::Value, Self::Error> {
+        let backing = backing
+            .as_object()
+            .and_then(|object| JsWeakMap::from_object(object).ok())
+            .ok_or_else(|| {
+                JsNativeError::typ().with_message("NodeList backing must be a WeakMap")
+            })?;
+        let live_length = live_length.as_callable().ok_or_else(|| {
+            JsNativeError::typ().with_message("NodeList live length must be callable")
+        })?;
+        let native = NativeFunction::from_copy_closure_with_captures(
+            |this, _, (backing, live_length), context| {
+                let receiver = this
+                    .as_object()
+                    .ok_or_else(|| JsNativeError::typ().with_message("Illegal invocation"))?;
+                let entry = backing.get(&receiver, context)?;
+                if entry.is_number() {
+                    return Ok(entry);
+                }
+                if entry.is_undefined() {
+                    return Err(JsNativeError::typ()
+                        .with_message("Illegal invocation")
+                        .into());
+                }
+                live_length.call(&JsValue::undefined(), &[entry], context)
+            },
+            (backing, live_length),
+        );
+        Ok(FunctionObjectBuilder::new(self.ctx.realm(), native)
+            .name(JsString::from("get length"))
+            .length(0)
+            .build()
+            .into())
     }
 
     fn host_data(&self) -> Option<HostData> {

@@ -588,3 +588,8 @@ per_backend!(
     compat_mode_on_boa,
     compat_mode_on_nova
 );
+
+#[path = "dom_node_model/markup.rs"]
+mod markup;
+#[path = "dom_node_model/node_list.rs"]
+mod node_list;

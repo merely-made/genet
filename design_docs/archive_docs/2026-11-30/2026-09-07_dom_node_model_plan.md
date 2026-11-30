@@ -1,12 +1,12 @@
 # DOM node model — fragment insertion, CDATA, doctypes, and the attribute surface
 
-**Status: landed 2026-09-07.** Base commit `ddee26ef559` (Selection and Range).
-Every gate below is green; the census maps are under
+**Completed 2026-11-30.** The six original pieces landed on 2026-09-07. Base commit
+`ddee26ef559` (Selection and Range). The September census recorded its maps at
 `Code/testing/genet/wpt-ledger/2026-09-07_dom_node_model/`.
 
 This lane closes the core DOM residuals the
-[MutationObserver](archive_docs/2026-11-16/2026-09-07_mutation_observer_plan.md) and
-[Selection and Range](2026-09-07_selection_range_plan.md) plans named and left
+[MutationObserver](../2026-11-16/2026-09-07_mutation_observer_plan.md) and
+[Selection and Range](../../2026-09-07_selection_range_plan.md) plans named and left
 to Mark: `DocumentFragment` insertion (which changes core insertion semantics),
 `CDATASection` and real `DocumentType` nodes (which `dom/common.js` floors two
 census directories on), the `ParentNode` / `ChildNode` mixins, `normalize`,
@@ -16,8 +16,9 @@ regression.
 
 ## What the lane is
 
-Six pieces, in landing order. Each is small on its own; together they are the
-node model the rest of the DOM was written against.
+These six sections describe the September implementation in landing order.
+The [follow-through](#follow-through-on-the-original-residuals) records the
+subsequent changes to storage, parsing, collections and ranges.
 
 ### 1. `DocumentFragment` insertion moves the fragment's children
 
@@ -151,7 +152,7 @@ html5ever's is an HTML serializer.
 
 XHR's `responseXML` uses this parser and caches the resulting document.
 It caches `null` for a failed parse. Both engines passed all seven malformed
-inputs in the November 29 [XHR run](2026-09-07_xhr_plan.md#progress).
+inputs in the November 29 [XHR run](../../2026-09-07_xhr_plan.md#progress).
 
 ### 6. `Node-baseURI`
 
@@ -169,7 +170,7 @@ included. With `createAttribute` and `getAttributeNode` from piece 4, the file
 is 9 of 9, and that one entry is repinned. Nothing else in `dom_boa.json` was
 touched.
 
-## Findings
+## Findings from the September census
 
 1. **A false pass is a pin, not a score.** The `Node-baseURI` regression was not
    a regression: defining `document.URL` correctly turned four
@@ -207,11 +208,11 @@ touched.
 7. **A missing method can hide an interpreter wall.** Six
    `dom/nodes/NodeList-static-length-getter-tampered-*` files were `fail` only
    because `fooRoot.append(...)` threw immediately. With `append` present they
-   run their real body — five million proxy `get` traps — and time out; one
-   still does not finish in 400 s. They never passed and cannot pass under Boa
-   at the current NodeList proxy cost. See the residuals.
+   ran the authored loops and timed out. One exceeded 400 seconds on Boa.
+   The [NodeList follow-through](#follow-through-on-the-original-residuals)
+   covers the change to indexed reads and the paired runs.
 
-## Before and after
+## September census before and after
 
 Exact `genet-wpt testharness` maps, disk mode, `--engine boa --renderer livery
 --jobs 8 --timeout 90`. Both runners are release builds from this lane's own
@@ -262,10 +263,9 @@ non-passing status to `error`, in two groups:
    `fail → error`** (twelve counts, from `dom` and `dom/nodes` both). These are
    throughput tests: `makeStaticNodeList(100)` then five million NodeList index
    reads. They were `fail` because `fooRoot.append(...)` did not exist and threw
-   on the first line. With the `ParentNode` mixin they run for real and hit the
-   90 s lane timeout; one measured at 400 s still did not finish. Not a
-   correctness regression — the file has never produced a passing subtest — but
-   a real cost signal, recorded as residual 1.
+   on the first line. With the `ParentNode` mixin the September run reached
+   the real scans and hit the 90 s lane timeout. One scan also exceeded 400 s.
+   Item 1 in the follow-through records the subsequent implementation.
 2. **`dom/ranges/Range-mutations-dataChange.html`, `no-results → error`** (two
    counts). It reported nothing before because `dom/common.js` aborted. It now
    runs, and at `--timeout 400` it finishes in 107 s with **2,328 of 2,808
@@ -284,63 +284,61 @@ The September `xhr` disk census did not move. The runtime suites covered the
 parser wiring. The November 28 server run passed both basic XML assertions on
 both engines and exposed the malformed-input failures above.
 
-## Residuals
+## Follow-through on the original residuals
 
-1. **NodeList indexed access is a `Proxy` trap per read.** Six
-   `NodeList-static-length-getter-tampered-*` files cannot finish under Boa.
-   A static `NodeList` (from `querySelectorAll`) could be a plain object with
-   own indexed properties defined once instead of a proxy, which would also make
-   the `Object.defineProperty(nodeList, 'length', …)` the tests tamper with
-   actually take. That changes the shape of every collection `makeCollection`
-   builds and wants its own census; it was not widened into this lane.
-2. **`Attr` is not an arena node.** It has no `__ref`, so it is not reachable
-   from a tree walk, `Attr` is not a `Range` boundary container beyond the
-   guard that rejects it, and `document.adoptNode(attr)` is a no-op. Making
-   attributes real nodes is a storage change in the arena, not a bootstrap one.
+1. **Static and live NodeList.** A static query materializes its indexed
+   properties once. Property reads follow the object's prototype chain,
+   including author changes to the instance or its prototype. A live
+   `childNodes` list reads its owner's current children by index.
+2. **Attribute identity.** The arena gives an observed attribute a node ID.
+   Attached attributes read from the element's ordered attribute list.
+   Detachment preserves value and identity. Adoption and collection follow
+   the ownership edge while DOM tree traversal continues to visit children.
+   A live range can sit at offset zero in an attribute. The StaticRange
+   constructor rejects an attribute endpoint with `InvalidNodeTypeError`.
+   XPath's `@*` selects ordinary attributes. Namespace declarations stay
+   available through the DOM and are excluded from the XPath attribute axis.
 3. **DOMParser error documents.** On November 29 the served error-document
    fixture went from 15/21 to 21/21 on both Boa and Nova. The parser now rejects
    leading colons in names and declarations of `xmlns:xmlns`. The error document
    preserves each of the four XML MIME types.
-   [Before and after](../../../testing/genet/domparser-error-document-40c100f10f8/summary.json).
+   [Before and after](../../../../../testing/genet/domparser-error-document-40c100f10f8/summary.json).
    The separate `<xml:x/>` regression also passes on both engines. DOMParser
    resolves the implicit `xml` prefix on root and nested elements, preserves
    `xml:lang`, and returns a parser error for undeclared or misbound prefixes.
-   [Before](../../../testing/genet/xml-element-prefix-b269d5b9bfa/before.log)
-   and [after](../../../testing/genet/xml-element-prefix-b269d5b9bfa/after.log).
-4. **`XMLSerializer` does not invent namespace prefixes.** An element is emitted
-   under the prefix it already carries plus the `xmlns` declaration its
-   namespace needs; the spec's prefix-generation path is not implemented.
-5. **`createElement` always lowercases**, including on an XML document, where
-   the DOM keeps the given case. `createElementNS` is exact, and that is what
-   `DOMParser`'s XML documents are built from.
-   **Resolved for constructed and parser-created documents (2026-11-17).**
-   `createElement()` now preserves case in XML and XHTML, and chooses the
-   namespace for each of those modes. The [Realms frontier](2026-11-03_realms_frontier_plan.md#phase-r1-synthetic-and-template-metadata)
+   [Before](../../../../../testing/genet/xml-element-prefix-b269d5b9bfa/before.log)
+   and [after](../../../../../testing/genet/xml-element-prefix-b269d5b9bfa/after.log).
+4. **XML namespace serialization.** The serializer carries in-scope
+   bindings down each branch. It reuses an available prefix or generates
+   one, keeping shadowed bindings and occupied prefix names out of the choice.
+5. **Element creation (2026-11-17).**
+   `createElement()` preserves case in XML and XHTML, and chooses the
+   namespace for each of those modes. The [Realms frontier](../../2026-11-03_realms_frontier_plan.md#phase-r1-synthetic-and-template-metadata)
    owns propagation of the response document type into navigated realms.
-6. **`document.doctype` has no quirks-mode consequence in the scripted tier.**
-   The arena's doctype is a node, not a mode: quirks still comes from the static
-   parse. **Closed 2026-09-25** by `2026-09-25_line_box_model_plan.md`: the
+6. **Document mode (2026-09-25).** The
    arena keeps each document's mode, set by its parser or carried from the
    parsed source, and layout and `compatMode` read it.
-7. **`outerHTML`'s setter uses the parent's local name as the fragment-parsing
-   context** rather than the full HTML fragment-parsing algorithm with a
-   context element, so a `<td>` replaced inside a `<tr>` parses as a `tr`
-   context rather than through the table insertion modes.
-8. **`normalize` does not run the spec's explicit range steps**; it composes
-   `appendData` + `removeChild`, whose funnel steps give the same result for
-   every case the corpus exercises but are not the literal algorithm.
+7. **Fragment parsing.** The `outerHTML` setter uses the parent's namespace
+   and fragment context. XML replacement resolves in-scope namespaces and
+   validates the fragment before replacing any child.
+   A detached element is left alone. A document parent rejects replacement.
+   Scripts inserted by the setter remain inert.
+8. **Text normalization.** Empty exclusive Text nodes are removed. Each
+   surviving text node receives one character-data replacement for its run.
+   Live boundaries in the merged
+   siblings and at the intervening parent offsets move to the surviving
+   text before removal. Offsets count UTF-16 code units.
 9. **Response document handling.** Both engines pass all 24 checks on XHR
    document properties, including the `document.all` prototype. The collection
    supports live indexed and named lookup, including calls such as
    `document.all(name)`. Boa and Nova pass all 41 checks in the
-   [HTMLAllCollection fixture](../../../testing/genet/htmlallcollection-98661f21722/summary.json).
-   Legacy falsiness, `typeof`, and loose equality remain open on both engines.
-   The separate `document.forms.html` fixture
-   passes 6/6 on Nova and 5/6 on Boa. Boa misses inherited collection members
-   during `for…in` enumeration. [XHR results](2026-09-07_xhr_plan.md#progress).
-10. **`DOMParser` and `XMLSerializer` carry no class string.** They are defined
-    after `installShapeInterfaces` runs and are not in `dom.idl`, so
-    `Object.prototype.toString.call(new DOMParser())` is `[object Object]`.
+   [HTMLAllCollection fixture](../../../../../testing/genet/htmlallcollection-98661f21722/summary.json).
+   The engine-created collection carries the legacy HTMLDDA slot. Bole's
+   `for…in` follows the collection's prototype when visiting inherited
+   members. [XHR results](../../2026-09-07_xhr_plan.md#progress).
+10. **Interface class strings.** `DOMParser.prototype` and
+    `XMLSerializer.prototype` expose their interface names through
+    `Symbol.toStringTag`.
 
 ### Attribute mutation and live collection carry (2026-11-17)
 
@@ -441,14 +439,23 @@ All green on 2026-09-07, genet `ddee26ef559` (and re-verified over
   in `ports/genet-wpt/expectations/testharness/dom_boa.json` from 4/9 `fail` to
   9/9 `pass`; nothing else repinned.
 
-## A concurrent commit
+- **2026-11-30**. Closed the remaining node-model work on Bole and Vano. Each
+  engine passed 339 of 343 assertions in the served run. All six static
+  NodeList tampering fixtures completed. The four XML serializer differences
+  and the separate XHTML runtime results are documented in the
+  [verification receipt](../../../../../testing/genet/dom-node-model-8d3ab6653a6/2026-09-07_dom_node_model_plan_receipts.md). Top-level XHTML navigation
+  belongs to the [Realms frontier](../../2026-11-03_realms_frontier_plan.md#phase-r1-synthetic-and-template-metadata).
+  The [standards ledger](../../2026-09-07_standards_to_features_ledger.md#dom-node-model-qualification)
+  records the fixed-budget census boundary.
+
+## September integration history
 
 Another session committed `d8e7ee8bf0b` ("crypto: take randomness from the
 operating system, not an in-tree cipher") while this lane was running. It swept
 in this lane's uncommitted `components/script-runtime-api/Cargo.toml` edit (the
 `genet-static-dom` promotion from dev-dependency to dependency, which
-`DOMParser` needs) under its own message. Nothing else of this lane's work is
-committed. Both census runners predate that commit, so the `pre`/`post`
+`DOMParser` needs) under its own message. The remaining changes were still
+in the working tree at that checkpoint. Both census runners predate that commit, so the `pre`/`post`
 comparison is internally controlled; none of the nine measured directories
 exercises `crypto`. The gates above were re-run against the tree with
 `d8e7ee8bf0b` in it and are green.

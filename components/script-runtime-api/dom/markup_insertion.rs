@@ -827,5 +827,43 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<NextPreparedScript>("__nextPreparedScript", 0)?;
     engine.set_function::<PrepareScriptEnd>("__prepareScriptEnd", 1)?;
     engine.set_function::<CopyScriptStarted>("__copyScriptStarted", 2)?;
+    engine.set_function::<ParseOuterHtmlFragment>("__parseOuterHtmlFragment", 4)?;
     Ok(())
+}
+
+/// `__parseOuterHtmlFragment(context, document, source, mode)` builds a detached
+/// fragment in the context's arena. Its scripts are inert for legacy insertion.
+struct ParseOuterHtmlFragment;
+
+impl<E: ScriptEngine> NativeFn<E> for ParseOuterHtmlFragment {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let context = cx.arg(0);
+        let document = cx.arg(1);
+        let Some(context) = cx.owned_node(&context)? else {
+            return Ok(cx.undefined());
+        };
+        let Some(document) = cx.owned_node(&document)? else {
+            return Ok(cx.undefined());
+        };
+        let source_value = cx.arg(2);
+        let source = cx.value_to_string(&source_value)?;
+        let mode_value = cx.arg(3);
+        let mode = cx.value_to_string(&mode_value)?;
+        let quirks_mode = document.with_dom(|dom| dom.quirks_mode_of(document.id()));
+        let fragment = context.with_host(|host| {
+            let fragment = host.dom.parse_markup_fragment(
+                context.id(),
+                &source,
+                quirks_mode,
+                mode != "xml",
+                mode == "html-scripting",
+            )?;
+            mark_subtree_scripts_started(host, fragment);
+            Some(fragment)
+        });
+        match fragment {
+            Some(fragment) => reflect_pinned::<E>(cx, fragment.raw()),
+            None => Ok(cx.undefined()),
+        }
+    }
 }

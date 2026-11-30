@@ -28,9 +28,10 @@ mod native {
             HostHooks, InternalMethods, Job, JsError, ModuleRequest, ModuleRunOutcome,
             ModuleRunPhase, Object, OrdinaryObject,
             PromiseCapability, PropertyDescriptor, PropertyKey, Realm, RealmRoot, Referrer,
-            RegularFn, SourceTextModule, String as JsString, TypedArray, Value, clear_weak_ref_kept_objects,
-            create_builtin_function, finish_loading_imported_module, parse_module, parse_script,
-            proxy_create, script_evaluation,
+            RegularFn, SourceTextModule, String as JsString, TypedArray, Value,
+            active_builtin_capture, clear_weak_ref_kept_objects, create_builtin_function,
+            create_builtin_function_with_captures, finish_loading_imported_module,
+            html_dda_proxy_create, parse_module, parse_script, proxy_create, script_evaluation,
         },
         engine::{Bindable, GcScope, Global, NoGcScope},
     };
@@ -561,6 +562,50 @@ mod native {
             }
         }
 
+        fn make_html_dda_proxy(
+            &mut self,
+            target: &Self::Value,
+            handler: &Self::Value,
+        ) -> Result<Self::Value, Self::Error> {
+            let gc = self.gc.nogc();
+            let target = target.get(self.agent, gc);
+            let handler = handler.get(self.agent, gc);
+            let proxy = html_dda_proxy_create(self.agent, target, handler, gc)
+                .unbind()
+                .map_err(|error| self.preserve_exception(error))?;
+            Ok(NovaValue::new(
+                Global::new(self.agent, Value::from(proxy)),
+                &self.release,
+            ))
+        }
+
+        fn make_node_list_length_getter(
+            &mut self,
+            backing: &Self::Value,
+            live_length: &Self::Value,
+        ) -> Result<Self::Value, Self::Error> {
+            let gc = self.gc.nogc();
+            let backing = backing.get(self.agent, gc);
+            if !matches!(backing, Value::WeakMap(_)) {
+                return Err("NodeList backing must be a WeakMap".to_string());
+            }
+            let live_length = live_length.get(self.agent, gc);
+            if Function::try_from(live_length).is_err() {
+                return Err("NodeList live length must be callable".to_string());
+            }
+            let getter = create_builtin_function_with_captures(
+                self.agent,
+                Behaviour::Regular(node_list_length),
+                BuiltinFunctionArgs::new(0, "get length"),
+                &[backing, live_length],
+                gc,
+            );
+            Ok(NovaValue::new(
+                Global::new(self.agent, Value::from(getter).unbind()),
+                &self.release,
+            ))
+        }
+
         fn host_data(&self) -> Option<HostData> {
             let agent: &Agent = self.agent;
             let hd = agent.current_realm(self.gc.nogc()).host_defined(agent)?;
@@ -922,6 +967,37 @@ mod native {
             let (g, token) = mint_and_store(self.agent, self.gc.nogc())?;
             Ok((NovaValue::new(g, &self.release), token))
         }
+    }
+
+    fn node_list_length<'gc>(
+        agent: &mut Agent,
+        this: Value,
+        _args: ArgumentsList,
+        gc: GcScope<'gc, '_>,
+    ) -> nova_vm::ecmascript::JsResult<'gc, Value<'gc>> {
+        let nogc = gc.nogc();
+        let Some(Value::WeakMap(backing)) = active_builtin_capture(agent, 0, nogc) else {
+            unreachable!("the NodeList length getter is created with a WeakMap");
+        };
+        let entry = Object::try_from(this.bind(nogc))
+            .ok()
+            .and_then(|receiver| backing.get_object_entry(agent, receiver));
+        let Some(entry) = entry else {
+            return Err(agent.throw_exception_with_static_message(
+                ExceptionType::TypeError,
+                "Illegal invocation",
+                gc.into_nogc(),
+            ));
+        };
+        if entry.is_number() {
+            return Ok(entry.unbind().bind(gc.into_nogc()));
+        }
+        let live_length = active_builtin_capture(agent, 1, nogc)
+            .and_then(|value| Function::try_from(value).ok())
+            .expect("the NodeList length getter is created with a live fallback");
+        live_length
+            .unbind()
+            .call(agent, Value::Undefined, &mut [entry.unbind()], gc)
     }
 
     /// Bare `fn`-pointer trampoline, monomorphized per `F` (Nova builtins capture
@@ -3153,6 +3229,69 @@ mod native {
 
             engine.pump_microtasks();
             assert!(engine.snapshot_clone().is_ok());
+        }
+
+        #[test]
+        fn node_list_length_captures_survive_gc_and_snapshot() {
+            struct MakeLengthGetter;
+            impl NativeFn<NovaEngine> for MakeLengthGetter {
+                fn call(cx: &mut NovaCallCx<'_>) -> Result<NovaValue, String> {
+                    let backing = cx.arg(0);
+                    let live_length = cx.arg(1);
+                    cx.make_node_list_length_getter(&backing, &live_length)
+                }
+            }
+
+            let mut engine = NovaEngine::new().unwrap();
+            engine
+                .set_function::<MakeLengthGetter>("makeLengthGetter", 2)
+                .unwrap();
+            engine
+                .eval(
+                    r#"
+                    var lists = (() => {
+                        const backing = new WeakMap();
+                        const getter = makeLengthGetter(backing, node => node.count);
+                        const prototype = Object.defineProperty({}, 'length', { get: getter });
+                        const snapshot = new Proxy(Object.create(prototype), {});
+                        const live = new Proxy(Object.create(prototype), {});
+                        const node = { count: 3 };
+                        backing.set(snapshot, 0);
+                        backing.set(live, node);
+                        return { snapshot, live, node, getter };
+                    })();
+                    "#,
+                )
+                .unwrap();
+            engine.agent.gc();
+            let mut clone = engine.snapshot_clone().unwrap();
+            clone.agent.gc();
+
+            for runtime in [&mut engine, &mut clone] {
+                runtime
+                    .eval(
+                        r#"
+                        (() => {
+                            if (lists.snapshot.length !== 0 || lists.live.length !== 3)
+                                throw new Error('lost native getter captures');
+                            lists.node.count++;
+                            if (lists.live.length !== 4)
+                                throw new Error('lost live length');
+                            Object.defineProperty(lists.snapshot, 'length', { value: 7 });
+                            if (lists.snapshot.length !== 7 || lists.getter.call(lists.snapshot) !== 0)
+                                throw new Error('incorrect ordinary property resolution');
+                            try {
+                                lists.getter.call(new Proxy(lists.snapshot, {}));
+                            } catch (error) {
+                                if (error instanceof TypeError) return;
+                                throw error;
+                            }
+                            throw new Error('incorrectly branded an ordinary proxy');
+                        })();
+                        "#,
+                    )
+                    .unwrap();
+            }
         }
 
         #[test]

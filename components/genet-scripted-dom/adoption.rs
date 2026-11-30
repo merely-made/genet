@@ -29,6 +29,7 @@ enum Origin {
     Child,
     ShadowRoot,
     TemplateContents,
+    Attribute(NodeId),
 }
 
 impl ScriptedDom {
@@ -51,17 +52,20 @@ impl ScriptedDom {
         root: NodeId,
     ) -> Result<Vec<NodeId>, SubtreeTransferError> {
         use SubtreeTransferError as Error;
-        let root_parent = self
-            .nodes
-            .get(&root.raw())
-            .ok_or(Error::MissingNode)?
-            .parent;
+        let root_node = self.nodes.get(&root.raw()).ok_or(Error::MissingNode)?;
+        let root_parent = root_node.parent;
         if self.observed_group.is_some() {
             return Err(Error::PendingSourceWork);
         }
         // An attached root still needs a removal epoch before the transfer epoch.
         self.structure_epoch
-            .checked_add(if root_parent.is_some() { 2 } else { 1 })
+            .checked_add(
+                if root_parent.is_some() || root_node.attribute_owner.is_some() {
+                    2
+                } else {
+                    1
+                },
+            )
             .ok_or(Error::EpochExhausted)?;
         destination
             .structure_epoch
@@ -127,6 +131,11 @@ impl ScriptedDom {
                         return Err(Error::AssociatedState);
                     }
                 },
+                Origin::Attribute(owner) => {
+                    if node.kind != NodeKind::Attribute || node.attribute_owner != Some(owner) {
+                        return Err(Error::AssociatedState);
+                    }
+                },
             }
             // The inert owner document is shared by every template in the
             // source; it is re-homed to the destination's own, never moved.
@@ -145,6 +154,10 @@ impl ScriptedDom {
                     .iter()
                     .rev()
                     .map(|&child| (child, Some(id), Origin::Child)),
+            );
+            pending.extend(
+                self.materialized_attributes(id)
+                    .map(|attr| (attr, None, Origin::Attribute(id))),
             );
             if let Some(&shadow) = self.shadow_hosts.get(&key) {
                 pending.push((shadow, None, Origin::ShadowRoot));
@@ -246,7 +259,7 @@ impl ScriptedDom {
         use SubtreeTransferError as Error;
 
         let root_node = self.nodes.get(&root.raw()).ok_or(Error::MissingNode)?;
-        if root_node.parent.is_some() {
+        if root_node.parent.is_some() || root_node.attribute_owner.is_some() {
             return Err(Error::AttachedRoot);
         }
         if self.observed_group.is_some() || !self.observed.is_empty() || !self.mutations.is_empty()

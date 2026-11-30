@@ -477,7 +477,10 @@ impl xpath::Element for XPathElement {
             XPathKind::Node(idx) => self.node.tree.nodes[idx]
                 .attrs
                 .iter()
-                .map(|&attr| XPathAttr {
+                .copied()
+                // A DOM namespace declaration is an Attr, but XPath's attribute axis excludes it.
+                .filter(|&attr| self.node.tree.attrs[attr].name.ns != markup5ever::ns!(xmlns))
+                .map(|attr| XPathAttr {
                     node: self.node.tree.attr(attr),
                 })
                 .collect::<Vec<_>>()

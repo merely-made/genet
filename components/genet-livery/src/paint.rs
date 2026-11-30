@@ -2812,7 +2812,7 @@ where
         | NodeKind::Comment => dom
             .flat_children(id)
             .any(|child| table_cell_has_visible_content(dom, styles, child, false)),
-        NodeKind::Doctype | NodeKind::ProcessingInstruction => false,
+        NodeKind::Doctype | NodeKind::ProcessingInstruction | NodeKind::Attribute => false,
     }
 }
 

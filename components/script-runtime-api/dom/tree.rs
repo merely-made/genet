@@ -261,6 +261,7 @@ impl<E: ScriptEngine> NativeFn<E> for QualifiedName {
 /// concatenation of all descendant text nodes, in document order (per the DOM).
 fn text_content(dom: &ScriptedDom, node: NodeId) -> String {
     match dom.kind(node) {
+        NodeKind::Attribute => dom.attribute_node_value(node).unwrap_or("").to_owned(),
         NodeKind::Text | NodeKind::Comment => dom.text(node).unwrap_or("").to_string(),
         _ => {
             fn collect(dom: &ScriptedDom, node: NodeId, out: &mut String) {
@@ -581,6 +582,7 @@ impl<E: ScriptEngine> NativeFn<E> for NodeType {
         };
         let n = id.with_dom(|dom| match dom.kind(id.id()) {
             NodeKind::Element => 1,
+            NodeKind::Attribute => 2,
             NodeKind::Text => 3,
             NodeKind::CdataSection => 4,
             NodeKind::ProcessingInstruction => 7,

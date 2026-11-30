@@ -947,6 +947,26 @@ pub trait CallCx {
     /// The `i`th argument, or undefined if absent.
     fn arg(&mut self, i: usize) -> Self::Value;
 
+    /// Create the host proxy for `document.all`, carrying the legacy `[[IsHTMLDDA]]` slot.
+    fn make_html_dda_proxy(
+        &mut self,
+        _target: &Self::Value,
+        _handler: &Self::Value,
+    ) -> Result<Self::Value, Self::Error> {
+        Ok(self.undefined())
+    }
+
+    /// Create the native `NodeList.prototype.length` getter over the host's
+    /// shared WeakMap. A missing entry rejects the receiver, a number is the
+    /// snapshot length, and a live entry is passed to `live_length`.
+    fn make_node_list_length_getter(
+        &mut self,
+        _backing: &Self::Value,
+        _live_length: &Self::Value,
+    ) -> Result<Self::Value, Self::Error> {
+        Ok(self.undefined())
+    }
+
     /// Host state set by [`ScriptEngine::set_host_data`], or `None` if unset.
     fn host_data(&self) -> Option<HostData>;
 

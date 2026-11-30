@@ -151,7 +151,10 @@ pub(crate) fn clone_into<D: LayoutDom>(
                 };
                 dst.append_child(dst_parent, d);
             },
-            NodeKind::Document | NodeKind::DocumentFragment | NodeKind::ShadowRoot => {},
+            NodeKind::Document
+            | NodeKind::DocumentFragment
+            | NodeKind::ShadowRoot
+            | NodeKind::Attribute => {},
         }
     }
 }
@@ -170,6 +173,8 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     shadow::install(engine)?;
     custom_elements::install(engine)?;
     markup_insertion::install(engine)?;
+    engine.set_function::<MakeHtmlDdaProxy>("__domMakeHtmlDdaProxy", 2)?;
+    engine.set_function::<MakeNodeListLengthGetter>("__domMakeNodeListLengthGetter", 2)?;
     engine.set_function::<DocumentRoot>("__documentRoot", 0)?;
     engine.set_function::<form_controls::FormControlOwner>("__formControlOwner", 1)?;
     engine.set_function::<form_controls::FormControlGet>("__formControlGet", 2)?;
@@ -219,6 +224,12 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<GetOuterHtml>("__getOuterHtml", 1)?;
     engine.set_function::<ParseDocument>("__parseDocument", 2)?;
     engine.set_function::<AttributeRecords>("__attributeRecords", 1)?;
+    engine.set_function::<AttributeNode>("__attributeNode", 3)?;
+    engine.set_function::<MaterializedAttributes>("__materializedAttributes", 2)?;
+    engine.set_function::<CreateAttribute>("__createAttribute", 5)?;
+    engine.set_function::<AttributeOwner>("__attributeOwner", 1)?;
+    engine.set_function::<SetAttributeNode>("__setAttributeNode", 2)?;
+    engine.set_function::<SetAttributeNodeValue>("__setAttributeNodeValue", 2)?;
     engine.set_function::<SetAttributeNS>("__setAttributeNS", 4)?;
     engine.set_function::<GetAttributeNS>("__getAttributeNS", 3)?;
     engine.set_function::<RemoveAttributeNS>("__removeAttributeNS", 3)?;
@@ -295,6 +306,26 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.eval(&html_interfaces)?;
     engine.eval(DOM_BOOTSTRAP)?;
     Ok(())
+}
+
+struct MakeHtmlDdaProxy;
+
+impl<E: ScriptEngine> NativeFn<E> for MakeHtmlDdaProxy {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let target = cx.arg(0);
+        let handler = cx.arg(1);
+        cx.make_html_dda_proxy(&target, &handler)
+    }
+}
+
+struct MakeNodeListLengthGetter;
+
+impl<E: ScriptEngine> NativeFn<E> for MakeNodeListLengthGetter {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let backing = cx.arg(0);
+        let live_length = cx.arg(1);
+        cx.make_node_list_length_getter(&backing, &live_length)
+    }
 }
 
 /// An HTML-namespaced element name matching the retained Livery cascade key.
@@ -1242,6 +1273,7 @@ pub(crate) fn root_connected_subtree<E: ScriptEngine>(cx: &mut E::CallCx<'_>, no
             }
             let kids: Vec<NodeId> = host.dom.dom_children(id).collect();
             stack.extend(kids);
+            stack.extend(host.dom.materialized_attributes(id));
             // A shadow tree hangs off its host rather than sitting among its
             // children, so its wrappers need the host's rooting explicitly.
             if let Some(root) = host.dom.shadow_root_of(id) {
@@ -1298,6 +1330,7 @@ fn find_by_id(dom: &ScriptedDom, root: NodeId, target: &str) -> Option<NodeId> {
 }
 
 pub(crate) mod adoption;
+mod attributes;
 mod custom_elements;
 mod geometry;
 pub use geometry::{ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest};
@@ -1315,6 +1348,7 @@ mod xpath_eval;
 #[cfg(test)]
 mod tests;
 
+use attributes::*;
 use query_traverse::*;
 use tree::*;
 use xpath_eval::*;

@@ -515,6 +515,49 @@ fn range_geometry<E: ScriptEngine>() {
     );
 }
 
+fn normalize_transfers_live_boundaries<E: ScriptEngine>() {
+    let mut rt = runtime::<E>();
+    rt.eval(
+        r#"
+        var parent = document.createElement('div');
+        var survivor = document.createTextNode('🙂');
+        var second = document.createTextNode('ab');
+        var empty = document.createTextNode('');
+        parent.append(document.createTextNode(''), survivor, second, empty, 'c');
+        function at(n, offset) {
+            var r = new Range();
+            r.setStart(n, offset);
+            r.collapse(true);
+            return r;
+        }
+        var ranges = [at(second, 1), at(empty, 0), at(parent, 2), at(parent, 3),
+                      at(parent, 4), at(parent, 5), at(survivor, 2)];
+        var observer = new MutationObserver(function() {});
+        observer.observe(parent, { characterDataOldValue: true, subtree: true });
+        parent.normalize();
+    "#,
+    )
+    .expect("normalize");
+    assert_eq!(
+        read(&mut rt, "parent.childNodes.length + ':' + survivor.data"),
+        "1:🙂abc"
+    );
+    assert_eq!(
+        read(
+            &mut rt,
+            "ranges.map(r => [r.startContainer === survivor ? 'text' : 'parent', r.startOffset, r.collapsed].join('/')).join(',')"
+        ),
+        "text/3/true,text/4/true,text/2/true,text/4/true,text/4/true,parent/1/true,text/2/true"
+    );
+    assert_eq!(
+        read(
+            &mut rt,
+            "observer.takeRecords().map(r => r.oldValue).join(',')"
+        ),
+        "🙂"
+    );
+}
+
 macro_rules! both_engines {
     ($($body:ident => ($boa:ident, $nova:ident)),* $(,)?) => {
         $(
@@ -529,6 +572,7 @@ macro_rules! both_engines {
 }
 
 both_engines! {
+    normalize_transfers_live_boundaries => (normalize_live_boundaries_on_boa, normalize_live_boundaries_on_nova),
     range_interfaces => (range_interfaces_on_boa, range_interfaces_on_nova),
     processing_instruction => (processing_instruction_on_boa, processing_instruction_on_nova),
     boundaries_and_comparison => (boundaries_on_boa, boundaries_on_nova),

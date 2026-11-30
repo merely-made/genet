@@ -1544,6 +1544,15 @@ fn html_all_collection_works<E: ScriptEngine>() {
         const span = document.getElementById('same');
         const duplicates = all.same;
         check(all === document.all, 'SameObject');
+        check(!all && !Boolean(all) && (all || true) === true, 'legacy falsiness');
+        check(typeof all === 'undefined', 'legacy typeof');
+        check(null == all && all == null && undefined == all && all == undefined, 'legacy loose equality');
+        check(all !== null && all !== undefined && (all ?? null) === all, 'retains object identity');
+        check(all?.item(0) === root, 'optional property access');
+        const wrapped = new Proxy(all, {});
+        check(Boolean(wrapped) && typeof wrapped === 'function' && wrapped != null, 'proxy does not inherit the slot');
+        const inherited = Object.create(all);
+        check(Boolean(inherited) && typeof inherited === 'object' && inherited != null, 'prototype does not confer the slot');
         check(all instanceof HTMLAllCollection && !(all instanceof HTMLCollection), 'interface');
         check(Object.prototype.toString.call(all) === '[object HTMLAllCollection]', 'class string');
         check(all[0] === root && all[-0] === root && all.root === root, 'properties');
@@ -1574,7 +1583,11 @@ fn html_all_collection_works<E: ScriptEngine>() {
         const xmlDocument = new Document();
         const xmlRoot = xmlDocument.createElementNS('urn:test', 'root');
         xmlDocument.appendChild(xmlRoot);
+        check(!Object.hasOwn(globalThis, '__domMakeHtmlDdaProxy'), 'native factory is private');
+        globalThis.__domMakeHtmlDdaProxy = () => { throw new Error('spoofed factory'); };
         check(xmlDocument.all !== all && xmlDocument.all[0] === xmlRoot, 'independent document');
+        check(!xmlDocument.all && typeof xmlDocument.all === 'undefined' && xmlDocument.all == null, 'independent HTMLDDA');
+        delete globalThis.__domMakeHtmlDdaProxy;
         check(all(0) === root && all('root') === root, 'indexed and named call');
         check(all(undefined) === null && all() === null, 'optional call argument');
         check(all(42) === null, 'out-of-range index');

@@ -18,9 +18,11 @@ repos:
         language: system
         files: '(^|/)(Cargo\.(toml|lock)|[^/]+\.rs)$'
         pass_filenames: false
-      - id: dependency-bans
-        name: dependency bans
-        entry: cargo deny check bans
+      # The convergence set and the family one-source rule, every feature, and
+      # deny.toml's other bans (Eidetic's convergence plan P1, D14).
+      - id: convergence
+        name: convergence
+        entry: house convergence
         language: system
         pass_filenames: false
         always_run: true

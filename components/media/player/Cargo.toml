@@ -15,6 +15,7 @@ name = "servo_media_player"
 path = "lib.rs"
 
 [dependencies]
+genet-media-controller = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 ipc-channel = { workspace = true }
 servo-media-streams = { workspace = true }

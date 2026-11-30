@@ -1,0 +1,21 @@
+[package]
+name = "genet-media-controller"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+rust-version = "1.97.1"
+repository.workspace = true
+description = "Genet's deterministic playback controller and its shared playback vocabulary, without a media backend"
+
+[lib]
+name = "genet_media_controller"
+path = "lib.rs"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

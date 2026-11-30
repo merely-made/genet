@@ -84,7 +84,7 @@ exceptions = [
 [bans]
 external-default-features = "allow"
 highlight = "all"
-multiple-versions = "deny"
+multiple-versions = "allow"
 wildcards = "allow"
 workspace-default-features = "allow"
 
@@ -96,79 +96,9 @@ deny = [
     "num",
 ]
 
-# List of crates to skip for the duplicate check:
-skip = [
-    # Native/full metadata audit, 2026-11-03. Exact older versions only;
-    # new duplicate versions still fail. Keep independent engine oracles separate.
-    { crate = "cpufeatures@0.2.17", reason = "aes@0.8.4, sha1@0.10.7 require this older API line; the other resolved callers use 0.3.1." },
-    { crate = "hmac@0.12.1", reason = "rtc-crypto@0.21.1 require this older API line; the other resolved callers use 0.13.0." },
-    { crate = "miniz_oxide@0.8.9", reason = "exr@1.74.2, png@0.18.1 require this older API line; the other resolved callers use 0.9.1." },
-    { crate = "num-bigint@0.4.8", reason = "der-parser@10.0.0, der-parser@9.0.0, nova_vm@1.0.0, num-rational@0.4.2, and other recorded callers require this older API line; the other resolved callers use 0.5.1." },
-    { crate = "pem@3.0.6", reason = "rtc-dtls@0.21.1, rtc@0.21.1 require this older API line; the other resolved callers use 4.0.0." },
-    { crate = "quick-xml@0.41.0", reason = "wayland-scanner@0.31.11 (its latest release, under winit-wayland on Linux) requires this older API line; genet-static-dom uses 0.42.0." },
-    { crate = "phf@0.13.1", reason = "oxc_ast_macros@0.124.0, oxc_regular_expression@0.124.0, oxc_syntax@0.124.0 require this older API line; the other resolved callers use 0.14.0." },
-    { crate = "phf_generator@0.13.1", reason = "phf_macros@0.13.1 require this older API line; the other resolved callers use 0.14.0." },
-    { crate = "phf_macros@0.13.1", reason = "phf@0.13.1 require this older API line; the other resolved callers use 0.14.0." },
-    { crate = "phf_shared@0.13.1", reason = "phf@0.13.1, phf_generator@0.13.1, phf_macros@0.13.1 require this older API line; the other resolved callers use 0.14.0." },
-    { crate = "r-efi@5.3.0", reason = "getrandom@0.3.4 require this older API line; the other resolved callers use 6.0.0." },
-    { crate = "syn@2.0.119", reason = "arg_enum_proc_macro@0.3.4, asn1-rs-derive@0.5.1, asn1-rs-derive@0.6.0, asn1-rs-impl@0.2.0, and other recorded callers require this older API line; the other resolved callers use 3.0.6." },
-    { crate = "synstructure@0.13.2", reason = "asn1-rs-derive@0.5.1, asn1-rs-derive@0.6.0 require this older API line; the other resolved callers use 0.14.0." },
-    # Pre-existing duplicate beside uuid 1.29.1, through ipc-channel 0.23.1 and servo-media.
-    { crate = "uuid@0.8.2", reason = "ipc-channel@0.23.1 (servo-media-dummy, servo-media-auto) requires this older API line; the other resolved callers use 1.29.1." },
-
-    "cookie",
-    "redox_syscall",
-
-    # Web Crypto uses RustCrypto's digest 0.11 line (sha1, sha2, hmac; ruled
-    # 2026-10-20, design_docs/2026-10-20_webcrypto_subtle_plan.md). tungstenite
-    # still pulls sha1 0.10 and with it the digest 0.10 set.
-    "block-buffer",
-    "crypto-common",
-    "digest",
-    "sha1",
-
-    # New versions of these dependencies is pulled in by GStreamer / GLib.
-    "itertools",
-
-    # Duplicated by btleplug
-    "jni-sys",
-
-    # Duplicated by egui
-    "foldhash",
-
-    # Duplicated by winit.
-    "windows-sys",
-
-    # rust-content-security-policy uses newest base64.
-    "base64",
-
-    # wgpu crates still depend on 1.1.0
-    "rustc-hash",
-
-    # wgpu depends on thiserror 2, while rest is still on 1
-    "thiserror",
-    "thiserror-impl",
-
-    # duplicated by winit
-    "objc2-app-kit",
-    "objc2-foundation",
-    "objc2",
-
-    # duplicated by tungstenite
-    "getrandom",
-    "rand",
-    "rand_core",
-
-    # Dependency by quick_cache and other
-    "hashbrown",
-
-    # The following duplicate was introduced when Servo's CI was failing to
-    # detect duplicates introduced in automatic dependabot PRs (#38945). They
-    # is added here to allow the fix for this issue to land as a priority.
-    # It needs to be investigated separately to see if the duplication can be
-    # avoided.
-    "libloading",
-]
+# Duplicates are `house convergence`'s (Eidetic's convergence plan, D1 and
+# D4): the hook runs this file's other bans with duplicates allowed, and the
+# watch list is duplicates.toml.
 
 # github.com organizations to allow git sources for
 [sources.allow-org]

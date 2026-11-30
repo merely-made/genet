@@ -11,7 +11,6 @@ extern crate servo_media_traits;
 
 pub mod audio;
 pub mod context;
-pub mod controller;
 pub mod metadata;
 pub mod video;
 
@@ -20,54 +19,10 @@ use serde::{Deserialize, Serialize};
 use servo_media_traits::MediaInstance;
 use streams::registry::MediaStreamId;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub enum PlaybackState {
-    Stopped,
-    Buffering,
-    Paused,
-    Playing,
-}
-
-#[derive(Debug, PartialEq)]
-pub enum PlayerError {
-    /// Backend specific error.
-    Backend(String),
-    /// Could not push buffer contents to the player.
-    BufferPushFailed,
-    /// The player cannot consume more data.
-    EnoughData,
-    /// Setting End Of Stream failed.
-    EOSFailed,
-    /// The media stream is not seekable.
-    NonSeekableStream,
-    /// The backend or source does not support changing playback rate.
-    UnsupportedPlaybackRate,
-    /// The requested playback rate is non-finite, non-positive, or outside the
-    /// supported range.
-    InvalidPlaybackRate,
-    /// Tried to seek out of range.
-    SeekOutOfRange,
-    /// The backend cannot provide an authoritative position yet.
-    PositionUnavailable,
-    /// Setting an audio or video stream failed.
-    /// Possibly because the type of source is not PlayerSource::Stream.
-    SetStreamFailed,
-    // Setting an audio or video track failed.
-    SetTrackFailed,
-}
-
-/// An authoritative synchronous view of the active playback clock.
-///
-/// UI timer events are useful for display, but consumers that persist timed
-/// targets should use this snapshot at the moment of the action.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PlaybackSnapshot {
-    pub state: PlaybackState,
-    pub position: Duration,
-    pub duration: Option<Duration>,
-    pub rate: f64,
-    pub sequence: u64,
-}
+/// The controller and the playback vocabulary live in `genet-media-controller`
+/// so a consumer can take them without this crate's backend surface.
+pub use genet_media_controller as controller;
+pub use genet_media_controller::{PlaybackSnapshot, PlaybackState, PlayerError};
 
 pub type SeekLockMsg = (bool, IpcSender<()>);
 

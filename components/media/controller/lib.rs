@@ -8,9 +8,13 @@
 //! The controller only orders commands, backend signals, and authoritative
 //! sink snapshots.
 
-use std::time::Duration;
+//! The shared playback vocabulary (`PlaybackState`, `PlayerError`,
+//! `PlaybackSnapshot`) lives here too, so a consumer that only drives the
+//! controller needs no media backend crate. `servo-media-player` re-exports
+//! all of it.
 
-use crate::{PlaybackSnapshot, PlaybackState, PlayerError};
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MediaSource {
@@ -464,4 +468,53 @@ mod tests {
         assert_eq!(player.source().rates, [1.5]);
         assert_eq!(player.snapshot().unwrap().rate, 1.5);
     }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum PlaybackState {
+    Stopped,
+    Buffering,
+    Paused,
+    Playing,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum PlayerError {
+    /// Backend specific error.
+    Backend(String),
+    /// Could not push buffer contents to the player.
+    BufferPushFailed,
+    /// The player cannot consume more data.
+    EnoughData,
+    /// Setting End Of Stream failed.
+    EOSFailed,
+    /// The media stream is not seekable.
+    NonSeekableStream,
+    /// The backend or source does not support changing playback rate.
+    UnsupportedPlaybackRate,
+    /// The requested playback rate is non-finite, non-positive, or outside the
+    /// supported range.
+    InvalidPlaybackRate,
+    /// Tried to seek out of range.
+    SeekOutOfRange,
+    /// The backend cannot provide an authoritative position yet.
+    PositionUnavailable,
+    /// Setting an audio or video stream failed.
+    /// Possibly because the type of source is not PlayerSource::Stream.
+    SetStreamFailed,
+    // Setting an audio or video track failed.
+    SetTrackFailed,
+}
+
+/// An authoritative synchronous view of the active playback clock.
+///
+/// UI timer events are useful for display, but consumers that persist timed
+/// targets should use this snapshot at the moment of the action.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlaybackSnapshot {
+    pub state: PlaybackState,
+    pub position: Duration,
+    pub duration: Option<Duration>,
+    pub rate: f64,
+    pub sequence: u64,
 }

@@ -395,6 +395,7 @@ servo-media-gstreamer-render = { version = ">=0.2.0", path = "components/media/b
 servo-media-gstreamer-render-android = { version = ">=0.2.0", path = "components/media/backends/gstreamer/render-android" }
 servo-media-gstreamer-render-unix = { version = ">=0.2.0", path = "components/media/backends/gstreamer/render-unix" }
 servo-media-player = { version = ">=0.2.0", path = "components/media/player" }
+genet-media-controller = { version = ">=0.2.0", path = "components/media/controller" }
 servo-media-streams = { version = ">=0.2.0", path = "components/media/streams" }
 servo-media-traits = { version = ">=0.2.0", path = "components/media/traits" }
 servo-media-webrtc = { version = ">=0.2.0", path = "components/media/webrtc" }

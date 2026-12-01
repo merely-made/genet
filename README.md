@@ -6,8 +6,8 @@ pluggable script runtimes, and wgpu presentation. Servo remains upstream
 reference material rather than a runtime dependency.
 
 <p align="center">
-  <img src="assets/screenshots/pelt-tiles.png" alt="Pelt tiling the merelyllc.com home page beside the Floodgap Gopher menu, with a Gemini capsule in a second tab, under a single-row chrome with its own window controls" width="900"><br>
-  <sub>Pelt, now hosted in Mere, demonstrating the stack: a live web page, a Gopher menu, and a Gemini capsule tiled in one workspace.</sub>
+  <img src="assets/screenshots/ortet-page.png" alt="Ortet presenting the merelyllc.com home page: one window, one document, no chrome" width="900"><br>
+  <sub>Ortet, the raw host in this repository, presenting a live page through Livery and Buckram.</sub>
 </p>
 
 | | |
@@ -15,7 +15,10 @@ reference material rather than a runtime dependency.
 | <img src="assets/screenshots/pelt-gemini.png" alt="A Gemini capsule rendered as a native typographic document inside the Pelt workspace"> | <img src="assets/screenshots/pelt-scripted.png" alt="The scripted profile running a page whose DOM is rebuilt live by JavaScript, the engine control reading Scripted"> |
 | <sub>The smolweb lane: a Gemini capsule as a native document.</sub> | <sub>The scripted profile: a live DOM driven through genet-runtime.</sub> |
 
-## Status (2026-09-05)
+The two smaller images are from Pelt, the reference browser, which now lives
+in Graphshell.
+
+## Status (2026-11-30)
 
 Active prototype. The workspace contains the engine, shared engine contracts,
 conformance harnesses and the Ortet host. Publication is set per package.
@@ -23,23 +26,29 @@ conformance harnesses and the Ortet host. Publication is set per package.
 - Livery/Buckram is the sole HTML style and layout route. It owns retained
   layout, hit testing, nested scrolling, selection, resources, and scene
   production. Remote http(s) loading is on by default through netfetcher.
-- Scripting is an engine-neutral seam with three working backends: Nova
-  (primary native), Boa (pure Rust, wasm and conformance oracle), and Piccolo
-  (Lua).
-- Ortet proves the script-free Livery route through a minimal desktop host
-  with frame capture, driven navigation, and Windows accessibility receipts.
-  The raw web target remains open in its
+- Scripting is an engine-neutral seam with three working backends: Vano
+  (Genet's fork of Nova, the primary native engine), Bole (Genet's fork of
+  Boa: pure Rust, wasm, and the conformance oracle), and Piccolo (Lua).
+- The scripted tier carries Shadow DOM, custom element reactions, dedicated
+  Workers, iframes, Selection and Range, MutationObserver, XMLHttpRequest,
+  WebSocket, WebRTC, and WebGL over wgpu. Each has its own plan and measured
+  boundary in the documentation index. None is claimed complete.
+- Networking is in the tree: `netfetcher` (Fetch) over `genet-wire` (HTTP and
+  WebSocket carriage), `genet-sri` (Subresource Integrity), and `genet-rtc`
+  under `genet-webrtc`. The wire crates arrived from Murm on 2026-11-08.
+- Ortet is the raw host: one window, one document, no chrome, with frame
+  capture and driven actions. It is script-free by default; the `scripted`
+  and `scripted-nova` features add the Bole and Vano sessions. The raw web
+  target remains open in its
   [founding plan](design_docs/2026-09-03_ortet_founding_plan.md).
-- Pelt's tiled reference browser and static/scripted adapters now live in
-  Mere, alongside the other application components.
-- The Cambium family — the reactive UI toolkit and the shared desktop host
-  (`cambium-genet-winit-host`) that sibling apps build on — moved to the mere
-  repository on 2026-09-03, with Workbench and `mere-surface-api`, under the
-  platform boundary plan. It consumes genet's DOM, host, layout, paint,
-  accessibility and input contracts from there; the direction stays one-way.
-- Consumed one-way as the engine layer by the mere platform workspace and
-  the turnstone, isometry, woodshed, and hocket apps. Rendering lowers into
-  the sibling [netrender](https://github.com/merely-made/netrender) repo.
+- Pelt, the Cambium toolkit, and Workbench left this repository on
+  2026-09-03 and now live in
+  [Graphshell](https://github.com/merely-made/graphshell). They consume
+  genet's DOM, host, layout, paint, accessibility and input contracts from
+  there; the direction stays one-way.
+- Consumed as the engine layer by Graphshell's host toolkit and by the
+  Turnstone, Woodshed and Knot Editor apps. Rendering lowers into the sibling
+  [netrender](https://github.com/merely-made/netrender) repo.
 
 Start with the [documentation index](design_docs/DOC_README.md#current-engine-work-2026-09-07)
 for current work and its next proof. New plans live in `design_docs/`; selected
@@ -51,8 +60,7 @@ receipts retain their original source and scope.
 Builds with cargo on the pinned toolchain (`rust-toolchain.toml`) on a stock
 Windows setup. The default member is `ports/ortet`, the raw engine host: one
 window, one document, no chrome, and no Mere crate in its dependency cone.
-Pelt, the reference browser, moved to mere on 2026-09-03 under the platform
-boundary plan.
+Pelt, the reference browser, lives in Graphshell.
 
 ```sh
 cargo build
@@ -63,6 +71,13 @@ cargo run -p ortet -- --url <url-or-file>
 # A self-driven receipt: present three frames, capture the last, print its digest
 cargo run -p ortet -- --url ports/ortet/examples/article.html \
     --frames 3 --artifact ortet_article.png
+```
+
+The scripted sessions are opt-in features:
+
+```sh
+cargo run -p ortet --features scripted -- --url <url-or-file> --engine bole
+cargo run -p ortet --features scripted-nova -- --url <url-or-file> --engine vano
 ```
 
 `ortet --help` lists the window size, frame count, artifact and `--actions`
@@ -84,14 +99,14 @@ retained under its own terms (the vendored patches, `hyper_serde`,
 travelled with it. Published crate versions keep the grant they
 shipped with; MPL-2.0 ships at each crate's next functional bump.
 
----
-
-*This README was generated by AI and will be edited by the author upon
-release.*
-
 ## Local checks
 
 Enable the commit checks with `prek install --allow-missing-config`; run
 `prek run --all-files` alongside the existing local gates. Check definitions
 live in `.pre-commit-config.yaml`, with source-size exclusions and exceptions
 in `line-ceiling.toml`. Shared house style and rollout: `mere/design_docs/mere_docs/implementation_strategy/2026-10-30_house_style_plan.md`.
+
+---
+
+*This README was generated by AI and will be edited by the author upon
+release.*

@@ -3669,24 +3669,41 @@ mod tests {
         use super::*;
         use script_engine_boa::BoaEngine;
 
-        #[test]
-        fn scripted_frame_reports_rejected_border_and_recovers() {
-            let mut doc = LiveryScriptedDocument::<BoaEngine>::parse(
-                "<body><div id='target' style='width: 32px; height: 32px; border: 4px solid red'></div></body>",
+        fn scripted_frame_paints_solid_fallback_for_groove<E: ScriptEngine>() {
+            let mut doc = LiveryScriptedDocument::<E>::parse(
+                "<body><div id='target' style='width: 32px; height: 32px; border: 4px solid red'>Text</div></body>",
             ).expect("scripted document");
-            assert!(!doc.frame(64, 64).ops.is_empty());
+            let assert_frame = |doc: &mut LiveryScriptedDocument<E>, color| {
+                let scene = doc.frame(64, 64);
+                assert_eq!(doc.last_error(), None);
+                assert!(scene.iter_glyph_runs().next().is_some(), "text stays visible");
+                assert!(
+                    scene.ops.iter().any(|op| matches!(
+                        op, netrender::SceneOp::Shape(shape) if shape.fill_color == Some(color)
+                    )),
+                    "border paints with {color:?}"
+                );
+            };
+            assert_frame(&mut doc, [1.0, 0.0, 0.0, 1.0]);
 
-            doc.evaluate("document.getElementById('target').setAttribute('style', 'width: 32px; height: 32px; border: 4px groove red')")
+            doc.evaluate("document.getElementById('target').setAttribute('style', 'width: 32px; height: 32px; border: 4px groove blue')")
                 .expect("change border style");
-            assert!(doc.frame(64, 64).ops.is_empty());
-            assert!(doc.last_error().is_some_and(|error|
-                error.contains("paint translation: paint command")
-                    && error.contains("border style or geometry is not lowered")));
+            assert_frame(&mut doc, [0.0, 0.0, 1.0, 1.0]);
 
             doc.evaluate("document.getElementById('target').setAttribute('style', 'width: 32px; height: 32px; border: 4px solid red')")
-                .expect("restore supported border");
-            assert!(!doc.frame(64, 64).ops.is_empty());
-            assert_eq!(doc.last_error(), None);
+                .expect("restore solid border");
+            assert_frame(&mut doc, [1.0, 0.0, 0.0, 1.0]);
+        }
+
+        #[test]
+        fn scripted_frame_paints_solid_fallback_for_groove_on_boa() {
+            scripted_frame_paints_solid_fallback_for_groove::<BoaEngine>();
+        }
+
+        #[test]
+        #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+        fn scripted_frame_paints_solid_fallback_for_groove_on_nova() {
+            scripted_frame_paints_solid_fallback_for_groove::<script_engine_nova::NovaEngine>();
         }
 
         fn child_realm_mutations_render<E: ScriptEngine>() {

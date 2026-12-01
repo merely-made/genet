@@ -13,6 +13,7 @@ use super::{
 
 mod animation;
 mod backgrounds;
+mod clip;
 mod columns;
 mod containment;
 mod grid;
@@ -24,6 +25,7 @@ mod typography;
 // arrangement, not a new public surface.
 pub use animation::*;
 pub use backgrounds::*;
+pub use clip::*;
 pub use columns::*;
 pub use containment::*;
 pub use grid::*;

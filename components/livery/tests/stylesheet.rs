@@ -151,6 +151,20 @@ fn border_radius_shorthand_expands_to_corner_longhands() {
 }
 
 #[test]
+fn statement_at_rules_do_not_take_later_rules_with_them() {
+    let sheet = Stylesheet::parse(
+        "@charset \"UTF-8\";\nbody { display: block }\n@layer base, theme;\nmain { display: block }",
+        Origin::Author,
+    );
+
+    assert_eq!(sheet.rules().len(), 2);
+    // `@charset` is an encoding declaration and is skipped without comment.
+    assert_eq!(sheet.diagnostics().len(), 1);
+    assert_eq!(sheet.diagnostics()[0].message, "unsupported at-rule");
+    assert_eq!(sheet.diagnostics()[0].prelude, "@layer base, theme");
+}
+
+#[test]
 fn malformed_tail_is_retained_as_a_diagnostic() {
     let sheet = Stylesheet::parse("main { display: block } trailing", Origin::Author);
 

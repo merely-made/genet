@@ -2366,12 +2366,16 @@ animation = "discrete"
 source = "filter_effects_2"
 partial = "one pixel-valued blur on one untransformed, integral rectangular pane at the document backdrop root; the pane must use default group opacity and have no other filter or clip"
 
-[[unimplemented]]
+[[property]]
 name = "clip"
-group = "effects"
+value_type = "clip"
 inherited = false
-animation = "by-computed-value"
-spec = "https://drafts.fxtf.org/css-masking/#clip-property"
+initial = "auto"
+grammar = "auto | rect([<length> | auto]{4})"
+seed_values = ["auto", "rect(0px, 0px, 0px, 0px)", "rect(auto, 10px, 20px, auto)"]
+animation = "discrete"
+source = "css_masking_1"
+partial = "auto and rect() with four comma- or space-separated <length> | auto edges; paint clips absolutely positioned boxes and their in-flow descendants; no animation"
 
 [[property]]
 name = "filter"

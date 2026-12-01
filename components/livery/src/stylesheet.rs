@@ -1138,6 +1138,39 @@ fn find_open_brace(input: &str, start: usize) -> Option<usize> {
     None
 }
 
+/// The semicolon that ends the statement at-rule starting at `start`,
+/// outside any quoted string. A `{` first means it is a block rule.
+fn find_statement_end(input: &str, start: usize) -> Option<usize> {
+    let mut quote = None;
+    let mut escaped = false;
+    for (offset, ch) in input[start..].char_indices() {
+        if let Some(active_quote) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == active_quote {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => quote = Some(ch),
+            ';' => return Some(start + offset),
+            '{' => return None,
+            _ => {},
+        }
+    }
+    None
+}
+
+/// `@charset` is an encoding declaration, not a rule: CSS Syntax ignores it.
+fn is_charset_statement(statement: &str) -> bool {
+    statement
+        .get(..8)
+        .is_some_and(|keyword| keyword.eq_ignore_ascii_case("@charset"))
+}
+
 fn find_close_brace(input: &str, open: usize) -> Option<usize> {
     let mut depth = 1_u32;
     let mut quote = None;
@@ -1532,6 +1565,22 @@ fn parse_rule_list(input: &str, origin: Origin, source_order_offset: u64, sheet:
         cursor = non_space;
 
         let Some(open) = find_open_brace(input, cursor) else {
+            // A statement at-rule ends at its semicolon and has no block.
+            // Skip it and keep parsing: a leading `@charset` used to take
+            // every later rule in the sheet down with it.
+            if input[cursor..].starts_with('@')
+                && let Some(end) = find_statement_end(input, cursor)
+            {
+                let statement = input[cursor..end].trim();
+                if !is_charset_statement(statement) {
+                    sheet.diagnostics.push(StylesheetDiagnostic {
+                        prelude: statement.to_owned(),
+                        message: "unsupported at-rule".to_owned(),
+                    });
+                }
+                cursor = end + 1;
+                continue;
+            }
             let tail = input[cursor..].trim();
             if !tail.is_empty() {
                 sheet.diagnostics.push(StylesheetDiagnostic {

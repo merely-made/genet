@@ -50,6 +50,7 @@ use buckram::{
 };
 
 mod backdrop;
+mod legacy_clip;
 use backdrop::{BackdropPaint, is_backdrop_blur};
 
 /// Genet paint output produced by the Livery CSS/layout path.
@@ -1044,7 +1045,7 @@ fn emit_node<D>(
             fragments
                 .get(id)
                 .filter(|fragment| paintable_fragment(fragment))
-                .and_then(|fragment| polygon_clip(style, fragment))
+                .and_then(|fragment| legacy_clip::own_clip(style, fragment))
         });
     let has_filter = !filters.is_empty();
     let combined_layer = own_clip.is_none() && (opacity.is_some() || has_filter);
@@ -3194,6 +3195,12 @@ fn emit_stacking_items<'items, D>(
                 );
             }
         } else if let Some(descendants) = &item.positioned_descendants {
+            // A positioned box outside a stacking context of its own still
+            // honours legacy `clip`; `clip-path` would have made it a context.
+            let clip = legacy_clip::positioned_clip(styles, fragments, item.id);
+            if let Some(clip) = &clip {
+                list.commands.push(PaintCmd::PushClip(clip.clone()));
+            }
             emit_normal_node(
                 dom,
                 styles,
@@ -3211,6 +3218,9 @@ fn emit_stacking_items<'items, D>(
                 scroll_offsets,
                 None,
             );
+            if clip.is_some() {
+                list.commands.push(PaintCmd::PopClip);
+            }
         } else {
             emit_node(
                 dom,
@@ -3266,7 +3276,7 @@ fn emit_positioned_pseudo<Id: Copy + Eq + Hash>(
         list.commands
             .push(PaintCmd::PushTransform(transform.clone()));
     }
-    let clip = polygon_clip(style, fragment);
+    let clip = legacy_clip::own_clip(style, fragment);
     if let Some(clip) = &clip {
         list.commands.push(PaintCmd::PushClip(clip.clone()));
     }

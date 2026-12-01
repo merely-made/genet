@@ -11,6 +11,11 @@
 
 use super::*;
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static FORMAT_ROOT_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Format the subtree at `root_box` in a block the size of its parent's
 /// content box, at that block's origin. Returns its fragments, its text and
 /// its root fragment; the root itself is still at its static position, since
@@ -34,6 +39,8 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    #[cfg(test)]
+    FORMAT_ROOT_CALLS.with(|calls| calls.set(calls.get() + 1));
     let (width, height) = containing;
     if !(width.is_finite() && height.is_finite() && width >= 0.0 && height >= 0.0) {
         return Ok(None);

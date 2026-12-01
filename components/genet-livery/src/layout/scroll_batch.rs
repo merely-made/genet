@@ -13,6 +13,7 @@ use layout_dom_api::DomMutation;
 
 use super::query::Reposition;
 use super::scroll_batch_admit::{PreviousStructure, definite_px_size};
+use super::scroll_batch_delta::{BoxInsertion, CommittedRoot, RootPlacement};
 use super::scroll_batch_format::format_positioned_root;
 use super::scroll_batch_shape::scroll_batch_shape;
 use super::*;
@@ -88,6 +89,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         text: &mut TextSystem,
         images: &dyn crate::ImageSourceLookup,
         work: &mut BorrowedLayoutWork,
+        delta: Option<&mut Option<ScrollBatchDelta<Id>>>,
     ) -> Result<bool, LayoutError> {
         let Some(restyled) = restyled else {
             return Ok(false);
@@ -121,6 +123,9 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         ) else {
             return Ok(false);
         };
+        let mut committed = delta
+            .as_ref()
+            .map(|_| ScrollBatchDelta::new(self, patch.clone(), &batch));
         // The layout checks read the final plane; swapping back undoes it.
         phase!("style swap", previous_styles.swap_patch(&mut patch));
         let BatchPlan { boxes, fragments } = match self.plan_scroll_batch(
@@ -131,6 +136,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             text,
             images,
             work,
+            committed.as_mut().map(|d| &mut d.boxes),
         ) {
             Ok(Some(plan)) => plan,
             other => {
@@ -138,6 +144,14 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 return other.map(|_| false);
             },
         };
+        // Regeneration can renumber boxes outside the splice.
+        if work.splice_refusal.is_some() {
+            committed = None;
+        }
+        if let Some(delta) = &mut committed {
+            delta.removed = fragments.removed.clone();
+            delta.reposition = fragments.reposition;
+        }
         let applied = self.apply_scroll_batch(
             dom,
             previous_styles,
@@ -145,11 +159,17 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             fragments,
             boxes.as_ref(),
             images,
+            committed.as_mut(),
         );
         if let Some(boxes) = boxes {
             self.buckram.replace_box_tree(boxes.into_tree());
         }
         applied?;
+        self.borrowed_revision = super::scroll_batch_delta::next_revision();
+        if let (Some(out), Some(mut commit)) = (delta, committed) {
+            commit.next_revision = self.borrowed_revision;
+            *out = Some(commit);
+        }
         #[cfg(test)]
         note_scroll_batch();
         Ok(true)
@@ -166,6 +186,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         text: &mut TextSystem,
         images: &dyn crate::ImageSourceLookup,
         work: &mut BorrowedLayoutWork,
+        entries: Option<&mut Vec<BoxInsertion<Id>>>,
     ) -> Result<Option<BatchPlan<Id>>, LayoutError> {
         let (width, height) = self.viewport;
         // Leaving rows are not the moved element's ancestors or containing
@@ -192,7 +213,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             }));
         };
         let previous = self.previous_structure(styles, batch, parent);
-        let candidate = self.stage_scroll_boxes(dom, styles, batch, parent, work);
+        let candidate = self.stage_scroll_boxes(dom, styles, batch, parent, work, entries);
         let planned = self.prepare_scroll_roots(
             dom,
             styles,
@@ -354,6 +375,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         plan: FragmentPlan<Id>,
         boxes: Option<&GeneratedBoxTree<Id>>,
         images: &dyn crate::ImageSourceLookup,
+        mut committed: Option<&mut ScrollBatchDelta<Id>>,
     ) -> Result<(), LayoutError> {
         for root in plan.removed {
             if !phase!(
@@ -381,9 +403,12 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 collect_subtree(dom, node, &mut replaced);
                 phase!(
                     "text splice",
-                    frame.splice_subtree_from(Some((&local, node)), &replaced, dom)
+                    frame.splice_subtree_from(Some((&local.frame, node)), &replaced, dom)
                 );
                 replaced.clear();
+                if let Some(commit) = &mut committed {
+                    commit.entering.push(local);
+                }
             }
             self.text_frame = Some(frame);
         }
@@ -404,7 +429,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         boxes: &GeneratedBoxTree<Id>,
         root: EnteringRoot<Id>,
         images: &dyn crate::ImageSourceLookup,
-    ) -> Result<TextFrame<Id>, LayoutError> {
+    ) -> Result<CommittedRoot<Id>, LayoutError> {
         let EnteringRoot {
             node,
             root_box,
@@ -489,21 +514,30 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             x: placement.containing_rect.x + target.x - placement.current.x,
             y: placement.containing_rect.y + target.y - placement.current.y,
         };
-        let fragments = self.buckram.fragments_mut();
-        fragments.resize_leaf(
-            inserted,
-            PhysicalSize {
+        let placement = RootPlacement {
+            size: PhysicalSize {
                 width: target.width,
                 height: target.height,
             },
-        );
-        fragments.translate_subtree(inserted, offset);
-        fragments.set_containing_fragment(inserted, placement.containing_fragment);
+            offset,
+            containing: placement.containing_fragment,
+        };
+        placement.apply(self.buckram.fragments_mut(), inserted);
         phase!(
             "text translate",
             frame.translate_subtree(dom, node, (content_x + offset.x, content_y + offset.y))
         );
-        Ok(frame)
+        Ok(CommittedRoot {
+            node,
+            local,
+            local_root,
+            frame,
+            parent_fragment,
+            after,
+            inserted,
+            static_position,
+            placement,
+        })
     }
 }
 
@@ -514,8 +548,11 @@ fn checked_step_failed(step: &str) -> LayoutError {
     LayoutError::retained_state(format!("scroll batch: {step} failed after its check"))
 }
 
-fn collect_subtree<D: LayoutDom>(dom: &D, root: D::NodeId, nodes: &mut HashSet<D::NodeId>)
-where
+pub(super) fn collect_subtree<D: LayoutDom>(
+    dom: &D,
+    root: D::NodeId,
+    nodes: &mut HashSet<D::NodeId>,
+) where
     D::NodeId: Copy + Eq + Hash,
 {
     let mut pending = vec![root];

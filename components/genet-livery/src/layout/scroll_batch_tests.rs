@@ -48,6 +48,61 @@ fn div(dom: &mut ScriptedDom) -> NodeId {
 }
 
 #[test]
+fn committed_scroll_splices_refresh_retired_input_without_formatting() {
+    use super::scroll_batch_format::FORMAT_ROOT_CALLS;
+    let mut live = Session::new(&table_html(FIRST));
+    let (mut styles, mut layout) = (live.styles.clone(), live.layout.clone());
+    let stale = layout.clone();
+    let mut first = FIRST;
+    for next in [FIRST + 1, FIRST + 3, FIRST + 2] {
+        let before = FORMAT_ROOT_CALLS.with(std::cell::Cell::get);
+        let mut delta = None;
+        assert!(live.batch_recorded(
+            |dom| {
+                for row in first..next {
+                    dom.remove(row_node(dom, row));
+                    insert_row(dom, row + WINDOW, None);
+                }
+                for row in (next..first).rev() {
+                    dom.remove(row_node(dom, row + WINDOW));
+                    let before = row_node(dom, row + 1);
+                    insert_row(dom, row, Some(before));
+                }
+                scroll_strip(dom, next);
+            },
+            Some(&mut delta)
+        ));
+        let delta = delta.expect("in-place box splice");
+        let formatted = FORMAT_ROOT_CALLS.with(std::cell::Cell::get);
+        assert_eq!(formatted - before, first.abs_diff(next));
+        first = next;
+        (styles, layout) = delta
+            .apply(&live.dom, styles, layout)
+            .expect("preceding pair accepted");
+        assert_eq!(FORMAT_ROOT_CALLS.with(std::cell::Cell::get), formatted);
+        assert!(styles == live.styles);
+        assert!(super::scroll_batch_boxes::same_box_tree(
+            layout.boxes(),
+            live.layout.boxes()
+        ));
+        let observed = observe(
+            &live.dom,
+            &styles,
+            &layout,
+            &mut live.text,
+            &needles(&live.dom),
+        );
+        observed.assert_eq(&live.fresh());
+    }
+    let mut delta = None;
+    assert!(live.batch_recorded(|dom| scroll_strip(dom, first + 1), Some(&mut delta)));
+    assert!(
+        delta.unwrap().apply(&live.dom, styles, stale).is_none(),
+        "earlier revision rejected"
+    );
+}
+
+#[test]
 fn scroll_batch_inset_only_matches_a_fresh_layout() {
     let mut session = Session::new(&table_html(FIRST));
     session.admitted(|dom| scroll_strip(dom, FIRST + 1));

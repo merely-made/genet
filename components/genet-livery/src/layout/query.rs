@@ -12,6 +12,7 @@
 use super::*;
 
 /// A planned translation of one positioned fragment subtree.
+#[derive(Clone, Copy)]
 pub(in crate::layout) struct Reposition<Id> {
     node: Id,
     root: FragmentId,
@@ -33,6 +34,7 @@ where
     ) -> Self {
         table_shadow.materialize_summary();
         Self {
+            borrowed_revision: scroll_batch_delta::next_revision(),
             viewport,
             buckram,
             text_frame,

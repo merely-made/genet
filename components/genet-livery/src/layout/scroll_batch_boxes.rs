@@ -13,6 +13,7 @@ use buckram::{ChildSpliceRefusal, CssBoxTree, PseudoElement};
 
 use super::scroll_batch::{ScrollBatch, phase};
 use super::scroll_batch_admit::box_subtree;
+use super::scroll_batch_delta::BoxInsertion;
 use super::*;
 
 /// Why a batch's box tree was regenerated rather than spliced.
@@ -106,6 +107,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         batch: &ScrollBatch<Id>,
         parent: Id,
         work: &mut BorrowedLayoutWork,
+        entries: Option<&mut Vec<BoxInsertion<Id>>>,
     ) -> ScrollBoxes<Id> {
         let before = BoxWork::snapshot(self.buckram.boxes());
         let mut boxes = GeneratedBoxTree::from_tree(self.buckram.take_box_tree());
@@ -118,7 +120,15 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         let mut inserted = Vec::with_capacity(batch.inserted.len());
         let leaving = phase!(
             "box splice",
-            stage_box_splice(dom, styles, batch, parent, boxes.tree_mut(), &mut inserted)
+            stage_box_splice(
+                dom,
+                styles,
+                batch,
+                parent,
+                boxes.tree_mut(),
+                &mut inserted,
+                entries
+            )
         );
         match leaving {
             Ok(leaving) => {
@@ -170,6 +180,7 @@ fn stage_box_splice<Id: Copy + Eq + Hash, D: LayoutDom<NodeId = Id>>(
     parent: Id,
     tree: &mut CssBoxTree<Id>,
     inserted: &mut Vec<BoxId>,
+    mut entries: Option<&mut Vec<BoxInsertion<Id>>>,
 ) -> Result<Vec<BoxId>, BoxSpliceRefusal> {
     let parent_box = tree
         .principal_box(parent)
@@ -206,10 +217,19 @@ fn stage_box_splice<Id: Copy + Eq + Hash, D: LayoutDom<NodeId = Id>>(
         let index = insertion_index(tree, parent_box, parent, &order, &leaving_set, position)?;
         let input = GeneratedBoxTree::child_input(dom, styles, *root, parent)
             .ok_or(BoxSpliceRefusal::EnteringRoot)?;
-        inserted.push(
-            tree.insert_generated_child(parent_box, index, input)
-                .map_err(BoxSpliceRefusal::Buckram)?,
-        );
+        let copy = entries.as_ref().map(|_| input.clone());
+        let id = tree
+            .insert_generated_child(parent_box, index, input)
+            .map_err(BoxSpliceRefusal::Buckram)?;
+        inserted.push(id);
+        if let (Some(entries), Some(input)) = (entries.as_deref_mut(), copy) {
+            entries.push(BoxInsertion {
+                parent: parent_box,
+                index,
+                input,
+                id,
+            });
+        }
     }
     Ok(leaving)
 }

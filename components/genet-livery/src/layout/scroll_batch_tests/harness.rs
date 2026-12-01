@@ -185,10 +185,18 @@ impl Session {
 
     /// Run one batch through the borrowed retained route.
     pub(super) fn batch(&mut self, edit: impl FnOnce(&mut ScriptedDom)) -> bool {
+        self.batch_recorded(edit, None)
+    }
+
+    pub(super) fn batch_recorded(
+        &mut self,
+        edit: impl FnOnce(&mut ScriptedDom),
+        delta: Option<&mut Option<ScrollBatchDelta<NodeId>>>,
+    ) -> bool {
         edit(&mut self.dom);
         let mutations = self.restyle();
         self.layout
-            .relayout_borrowed_dom_profiled(
+            .relayout_borrowed_dom_profiled_with_delta(
                 &self.dom,
                 &self.styles_set,
                 self.session.styles(),
@@ -199,6 +207,7 @@ impl Session {
                 &mut self.text,
                 &HashMap::<String, Vec<u8>>::new(),
                 &mut self.work,
+                delta,
             )
             .expect("retained relayout")
     }

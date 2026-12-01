@@ -101,6 +101,44 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         images: &dyn crate::ImageSourceLookup,
         work: &mut BorrowedLayoutWork,
     ) -> Result<bool, LayoutError> {
+        self.relayout_borrowed_dom_profiled_with_delta(
+            dom,
+            style_set,
+            cascade,
+            previous_styles,
+            restyled,
+            viewport,
+            mutations,
+            text,
+            images,
+            work,
+            None,
+        )
+    }
+
+    /// Optionally record the admitted scroll splice for a second copy of the
+    /// immediately preceding planes. Other routes leave the output empty.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "borrowed layout and its caller-owned inputs"
+    )]
+    pub fn relayout_borrowed_dom_profiled_with_delta<D: LayoutDom<NodeId = Id>>(
+        &mut self,
+        dom: &D,
+        style_set: &StyleSet,
+        cascade: &StylePlane<Id>,
+        previous_styles: &mut StylePlane<Id>,
+        restyled: Option<&HashSet<Id>>,
+        viewport: ViewportSizes,
+        mutations: &[DomMutation<Id>],
+        text: &mut TextSystem,
+        images: &dyn crate::ImageSourceLookup,
+        work: &mut BorrowedLayoutWork,
+        mut delta: Option<&mut Option<ScrollBatchDelta<Id>>>,
+    ) -> Result<bool, LayoutError> {
+        if let Some(out) = delta.as_deref_mut() {
+            *out = None;
+        }
         *work = BorrowedLayoutWork::default();
         if style_set.has_container_queries() {
             work.route = BorrowedLayoutRoute::ContainerQueries;
@@ -122,6 +160,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 text,
                 images,
                 work,
+                delta,
             )?;
             if retained {
                 work.route = BorrowedLayoutRoute::ScrollBatch;
@@ -154,6 +193,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         )?;
         if retained {
             work.route = BorrowedLayoutRoute::TextRoot;
+            self.borrowed_revision = scroll_batch_delta::next_revision();
         }
         Ok(retained)
     }

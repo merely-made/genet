@@ -35,6 +35,7 @@ enum Change {
 
 /// The resolved entries a batch puts into a plane. Swapping it in leaves the
 /// replaced entries behind in it, so swapping again restores the plane.
+#[derive(Clone)]
 pub(crate) struct StylePatch<Id> {
     entries: Vec<(Id, Option<Entry>)>,
     generated: Vec<(GeneratedKey<Id>, Option<(ComputedValues, String)>)>,

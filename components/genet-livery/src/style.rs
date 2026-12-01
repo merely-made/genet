@@ -12,6 +12,7 @@ use std::{
 };
 
 mod batch_patch;
+pub(crate) use batch_patch::StylePatch;
 mod counters;
 #[cfg(test)]
 mod used_color_tests;

@@ -90,6 +90,7 @@ mod retained_session;
 mod scroll_batch;
 mod scroll_batch_admit;
 mod scroll_batch_boxes;
+mod scroll_batch_delta;
 mod scroll_batch_format;
 mod scroll_batch_shape;
 #[cfg(test)]
@@ -118,6 +119,7 @@ use transaction::*;
 pub use retained_session::{BorrowedLayoutRoute, BorrowedLayoutWork};
 pub(crate) use retained_session::{formatting_damage_root, reformat_retained_root};
 pub use scroll_batch_boxes::BoxSpliceRefusal;
+pub use scroll_batch_delta::ScrollBatchDelta;
 pub use transaction::{
     estimated_used_value_context, layout, layout_with_text_system,
     used_value_context_with_text_system,
@@ -288,6 +290,7 @@ where
 /// Livery's retained wrapper around Buckram's standards-owned layout result.
 #[derive(Clone, Debug)]
 pub struct LiveryLayout<Id> {
+    borrowed_revision: u64,
     pub(crate) viewport: (f32, f32),
     buckram: LayoutResult<Id>,
     text_frame: Option<TextFrame<Id>>,

@@ -1241,6 +1241,34 @@ impl RenderCore {
         (tex, view)
     }
 
+    /// Submit unkeyed scene rasterization into a reusable target from this
+    /// core's [`scene_target`](Self::scene_target) factory. The host owns the
+    /// target's lifetime and orders any sampling/readback on the same queue.
+    /// This submits work with the same completion semantics as rasterize_scaled.
+    ///
+    /// # Errors
+    /// Returns a reported device loss or a Classic Vello submission error.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn rasterize_scaled_into(
+        &self,
+        scene: &Scene,
+        target: &wgpu::TextureView,
+        clear: ColorLoad,
+        scale: f32,
+    ) -> Result<(), RasterizeFailure> {
+        #[cfg(feature = "without-classic-vello")]
+        self.unavailable();
+        let _operation = self.loss.begin_operation().map_err(RasterizeFailure::DeviceLost)?;
+        let result = self.renderer.render_vello_scaled_checked(scene, target, clear, scale);
+        if let Some(loss) = self.device_failure() {
+            return Err(RasterizeFailure::DeviceLost(loss));
+        }
+        result.map_err(|error| RasterizeFailure::ProviderError(Arc::new(error)))?;
+        let texture = target.texture();
+        self.log_raster_spans(texture.width(), texture.height());
+        Ok(())
+    }
+
     /// Rasterize a logical-coordinate scene with caller-owned same-device
     /// textures inserted at their emitted scene-operation boundaries.
     ///
@@ -1295,7 +1323,9 @@ impl RenderCore {
         (texture, view)
     }
 
-    fn scene_target(&self, w: u32, h: u32) -> (wgpu::Texture, wgpu::TextureView) {
+    /// Allocate a same-device RGBA8 target for scene rasterization, sampling,
+    /// or readback. Width and height must be positive.
+    pub fn scene_target(&self, w: u32, h: u32) -> (wgpu::Texture, wgpu::TextureView) {
         #[cfg(feature = "without-classic-vello")]
         self.unavailable();
         let device = self.device();

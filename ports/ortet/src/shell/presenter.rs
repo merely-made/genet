@@ -1,0 +1,195 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+use std::sync::Arc;
+
+use genet_render_host::{
+    CoreGeneration, RasterizeFailure, RecoveryStatus, RecoverySubscription, RenderCore,
+    SharedRenderCore,
+};
+use genet_winit_host::SurfaceHost;
+use netrender::{ColorLoad, Scene};
+use winit::window::Window;
+
+#[cfg(feature = "scripted")]
+use genet_render_host::webgl::{WebGlHost, WebGlImages};
+
+#[cfg(feature = "scripted")]
+pub(super) type WebGlSlot = Arc<std::sync::Mutex<Option<WebGlHost>>>;
+
+struct ViewportTarget {
+    generation: CoreGeneration,
+    view: wgpu::TextureView,
+}
+
+/// Owns the window's same-device render target and swapchain attachment.
+pub(super) struct Presenter {
+    recovery: Arc<SharedRenderCore>,
+    subscription: Option<RecoverySubscription>,
+    surface: Option<SurfaceHost>,
+    target: Option<ViewportTarget>,
+    allocations: u64,
+    #[cfg(feature = "scripted")]
+    webgl: WebGlSlot,
+    #[cfg(feature = "scripted")]
+    webgl_images: WebGlImages,
+}
+
+impl Presenter {
+    pub(super) fn new(core: Arc<RenderCore>) -> Self {
+        Self {
+            recovery: core.shared_recovery(),
+            subscription: None,
+            surface: None,
+            target: None,
+            allocations: 0,
+            #[cfg(feature = "scripted")]
+            webgl: Arc::new(std::sync::Mutex::new(Some(WebGlHost::new(
+                core.device().clone(),
+                core.queue().clone(),
+            )))),
+            #[cfg(feature = "scripted")]
+            webgl_images: WebGlImages::default(),
+        }
+    }
+
+    pub(super) fn prepare(
+        &mut self,
+        window: &Arc<dyn Window>,
+        width: u32,
+        height: u32,
+    ) -> Result<bool, String> {
+        let subscription = self.subscription.get_or_insert_with(|| {
+            let window = Arc::clone(window);
+            self.recovery
+                .subscribe(Arc::new(move || window.request_redraw()))
+        });
+        let mut status = self.recovery.status();
+        if let RecoveryStatus::Waiting { loss, .. } = status {
+            self.target = None;
+            self.surface = None;
+            #[cfg(feature = "scripted")]
+            {
+                let mut webgl = self.webgl.lock().expect("Ortet WebGL slot");
+                if webgl.as_ref().is_some_and(|host| host.live_contexts() != 0) {
+                    return Err(
+                        "cannot recover Ortet's render device with live WebGL contexts".into(),
+                    );
+                }
+                *webgl = None;
+                self.webgl_images = WebGlImages::default();
+            }
+            self.recovery
+                .acknowledge_detached(subscription, loss.generation);
+            status = self.recovery.recover();
+        }
+        match status {
+            RecoveryStatus::Ready { .. } => {
+                if self.surface.is_none() {
+                    let Ok(core) = self.recovery.current() else {
+                        return Ok(false); // The subscription wakes on a new loss.
+                    };
+                    let surface = SurfaceHost::from_shared_core(
+                        Arc::clone(window),
+                        width,
+                        height,
+                        Arc::clone(&core),
+                    );
+                    if core.device_failure().is_some() {
+                        return Ok(false);
+                    }
+                    self.surface = Some(surface?);
+                    #[cfg(feature = "scripted")]
+                    self.webgl
+                        .lock()
+                        .expect("Ortet WebGL slot")
+                        .get_or_insert_with(|| {
+                            WebGlHost::new(core.device().clone(), core.queue().clone())
+                        });
+                }
+                Ok(true)
+            },
+            RecoveryStatus::Waiting { .. } | RecoveryStatus::Recovering { .. } => Ok(false),
+            RecoveryStatus::Failed { error, .. } => {
+                Err(format!("could not recover Ortet's render device: {error}"))
+            },
+            RecoveryStatus::SurfaceUnavailable { error, .. } => Err(error),
+        }
+    }
+
+    pub(super) fn resize(&mut self, width: u32, height: u32) {
+        if let Some(surface) = &mut self.surface {
+            surface.resize(width, height);
+        }
+    }
+
+    pub(super) fn detach_surface(&mut self) {
+        self.surface = None;
+    }
+
+    pub(super) fn surface(&self) -> &SurfaceHost {
+        self.surface.as_ref().expect("prepared Ortet surface")
+    }
+
+    pub(super) fn view(&self) -> &wgpu::TextureView {
+        &self.target.as_ref().expect("rasterized Ortet target").view
+    }
+
+    pub(super) fn allocations(&self) -> u64 {
+        self.allocations
+    }
+
+    pub(super) fn rasterize(
+        &mut self,
+        scene: &Scene,
+        width: u32,
+        height: u32,
+        scale: f32,
+    ) -> Result<(), RasterizeFailure> {
+        let core = self
+            .surface
+            .as_ref()
+            .expect("prepared Ortet surface")
+            .core();
+        if let Some(loss) = core.device_failure() {
+            return Err(RasterizeFailure::DeviceLost(loss));
+        }
+        let generation = core.generation();
+        if self.target.as_ref().is_none_or(|target| {
+            let texture = target.view.texture();
+            target.generation != generation
+                || (texture.width(), texture.height()) != (width, height)
+        }) {
+            let (_, view) = core.scene_target(width, height);
+            self.target = Some(ViewportTarget { generation, view });
+            self.allocations += 1;
+        }
+        core.rasterize_scaled_into(
+            scene,
+            self.view(),
+            ColorLoad::Clear(wgpu::Color::WHITE),
+            scale,
+        )
+    }
+
+    #[cfg(feature = "scripted")]
+    pub(super) fn webgl(&self) -> WebGlSlot {
+        self.webgl.clone()
+    }
+
+    #[cfg(feature = "scripted")]
+    pub(super) fn stage_webgl(
+        &mut self,
+        keys: impl IntoIterator<Item = u64>,
+    ) -> Result<(), &'static str> {
+        let webgl = self.webgl.lock().expect("Ortet WebGL slot");
+        self.webgl_images.sync(
+            webgl.as_ref().expect("prepared WebGL host"),
+            self.surface
+                .as_ref()
+                .expect("prepared Ortet surface")
+                .renderer(),
+            keys,
+        )
+    }
+}

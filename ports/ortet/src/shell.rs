@@ -33,9 +33,9 @@ impl ScriptWake {
     }
 }
 use genet_host_api::navigation::resolve_href;
-use genet_render_host::RenderCore;
-use genet_winit_host::{AccessKitBridge, BridgeStatus, SurfaceHost, wheel_delta_from_winit};
-use netrender::{ColorLoad, ExternalTexturePlacement, NetrenderOptions, Scene};
+use genet_render_host::{RasterizeFailure, RenderCore, SurfaceAcquire};
+use genet_winit_host::{AccessKitBridge, BridgeStatus, wheel_delta_from_winit};
+use netrender::{ExternalTexturePlacement, NetrenderOptions, Scene};
 use winit::application::ApplicationHandler;
 use winit::event::{ButtonSource, ElementState, MouseButton, PointerSource, WindowEvent};
 use winit::event_loop::run_on_demand::EventLoopExtRunOnDemand;
@@ -49,8 +49,13 @@ use crate::fetch::OrtetFetcher;
 use crate::mutate::MutationPlan;
 use crate::receipt;
 use crate::timing::{FrameTiming, Phase, TimingLog, TimingSummary, json_string};
+mod presenter;
+use presenter::Presenter;
 #[cfg(feature = "scripted")]
-use genet_render_host::webgl::{WebGlHost, WebGlImages};
+use presenter::WebGlSlot;
+
+#[cfg(all(test, target_os = "linux"))]
+mod presenter_tests;
 
 #[cfg(feature = "scripted")]
 fn worker_helper(backend: script_runtime_api::WorkerBackend) -> Option<script_runtime_api::WorkerProcessLauncher> {
@@ -229,16 +234,14 @@ pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
         enable_vello: true,
         ..NetrenderOptions::for_untrusted_content()
     };
-    let core = Arc::new(RenderCore::boot(render_options)?);
+    let presenter = Presenter::new(Arc::new(RenderCore::boot(render_options)?));
     let wake = ScriptWake::new();
-    #[cfg(feature = "scripted")]
-    let webgl = WebGlHost::new(core.device().clone(), core.queue().clone());
     let engine = make_engine_with_wake(
         config.engine,
         fetcher,
         wake.clone(),
         #[cfg(feature = "scripted")]
-        Some(webgl.clone()),
+        Some(presenter.webgl()),
         #[cfg(feature = "scripted")]
         config.rtc_bind,
         #[cfg(not(feature = "scripted"))]
@@ -254,9 +257,7 @@ pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
         engine,
         session,
         wake,
-        core,
-        #[cfg(feature = "scripted")]
-        webgl,
+        presenter,
     );
     event_loop
         .run_app_on_demand(&mut app)
@@ -304,11 +305,11 @@ fn make_engine(
 }
 
 #[cfg(feature = "scripted")]
-fn scripted_document_options(host: &WebGlHost) -> genet_scripted::ScriptedDocumentOptions {
+fn scripted_document_options(host: &WebGlSlot) -> genet_scripted::ScriptedDocumentOptions {
     let host = host.clone();
     genet_scripted::ScriptedDocumentOptions {
         webgl: Some(Box::new(move |width, height| {
-            host.create_handler(width, height)
+            host.lock().expect("Ortet WebGL slot").as_ref()?.create_handler(width, height)
         })),
         ..Default::default()
     }
@@ -319,7 +320,7 @@ fn make_engine_with_wake(
     choice: crate::args::EngineChoice,
     fetcher: OrtetFetcher,
     wake: ScriptWake,
-    webgl: Option<WebGlHost>,
+    webgl: Option<WebGlSlot>,
     rtc_bind: std::net::IpAddr,
 ) -> Result<Box<dyn SessionEngine<Scene>>, String> {
     match choice {
@@ -425,12 +426,7 @@ struct Ortet {
     address: String,
     session: Box<dyn DocumentSession<Scene>>,
     window: Option<Arc<dyn Window>>,
-    host: Option<SurfaceHost>,
-    core: Arc<RenderCore>,
-    #[cfg(feature = "scripted")]
-    webgl: WebGlHost,
-    #[cfg(feature = "scripted")]
-    webgl_images: WebGlImages,
+    presenter: Presenter,
     a11y_bridge: Option<AccessKitBridge>,
     a11y: Accessibility,
     width: u32,
@@ -478,8 +474,7 @@ impl Ortet {
         engine: Box<dyn SessionEngine<Scene>>,
         session: Box<dyn DocumentSession<Scene>>,
         wake: ScriptWake,
-        core: Arc<RenderCore>,
-        #[cfg(feature = "scripted")] webgl: WebGlHost,
+        presenter: Presenter,
     ) -> Self {
         let start = Instant::now();
         let receipt_deadline = (config.artifact.is_some() || config.expect_heading.is_some())
@@ -504,12 +499,7 @@ impl Ortet {
             engine,
             session,
             window: None,
-            host: None,
-            core,
-            #[cfg(feature = "scripted")]
-            webgl,
-            #[cfg(feature = "scripted")]
-            webgl_images: WebGlImages::default(),
+            presenter,
             a11y_bridge: None,
             a11y: Accessibility::default(),
             scale_factor: 1.0,
@@ -613,6 +603,7 @@ impl Ortet {
             ("size", format!("[{}, {}]", self.width, self.height)),
             ("scale_factor", format!("{:.4}", self.scale_factor)),
             ("presented_frames", self.frames.to_string()),
+            ("viewport_target_allocations", self.presenter.allocations().to_string()),
             ("mutation_streams", format!("[{streams}]")),
             ("mutations_applied", self.mutations_applied.to_string()),
             ("mutations_missed", self.mutations_missed.to_string()),
@@ -954,6 +945,18 @@ impl Ortet {
         allows_default_scroll
     }
 
+    fn prepare_presenter(&mut self, event_loop: &dyn ActiveEventLoop) -> bool {
+        let Some(window) = self.window.as_ref() else { return false };
+        match self.presenter.prepare(window, self.width, self.height) {
+            Ok(ready) => ready,
+            Err(error) => {
+                self.failure = Some(error);
+                event_loop.exit();
+                false
+            }
+        }
+    }
+
     /// The per-frame shape the host crates document: apply the host mutation
     /// batch, rasterize the scene into a texture, acquire the backbuffer,
     /// composite, present.
@@ -967,12 +970,12 @@ impl Ortet {
             index: self.frames,
             ..FrameTiming::default()
         };
+        if !self.prepare_presenter(event_loop) {
+            return;
+        }
         let now_ms = self.start.elapsed().as_secs_f64() * 1000.0;
         let outcome = self.session_driver().pump(now_ms);
         self.present_driver_outcome(&outcome);
-        if self.host.is_none() {
-            return;
-        }
         self.drain_accessibility_actions();
         let mut phase = Phase::start();
         self.drive_mutations(&mut timing);
@@ -1016,16 +1019,11 @@ impl Ortet {
                 return;
             },
         };
-        let Some(host) = self.host.as_ref() else {
-            return;
-        };
         // Stage/retire sources before ordinary scene rasterization. The canvas
         // is an in-order SceneImage now, so it inherits Livery's transform,
         // clip, and opacity stack instead of a flat post-scene overlay.
         #[cfg(feature = "scripted")]
-        if let Err(error) = self.webgl_images.sync(
-            &self.webgl,
-            host.renderer(),
+        if let Err(error) = self.presenter.stage_webgl(
             self.session
                 .external_texture_draws()
                 .iter()
@@ -1038,14 +1036,23 @@ impl Ortet {
         // The residual so far — accessibility, arena census, receipt
         // conditions — belongs to neither work nor wait.
         let _ = phase.lap();
-        let (_scene_texture, view) = host.rasterize_scaled(
+        if let Err(error) = self.presenter.rasterize(
             &scene,
-            self.width.max(1),
-            self.height.max(1),
-            ColorLoad::Clear(wgpu::Color::WHITE),
+            self.width,
+            self.height,
             self.scale_factor,
-        );
+        ) {
+            if matches!(error, RasterizeFailure::DeviceLost(_)) {
+                self.request_redraw();
+            } else {
+                self.failure = Some(error.to_string());
+                event_loop.exit();
+            }
+            return;
+        }
         timing.raster_us = phase.lap();
+        let host = self.presenter.surface();
+        let view = self.presenter.view();
         let capture_now = receipt_ready
             && self.config.artifact.is_some()
             && self.capture.is_none()
@@ -1059,8 +1066,12 @@ impl Ortet {
                 .artifact
                 .as_deref()
                 .expect("capture is gated on an artifact path");
-            match receipt::capture(host, &view, self.width, self.height, path) {
+            match receipt::capture(host, view, self.width, self.height, path) {
                 Ok(captured) => Some(captured),
+                Err(_) if host.core().device_failure().is_some() => {
+                    self.request_redraw();
+                    return;
+                }
                 Err(error) => {
                     self.failure = Some(error);
                     event_loop.exit();
@@ -1077,12 +1088,28 @@ impl Ortet {
         // at present. The compose encode between them is work, and is timed as
         // work — the two totals are about what the thread was doing, not about
         // where in the frame it happened.
-        let Some(frame) = host.acquire() else { return };
+        let frame = match host.acquire_status() {
+            SurfaceAcquire::Frame(frame) => frame,
+            SurfaceAcquire::SurfaceLost => {
+                self.presenter.detach_surface();
+                self.request_redraw();
+                return;
+            }
+            SurfaceAcquire::DeviceLost(_) | SurfaceAcquire::Reconfigured => {
+                self.request_redraw();
+                return;
+            }
+            SurfaceAcquire::Unavailable { .. } => return,
+        };
         timing.acquire_us = phase.lap();
+        if host.core().device_failure().is_some() {
+            self.request_redraw();
+            return;
+        }
         let target = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let presented = captured.as_ref().map_or(&view, |captured| &captured.view);
+        let presented = captured.as_ref().map_or(view, |captured| &captured.view);
         host.renderer().compose_external_texture(
             presented,
             &target,
@@ -1092,6 +1119,10 @@ impl Ortet {
             ExternalTexturePlacement::new([0.0, 0.0, self.width as f32, self.height as f32]),
         );
         timing.compose_us = phase.lap();
+        if host.core().device_failure().is_some() {
+            self.request_redraw();
+            return;
+        }
         host.queue().present(frame);
         timing.present_us = phase.lap();
         timing.total_us = crate::timing::elapsed_us(frame_started.elapsed());
@@ -1217,20 +1248,11 @@ impl ApplicationHandler for Ortet {
             eprintln!("[ortet] accessibility bridge installed");
         }
         self.a11y_bridge = Some(bridge);
-        match SurfaceHost::from_shared_core(
-            window.clone(),
-            self.width,
-            self.height,
-            Arc::clone(&self.core),
-        ) {
-            Ok(host) => self.host = Some(host),
-            Err(error) => {
-                self.failure = Some(error);
-                event_loop.exit();
-                return;
-            },
-        }
         self.window = Some(window);
+        self.prepare_presenter(event_loop);
+        if self.failure.is_some() {
+            return;
+        }
         if let Some(window) = self.window.as_ref() {
             window.set_visible(true);
             window.request_redraw();
@@ -1262,9 +1284,7 @@ impl ApplicationHandler for Ortet {
             WindowEvent::SurfaceResized(size) => {
                 self.width = size.width.max(1);
                 self.height = size.height.max(1);
-                if let Some(host) = self.host.as_mut() {
-                    host.resize(self.width, self.height);
-                }
+                self.presenter.resize(self.width, self.height);
                 self.request_redraw();
             },
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
@@ -1274,9 +1294,7 @@ impl ApplicationHandler for Ortet {
                     self.width = size.width.max(1);
                     self.height = size.height.max(1);
                 }
-                if let Some(host) = self.host.as_mut() {
-                    host.resize(self.width, self.height);
-                }
+                self.presenter.resize(self.width, self.height);
                 self.request_redraw();
             },
             WindowEvent::MouseWheel { delta, .. } => {

@@ -1344,8 +1344,13 @@
   // Element : Node — attributes, reflection, selectors.
   function Element() {}
   Element.prototype = Object.create(Node.prototype);
-  function resizeWebGlCanvas(element, name) {
-    if (!element.__webglContext || (name !== 'width' && name !== 'height')) return;
+  var canvas2dContexts = new WeakMap();
+  var canvas2dOwners = new WeakMap();
+  var canvas2d = globalThis.__canvas2d;
+  function resizeCanvas(element, name) {
+    if (name !== 'width' && name !== 'height') return;
+    if (canvas2dContexts.has(element)) canvas2d(element.__ref, 'reset');
+    if (!element.__webglContext) return;
     var width = parseInt(element.getAttribute('width'), 10);
     var height = parseInt(element.getAttribute('height'), 10);
     if (!(width >= 0)) width = 300;
@@ -1375,7 +1380,7 @@
   }
   function afterSetContentAttribute(element, name, oldValue, newValue) {
     if (name === 'style') inlineStyleStates.delete(element);
-    resizeWebGlCanvas(element, name);
+    resizeCanvas(element, name);
     frameSourceChanged(element, name, oldValue, newValue);
     // The third re-preparation trigger: a connected script element gains a
     // `src` it did not have.
@@ -1447,7 +1452,10 @@
     ns = nsArg(ns);
     if (__getAttributeNS(this.__ref, ns, local) === null) return;
     moRemoveAttributeNS(this.__ref, ns, local);
-    if (!ns && local === 'style') inlineStyleStates.delete(this);
+    if (!ns) {
+      if (local === 'style') inlineStyleStates.delete(this);
+      resizeCanvas(this, local);
+    }
   };
   Element.prototype.hasAttribute = function(name) { return __getAttribute(this.__ref, attributeName(this, String(name))) !== null; };
   Element.prototype.hasAttributes = function() { return __attributeRecords(this.__ref) !== ''; };
@@ -1457,9 +1465,10 @@
   Element.prototype.removeAttribute = function(name) {
     name = String(name);
     name = attributeName(this, name);
+    var hadCanvasDimension = (name === 'width' || name === 'height') && __getAttribute(this.__ref, name) !== null;
     moRemoveAttribute(this.__ref, name);
     if (name === 'style') inlineStyleStates.delete(this);
-    resizeWebGlCanvas(this, name);
+    if (hadCanvasDimension) resizeCanvas(this, name);
   };
   Element.prototype.toggleAttribute = function(name, force) {
     name = String(name);
@@ -3926,8 +3935,23 @@
       return;
     }
     if (name !== 'HTMLCanvasElement') return;
-    proto.getContext = function(contextType) {
-      var t = String(contextType || '');
+    proto.getContext = function(contextType, options = undefined) {
+      if (!(this instanceof HTMLCanvasElement)) throw new TypeError('Illegal invocation');
+      if (!arguments.length) throw new TypeError('Canvas context identifier required');
+      var t = String(contextType);
+      var context2d = canvas2dContexts.get(this);
+      if (t === '2d') {
+        if (context2d) return context2d;
+        if (this.__webglContext) return null;
+        var alpha = options == null ? undefined : options.alpha;
+        var mode = alpha !== undefined && !alpha ? 'opaque' : 'alpha';
+        if (canvas2d(this.__ref, 'create', mode) === null) return null;
+        context2d = Object.create(CanvasRenderingContext2D.prototype);
+        canvas2dContexts.set(this, context2d);
+        canvas2dOwners.set(context2d, this);
+        return context2d;
+      }
+      if (context2d) return null;
       // `experimental-webgl` is the legacy alias retained by most browsers for
       // the WebGL 1.0 context; the conformance tests use both spellings.
       if (t !== 'webgl' && t !== 'experimental-webgl') return null;
@@ -3955,6 +3979,55 @@
       return this.__webglContext;
     };
   }
+
+  function CanvasRenderingContext2D() { throw new TypeError('Illegal constructor'); }
+  function canvas2dOwner(context) {
+    var owner = canvas2dOwners.get(context);
+    if (!owner) throw new TypeError('Illegal invocation');
+    return owner;
+  }
+  Object.defineProperties(CanvasRenderingContext2D.prototype, {
+    canvas: { configurable: true, enumerable: true, get: function() { return canvas2dOwner(this); } },
+    fillStyle: { configurable: true, enumerable: true,
+      get: function() { return canvas2d(canvas2dOwner(this).__ref, 'style', ''); },
+      set: function(value) {
+        var owner = canvas2dOwner(this);
+        if (typeof value === 'string') canvas2d(owner.__ref, 'style', value);
+      }
+    }
+  });
+  CanvasRenderingContext2D.prototype.fillRect = function(x, y, width, height) {
+    var owner = canvas2dOwner(this);
+    if (arguments.length < 4) throw new TypeError('fillRect requires four coordinates');
+    canvas2d(owner.__ref, 'fill', x, y, width, height);
+  };
+  CanvasRenderingContext2D.prototype.getImageData = function(x, y, width, height) {
+    var owner = canvas2dOwner(this);
+    if (arguments.length < 4) throw new TypeError('getImageData requires four coordinates');
+    var rect = [x, y, width, height].map(function(value) {
+      var number = Math.trunc(+value);
+      if (!Number.isFinite(number) || number < -2147483648 || number > 2147483647) {
+        throw new TypeError('Canvas readback coordinate is out of range');
+      }
+      return number;
+    });
+    [x, y, width, height] = rect;
+    if (!width || !height) throw new DOMException('Empty readback rectangle', 'IndexSizeError');
+    if (width < 0) { x += width; width = -width; }
+    if (height < 0) { y += height; height = -height; }
+    var pixels = canvas2d(owner.__ref, 'read', x, y, width, height);
+    if (pixels === null) throw new RangeError('Canvas readback is too large');
+    var data = new Uint8ClampedArray(pixels.length);
+    for (var index = 0; index < pixels.length; index++) data[index] = pixels.charCodeAt(index);
+    return Object.defineProperties({}, {
+      width: { enumerable: true, value: width },
+      height: { enumerable: true, value: height },
+      colorSpace: { enumerable: true, value: 'srgb' },
+      data: { enumerable: true, value: data }
+    });
+  };
+  setClassString(CanvasRenderingContext2D.prototype, 'CanvasRenderingContext2D');
+  globalThis.CanvasRenderingContext2D = CanvasRenderingContext2D;
 
   function exposedOnWindow(def) {
     var e = def.exposed || [];

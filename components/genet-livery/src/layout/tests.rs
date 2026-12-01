@@ -12,6 +12,35 @@ use genet_static_dom::StaticDocument;
 use paint_list_api::{DeviceIntSize, PaintList};
 
 #[test]
+fn inline_canvas_keeps_one_replaced_box_with_block_fallback_content() {
+    let dom = StaticDocument::parse(
+        "<div>before <canvas id=surface width=100 height=50><p id=fallback>Fallback</p></canvas> after</div>",
+    );
+    let styles = resolve_styles(
+        &dom,
+        &StyleSet::cambium(&[]),
+        &Device::screen(640.0, 480.0),
+        &InteractionStates::default(),
+    );
+    let (_, layout) = layout_with_text_system(
+        &dom,
+        &styles,
+        640.0,
+        480.0,
+        ViewportSizes::uniform(640.0, 480.0),
+        &mut TextSystem::new(),
+        &HashMap::new(),
+    )
+    .expect("inline canvas must format");
+    let canvas = node_by_id(&dom, dom.document(), "surface").expect("canvas");
+    let fallback = node_by_id(&dom, dom.document(), "fallback").expect("fallback DOM node");
+    assert_eq!(layout.boxes().boxes_for_node(canvas).len(), 1);
+    let fragment = layout.get(canvas).expect("canvas geometry");
+    assert_eq!((fragment.width, fragment.height), (100.0, 50.0));
+    assert!(layout.boxes().boxes_for_node(fallback).is_empty());
+}
+
+#[test]
 fn inline_measure_context_slot_is_compact() {
     let slot = std::mem::size_of::<Option<InlineMeasure>>();
     let style = std::mem::size_of::<ComputedValues>();

@@ -1435,7 +1435,7 @@ where
                     emit_border(list, style, fragment);
                 }
             }
-            emit_canvas_external_texture(dom, fragments, id, style, scope.external_textures, list);
+            emit_canvas_contents(dom, fragments, id, style, scope.external_textures, list);
             // The overflow clip stays on the outer box: CSS Tables 3 section
             // 3.6.1 puts `overflow` on the table wrapper box, so a clipping
             // table clips at the box that contains its captions.
@@ -1534,7 +1534,7 @@ where
     Some((inherited, clips_descendants))
 }
 
-fn emit_canvas_external_texture<D>(
+fn emit_canvas_contents<D>(
     dom: &D,
     fragments: &LiveryLayout<D::NodeId>,
     id: D::NodeId,
@@ -1552,17 +1552,16 @@ fn emit_canvas_external_texture<D>(
     {
         return;
     }
-    let Some(&texture_key) = trusted.get(&id) else {
-        return;
-    };
-    let marker = dom
-        .attribute(
+    let texture_key = trusted.get(&id).copied().filter(|&key| {
+        dom.attribute(
             id,
             &Namespace::default(),
             &LocalName::from("data-genet-external-texture-key"),
         )
-        .and_then(|value| value.parse::<u64>().ok());
-    if marker != Some(texture_key) {
+        .and_then(|value| value.parse::<u64>().ok()) == Some(key)
+    });
+    let bitmap = list.image_sources.canvas_bitmap(dom.opaque_id(id));
+    if bitmap.is_none() && texture_key.is_none() {
         return;
     }
     let Some(fragment) = fragments
@@ -1575,14 +1574,21 @@ fn emit_canvas_external_texture<D>(
     if width <= 0.0 || height <= 0.0 {
         return;
     }
-    list.commands
-        .push(PaintCmd::DrawExternalTexture(ExternalTextureItem {
+    let rect = LayoutRect::new(LayoutPoint::new(x, y), LayoutPoint::new(x + width, y + height));
+    if let Some(bitmap) = bitmap {
+        let key = ImageKey::new(IdNamespace(0), list.images.len() as u32 + 1);
+        list.images.push(ImageResource {
+            key,
+            width: bitmap.width,
+            height: bitmap.height,
+            data: bitmap.data,
+        });
+        list.push_replaced(&ReplacedSource::Raster(key), rect);
+    } else if let Some(texture_key) = texture_key {
+        list.commands.push(PaintCmd::DrawExternalTexture(ExternalTextureItem {
             // Canvas pixels paint in the replaced element's content box.
             // Border and padding remain ordinary Livery commands around it.
-            placement: CommonPlacement::new(LayoutRect::new(
-                LayoutPoint::new(x, y),
-                LayoutPoint::new(x + width, y + height),
-            )),
+            placement: CommonPlacement::new(rect),
             texture_key,
             // `emit_node` already brackets this element in the matching
             // `PushLayer`; adding the same opacity to the source would apply
@@ -1590,6 +1596,7 @@ fn emit_canvas_external_texture<D>(
             opacity: 1.0,
             content_generation: None,
         }));
+    }
 }
 
 fn emit_table_backgrounds<D>(

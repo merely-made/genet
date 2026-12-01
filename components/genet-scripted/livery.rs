@@ -24,7 +24,7 @@ use genet_livery::{
     canonicalize_specified_value, classify_specified_shorthand, content_box_size,
     IntersectionFrame, MarginValue, Margins, inline_boxes, is_scroll_container, scroll_metrics,
     emit_paint_list_with_text_system_scrolled_with_images_and_external_textures_with_document_base,
-    DocumentImageSources, hit_test_with_scroll,
+    DocumentImageSources, ImagePixels, ImageSourceLookup, hit_test_with_scroll,
     is_implemented_shorthand, layout_with_text_system, reconstruct_specified_shorthand,
     resolve_container_query_styles_with_images, resolve_styles,
     specified_shorthand_longhands, used_value_context_with_text_system,
@@ -88,6 +88,7 @@ struct LiveryState {
     render_cursor: u64,
     render_generation: u64,
     cached_frame: Option<((u32, u32), LiveryPaintList)>,
+    canvas_generation: u64,
     external_textures: HashMap<NodeId, u64>,
     frame: Option<LiveFrame>,
     text: TextSystem,
@@ -105,6 +106,22 @@ struct LiveryState {
     /// `Runtime` can do that — a handler called from inside a native cannot
     /// re-enter the engine.
     device_changed: bool,
+}
+
+struct LivePaintImages<'a> {
+    images: &'a HashMap<String, Vec<u8>>,
+    host: &'a HostState,
+}
+
+impl ImageSourceLookup for LivePaintImages<'_> {
+    fn get(&self, key: &str) -> Option<&Vec<u8>> {
+        self.images.get(key)
+    }
+
+    fn canvas_bitmap(&self, node: u64) -> Option<ImagePixels> {
+        let (width, height, data) = self.host.canvas_2d_bitmap(NodeId::from_raw(node))?;
+        Some(ImagePixels { width, height, data })
+    }
 }
 
 const SELECTION_COLOR: ColorF = ColorF {
@@ -456,6 +473,7 @@ impl LiveryCssom {
             render_cursor: 0,
             render_generation: 0,
             cached_frame: None,
+            canvas_generation: 0,
             external_textures: HashMap::new(),
             frame: None,
             text: TextSystem::new(),
@@ -627,6 +645,7 @@ impl LiveryCssom {
             render_cursor: mutation_cursor,
             render_generation: 0,
             cached_frame: None,
+            canvas_generation: 0,
             external_textures: HashMap::new(),
             frame: None,
             text: TextSystem::new(),
@@ -834,6 +853,11 @@ impl LiveryCssom {
         let mut state = self.state.borrow_mut();
         refresh_layout(&host, &mut state, viewport)?;
 
+        let canvas_generation = host.canvas_2d_generation();
+        if state.canvas_generation != canvas_generation {
+            state.canvas_generation = canvas_generation;
+            state.cached_frame = None;
+        }
         if state.render_cursor == end
             && let Some((cached_viewport, frame)) = &state.cached_frame
             && *cached_viewport == viewport
@@ -864,7 +888,7 @@ impl LiveryCssom {
                 generation,
                 text,
                 element_scroll,
-                image_sources,
+                &LivePaintImages { images: image_sources, host: &host },
                 external_textures,
                 document_base_url.as_deref(),
             )

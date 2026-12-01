@@ -940,9 +940,7 @@ where
                 // stretching (css-grid-1 6.2). Two conditions narrow it.
                 //
                 // It is armed only for a box that actually becomes a measured
-                // leaf: a `<canvas>` with fallback content is a block container,
-                // and arming it there would let Taffy shrink-wrap the fallback
-                // instead of laying it out.
+                // leaf, where the natural content size is available.
                 //
                 // And only under `content-box`. Arming it for a border-box
                 // replaced element changes which path applies CSS 2.1 10.4's

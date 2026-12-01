@@ -63,6 +63,11 @@ pub trait VectorImage: std::fmt::Debug + Send + Sync {
 
 /// Image lookup used by layout and paint. A plain host map remains usable.
 pub trait ImageSourceLookup {
+    /// A live software canvas bitmap keyed by its DOM node's opaque identity.
+    fn canvas_bitmap(&self, _node: u64) -> Option<ImagePixels> {
+        None
+    }
+
     /// A vector image registered under `key`. Checked before raster bytes.
     fn vector(&self, _key: &str) -> Option<Arc<dyn VectorImage>> {
         None

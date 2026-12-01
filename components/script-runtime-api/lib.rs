@@ -370,6 +370,8 @@ pub struct HostState {
     /// so such a canvas cannot cross into another arena. A canvas that never
     /// asked for a context carries nothing and adopts like any other element.
     pub canvas_contexts: std::collections::HashSet<u64>,
+    pub(crate) canvas_2d: std::collections::HashMap<NodeId, dom::canvas_2d::Canvas2d>,
+    pub(crate) canvas_2d_generation: u64,
     /// The host's cryptographically secure random source for `crypto`. `None` =
     /// the operating system's CSPRNG through `getrandom` on native targets, and
     /// no source at all on wasm. Installed by
@@ -2006,8 +2008,9 @@ impl<E: ScriptEngine> Runtime<E> {
         }
         for shared in std::iter::once(&self.host).chain(children.values()) {
             let mut host = shared.borrow_mut();
-            let HostState { dom, pins, .. } = &mut *host;
+            let HostState { dom, pins, canvas_2d, .. } = &mut *host;
             totals.1 += dom.collect(pins.iter());
+            canvas_2d.retain(|node, _| dom.is_live(*node));
         }
         // Listeners go with their node: drop the targets no store holds any more.
         let events = self.agent.borrow().events.clone();

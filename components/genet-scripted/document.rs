@@ -2473,6 +2473,67 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "livery")]
+    fn canvas_2d_repaints_and_keeps_readback_in_sync<E: ScriptEngine>() {
+        use paint_list_api::{PaintCmd, PaintList};
+
+        let html = r#"<canvas id="c" width="4" height="2"><p>Fallback</p></canvas><script>
+            var c = document.getElementById('c');
+            var ctx = c.getContext('2d');
+            if (ctx.canvas !== c || c.getContext('2d') !== ctx || c.getContext('webgl') !== null)
+                throw new Error('canvas context identity or mode');
+            ctx.fillStyle = 'lime';
+            ctx.fillRect(0, 0, 4, 2);
+        </script>"#;
+        let mut doc = LiveryScriptedDocument::<E>::from_body_with_options(
+            html,
+            EmptyResourceFetcher,
+            "https://example.test/",
+            ScriptedDocumentOptions::default(),
+        )
+        .expect("canvas document");
+        let first = doc.cssom.frame(&mut doc.rt, 200, 100).expect("first canvas frame");
+        let image = first.images().iter().find(|image| image.width == 4 && image.height == 2)
+            .expect("canvas bitmap in paint resources");
+        assert!(first.commands().iter().any(|cmd| {
+            matches!(cmd, PaintCmd::DrawImage(draw) if draw.image_key == image.key)
+        }));
+        assert_eq!(&image.data[..4], &[0, 255, 0, 255]);
+
+        doc.evaluate(r#"
+            ctx.fillStyle = '#ff0000';
+            ctx.fillRect(2, 1, -3, -1);
+            var pixels = ctx.getImageData(-1, 0, 4, 1).data;
+            if (!(pixels instanceof Uint8ClampedArray) ||
+                Array.from(pixels).join() !== '0,0,0,0,255,0,0,255,255,0,0,255,0,255,0,255')
+                throw new Error('clipped draw or readback');
+        "#).expect("bitmap mutation");
+        let next = doc.cssom.frame(&mut doc.rt, 200, 100).expect("updated canvas frame");
+        let updated = next.images().iter().find(|image| image.width == 4 && image.height == 2)
+            .expect("updated paint bitmap");
+        assert_eq!(&updated.data[..4], &[255, 0, 0, 255]);
+        assert_eq!(&image.data[..4], &[0, 255, 0, 255], "old frame keeps its snapshot");
+
+        doc.evaluate(r#"
+            c.width = c.width;
+            if (Array.from(ctx.getImageData(0,0,1,1).data).join() !== '0,0,0,0' ||
+                ctx.fillStyle !== '#000000')
+                throw new Error('width assignment must reset bitmap and fill style');
+        "#).expect("same-size reset");
+    }
+
+    #[cfg(feature = "livery")]
+    #[test]
+    fn canvas_2d_repaints_on_boa() {
+        canvas_2d_repaints_and_keeps_readback_in_sync::<BoaEngine>();
+    }
+
+    #[cfg(all(feature = "livery", feature = "scripted-nova", target_pointer_width = "64"))]
+    #[test]
+    fn canvas_2d_repaints_on_nova() {
+        canvas_2d_repaints_and_keeps_readback_in_sync::<script_engine_nova::NovaEngine>();
+    }
+
     /// Node identity survives the WeakMap wrapper cache: the same node yields the same
     /// JS wrapper (`getElementById('x') === getElementById('x')`) and a created node's
     /// `parentNode` round-trips. Guards the strong-Map → WeakMap change (a broken cache

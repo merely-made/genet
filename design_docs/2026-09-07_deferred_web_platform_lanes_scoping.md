@@ -147,10 +147,12 @@ the 2,673 files, the `element` and `offscreen` families dominate; the
 worker variants need a worker host. OffscreenCanvas itself is exposed on
 Window as well as Worker and need not wait for dedicated Worker.
 
-**What exists.** `HTMLCanvasElement.getContext` in the bootstrap returns a
-WebGL context (via `webgl-wgpu`) for `webgl` and `experimental-webgl` and
-`null` for everything else. The canvas element is a replaced box in Livery
-with width and height presentational hints. A rendered scripted host may
+**What exists.** `HTMLCanvasElement.getContext` returns WebGL via `webgl-wgpu`
+for `webgl` and `experimental-webgl`. The `2d` context supports solid
+rectangle fills and pixel readback through a software bitmap that Livery
+paints in the element's content box. The replaced box takes its intrinsic
+dimensions from its width and height attributes, and fallback descendants
+remain in the DOM without generating layout boxes. A rendered scripted host may
 explicitly install a WebGL factory and texture registry; trusted registry keys
 then travel through paint/session metadata to the host. Native Ortet's Boa/Nova
 engines install the factory before parsing and stage trusted same-device sources

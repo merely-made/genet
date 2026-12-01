@@ -173,13 +173,10 @@ fn collect_on_this_stack<D>(
         NodeKind::Element => {
             let computed = styles.get(node).unwrap_or(default_style);
             let mut children = Vec::new();
-            // An `<iframe>`'s content model is transparent for legacy
-            // reasons, but its fallback children are never rendered:
-            // the box's content is the child browsing context, which
-            // the paint walk splices in. Generating boxes for them
-            // would both paint the fallback and stop the element being
-            // a measured replaced leaf.
-            if !is_frame_container(dom, node) {
+            // Livery renders the iframe's browsing context and the canvas
+            // bitmap as replaced content. Fallback stays in the DOM and
+            // must not split the inline box or contribute its dimensions.
+            if !has_embedded_replacement(dom, node) {
                 // `display: contents` does not become the formatting
                 // parent of its children; flex/grid blockification
                 // still comes from the nearest generated parent box.
@@ -486,14 +483,16 @@ fn flow_axes(computed: &ComputedValues) -> FlowAxes {
     FlowAxes::new(writing_mode, direction)
 }
 
-/// Whether this element's box content is a nested browsing context rather
-/// than its own children.
-fn is_frame_container<D>(dom: &D, node: D::NodeId) -> bool
+fn has_embedded_replacement<D>(dom: &D, node: D::NodeId) -> bool
 where
     D: LayoutDom,
 {
-    dom.element_name(node)
-        .is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("iframe"))
+    dom.element_name(node).is_some_and(|name| {
+        let local = name.local.as_str();
+        local.eq_ignore_ascii_case("iframe")
+            || (name.ns.as_str() == "http://www.w3.org/1999/xhtml"
+                && local.eq_ignore_ascii_case("canvas"))
+    })
 }
 
 pub(crate) fn is_replaced_element<D>(dom: &D, node: D::NodeId) -> bool

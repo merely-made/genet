@@ -1361,6 +1361,12 @@ fn is_css_response(content_type: Option<&str>) -> bool {
 fn scan_leading_imports(input: &str) -> ImportScan {
     let mut cursor = 0;
     let mut imports = Vec::new();
+    // `@charset` is the one statement allowed ahead of `@import`. It declares
+    // an encoding and is no rule, so the imports after it are still leading.
+    skip_css_trivia(input, &mut cursor);
+    if let Some(end) = leading_charset_end(input, cursor) {
+        cursor = end + 1;
+    }
     loop {
         skip_css_trivia(input, &mut cursor);
         let Some(after_keyword) = after_import_keyword(input, cursor) else {
@@ -1407,6 +1413,15 @@ fn skip_css_trivia(input: &str, cursor: &mut usize) {
         };
         *cursor += end + 4;
     }
+}
+
+/// The semicolon that ends a `@charset "...";` statement starting at `cursor`.
+fn leading_charset_end(input: &str, cursor: usize) -> Option<usize> {
+    let keyword = input.get(cursor..)?.get(..8)?;
+    if !keyword.eq_ignore_ascii_case("@charset") {
+        return None;
+    }
+    find_import_terminator(input, cursor + 8)
 }
 
 fn after_import_keyword(input: &str, cursor: usize) -> Option<usize> {
@@ -2193,6 +2208,21 @@ mod tests {
             resources.diagnostics.as_slice(),
             [ResourceDiagnostic::ImportRuleUnavailable { .. }]
         ));
+    }
+
+    #[test]
+    fn charset_ahead_of_an_import_keeps_the_import_leading() {
+        let document = StaticDocument::parse(
+            r#"<style>@charset "UTF-8"; @import url("later.css"); p { color: red }</style>"#,
+        );
+        let resources = ResolvedDocumentResources::discover(&document, None);
+        assert!(
+            matches!(
+                resources.diagnostics.as_slice(),
+                [ResourceDiagnostic::ImportRuleUnavailable { .. }]
+            ),
+            "{resources:#?}"
+        );
     }
 
     struct ResponseFetch;

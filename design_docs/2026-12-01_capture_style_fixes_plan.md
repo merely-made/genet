@@ -1,6 +1,6 @@
 # Style fixes from the README captures
 
-**Status (2026-12-01):** C1 and S1 landed. C2 and S2 open.
+**Status (2026-12-01):** C1, S1 and S3 landed. C2 and S2 open.
 
 Two defects showed up on real pages while taking README captures with Ortet
 and Turnstone. Both are in Livery's handling of ordinary author CSS.
@@ -19,6 +19,9 @@ and Turnstone. Both are in Livery's handling of ordinary author CSS.
   at-rule is skipped with an "unsupported at-rule" diagnostic, and an Ortet
   capture of a page whose sheet opens with `@charset` is styled.
   Landed 2026-12-01.
+- **S3, `@import` after `@charset`.** Done when a sheet that reads
+  `@charset "UTF-8"; @import url("x.css");` has the import scanned as a
+  leading import, not reported out of order. Landed 2026-12-01.
 - **C2, the rest of `clip`.** Open. Hit testing and the accessibility
   projection do not consult `clip`. A descendant painted from another stacking
   step is not clipped. `css/css-masking/clip` has not been run through
@@ -51,6 +54,12 @@ and Turnstone. Both are in Livery's handling of ordinary author CSS.
   statement and with a leading `@import`, and none applied behind `@charset`.
   `parse_rule_list` now skips a block-less at-rule at its semicolon.
   `@charset` is an encoding declaration, so it leaves no diagnostic.
+- 2026-12-01: `scan_leading_imports` in
+  `components/genet-document-resources/lib.rs` stopped at anything that was
+  not `@import`, so an import behind `@charset` was left in the sheet text,
+  reported as `ImportRuleOutOfOrder` and never fetched. It now steps past
+  one leading `@charset` statement. Found by reading, after S1; no live page
+  was seen failing on it.
 - 2026-12-01: `generated_property_names_round_trip` in
   `components/livery/tests/catalog_contract.rs` fails before and after this
   work. It requires every source URL to start with `https://www.w3.org/`, and
@@ -70,4 +79,7 @@ and Turnstone. Both are in Livery's handling of ordinary author CSS.
   `genet-livery/tests/legacy_clip.rs`.
 - 2026-12-01: S1 landed: `livery/src/stylesheet.rs`,
   `livery/tests/stylesheet.rs`.
-- Receipts: `archive_docs/receipts/2026-12-01_capture_style_fixes_plan_receipts.md`.
+- 2026-12-01: S3 landed: `genet-document-resources/lib.rs`, with the test
+  `charset_ahead_of_an_import_keeps_the_import_leading`.
+- Receipts: `archive_docs/receipts/2026-12-01_capture_style_fixes_plan_receipts.md`
+  (the directory is ignored by git; the file is on the machine that ran them).

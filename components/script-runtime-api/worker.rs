@@ -727,6 +727,7 @@ fn install_worker_scope<E: ScriptEngine>(engine: &mut E) -> Result<(), E::Error>
     engine.set_function::<WsTake>("__ws_take", 0)?;
     engine.set_function::<WsClose>("__ws_close", 0)?;
     engine.set_function::<WsImport>("__ws_import", 1)?;
+    engine.set_function::<WsEvalClassic>("__ws_eval_classic", 1)?;
     engine.set_function::<WsError>("__ws_error", 4)?;
     engine.eval(WORKER_SCOPE_BOOTSTRAP)?;
     Ok(())
@@ -1212,6 +1213,18 @@ impl<E: ScriptEngine> NativeFn<E> for WsImport {
     }
 }
 
+/// Execute the loaded classic script in the worker's global environment.
+/// Keep the engine's thrown value intact across the native callback.
+struct WsEvalClassic;
+impl<E: ScriptEngine> NativeFn<E> for WsEvalClassic {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let source = arg_string::<E>(cx, 0)?;
+        let realm = cx.current_realm();
+        E::eval_in_realm_from_call(cx, realm, &source)?;
+        Ok(cx.undefined())
+    }
+}
+
 // ── driving from the page ────────────────────────────────────────────────────
 
 /// One turn of worker service: drain the channels, answer resource requests,
@@ -1653,8 +1666,8 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
       var r;
       try { r = JSON.parse(__ws_import(url)); } catch (e) { r = { ok: false }; }
       if (!r.ok) throw new DOMException("Failed to import '" + url + "'.", "NetworkError");
-      // Indirect eval: the imported script's top level is this global's.
-      (0, eval)(r.src);
+      // Classic scripts share the worker's global lexical environment.
+      __ws_eval_classic(r.src);
     }
   };
 

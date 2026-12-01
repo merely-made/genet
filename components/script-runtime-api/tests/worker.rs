@@ -9,10 +9,10 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{FetchOutcome, FetchRequest, Runtime, ScriptResourceLoader, WorkerPolicy};
-
+#[path = "worker/import_scripts.rs"]
+mod import_scripts;
 /// A fixed script route: the disk loader's shape, without a disk.
 struct Scripts(Vec<(String, String)>);
 

@@ -13,9 +13,8 @@ other server cases.
 
 The remaining implementation and verification work is recorded in [Findings](#findings).
 
-- Worker `importScripts` loses top-level lexical bindings between scripts
-  (7). Finding 13 identifies three additional worker failures whose cause is
-  still unconfirmed.
+- Finding 13 identifies three additional worker failures whose cause is still
+  unconfirmed. The `importScripts` lexical-binding failure (7) is fixed.
 - Resizing the older of two empty resizable Wasm memories can resize the
   newer one (15). The i32 Memory and Table interfaces also accept BigInt
   arguments where they should throw (9).
@@ -219,6 +218,16 @@ records the original design and standalone measurements.
    scripts. The fix needs an eval of a global script from a callback that keeps the thrown value.
    `eval_from_call` turns errors into strings. This is a worker runtime bug, not a wasm one, so it is
    left open here.
+
+   **2026-12-01:** The worker now executes each successfully loaded import as a
+   classic script in its own global realm, using the callback evaluator that
+   preserves the thrown JavaScript value. On Windows, the native dedicated-worker
+   helper passed all 57 `constructor/instantiate` and 29 `instance/constructor`
+   worker assertions on both Bole and Vano, including the 12 failures above.
+   The before/after pins, the Vano baseline timeout and its no-GC control, and
+   separate served lexical/throw identity controls are in
+   `Code/testing/genet/worker-import-scripts/receipt.md`. Other worker findings
+   remain separate.
 8. 2026-11-25: Bole's `annex-b` feature turns on `boa_ast/annex-b` and `boa_parser/annex-b`, and it
    gates about 40 sites in the engine. It moved no result in the 24 Bole WPT expectation files that
    name a subset. A control run built without the feature gave the same per-test results. The

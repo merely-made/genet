@@ -20,6 +20,7 @@ struct Entry {
     hint_diagnostics: Option<Vec<PresentationalHintDiagnostic>>,
     legacy_alignment: Option<LegacyDescendantAlignment>,
     explicit_inheritance: bool,
+    first_letter: Option<FirstLetterCascade>,
 }
 
 type GeneratedKey<Id> = (Id, buckram::PseudoElement);
@@ -164,6 +165,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             || self.presentational_hint_diagnostics.get(&id) != new.hint_diagnostics.as_ref()
             || self.legacy_descendant_alignment.get(&id) != new.legacy_alignment.as_ref()
             || self.explicit_inheritance.contains(&id) != new.explicit_inheritance
+            || self.first_letter.get(&id) != new.first_letter.as_ref()
         {
             return None;
         }
@@ -208,6 +210,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             hint_diagnostics: self.presentational_hint_diagnostics.get(&id).cloned(),
             legacy_alignment: self.legacy_descendant_alignment.get(&id).copied(),
             explicit_inheritance: self.explicit_inheritance.contains(&id),
+            first_letter: self.first_letter.get(&id).cloned(),
         })
     }
 
@@ -220,6 +223,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             hint_diagnostics: self.presentational_hint_diagnostics.remove(&id),
             legacy_alignment: self.legacy_descendant_alignment.remove(&id),
             explicit_inheritance: self.explicit_inheritance.remove(&id),
+            first_letter: self.first_letter.remove(&id),
         };
         Some(entry)
     }
@@ -240,6 +244,9 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         }
         if entry.explicit_inheritance {
             self.explicit_inheritance.insert(id);
+        }
+        if let Some(first_letter) = entry.first_letter {
+            self.first_letter.insert(id, first_letter);
         }
     }
 }

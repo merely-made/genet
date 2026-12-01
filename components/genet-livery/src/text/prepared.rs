@@ -341,7 +341,7 @@ pub(crate) struct PreparedInlineGroup {
     pub(super) text: String,
     pub(super) spans: Vec<SourceSpan<BoxId>>,
     pub(super) inline_styles: HashMap<BoxId, ComputedValues>,
-    events: Vec<GeometryEvent>,
+    pub(super) events: Vec<GeometryEvent>,
     inline_owners: Vec<InlineOwner>,
 }
 
@@ -444,6 +444,7 @@ impl PreparedInlineGroup {
         for root in roots {
             collector.collect(*root, parent_style);
         }
+        result.style_first_letter(styles, boxes, roots);
         result
     }
     pub(crate) fn missing_atom<Id, F: FragmentLookup<Id>>(&self, fragments: &F) -> Option<BoxId> {

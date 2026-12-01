@@ -7,6 +7,7 @@
 //! Clean-room Parley adapter for Livery inline formatting.
 
 mod cache;
+mod first_letter;
 mod frame_splice;
 pub(crate) use cache::ShapeKey;
 #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
@@ -990,16 +991,23 @@ impl TextSystem {
             no_late,
             preselected,
         );
-        let text_sources = spans
-            .iter()
-            .filter(|span| span.selectable)
-            .filter_map(|span| {
-                span.source.map(|source| TextSource {
+        let mut text_sources: Vec<TextSource<BoxId>> = Vec::new();
+        for span in spans.iter().filter(|span| span.selectable) {
+            let Some(source) = span.source else {
+                continue;
+            };
+            if let Some(previous) = text_sources.last_mut()
+                && previous.source == source
+                && previous.range.end == span.range.start
+            {
+                previous.range.end = span.range.end;
+            } else {
+                text_sources.push(TextSource {
                     source,
                     range: span.range.clone(),
-                })
-            })
-            .collect();
+                });
+            }
+        }
         let mut right = 0.0_f32;
         let mut top = f32::INFINITY;
         let mut bottom = f32::NEG_INFINITY;
@@ -1191,6 +1199,7 @@ impl TextSystem {
         }
         let text = display;
         let spans = [SourceSpan {
+            first_letter: false,
             selectable,
             source: Some(node),
             owners: vec![node],
@@ -1553,6 +1562,7 @@ impl TextSystem {
             return;
         }
         let mut spans = vec![SourceSpan::<Id> {
+            first_letter: false,
             selectable: true,
             source: None,
             owners: Vec::new(),
@@ -2634,6 +2644,14 @@ impl TextSystem {
                                 (box_anchors[&owner], box_placements[&owner].extent)
                             });
                         // A fallback font's own metrics count under `normal`.
+                        if let Some(span) = span.filter(|span| span.first_letter) {
+                            let metrics = self.box_metrics(&span.style);
+                            extent = leading_extent(
+                                metrics.ascent,
+                                metrics.descent,
+                                used_line_height(&span.style, metrics),
+                            );
+                        }
                         if span.is_some_and(|span| {
                             matches!(span.style.line_height, CssLineHeight::Normal)
                         }) {
@@ -2791,7 +2809,12 @@ impl TextSystem {
                         // of line-height. Negative leading may put them outside
                         // the formatting line box, which still owns layout.
                         let metrics = span.map_or(root_metrics, |span| {
-                            innermost(&span.owners).map_or(root_metrics, |owner| box_fonts[&owner])
+                            if span.first_letter {
+                                self.box_metrics(&span.style)
+                            } else {
+                                innermost(&span.owners)
+                                    .map_or(root_metrics, |owner| box_fonts[&owner])
+                            }
                         });
                         let ascent = metrics.ascent.round();
                         let fragment_y = own_baseline - ascent;
@@ -2801,18 +2824,19 @@ impl TextSystem {
                         for cluster in parley_run.visual_clusters() {
                             let advance = cluster.advance().max(0.0);
                             let global = cluster.text_range();
+                            let index = cluster.first_style().brush.source_index;
                             let source_span = spans
-                                .get(cluster.first_style().brush.source_index)
+                                .get(index)
                                 .filter(|span| span.selectable)
                                 .and_then(|span| span.source.map(|source| (source, span)));
                             if let Some((source, source_span)) = source_span {
                                 let start = global.start.max(source_span.range.start);
                                 let end = global.end.min(source_span.range.end);
                                 if start < end {
+                                    let source_start = source_start(spans, index, source);
                                     clusters.push(ShapedCluster {
                                         source,
-                                        range: (start - source_span.range.start)
-                                            ..(end - source_span.range.start),
+                                        range: (start - source_start)..(end - source_start),
                                         fragment: Fragment {
                                             x: cluster_x,
                                             y: line_fragment_y,
@@ -2827,9 +2851,14 @@ impl TextSystem {
                         }
                         let source = span.and_then(|span| span.source);
                         let trailing_content_end = source.and_then(|source| {
-                            let source_end = span
-                                .and_then(|span| text.get(span.range.clone()))
-                                .map(|text| text.trim_end_matches(is_css_whitespace).len())?;
+                            let range = &span?.range;
+                            let part_end = text
+                                .get(range.clone())?
+                                .trim_end_matches(is_css_whitespace)
+                                .len()
+                                + range.start;
+                            let source_end =
+                                part_end - source_start(spans, brush.source_index, source);
                             clusters
                                 .iter()
                                 .filter(|cluster| {
@@ -2978,6 +3007,7 @@ impl TextSystem {
         style.white_space_collapse = WhiteSpaceCollapse::Preserve;
         style.text_wrap_mode = TextWrapMode::Wrap;
         let mut spans = [SourceSpan::<u64> {
+            first_letter: false,
             selectable: false,
             source: None,
             owners: Vec::new(),
@@ -4212,11 +4242,24 @@ struct RetainedTextCluster<Id> {
 
 #[derive(Clone)]
 struct SourceSpan<Id> {
+    first_letter: bool,
     selectable: bool,
     source: Option<Id>,
     owners: Vec<Id>,
     style: ComputedValues,
     range: Range<usize>,
+}
+
+// A styled letter splits a source span without splitting the live text node.
+fn source_start<Id: Copy + Eq>(spans: &[SourceSpan<Id>], index: usize, source: Id) -> usize {
+    let mut start = spans[index].range.start;
+    for span in spans[..index].iter().rev() {
+        if span.source != Some(source) || span.range.end != start {
+            break;
+        }
+        start = span.range.start;
+    }
+    start
 }
 
 fn append_generated_marker<Id>(
@@ -4241,6 +4284,7 @@ fn append_generated_marker<Id>(
     text.push_str(marker);
     if text.len() != start {
         spans.push(SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(source),
             owners: owners.to_vec(),
@@ -4266,6 +4310,7 @@ fn append_generated_marker_control<Id>(
     let start = text.len();
     text.push(control);
     spans.push(SourceSpan {
+        first_letter: false,
         selectable: true,
         source: None,
         owners: owners.to_vec(),
@@ -5622,6 +5667,7 @@ where
                     return;
                 }
                 self.spans.push(SourceSpan {
+                    first_letter: false,
                     selectable: true,
                     source: Some(box_id),
                     owners: self.owners.clone(),
@@ -5763,6 +5809,7 @@ where
                 append_inline_text(self.text, text, style);
                 if self.text.len() > start {
                     self.spans.push(SourceSpan {
+                        first_letter: false,
                         selectable: false,
                         source: Some(box_id),
                         owners: self.owners.clone(),
@@ -6035,6 +6082,7 @@ where
                     return;
                 }
                 self.spans.push(SourceSpan {
+                    first_letter: false,
                     selectable: true,
                     source: Some(id),
                     owners: self.owners.clone(),
@@ -6648,6 +6696,7 @@ fn push_forced_break_span<Id>(
     Id: Copy,
 {
     spans.push(SourceSpan {
+        first_letter: false,
         selectable: true,
         source: None,
         owners: owners.to_vec(),
@@ -7629,6 +7678,7 @@ mod tests {
         style.color = "black".parse().expect("test text color");
         style.text_wrap_mode = TextWrapMode::Wrap;
         let mut spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1_u8),
             owners: Vec::new(),
@@ -7641,6 +7691,7 @@ mod tests {
         assert!(!stream.emergency_candidate_offsets.contains(&3));
 
         let mut marked_spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1_u8),
             owners: Vec::new(),
@@ -8476,6 +8527,7 @@ mod tests {
         styles.insert(1_u8, nowrap_span.clone());
         let mut spans = vec![
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(1),
                 owners: Vec::new(),
@@ -8483,6 +8535,7 @@ mod tests {
                 range: 0..3,
             },
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(1),
                 owners: vec![1],
@@ -8490,6 +8543,7 @@ mod tests {
                 range: 3..6,
             },
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(1),
                 owners: vec![1],
@@ -8497,6 +8551,7 @@ mod tests {
                 range: 6..9,
             },
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(1),
                 owners: Vec::new(),
@@ -8884,6 +8939,7 @@ mod tests {
         style.color = "black".parse().expect("test text color");
         let text = "é a";
         let mut spans = vec![SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(7_u8),
             owners: Vec::new(),
@@ -9023,6 +9079,7 @@ mod tests {
                 root_style.word_break = word_break;
             }
             let mut spans = vec![SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(1_u8),
                 owners,
@@ -9093,6 +9150,7 @@ mod tests {
         style.font_size = CssFontSize::Value("16px".parse().expect("16px font size"));
         style.line_height = CssLineHeight::Value("20px".parse().expect("20px line height"));
         let mut spans = vec![SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1_u8),
             owners: Vec::new(),
@@ -9149,6 +9207,7 @@ mod tests {
         let cjk = "\u{4e2d}\u{6587}\u{4e2d}\u{6587}\u{4e2d}\u{6587}\u{4e2d}\u{6587}";
         let mut normal = base.clone();
         let normal_spans = &mut [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1),
             owners: Vec::new(),
@@ -9161,6 +9220,7 @@ mod tests {
         assert!(normal_stream.selected_breaks_are_permitted());
         normal.word_break = CssWordBreak::KeepAll;
         let keep_spans = &mut [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1),
             owners: Vec::new(),
@@ -9196,6 +9256,7 @@ mod tests {
         let separator_end = first_end + 1;
         let mut nowrap_spans = vec![
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(1),
                 owners: vec![1],
@@ -9203,6 +9264,7 @@ mod tests {
                 range: 0..first_end,
             },
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(2),
                 owners: Vec::new(),
@@ -9210,6 +9272,7 @@ mod tests {
                 range: first_end..separator_end,
             },
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(3),
                 owners: vec![2],
@@ -9245,6 +9308,7 @@ mod tests {
         let mut pre_line = base.clone();
         pre_line.white_space_collapse = WhiteSpaceCollapse::PreserveBreaks;
         let mut pre_spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1),
             owners: Vec::new(),
@@ -9276,6 +9340,7 @@ mod tests {
         preserved.font_family = CssFontFamily::Named("monospace".into());
         preserved.white_space_collapse = WhiteSpaceCollapse::Preserve;
         let mut tab_spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1),
             owners: Vec::new(),
@@ -9304,6 +9369,7 @@ mod tests {
         // stream. It is not treated as a regular/emergency word opportunity.
         let forced_text = "one\ntwo";
         let mut forced_spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1),
             owners: Vec::new(),
@@ -9339,6 +9405,7 @@ mod tests {
         ideographic.line_height = CssLineHeight::Value("25px".parse().expect("25px line height"));
         ideographic.overflow_wrap = CssOverflowWrap::Anywhere;
         let mut ideographic_spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1),
             owners: Vec::new(),
@@ -9364,6 +9431,7 @@ mod tests {
         manual.hyphens = Hyphens::Manual;
         let manual_text = transform_text(shy_word, &manual);
         let mut manual_spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1),
             owners: Vec::new(),
@@ -9385,6 +9453,7 @@ mod tests {
         no_hyphens.hyphens = Hyphens::None;
         let no_hyphens_text = transform_text(shy_word, &no_hyphens);
         let mut no_hyphens_spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1),
             owners: Vec::new(),
@@ -9419,6 +9488,7 @@ mod tests {
         style.text_wrap_mode = TextWrapMode::Wrap;
         let text = "a \tb ";
         let mut spans = vec![SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1_u8),
             owners: Vec::new(),
@@ -9463,6 +9533,7 @@ mod tests {
         style.white_space_collapse = WhiteSpaceCollapse::PreserveBreaks;
         style.text_wrap_mode = TextWrapMode::Nowrap;
         let mut spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1_u8),
             owners: Vec::new(),
@@ -9488,6 +9559,7 @@ mod tests {
         style.white_space_collapse = WhiteSpaceCollapse::PreserveBreaks;
         style.text_wrap_mode = TextWrapMode::Nowrap;
         let mut spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1_u8),
             owners: Vec::new(),
@@ -9510,6 +9582,7 @@ mod tests {
         style.line_height = CssLineHeight::Value("25px".parse().expect("25px line height"));
         style.overflow_wrap = CssOverflowWrap::Anywhere;
         let mut spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1_u8),
             owners: Vec::new(),
@@ -9539,6 +9612,7 @@ mod tests {
         style.hyphens = Hyphens::Manual;
         let manual_text = transform_text(source, &style);
         let mut manual_spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1_u8),
             owners: Vec::new(),
@@ -9560,6 +9634,7 @@ mod tests {
         style.hyphens = Hyphens::None;
         let no_hyphens_text = transform_text(source, &style);
         let mut no_hyphens_spans = [SourceSpan {
+            first_letter: false,
             selectable: true,
             source: Some(1_u8),
             owners: Vec::new(),
@@ -9862,6 +9937,7 @@ mod tests {
         let rtl_styles = HashMap::from([(1, rtl_first.clone()), (2, rtl_second.clone())]);
         let mut rtl_spans = vec![
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(1),
                 owners: vec![1],
@@ -9869,6 +9945,7 @@ mod tests {
                 range: 0..split,
             },
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(2),
                 owners: vec![2],
@@ -9910,6 +9987,7 @@ mod tests {
             HashMap::from([(1, office_style.clone()), (2, following_style.clone())]);
         let mut ligature_spans = vec![
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(1),
                 owners: vec![1],
@@ -9917,6 +9995,7 @@ mod tests {
                 range: 0..office_end,
             },
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(3),
                 owners: Vec::new(),
@@ -9924,6 +10003,7 @@ mod tests {
                 range: office_end..following_start,
             },
             SourceSpan {
+                first_letter: false,
                 selectable: true,
                 source: Some(2),
                 owners: vec![2],
@@ -11713,6 +11793,83 @@ pub(crate) mod prepared_geometry_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn inline_first_letter_keeps_original_text_offsets() {
+        let dom = StaticDocument::parse(
+            "<p id=opener><span style='font-size:20px; --accent:green'>「T」est</span></p>",
+        );
+        let styles = resolve_styles(
+            &dom,
+            &StyleSet::cambium(&[
+                "p::first-letter { color: var(--accent); font-size: 2em; line-height: 2 }",
+            ]),
+            &Device::screen(320.0, 240.0),
+            &InteractionStates::default(),
+        );
+        let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
+        let (paragraph_box, paragraph) = boxes
+            .iter()
+            .find_map(|(id, css_box)| {
+                let BoxOrigin::Element(node) = css_box.origin else {
+                    return None;
+                };
+                (dom.attribute(node, &Namespace::from(""), &LocalName::from("id"))
+                    == Some("opener"))
+                .then_some((id, node))
+            })
+            .unwrap();
+        let roots = boxes[paragraph_box].children();
+        let parent_style = styles.get(paragraph).unwrap();
+        let prepared =
+            prepared::PreparedInlineGroup::collect(&dom, &styles, &boxes, roots, parent_style);
+        assert_eq!(prepared.spans.len(), 2);
+        let (letter, tail) = (&prepared.spans[0], &prepared.spans[1]);
+        assert!(letter.first_letter);
+        assert_eq!(&prepared.text[letter.range.clone()], "「T」");
+        assert_eq!(&prepared.text[tail.range.clone()], "est");
+        assert_eq!(super::super::paint::used_font_size(&letter.style), 40.0);
+        assert_eq!(super::super::paint::used_font_size(&tail.style), 20.0);
+        assert_eq!(
+            brush(&letter.style, 0).color,
+            [0.0, 128.0 / 255.0, 0.0, 1.0]
+        );
+
+        let fragments = Plane {
+            atom: roots[0],
+            fragment: None,
+            baseline: 0.0,
+        };
+        let layout = TextSystem::new()
+            .format_inline_group(
+                &dom,
+                &styles,
+                &boxes,
+                &fragments,
+                InlineRequest {
+                    roots,
+                    parent_style,
+                    width: 320.0,
+                    intrinsic_kind: None,
+                    line_constraints: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(layout.text_sources.len(), 1);
+        assert_eq!(layout.text_sources[0].range, 0.."「T」est".len());
+        let clusters = layout
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                ShapedItem::Text(run) => Some(run.clusters.iter()),
+                _ => None,
+            })
+            .flatten()
+            .map(|cluster| cluster.range.clone())
+            .collect::<Vec<_>>();
+        assert!(clusters.contains(&("「T」".len().."「T」e".len())));
+        assert!(clusters.contains(&("「T」es".len().."「T」est".len())));
     }
 
     #[test]

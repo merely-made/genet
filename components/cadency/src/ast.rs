@@ -53,6 +53,7 @@ pub struct Nth<P> {
 pub enum GeneratedPseudo {
     Before,
     After,
+    FirstLetter,
 }
 
 /// One simple selector.

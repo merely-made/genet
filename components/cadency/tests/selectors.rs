@@ -299,6 +299,8 @@ fn generated_pseudo_is_a_distinct_target() {
     for (source, pseudo) in [
         ("p::before", cadency::GeneratedPseudo::Before),
         ("p:after", cadency::GeneratedPseudo::After),
+        ("p:first-letter", cadency::GeneratedPseudo::FirstLetter),
+        ("p::first-letter", cadency::GeneratedPseudo::FirstLetter),
     ] {
         let list = List::parse(source).unwrap();
         let selector = &list.selectors()[0];

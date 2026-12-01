@@ -738,6 +738,7 @@ impl StyleSet {
 pub struct StylePlane<Id> {
     values: HashMap<Id, ComputedValues>,
     generated: HashMap<(Id, buckram::PseudoElement), (ComputedValues, String)>,
+    first_letter: HashMap<Id, FirstLetterCascade>,
     custom: HashMap<Id, CustomProperties>,
     inline_diagnostics: HashMap<Id, Vec<DeclarationError>>,
     presentational_hint_diagnostics: HashMap<Id, Vec<PresentationalHintDiagnostic>>,
@@ -751,6 +752,14 @@ pub struct StylePlane<Id> {
     used_colors: OnceLock<Arc<Self>>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct FirstLetterCascade {
+    declarations: Vec<MatchedDeclaration>,
+    custom: Vec<MatchedCustomDeclaration>,
+    device: Device,
+    tree_counts: TreeCounts,
+}
+
 impl<Id> PartialEq for StylePlane<Id>
 where
     Id: Eq + Hash,
@@ -758,6 +767,7 @@ where
     fn eq(&self, other: &Self) -> bool {
         self.values == other.values
             && self.generated == other.generated
+            && self.first_letter == other.first_letter
             && self.custom == other.custom
             && self.inline_diagnostics == other.inline_diagnostics
             && self.presentational_hint_diagnostics == other.presentational_hint_diagnostics
@@ -772,6 +782,7 @@ impl<Id> Default for StylePlane<Id> {
         Self {
             values: HashMap::new(),
             generated: HashMap::new(),
+            first_letter: HashMap::new(),
             custom: HashMap::new(),
             inline_diagnostics: HashMap::new(),
             presentational_hint_diagnostics: HashMap::new(),
@@ -838,6 +849,33 @@ where
         self.generated.get(&(id, pseudo)).map(|(style, _)| style)
     }
 
+    pub(crate) fn has_first_letter(&self, id: Id) -> bool {
+        self.first_letter.contains_key(&id)
+    }
+
+    pub(crate) fn first_letter_style(
+        &self,
+        origin: Id,
+        parent: Id,
+        inherited: &ComputedValues,
+    ) -> Option<ComputedValues> {
+        let rule = self.first_letter.get(&origin)?;
+        let (mut style, _, _) = cascade_reporting_logical_properties(
+            Some(inherited),
+            self.custom.get(&parent),
+            rule.declarations.clone(),
+            rule.custom.clone(),
+            ColorComputeContext::from_device(&rule.device),
+        );
+        if style.float != livery::values::Float::None {
+            return None;
+        }
+        resolve_viewport_units(&mut style, &rule.device, rule.tree_counts);
+        resolve_font_metrics(&mut style, Some(inherited));
+        style.resolve_used_colors_in_place(self.used_color_context_for(&style));
+        Some(style)
+    }
+
     /// Whether only `background-color` changed for already styled elements.
     /// This is the first K5h paint-only reuse admission: it deliberately
     /// excludes every property that can alter box generation, geometry,
@@ -846,6 +884,7 @@ where
         let mut changed = false;
         let only_background = self.values.len() == previous.values.len()
             && self.generated == previous.generated
+            && self.first_letter == previous.first_letter
             && self.custom == previous.custom
             && self.inline_diagnostics == previous.inline_diagnostics
             && self.color_context == previous.color_context
@@ -877,6 +916,7 @@ where
         let mut changed = false;
         let only_motion = self.values.len() == previous.values.len()
             && self.generated == previous.generated
+            && self.first_letter == previous.first_letter
             && self.custom == previous.custom
             && self.inline_diagnostics == previous.inline_diagnostics
             && self.color_context == previous.color_context
@@ -918,6 +958,7 @@ where
     {
         if self.values.len() != previous.values.len()
             || self.generated != previous.generated
+            || self.first_letter != previous.first_letter
             || self.custom != previous.custom
             || self.inline_diagnostics != previous.inline_diagnostics
             || self.color_context != previous.color_context
@@ -958,6 +999,7 @@ where
     {
         if self.values.len() != previous.values.len()
             || self.generated != previous.generated
+            || self.first_letter != previous.first_letter
             || self.custom != previous.custom
             || self.inline_diagnostics != previous.inline_diagnostics
             || self.color_context != previous.color_context
@@ -1263,6 +1305,7 @@ where
     pub(crate) fn remove(&mut self, id: Id) {
         self.invalidate_used_colors();
         self.generated.retain(|(owner, _), _| *owner != id);
+        self.first_letter.remove(&id);
         self.values.remove(&id);
         self.custom.remove(&id);
         self.inline_diagnostics.remove(&id);
@@ -1301,6 +1344,7 @@ where
         };
         self.values.retain(|id, _| keep(*id));
         self.generated.retain(|(id, _), _| keep(*id));
+        self.first_letter.retain(|id, _| keep(*id));
         self.custom.retain(|id, _| keep(*id));
         self.inline_diagnostics.retain(|id, _| keep(*id));
         self.presentational_hint_diagnostics
@@ -2084,31 +2128,36 @@ where
     if !crate::TABLE_LAYOUT {
         flatten_table_display(&mut computed);
     }
-    for (selector_pseudo, box_pseudo) in [
+    use livery::selector::GeneratedPseudo::{After, Before, FirstLetter};
+    let mut pseudos = [
         (
-            livery::selector::GeneratedPseudo::Before,
-            buckram::PseudoElement::Before,
+            Before,
+            Some(buckram::PseudoElement::Before),
+            Vec::new(),
+            Vec::new(),
         ),
         (
-            livery::selector::GeneratedPseudo::After,
-            buckram::PseudoElement::After,
+            After,
+            Some(buckram::PseudoElement::After),
+            Vec::new(),
+            Vec::new(),
         ),
-    ] {
-        let mut pseudo_matched = Vec::new();
-        let mut pseudo_custom = Vec::new();
-        let element_scope = selector_tree
-            .dom()
-            .containing_shadow_root(id)
-            .map(|root| selector_tree.dom().opaque_id(root));
-        for &position in &rule_candidates {
-            let rule = &style_set.rules[position as usize];
-            let scope = scopes.scope_of(position as usize);
-            if !rule.has_generated_pseudo() {
-                continue;
-            }
-            let same_scope =
-                rule.origin() == Origin::UserAgent || scope.map(|(root, _)| root) == element_scope;
-            let host = scope.and_then(|(_, host)| selector_tree.element(host));
+        (FirstLetter, None, Vec::new(), Vec::new()),
+    ];
+    let element_scope = selector_tree
+        .dom()
+        .containing_shadow_root(id)
+        .map(|root| selector_tree.dom().opaque_id(root));
+    for &position in &rule_candidates {
+        let rule = &style_set.rules[position as usize];
+        if !rule.has_generated_pseudo() {
+            continue;
+        }
+        let scope = scopes.scope_of(position as usize);
+        let same_scope =
+            rule.origin() == Origin::UserAgent || scope.map(|(root, _)| root) == element_scope;
+        let host = scope.and_then(|(_, host)| selector_tree.element(host));
+        for (selector_pseudo, _, pseudo_matched, pseudo_custom) in &mut pseudos {
             pseudo_matched.extend(with_source_url(
                 rule.matched_declarations_scoped_for_pseudo(
                     &element,
@@ -2116,7 +2165,7 @@ where
                     candidates,
                     same_scope,
                     host,
-                    Some(selector_pseudo),
+                    Some(*selector_pseudo),
                 ),
                 style_set.source_url_for_rule(position as usize),
             ));
@@ -2126,9 +2175,39 @@ where
                 candidates,
                 same_scope,
                 host,
-                Some(selector_pseudo),
+                Some(*selector_pseudo),
             ));
         }
+    }
+    for (_, box_pseudo, mut pseudo_matched, pseudo_custom) in pseudos {
+        let Some(box_pseudo) = box_pseudo else {
+            plane.first_letter.remove(&id);
+            // The inline formatter consumes these properties from styled glyph runs.
+            pseudo_matched.retain(|matched| {
+                let property = matched.declaration.property;
+                property.metadata().name.starts_with("font-")
+                    || matches!(
+                        property,
+                        PropertyId::Color
+                            | PropertyId::LineHeight
+                            | PropertyId::LetterSpacing
+                            | PropertyId::WordSpacing
+                            | PropertyId::Float
+                    )
+            });
+            if !pseudo_matched.is_empty() {
+                plane.first_letter.insert(
+                    id,
+                    FirstLetterCascade {
+                        declarations: pseudo_matched,
+                        custom: pseudo_custom,
+                        device: *device,
+                        tree_counts,
+                    },
+                );
+            }
+            continue;
+        };
         plane.generated.remove(&(id, box_pseudo));
         if pseudo_matched.is_empty() && pseudo_custom.is_empty() {
             continue;

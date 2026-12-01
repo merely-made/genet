@@ -262,6 +262,9 @@ fn parse_compound<'i, P: PseudoClass>(
                         Ok(Token::Ident(name)) if name.eq_ignore_ascii_case("after") => {
                             Ok(crate::GeneratedPseudo::After)
                         },
+                        Ok(Token::Ident(name)) if name.eq_ignore_ascii_case("first-letter") => {
+                            Ok(crate::GeneratedPseudo::FirstLetter)
+                        },
                         _ => Err(()),
                     })
                     .ok();

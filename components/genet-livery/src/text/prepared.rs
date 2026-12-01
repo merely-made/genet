@@ -343,6 +343,8 @@ pub(crate) struct PreparedInlineGroup {
     pub(super) inline_styles: HashMap<BoxId, ComputedValues>,
     pub(super) events: Vec<GeometryEvent>,
     inline_owners: Vec<InlineOwner>,
+    pub(super) positioned_offsets: Vec<(BoxId, usize)>,
+    vertical_text: bool,
 }
 
 pub(super) struct InlineOwner {
@@ -428,6 +430,8 @@ impl PreparedInlineGroup {
             inline_styles: HashMap::new(),
             events: Vec::new(),
             inline_owners: Vec::new(),
+            positioned_offsets: Vec::new(),
+            vertical_text: false,
         };
         let mut owners = Vec::new();
         let mut collector = TapeCollector {
@@ -442,10 +446,34 @@ impl PreparedInlineGroup {
             inline_owners: &mut result.inline_owners,
         };
         for root in roots {
-            collector.collect(*root, parent_style);
+            if !boxes[*root].positioning.is_in_flow() {
+                result
+                    .positioned_offsets
+                    .push((*root, collector.text.len()));
+            } else {
+                collector.collect(*root, parent_style);
+            }
         }
+        let measures_positioned_box = roots
+            .first()
+            .and_then(|root| boxes[*root].parent())
+            .is_some_and(|parent| !boxes[parent].positioning.is_in_flow());
+        result.vertical_text = (!result.positioned_offsets.is_empty() || measures_positioned_box)
+            && matches!(
+                parent_style.writing_mode,
+                livery::values::WritingMode::VerticalLr | livery::values::WritingMode::VerticalRl
+            )
+            && result.events.is_empty()
+            && result.text.is_ascii();
         result.style_first_letter(styles, boxes, roots);
         result
+    }
+
+    /// Simple sideways text can use Parley's horizontal glyph metrics in
+    /// logical coordinates. Atomic boxes and mixed upright runs need their
+    /// own vertical measurements.
+    pub(crate) fn supports_vertical_text(&self) -> bool {
+        self.vertical_text
     }
     pub(crate) fn missing_atom<Id, F: FragmentLookup<Id>>(&self, fragments: &F) -> Option<BoxId> {
         self.events.iter().find_map(|event| match event {

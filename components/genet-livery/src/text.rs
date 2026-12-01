@@ -51,7 +51,8 @@ use livery::{
 };
 use paint_list_api::{
     ColorF, CommonPlacement, FontInstanceKey, FontResource, GlyphInstance, IdNamespace,
-    LayoutPoint, LayoutRect, PaintCmd, TextOptions, TextRunItem,
+    LayoutPoint, LayoutRect, LayoutTransform, PaintCmd, TextOptions, TextRunItem, TransformKind,
+    TransformSpec,
 };
 use parley::{
     Alignment, AlignmentOptions, FontContext, FontFamily, FontFeature, FontFeatures, FontStyle,
@@ -977,6 +978,8 @@ impl TextSystem {
             items,
             break_lines,
             baselines,
+            positioned_anchors,
+            content_inline_extent,
             ..
         } = self.shape_with_result(
             &text,
@@ -990,6 +993,11 @@ impl TextSystem {
             request.intrinsic_kind,
             no_late,
             preselected,
+            if !parent_style.writing_mode.is_vertical() || prepared.supports_vertical_text() {
+                &prepared.positioned_offsets
+            } else {
+                &[]
+            },
         );
         let mut text_sources: Vec<TextSource<BoxId>> = Vec::new();
         for span in spans.iter().filter(|span| span.selectable) {
@@ -1025,6 +1033,9 @@ impl TextSystem {
             top = top.min(upper);
             bottom = bottom.max(lower);
         }
+        if prepared.supports_vertical_text() && request.intrinsic_kind.is_some() {
+            right = content_inline_extent;
+        }
         Ok(if top.is_finite() && bottom.is_finite() {
             Some(InlineLayout {
                 width: right.max(0.0),
@@ -1039,6 +1050,7 @@ impl TextSystem {
                 items,
                 text,
                 text_sources,
+                positioned_anchors,
             })
         } else {
             Some(InlineLayout {
@@ -1049,6 +1061,7 @@ impl TextSystem {
                 items,
                 text,
                 text_sources,
+                positioned_anchors,
             })
         })
     }
@@ -1255,6 +1268,7 @@ impl TextSystem {
                 source: node,
                 owners: vec![node],
                 line_y,
+                rotation: None,
                 command: PaintCmd::DrawText(TextRunItem {
                     placement: CommonPlacement::new(LayoutRect::new(
                         LayoutPoint::new(origin_x, origin_y),
@@ -1767,6 +1781,7 @@ impl TextSystem {
                         source,
                         owners: run.owners,
                         line_y,
+                        rotation: None,
                         command,
                     });
                 },
@@ -2231,6 +2246,7 @@ impl TextSystem {
             intrinsic_kind,
             None,
             None,
+            &[],
         )
     }
 
@@ -2251,6 +2267,7 @@ impl TextSystem {
         intrinsic_kind: Option<IntrinsicSizeKind>,
         candidates: Option<(&[ShapeResult], u64, InlineGroupId)>,
         preselected: Option<(ShapeKey, Arc<shaping::UnbrokenText>)>,
+        positioned_offsets: &[(Id, usize)],
     ) -> Shaped<Id>
     where
         Id: Copy + Eq + Hash,
@@ -2343,6 +2360,7 @@ impl TextSystem {
             line_constraints,
             first_hanging_advance,
             &unbroken,
+            positioned_offsets,
         )
     }
 
@@ -2362,6 +2380,7 @@ impl TextSystem {
         line_constraints: Option<&FloatLineConstraints>,
         first_hanging_advance: f32,
         unbroken: &shaping::UnbrokenText,
+        positioned_offsets: &[(Id, usize)],
     ) -> Shaped<Id>
     where
         Id: Copy + Eq + Hash,
@@ -2590,8 +2609,20 @@ impl TextSystem {
                 Some((line, x, inline_box.source))
             })
             .collect::<Vec<_>>();
+        let mut positioned_anchors = Vec::new();
+        let mut content_inline_extent = 0.0_f32;
+        let positioned_on_lines = positioned_offsets
+            .iter()
+            .filter_map(|&(source, offset)| {
+                let after_text = offset == text.len();
+                let (line, x) = empty_inline_position(&layout, text, offset)?;
+                Some((source, line, x, after_text))
+            })
+            .collect::<Vec<_>>();
         for (line_index, line) in layout.lines().enumerate() {
             let source_metrics = *line.metrics();
+            content_inline_extent = content_inline_extent
+                .max(source_metrics.advance - source_metrics.trailing_whitespace);
             let shift = if places_lines {
                 let available = line_constraints.map_or(width, |constraints| {
                     constraints
@@ -2772,6 +2803,30 @@ impl TextSystem {
                 extents.include(Anchor::root(), strut);
             }
             let (above, line_height) = extents.resolve();
+            for &(source, _, x, after_text) in positioned_on_lines
+                .iter()
+                .filter(|entry| entry.1 == line_index)
+            {
+                let x = if after_text {
+                    let end = if root_style.direction == Direction::Rtl {
+                        0.0
+                    } else {
+                        source_metrics.advance - source_metrics.trailing_whitespace
+                    };
+                    source_metrics.offset + end
+                } else {
+                    x
+                };
+                positioned_anchors.push((
+                    source,
+                    Fragment {
+                        x: x + shift,
+                        y: line_top,
+                        width: 0.0,
+                        height: line_height,
+                    },
+                ));
+            }
             let baseline = line_top + above;
             drift += line_height - source_metrics.line_height;
             if line.break_reason() == BreakReason::Explicit {
@@ -2989,6 +3044,8 @@ impl TextSystem {
             finite_break_flags,
             break_lines,
             baselines,
+            positioned_anchors,
+            content_inline_extent,
         }
     }
 
@@ -3114,17 +3171,49 @@ pub(crate) struct InlineLayout<Source> {
     items: Vec<ShapedItem<Source>>,
     text: String,
     text_sources: Vec<TextSource<Source>>,
+    positioned_anchors: Vec<(Source, Fragment)>,
 }
 
 pub(crate) struct InlinePlacement<Source> {
     pub(crate) fragments: HashMap<Source, Vec<Fragment>>,
+    pub(crate) positioned_anchors: Vec<(Source, Fragment)>,
     line_keys: HashMap<Source, Vec<f32>>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct VerticalTextPlacement {
+    pub(crate) width: f32,
+    pub(crate) columns_start_on_right: bool,
+}
+
+impl VerticalTextPlacement {
+    fn column_end(self, line: Fragment) -> f32 {
+        if self.columns_start_on_right {
+            self.width
+        } else {
+            2.0 * line.y + line.height
+        }
+    }
+
+    fn physical_rect(self, fragment: Fragment) -> Fragment {
+        Fragment {
+            x: if self.columns_start_on_right {
+                self.width - fragment.y - fragment.height
+            } else {
+                fragment.y
+            },
+            y: fragment.x,
+            width: fragment.height,
+            height: fragment.width,
+        }
+    }
 }
 
 impl<Source> Default for InlinePlacement<Source> {
     fn default() -> Self {
         Self {
             fragments: HashMap::new(),
+            positioned_anchors: Vec::new(),
             line_keys: HashMap::new(),
         }
     }
@@ -3179,7 +3268,7 @@ where
         frame: &mut TextFrame<Id>,
         styles: &StylePlane<Id>,
         owner: Option<Id>,
-        mut node_for: Resolve,
+        node_for: Resolve,
         origin: (f32, f32),
         percentage_basis: f32,
     ) -> InlinePlacement<Source>
@@ -3187,9 +3276,43 @@ where
         Id: Copy + Eq + Hash,
         Resolve: FnMut(Source) -> Option<Id>,
     {
-        if let (Some(owner), Some(mut bounds)) = (owner, self.line_bounds) {
-            translate_fragment(&mut bounds, origin);
-            frame.record_line_bounds(owner, bounds);
+        self.place_in_flow(
+            frame,
+            styles,
+            owner,
+            node_for,
+            origin,
+            percentage_basis,
+            None,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one placed inline group has source, dimensions and flow"
+    )]
+    pub(crate) fn place_in_flow<Id, Resolve>(
+        &self,
+        frame: &mut TextFrame<Id>,
+        styles: &StylePlane<Id>,
+        owner: Option<Id>,
+        mut node_for: Resolve,
+        origin: (f32, f32),
+        percentage_basis: f32,
+        vertical: Option<VerticalTextPlacement>,
+    ) -> InlinePlacement<Source>
+    where
+        Id: Copy + Eq + Hash,
+        Resolve: FnMut(Source) -> Option<Id>,
+    {
+        let physical = |fragment| {
+            let mut fragment =
+                vertical.map_or(fragment, |vertical| vertical.physical_rect(fragment));
+            translate_fragment(&mut fragment, origin);
+            fragment
+        };
+        if let (Some(owner), Some(bounds)) = (owner, self.line_bounds) {
+            frame.record_line_bounds(owner, physical(bounds));
         }
         let container = Fragment {
             x: origin.0,
@@ -3200,6 +3323,11 @@ where
         let mut visual_commands = Vec::new();
         let mut prepared_sources = Vec::new();
         let mut placement = InlinePlacement::default();
+        placement.positioned_anchors.extend(
+            self.positioned_anchors
+                .iter()
+                .map(|&(source, anchor)| (source, physical(anchor))),
+        );
         let text_sources = self
             .text_sources
             .iter()
@@ -3218,13 +3346,39 @@ where
                     let Some(source) = run.source else {
                         continue;
                     };
-                    let mut fragment = run.fragment;
-                    translate_fragment(&mut fragment, origin);
+                    let fragment = physical(run.fragment);
                     let line_y = run.line_y + origin.1;
                     let mut glyphs = run.glyphs.clone();
-                    for glyph in &mut glyphs {
-                        glyph.point.x += origin.0;
-                        glyph.point.y += origin.1;
+                    let rotation = vertical.map(|vertical| {
+                        let inline = run.line_fragment;
+                        TransformSpec {
+                            origin: LayoutPoint::new(0.0, 0.0),
+                            transform: LayoutTransform::new(
+                                0.0,
+                                1.0,
+                                0.0,
+                                0.0,
+                                -1.0,
+                                0.0,
+                                0.0,
+                                0.0,
+                                0.0,
+                                0.0,
+                                1.0,
+                                0.0,
+                                origin.0 + vertical.column_end(inline),
+                                origin.1,
+                                0.0,
+                                1.0,
+                            ),
+                            kind: TransformKind::Standard,
+                        }
+                    });
+                    if rotation.is_none() {
+                        for glyph in &mut glyphs {
+                            glyph.point.x += origin.0;
+                            glyph.point.y += origin.1;
+                        }
                     }
                     placement.record(source, fragment, line_y);
                     let Some(source_node) = node_for(source) else {
@@ -3235,12 +3389,10 @@ where
                         let Some(cluster_node) = node_for(cluster.source) else {
                             continue;
                         };
-                        let mut cluster_fragment = cluster.fragment;
-                        translate_fragment(&mut cluster_fragment, origin);
                         frame.record_text_cluster(
                             cluster_node,
                             cluster.range.clone(),
-                            cluster_fragment,
+                            physical(cluster.fragment),
                             cluster.rtl,
                         );
                     }
@@ -3267,8 +3419,15 @@ where
                         source: source_node,
                         owners: command_owners,
                         line_y,
+                        rotation,
                         command: PaintCmd::DrawText(TextRunItem {
-                            placement: CommonPlacement::new(super::paint::bounds(&container)),
+                            placement: CommonPlacement::new(super::paint::bounds(
+                                if vertical.is_some() {
+                                    &run.fragment
+                                } else {
+                                    &container
+                                },
+                            )),
                             font_instance: run.font_instance,
                             font_size: run.font_size,
                             color: run.color,
@@ -3463,7 +3622,7 @@ where
                     .is_some_and(|roots| prepared.owners.iter().any(|owner| roots.contains(owner)));
                 let held = limit.is_some_and(|limit| prepared.line_y > limit - 0.5);
                 if belongs_to_owner && !belongs_to_child_context && !held {
-                    commands.push(prepared.command);
+                    prepared.emit(commands);
                 } else {
                     if held && belongs_to_owner && !belongs_to_child_context {
                         self.held_groups.insert(group);
@@ -3524,7 +3683,7 @@ where
         for group in deferred.groups {
             if self.held_groups.remove(&group) {
                 for prepared in std::mem::take(&mut self.prepared_groups[group]) {
-                    commands.push(prepared.command);
+                    prepared.emit(commands);
                 }
             }
         }
@@ -3694,7 +3853,12 @@ where
             for prepared in group {
                 if nodes.contains(&prepared.source) {
                     prepared.line_y += offset.1;
-                    translate_paint_command(&mut prepared.command, offset);
+                    if let Some(rotation) = &mut prepared.rotation {
+                        rotation.transform.m41 += offset.0;
+                        rotation.transform.m42 += offset.1;
+                    } else {
+                        translate_paint_command(&mut prepared.command, offset);
+                    }
                 }
             }
         }
@@ -4219,7 +4383,20 @@ struct PreparedCommand<Id> {
     /// `inline_line_keys`, so paint can hold a run back until a decoration
     /// that begins on its line has been emitted.
     line_y: f32,
+    rotation: Option<TransformSpec>,
     command: PaintCmd,
+}
+
+impl<Id> PreparedCommand<Id> {
+    fn emit(self, commands: &mut Vec<PaintCmd>) {
+        if let Some(rotation) = self.rotation {
+            commands.push(PaintCmd::PushTransform(rotation));
+            commands.push(self.command);
+            commands.push(PaintCmd::PopTransform);
+        } else {
+            commands.push(self.command);
+        }
+    }
 }
 
 /// Inline decorations that begin on a later line than their group's first
@@ -4362,6 +4539,8 @@ struct Shaped<Id> {
     /// The first and last baselines of the line boxes that hold anything,
     /// a line of atoms alone or of a forced break alone included.
     baselines: Option<(f32, f32)>,
+    positioned_anchors: Vec<(Id, Fragment)>,
+    content_inline_extent: f32,
 }
 
 /// Test-only view of a paragraph before Parley's finite-width breaker

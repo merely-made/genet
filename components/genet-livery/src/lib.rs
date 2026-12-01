@@ -288,7 +288,7 @@ body { margin: 8px; }
 h1 { font-size: 2em; margin: 0.67em 0; font-weight: bold; }
 h2 { font-size: 1.5em; margin: 0.83em 0; font-weight: bold; }
 h3 { font-size: 1.17em; margin: 1em 0; font-weight: bold; }
-p, ul, ol, pre { margin: 1em 0; }
+p, ul, ol, pre { margin-block-start: 1em; margin-block-end: 1em; }
 blockquote { margin: 1em 40px; }
 ul, ol { padding-left: 40px; }
 ul { list-style-type: disc; }

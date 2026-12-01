@@ -963,6 +963,87 @@ fn inline_origin_absolute_position_uses_the_line_fragment_as_its_static_source()
 }
 
 #[test]
+fn absolute_vertical_inline_origin_uses_the_wrapped_column() {
+    let dom = StaticDocument::parse(
+        "<div id=container>1 2 34<span id=positioned>X</span></div>",
+    );
+    for (mode, direction, inset, expected) in [
+        ("vertical-lr", "ltr", "", (80.0, 160.0)),
+        ("vertical-rl", "ltr", "", (160.0, 160.0)),
+        ("vertical-lr", "rtl", "", (80.0, 80.0)),
+        ("vertical-rl", "rtl", "left: 80px", (80.0, 80.0)),
+    ] {
+        let css = format!(
+            "html, body {{ margin: 0 }} #container {{ position: relative; width: 320px; \
+             height: 320px; font: 80px/1 sans-serif; writing-mode: {mode}; direction: {direction} }} \
+             #positioned {{ position: absolute; {inset} }}"
+        );
+        let styles = resolve_styles(
+            &dom,
+            &StyleSet::cambium(&[&css]),
+            &Device::screen(800.0, 600.0),
+            &InteractionStates::default(),
+        );
+        let (_, layout) = layout_with_text_system(
+            &dom,
+            &styles,
+            800.0,
+            600.0,
+            ViewportSizes::uniform(800.0, 600.0),
+            &mut ahem_text_system(),
+            &HashMap::new(),
+        )
+        .expect("layout");
+        let element = node_by_id(&dom, dom.document(), "positioned").expect("positioned element");
+        let rect = layout.get(element).expect("positioned fragment").physical_rect();
+        assert_eq!((rect.x, rect.y), expected, "{mode} {direction}");
+        assert_eq!((rect.width, rect.height), (80.0, 80.0), "{mode} {direction}");
+    }
+}
+
+#[test]
+fn absolute_orthogonal_inline_origins_measure_their_own_axes() {
+    let dom = StaticDocument::parse(
+        "<div id=container>1 2 34<span id=positioned>XX</span></div>",
+    );
+    let css = |outer, inner| {
+        format!(
+            "html, body {{ margin: 0 }} #container {{ position: relative; width: 320px; \
+             height: 320px; font: 80px/1 sans-serif; writing-mode: {outer} }} \
+             #positioned {{ position: absolute; writing-mode: {inner} }}"
+        )
+    };
+    for (outer, inner, expected) in [
+        ("horizontal-tb", "vertical-lr", (160.0, 80.0, 80.0, 160.0)),
+        ("vertical-lr", "horizontal-tb", (80.0, 160.0, 160.0, 80.0)),
+    ] {
+        let styles = resolve_styles(
+            &dom,
+            &StyleSet::cambium(&[&css(outer, inner)]),
+            &Device::screen(800.0, 600.0),
+            &InteractionStates::default(),
+        );
+        let (_, layout) = layout_with_text_system(
+            &dom,
+            &styles,
+            800.0,
+            600.0,
+            ViewportSizes::uniform(800.0, 600.0),
+            &mut ahem_text_system(),
+            &HashMap::new(),
+        )
+        .expect("layout");
+        let element = node_by_id(&dom, dom.document(), "positioned").expect("positioned element");
+        let rect = layout.get(element).expect("positioned fragment").physical_rect();
+        assert_eq!(
+            (rect.x, rect.y, rect.width, rect.height),
+            expected,
+            "{outer} containing {inner}"
+        );
+    }
+}
+
+#[test]
 fn inline_origin_absolute_auto_width_refits_to_the_k5d_inline_size() {
     let dom = StaticDocument::parse(
         "<div id=container>before <span id=source>source <span id=positioned>one two three four five six seven eight</span></span> after</div>",

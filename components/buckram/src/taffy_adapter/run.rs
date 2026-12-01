@@ -444,13 +444,18 @@ impl AlgorithmRun<'_> {
         if !self.tree.nodes[node.index()].has_context {
             return None;
         }
-        let measured = (self.measure)(
-            AlgorithmSize::new(None, None),
-            AlgorithmSize::new(available_width, AlgorithmAvailableSpace::MaxContent),
-            node,
-            None,
-        );
-        Some(measured.width)
+        let vertical = self.tree.nodes[node.index()].vertical_leaf_intrinsics;
+        let available = if vertical {
+            AlgorithmSize::new(AlgorithmAvailableSpace::MaxContent, available_width)
+        } else {
+            AlgorithmSize::new(available_width, AlgorithmAvailableSpace::MaxContent)
+        };
+        let measured = (self.measure)(AlgorithmSize::new(None, None), available, node, None);
+        Some(if vertical {
+            measured.height
+        } else {
+            measured.width
+        })
     }
 
     pub(in crate::taffy_adapter) fn measure_intrinsic_inline_subtree(

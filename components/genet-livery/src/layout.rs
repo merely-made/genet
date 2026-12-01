@@ -574,6 +574,20 @@ fn inline_measure_matches(
 }
 
 impl InlineMeasure {
+    fn uses_vertical_text(&self) -> bool {
+        self.prepared
+            .as_ref()
+            .is_some_and(|measure| measure.template.supports_vertical_text())
+    }
+
+    fn physical_inline_size(&self, width: f32, height: f32) -> f32 {
+        if self.uses_vertical_text() {
+            height
+        } else {
+            width
+        }
+    }
+
     fn cached_size(
         &self,
         width: f32,
@@ -726,7 +740,13 @@ where
     if let Some((width, height)) = context.replaced_size {
         return AlgorithmSize::new(known.width.unwrap_or(width), known.height.unwrap_or(height));
     }
-    let (query_width, definite_cap, intrinsic_kind) = match available.width {
+    let vertical = context.uses_vertical_text();
+    let (known_inline, known_block, available_inline) = if vertical {
+        (known.height, known.width, available.height)
+    } else {
+        (known.width, known.height, available.width)
+    };
+    let (query_width, definite_cap, intrinsic_kind) = match available_inline {
         AlgorithmAvailableSpace::Definite(width) => (width, Some(width), None),
         // A nearly-zero line asks Parley to break at every legal
         // opportunity while retaining each unbreakable item's width.
@@ -774,7 +794,7 @@ where
             Some(result)
         })
     });
-    let requested_width = known.width.or(intrinsic_width).unwrap_or(query_width);
+    let requested_width = known_inline.or(intrinsic_width).unwrap_or(query_width);
     let (measured_width, measured_height) = measure_inline_context(
         text,
         dom,
@@ -791,14 +811,15 @@ where
                 .flatten(),
         },
     );
-    AlgorithmSize::new(
-        known.width.unwrap_or_else(|| {
-            intrinsic_width.unwrap_or_else(|| {
-                definite_cap.map_or(measured_width, |cap| measured_width.min(cap.max(0.0)))
-            })
-        }),
-        known.height.unwrap_or(measured_height),
-    )
+    let inline = known_inline.or(intrinsic_width).unwrap_or_else(|| {
+        definite_cap.map_or(measured_width, |cap| measured_width.min(cap.max(0.0)))
+    });
+    let block = known_block.unwrap_or(measured_height);
+    if vertical {
+        AlgorithmSize::new(block, inline)
+    } else {
+        AlgorithmSize::new(inline, block)
+    }
 }
 
 /// Compare one table's Buckram result against its painted fragments, in both
@@ -948,9 +969,11 @@ fn populate_inline_baselines(tree: &mut AlgorithmTree<InlineMeasure, Vec<BoxId>>
     let direct = tree
         .node_ids()
         .filter_map(|node| {
-            let width = tree.layout(node).width;
+            let rect = tree.layout(node);
             tree.context(node)
-                .and_then(|context| context.layout_for_width(width))
+                .and_then(|context| {
+                    context.layout_for_width(context.physical_inline_size(rect.width, rect.height))
+                })
                 .and_then(|layout| layout.baselines())
                 .and_then(|(first, last)| Baselines::new(Some(first), Some(last)))
                 .map(|baselines| (node, baselines))
@@ -1463,7 +1486,11 @@ where
 
     let mut positioned = Vec::new();
     for root in roots {
-        visit(boxes, *root, &mut positioned);
+        if boxes[*root].positioning.is_in_flow() {
+            visit(boxes, *root, &mut positioned);
+        } else {
+            positioned.push(*root);
+        }
     }
     positioned
 }
@@ -2253,19 +2280,49 @@ where
         height: rect.height,
     };
     let placement = if let Some(context) = tree.context(node)
-        && let Some(layout) = context.layout_for_width(computed.width)
+        && let Some(layout) =
+            context.layout_for_width(context.physical_inline_size(computed.width, computed.height))
     {
-        Some(layout.place(
-            text_frame,
-            styles,
-            boxes.origin_node(context.formatting_owner),
-            |box_id| crate::generated_image::inline_node(boxes, box_id),
-            (origin.x, origin.y),
-            computed.width,
-        ))
+        Some(
+            layout.place_in_flow(
+                text_frame,
+                styles,
+                boxes.origin_node(context.formatting_owner),
+                |box_id| crate::generated_image::inline_node(boxes, box_id),
+                (origin.x, origin.y),
+                context.physical_inline_size(computed.width, computed.height),
+                context
+                    .uses_vertical_text()
+                    .then_some(crate::text::VerticalTextPlacement {
+                        width: computed.width,
+                        columns_start_on_right: context.style.writing_mode
+                            == livery::values::WritingMode::VerticalRl,
+                    }),
+            ),
+        )
     } else {
         None
     };
+    if let Some(placement) = &placement
+        && let Some(parent) = cursor.parent
+        && let Some(source) = output
+            .fragments
+            .get(parent)
+            .map(TreeFragment::physical_rect)
+    {
+        for &(box_id, mut anchor) in &placement.positioned_anchors {
+            anchor.x -= source.x;
+            anchor.y -= source.y;
+            let logical = boxes[box_id].flow.logical_rect(
+                anchor,
+                PhysicalSize {
+                    width: source.width,
+                    height: source.height,
+                },
+            );
+            record_static_position(boxes, box_id, Some(parent), logical, None, output);
+        }
+    }
     let mut child_parent = cursor.parent;
     {
         let mut source_ids = tree.source(node).clone();
@@ -2347,14 +2404,16 @@ where
                         height: cursor.containing.height,
                     },
                 );
-                record_static_position(
-                    boxes,
-                    box_id,
-                    parent,
-                    static_rect,
-                    tree.grid_positioned_area(node),
-                    output,
-                );
+                if output.fragments.static_position_for_box(box_id).is_none() {
+                    record_static_position(
+                        boxes,
+                        box_id,
+                        parent,
+                        static_rect,
+                        tree.grid_positioned_area(node),
+                        output,
+                    );
+                }
                 let fragment_id = output.fragments.push(
                     fragment_for_box(boxes, box_id, rect, relative_rect, cursor.containing)
                         .with_baselines(fragment_baselines(tree, boxes, node, box_id, rect)),

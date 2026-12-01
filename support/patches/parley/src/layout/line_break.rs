@@ -1010,6 +1010,7 @@ impl<'a, B: Brush> BreakLines<'a, B> {
             match line_item.kind {
                 LayoutItemKind::InlineBox => {
                     let item = &self.layout.data.inline_boxes[line_item.index];
+                    needs_reorder |= line_item.bidi_level != 0;
 
                     // Advance is already computed in "commit line" for items
                     if item.kind == InlineBoxKind::InFlow {

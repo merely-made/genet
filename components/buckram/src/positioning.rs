@@ -32,6 +32,9 @@ pub struct PositionedBoxInput {
     /// rather than a completed normal-flow rectangle. The measured fallback
     /// stays available for unsupported descendants and the block axis.
     pub intrinsic_inline: Option<IntrinsicSizes>,
+    /// An orthogonal root's inline contributions lie on the containing
+    /// block's block axis.
+    pub orthogonal_intrinsic: Option<IntrinsicSizes>,
     /// Replaced-content contributions for the positioned leaf subset.
     ///
     /// The physical element metadata has already been converted into the
@@ -118,7 +121,7 @@ pub fn solve_positioned_box(style: BlockStyle, input: PositionedBoxInput) -> Pos
         maximums.block,
         block_padding,
         style.box_sizing,
-        None,
+        input.orthogonal_intrinsic,
         replaced.block,
         None,
     );
@@ -189,7 +192,7 @@ pub fn solve_positioned_box(style: BlockStyle, input: PositionedBoxInput) -> Pos
                 maximums.block,
                 block_padding,
                 style.box_sizing,
-                None,
+                input.orthogonal_intrinsic,
                 replaced.block,
                 Some(ratio_block),
             );
@@ -593,6 +596,7 @@ mod tests {
                 block: 20.0,
             },
             intrinsic_inline: None,
+            orthogonal_intrinsic: None,
             replaced: None,
         }
     }

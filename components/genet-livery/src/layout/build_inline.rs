@@ -1007,7 +1007,21 @@ where
         let mut children = Vec::new();
         let mut inline_group = Vec::new();
         for child in child_ids {
-            if box_is_inline(self.boxes, child) {
+            if box_is_inline(self.boxes, child)
+                || (self.boxes[parent].formatting_context == Some(FormattingContextKind::Inline)
+                    && self.boxes[child]
+                        .origin
+                        .node()
+                        .and_then(|node| self.styles.get(node))
+                        .is_some_and(|style| {
+                            (parent_style.writing_mode.is_vertical() || style.writing_mode.is_vertical())
+                                && style.display == CssDisplay::Inline
+                                && matches!(
+                                    style.position,
+                                    CssPosition::Absolute | CssPosition::Fixed
+                                )
+                        }))
+            {
                 inline_group.push(child);
                 continue;
             }
@@ -1124,6 +1138,7 @@ where
         let prepared =
             self.text_batch
                 .collect(self.dom, self.styles, self.boxes, roots, parent_style);
+        let vertical_text = prepared.template.supports_vertical_text();
         let node = self.tree.new_leaf_with_context_and_block_style(
             BlockStyle::anonymous(flow, containing_flow),
             Style {
@@ -1143,9 +1158,12 @@ where
                 prepared: None,
                 shape_error: None,
             },
-            roots.to_vec(),
+            roots.iter().copied().filter(|root| self.boxes[*root].positioning.is_in_flow()).collect(),
         );
         self.text_batch.push(node, prepared);
+        if vertical_text {
+            self.tree.enable_vertical_leaf_intrinsics(node);
+        }
         // The inline formatter owns the distinction between wrapped and
         // no-wrap lines. Both still need the current float band to choose a
         // line origin and, when possible, the next wider band.

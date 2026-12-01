@@ -151,6 +151,7 @@ struct AlgorithmNode {
     /// Whether the caller attached a measure context. The context itself is
     /// stored beside the node so the algorithms never depend on its type.
     has_context: bool,
+    vertical_leaf_intrinsics: bool,
     parent: Option<AlgorithmNodeId>,
     children: Vec<AlgorithmNodeId>,
     cache: Cache,
@@ -296,6 +297,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             table_wrapper_inline_size: None,
             style,
             has_context: context.is_some(),
+            vertical_leaf_intrinsics: false,
             parent: None,
             children: children.to_vec(),
             cache: Cache::new(),
@@ -358,6 +360,9 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
         {
             let root_style = &mut self.nodes[id.index()].block_style;
             root_style.position = crate::BlockPosition::Static;
+            // Intrinsic measurements describe the detached root in its own
+            // writing mode, before the positioned equation projects them.
+            root_style.containing_flow = root_style.flow;
             // The intrinsic query measures the root's contents. K5d applies
             // the root's preferred ratio to those contributions afterwards.
             root_style.aspect_ratio = None;
@@ -393,6 +398,13 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
 
     pub fn context(&self, id: AlgorithmNodeId) -> Option<&Context> {
         self.contexts[id.index()].as_ref()
+    }
+
+    /// The leaf measures intrinsic inline sizes on the physical height axis.
+    pub fn enable_vertical_leaf_intrinsics(&mut self, id: AlgorithmNodeId) {
+        let node = &mut self.core.nodes[id.index()];
+        debug_assert!(node.kind == AlgorithmKind::Leaf && node.has_context);
+        node.vertical_leaf_intrinsics = true;
     }
 
     /// Update measured contexts and invalidate cached layouts once for the tree.
@@ -761,14 +773,12 @@ impl AlgorithmCore {
         if !intrinsic_inline_style_is_admitted(node.block_style, is_root) {
             return false;
         }
-        // The generic leaf measurement callback and the flex/grid intrinsic
-        // query are still physical-width routes. Same-flow vertical block
-        // trees without measured leaves have complete logical inline inputs,
-        // so admit that narrower route without treating text or algorithms as
-        // vertically intrinsic-capable.
+        // A vertical measured leaf must explicitly support height queries.
         if !node.block_style.flow.is_horizontal()
             && (matches!(node.kind, AlgorithmKind::Flex | AlgorithmKind::Grid)
-                || (matches!(node.kind, AlgorithmKind::Leaf) && node.has_context))
+                || (node.kind == AlgorithmKind::Leaf
+                    && node.has_context
+                    && !node.vertical_leaf_intrinsics))
         {
             return false;
         }

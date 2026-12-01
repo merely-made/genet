@@ -290,6 +290,7 @@ pub(in crate::layout) struct PositionedPlacement {
     pub(in crate::layout) style: BlockStyle,
     pub(in crate::layout) geometry: buckram::PositionedBoxGeometry,
     pub(in crate::layout) has_contained_intrinsic_inline: bool,
+    has_orthogonal_intrinsic: bool,
 }
 
 impl PositionedPlacement {
@@ -304,10 +305,10 @@ impl PositionedPlacement {
     }
 
     /// Convert Buckram's border-box answer back into the formatter's CSS
-    /// inline-size input. This is only admitted for same-flow roots whose
-    /// intrinsic query was accepted above.
+    /// inline-size input, on the formatter's own physical axis.
     pub(in crate::layout) fn formatter_inline_size(self) -> Option<f32> {
-        if self.style.flow != self.style.containing_flow {
+        let orthogonal = self.style.flow.is_horizontal() != self.containing_flow.is_horizontal();
+        if orthogonal && !self.has_orthogonal_intrinsic {
             return None;
         }
         let inline_size = if self.style.flow.is_horizontal() {
@@ -327,11 +328,19 @@ impl PositionedPlacement {
         let padding_border = self
             .style
             .logical_padding_border(self.containing_size.inline);
-        let border_box = self.geometry.logical_rect.inline_size;
+        let (border_box, decoration) = if orthogonal {
+            (
+                self.geometry.logical_rect.block_size,
+                padding_border.block_start + padding_border.block_end,
+            )
+        } else {
+            (
+                self.geometry.logical_rect.inline_size,
+                padding_border.inline_start + padding_border.inline_end,
+            )
+        };
         Some(match self.style.box_sizing {
-            BlockBoxSizing::ContentBox => {
-                (border_box - padding_border.inline_start - padding_border.inline_end).max(0.0)
-            },
+            BlockBoxSizing::ContentBox => (border_box - decoration).max(0.0),
             BlockBoxSizing::BorderBox => border_box,
         })
     }
@@ -339,27 +348,36 @@ impl PositionedPlacement {
     /// Convert a standards-resolved block size back into the formatter's CSS
     /// input for the constrained second pass.
     pub(in crate::layout) fn formatter_block_size(self) -> Option<f32> {
-        if self.style.flow != self.style.containing_flow || !self.geometry.block_size_solved {
+        let orthogonal = self.style.flow.is_horizontal() != self.containing_flow.is_horizontal();
+        if !(self.has_orthogonal_intrinsic || (!orthogonal && self.geometry.block_size_solved)) {
             return None;
         }
         let measured = self
-            .containing_flow
+            .style
+            .flow
             .logical_size(PhysicalSize {
                 width: self.current.width,
                 height: self.current.height,
             })
             .block;
-        let border_box = self.geometry.logical_rect.block_size;
+        let border_box = if orthogonal {
+            self.geometry.logical_rect.inline_size
+        } else {
+            self.geometry.logical_rect.block_size
+        };
         if (border_box - measured).abs() <= 0.01 {
             return None;
         }
         let padding_border = self
             .style
             .logical_padding_border(self.containing_size.inline);
+        let decoration = if orthogonal {
+            padding_border.inline_start + padding_border.inline_end
+        } else {
+            padding_border.block_start + padding_border.block_end
+        };
         Some(match self.style.box_sizing {
-            BlockBoxSizing::ContentBox => {
-                (border_box - padding_border.block_start - padding_border.block_end).max(0.0)
-            },
+            BlockBoxSizing::ContentBox => (border_box - decoration).max(0.0),
             BlockBoxSizing::BorderBox => border_box,
         })
     }
@@ -614,7 +632,8 @@ where
         height: static_in_source.height,
     };
     let pseudo = positioned_pseudo_style(&boxes[box_id], styles);
-    let computed = pseudo.or_else(|| styles.get(node))
+    let computed = pseudo
+        .or_else(|| styles.get(node))
         .expect("a generated positioned box keeps its computed style");
     let computed = if boxes[box_id].display.internal_table == Some(InternalTableRole::Wrapper) {
         wrapper_style(computed)
@@ -637,18 +656,25 @@ where
     );
     let contained_intrinsic_inline =
         positioned_contain_intrinsic_inline(&computed, &style, font_size);
-    let intrinsic_inline =
-        contained_intrinsic_inline.or_else(|| intrinsic_sizes.get(&box_id).copied());
+    let measured_size = containing_flow.logical_size(PhysicalSize {
+        width: current.width,
+        height: current.height,
+    });
+    let root_intrinsic = intrinsic_sizes.get(&box_id).copied();
+    let orthogonal = containing_flow.is_horizontal() != style.flow.is_horizontal();
+    let (intrinsic_inline, orthogonal_intrinsic) = if orthogonal {
+        (contained_intrinsic_inline, root_intrinsic)
+    } else {
+        (contained_intrinsic_inline.or(root_intrinsic), None)
+    };
     let geometry = buckram::solve_positioned_box(
         style,
         buckram::PositionedBoxInput {
             containing_size,
             static_rect,
-            measured_size: containing_flow.logical_size(PhysicalSize {
-                width: current.width,
-                height: current.height,
-            }),
+            measured_size,
             intrinsic_inline,
+            orthogonal_intrinsic,
             replaced,
         },
     );
@@ -663,6 +689,7 @@ where
         style,
         geometry,
         has_contained_intrinsic_inline: contained_intrinsic_inline.is_some(),
+        has_orthogonal_intrinsic: orthogonal_intrinsic.is_some(),
     })
 }
 

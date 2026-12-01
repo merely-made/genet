@@ -141,12 +141,7 @@ impl From<paint_list_render::TranslationError> for RenderError {
 pub fn translate_frame<L: PaintList>(
     list: &L,
 ) -> Result<RenderedFrame, paint_list_render::TranslationError> {
-    let translated = paint_list_render::translate_paint_cmd_stream(
-        list.viewport(),
-        list.commands(),
-        list.fonts(),
-        list.images(),
-    )?;
+    let translated = paint_list_render::translate_live_paint_list(list)?;
     Ok(RenderedFrame {
         scene: translated.scene,
         external_textures: translated

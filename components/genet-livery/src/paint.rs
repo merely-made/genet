@@ -1425,10 +1425,11 @@ where
                 .filter(|fragment| paintable_fragment(fragment))
                 && !fragments.table_paint_manages_node(id)
             {
-                emit_shadow(list, style, fragment);
+                emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
                 if !background_propagated {
                     emit_background(list, style, fragment);
                 }
+                emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
                 emit_replaced_image(dom, list, id, style, fragment);
                 if !fragments.table_paint_uses_collapsed_borders(id) {
                     emit_border(list, style, fragment);
@@ -1640,10 +1641,14 @@ fn emit_table_backgrounds<D>(
             if empty_hidden {
                 continue;
             }
-            if matches!(table_fragment.role, TableFragmentRole::Grid) {
-                emit_shadow(list, style, fragment);
+            let is_grid = matches!(table_fragment.role, TableFragmentRole::Grid);
+            if is_grid {
+                emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
             }
             emit_background(list, style, fragment);
+            if is_grid {
+                emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
+            }
             // In the separated model `empty-cells: hide` hides the complete
             // cell box. Structural tracks have background layers but no
             // independently painted borders; the table and cell boxes own
@@ -3290,8 +3295,9 @@ fn emit_positioned_pseudo<Id: Copy + Eq + Hash>(
             ..LayerSpec::default()
         }));
     }
-    emit_shadow(list, style, fragment);
+    emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
     emit_background(list, style, fragment);
+    emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
     emit_border(list, style, fragment);
     let (x, y, width, height) = crate::layout::content_box_rect(style, fragment);
     text.system.emit_single(
@@ -4249,8 +4255,9 @@ fn emit_inline_element_decoration<Id>(
         }
         let last = paintable.len().saturating_sub(1);
         for (index, fragment) in paintable.iter().enumerate() {
-            emit_shadow(list, style, fragment);
+            emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
             emit_background(list, style, fragment);
+            emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
             emit_inline_border(list, style, fragment, index == 0, index == last);
         }
     } else if matches!(style.display, Display::InlineBlock | Display::InlineGrid)
@@ -4259,8 +4266,9 @@ fn emit_inline_element_decoration<Id>(
             .filter(|fragment| paintable_fragment(fragment))
         && frame.mark_decoration_painted(id)
     {
-        emit_shadow(list, style, fragment);
+        emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
         emit_background(list, style, fragment);
+        emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
         emit_border(list, style, fragment);
     }
 }
@@ -4906,25 +4914,47 @@ fn tile_count(first: f32, max: f32, tile: f32, repeated: bool) -> usize {
     ((max - first) / tile).ceil().max(0.0) as usize
 }
 
-fn emit_shadow(list: &mut PaintBuilder<'_>, style: &ComputedValues, fragment: &Fragment) {
+fn emit_shadow(
+    list: &mut PaintBuilder<'_>,
+    style: &ComputedValues,
+    fragment: &Fragment,
+    clip_mode: BoxShadowClipMode,
+) {
     let CssBoxShadow::Value(shadow) = &style.box_shadow else {
         return;
     };
+    if shadow.inset != (clip_mode == BoxShadowClipMode::Inset) {
+        return;
+    }
+
     let em = used_font_size(style);
     let length = |value: Length| value.unit.to_px(value.value, em, 16.0);
+    let mut box_bounds = bounds(fragment);
+    let mut radii = border_radius(style, fragment);
+    if shadow.inset {
+        let padding = background_box_rect(style, box_bounds, BackgroundBox::PaddingBox);
+        let left = padding.min.x - box_bounds.min.x;
+        let right = box_bounds.max.x - padding.max.x;
+        let top = padding.min.y - box_bounds.min.y;
+        let bottom = box_bounds.max.y - padding.max.y;
+        let inner = |radius: LayoutSize, x: f32, y: f32| {
+            LayoutSize::new((radius.width - x).max(0.0), (radius.height - y).max(0.0))
+        };
+        radii.top_left = inner(radii.top_left, left, top);
+        radii.top_right = inner(radii.top_right, right, top);
+        radii.bottom_right = inner(radii.bottom_right, right, bottom);
+        radii.bottom_left = inner(radii.bottom_left, left, bottom);
+        box_bounds = padding;
+    }
     list.commands.push(PaintCmd::DrawShadow(ShadowItem {
-        placement: CommonPlacement::new(bounds(fragment)),
-        box_bounds: bounds(fragment),
+        placement: CommonPlacement::new(box_bounds),
+        box_bounds,
         offset: LayoutVector2D::new(length(shadow.offset_x), length(shadow.offset_y)),
         color: resolve_color(&shadow.color),
         blur_radius: length(shadow.blur_radius).max(0.0),
         spread_radius: length(shadow.spread_radius),
-        border_radius: border_radius(style, fragment),
-        clip_mode: if shadow.inset {
-            BoxShadowClipMode::Inset
-        } else {
-            BoxShadowClipMode::Outset
-        },
+        border_radius: radii,
+        clip_mode,
     }));
 }
 

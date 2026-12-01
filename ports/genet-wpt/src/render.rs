@@ -31,7 +31,7 @@ use paint_list_api::{
     ColorF, CommonPlacement, DeviceIntSize, IdNamespace, ImageKey, LayoutPoint, LayoutRect,
     LayoutTransform, PaintCmd, PaintEnvelope, RectItem, TransformKind, TransformSpec,
 };
-use paint_list_render::translate_envelope_with_external_textures;
+use paint_list_render::translate_live_paint_list;
 use paint_types::PipelineId;
 
 pub type Image = image::ImageBuffer<image::Rgba<u8>, Vec<u8>>;
@@ -315,28 +315,18 @@ impl Renderer {
         })
     }
 
-    /// Lower one device-space envelope to a netrender scene, materialize its
-    /// blurred box-shadow masks, rasterize into a fresh RGBA8 target and read
-    /// it back. Reftest envelopes carry no producer textures, so external
+    /// Lower one device-space envelope through the live translation path,
+    /// rasterize into a fresh RGBA8 target and read it back. Reftest envelopes
+    /// carry no producer textures, so external
     /// texture draws are not composited here.
     fn rasterize(&self, envelope: &PaintEnvelope, viewport: RenderViewport) -> Result<Image, String> {
         let (device_width, device_height) = viewport.device_size();
-        let translated = translate_envelope_with_external_textures(envelope)
+        let translated = translate_live_paint_list(envelope)
             .map_err(|error| format!("paint translation: {error}"))?;
         debug_assert!(
             translated.external_textures.is_empty(),
             "reftest envelopes carry no producer textures"
         );
-        for mask in &translated.box_shadow_masks {
-            self.core.renderer().build_box_shadow_mask(
-                mask.key,
-                mask.dim,
-                mask.bounds,
-                mask.corner_radius,
-                mask.blur_radius_px,
-                mask.invert,
-            );
-        }
         let (texture, _view) = self.core.rasterize_scaled(
             &translated.scene,
             device_width,
@@ -761,6 +751,38 @@ mod frame_composite_tests {
                     && (rect.color.g - color[1]).abs() < 0.01
                     && (rect.color.b - color[2]).abs() < 0.01)
         })
+    }
+
+    #[test]
+    fn livery_reftest_renders_outset_and_inset_blur_over_opaque_backgrounds() {
+        let dir = fixture_dir("blurred-shadows");
+        let css = "
+            body { margin: 0; background: white }
+            div { position: absolute; width: 32px; height: 32px; background: white }
+            #outset { left: 16px; top: 16px; box-shadow: 0 0 8px black }
+            #inset { left: 56px; top: 56px; box-shadow: inset 4px 4px 8px black }
+        ";
+        let body = r#"<div id="outset"></div><div id="inset"></div>"#;
+        let html = format!("<!doctype html><style>{css}</style>{body}");
+        let renderer = Renderer::boot().expect("wgpu device");
+        let viewport = RenderViewport::new(96, 96, 1.0).unwrap();
+        let rendered = renderer
+            .render_html(&html, &base_dir(&dir), &dir, viewport, false)
+            .expect("render reftest");
+        let dom = genet_scripted_dom::ScriptedDom::from_serialized_document(&format!("<!doctype html>{body}"));
+        let scene = genet_render::scene_from_scripted_dom(&dom, &[css], 96, 96, None, &Default::default())
+            .expect("render the same document through the scripted scene path");
+        let (texture, _) = renderer.core.rasterize_scaled(
+            &scene, 96, 96, ColorLoad::Clear(wgpu::Color::WHITE), 1.0,
+        );
+        let scripted = renderer.core.read_rgba8_texture(&texture, 96, 96).unwrap();
+        let image = rendered.image;
+        assert_eq!(image.as_raw(), &scripted.rgba);
+        assert!(image.get_pixel(32, 14).0[0] < 235, "outset halo");
+        assert_eq!(image.get_pixel(32, 32).0, [255; 4], "outset interior");
+        assert!(image.get_pixel(57, 72).0[0] < 120, "inset over white fill");
+        assert_eq!(image.get_pixel(55, 72).0, [255; 4], "inset exterior");
+        std::fs::remove_dir_all(&dir).expect("remove fixture directory");
     }
 
     /// A `src` child is fetched through the reftest resolver, laid out at the

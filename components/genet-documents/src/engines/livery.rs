@@ -1829,8 +1829,8 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
         }
         composite_child_frames(&mut list, &mut self.frames);
         let list = list.scaled_to(self.zoom(), width, height);
-        let mut scene = match paint_list_render::translate_paint_list(&list) {
-            Ok(scene) => scene,
+        let mut scene = match paint_list_render::translate_live_paint_list(&list) {
+            Ok(translated) => translated.scene,
             Err(error) => {
                 self.last_error = Some(format!("paint translation: {error}"));
                 return Scene::new(width, height);
@@ -1951,8 +1951,8 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
             notice.bounds = self.doc.push_validation_notice(&mut overlay, &notice.message)
                 .map(|[x, y, w, h]| [x * zoom, y * zoom, w * zoom, h * zoom]);
             let overlay = overlay.scaled_to(zoom, width, height);
-            let overlay = match paint_list_render::translate_paint_list(&overlay) {
-                Ok(scene) => scene,
+            let overlay = match paint_list_render::translate_live_paint_list(&overlay) {
+                Ok(translated) => translated.scene,
                 Err(error) => {
                     self.last_error = Some(format!("paint translation: {error}"));
                     return Scene::new(width, height);

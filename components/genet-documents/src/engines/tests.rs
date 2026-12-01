@@ -549,7 +549,30 @@ fn livery_session_routes_retained_structural_and_text_paint() {
 
 #[cfg(feature = "livery")]
 #[test]
-fn livery_session_reports_rejected_border_and_recovers_after_style_correction() {
+fn unsupported_css_borders_keep_the_rest_of_the_document_visible() {
+    for border in [
+        "<hr>",
+        "<div style='height: 20px; border-bottom: 1px dashed red'></div>",
+    ] {
+        let body = format!("<p>Above</p>{border}<p>Below</p>");
+        let request = SessionSpawnRequest::new("https://border.test/")
+            .with_body(&body)
+            .with_viewport(400, 240);
+        let mut boxed = LiverySessionEngine::new(NoFetch).spawn(&request).unwrap();
+        let session = boxed.as_any().downcast_mut::<LiveryDocumentSession>().unwrap();
+        let scene = session.frame(400, 240);
+        assert_eq!(session.last_error(), None, "{border}");
+        assert_eq!(scene.iter_glyph_runs().count(), 2, "{border}");
+        assert!(
+            scene.ops.iter().any(|op| matches!(op, netrender::SceneOp::Shape(_))),
+            "{border}",
+        );
+    }
+}
+
+#[cfg(feature = "livery")]
+#[test]
+fn livery_session_uses_solid_fallback_after_border_style_mutation() {
     let engine = LiverySessionEngine::new(NoFetch);
     let request = SessionSpawnRequest::new("https://example.test/")
         .with_body("<html><body><div id='target' style='width: 32px; height: 32px; border: 4px solid red'></div></body></html>")
@@ -566,15 +589,12 @@ fn livery_session_reports_rejected_border_and_recovers_after_style_correction() 
             "width: 32px; height: 32px; border: 4px groove red",
         );
     });
-    let error = session.try_frame(64, 64).expect_err("groove border must refuse");
-    assert!(error.contains("paint translation: paint command"));
+    let scene = session.try_frame(64, 64).expect("groove draws a fallback");
+    assert!(scene.ops.iter().any(|op| matches!(
+        op, netrender::SceneOp::Shape(shape) if shape.fill_color == Some([1.0, 0.0, 0.0, 1.0])
+    )));
     let concrete = session.as_any().downcast_mut::<LiveryDocumentSession>().unwrap();
-    assert!(
-        concrete.last_error().is_some_and(|error|
-            error.contains("paint translation: paint command")
-                && error.contains("border style or geometry is not lowered")),
-        "translation failure must remain visible through the session"
-    );
+    assert_eq!(concrete.last_error(), None);
 
     concrete.doc.mutate_dom(|dom| {
         dom.set_attribute(
@@ -590,19 +610,49 @@ fn livery_session_reports_rejected_border_and_recovers_after_style_correction() 
 
 #[cfg(feature = "livery")]
 #[test]
-fn default_iframe_border_refuses_checked_frame() {
+fn livery_session_paints_blurred_shadows_in_css_order() {
+    use netrender::SceneOp;
+
+    let request = SessionSpawnRequest::new("https://shadow.test/")
+        .with_body(r#"<style>
+            body { margin: 0; background: white }
+            div { position: absolute; width: 32px; height: 32px; background: white }
+            #outset { left: 16px; top: 16px; box-shadow: 0 0 8px black }
+            #inset { left: 56px; top: 56px; border: 2px solid red; box-shadow: inset 4px 4px 8px black }
+        </style><div id="outset"></div><div id="inset"></div>"#)
+        .with_viewport(96, 96);
+    let mut session = LiverySessionEngine::new(NoFetch).spawn(&request).unwrap();
+    let scene = session.try_frame(96, 96).unwrap();
+    let shadow_at = |inset| {
+        scene.ops.iter().position(|op| matches!(op, SceneOp::BoxShadow(s) if s.invert == inset))
+            .expect("blurred shadow reaches the scene")
+    };
+    let outset = shadow_at(false);
+    let inset = shadow_at(true);
+    assert!(matches!(&scene.ops[outset + 1], SceneOp::Rect(rect) if rect.x0 == 16.0));
+    assert!(matches!(&scene.ops[inset - 1], SceneOp::Rect(rect) if rect.x0 == 56.0));
+    assert!(matches!(
+        &scene.ops[inset],
+        SceneOp::BoxShadow(shadow) if shadow.clip.local_aabb() == Some([58.0, 58.0, 90.0, 90.0])
+    ));
+}
+
+#[cfg(feature = "livery")]
+#[test]
+fn default_iframe_border_draws_without_losing_parent_paint() {
     let engine = LiverySessionEngine::new(NoFetch);
     let request = SessionSpawnRequest::new("https://example.test/")
-        .with_body("<iframe></iframe>")
+        .with_body("<p>Parent text</p><iframe></iframe>")
         .with_viewport(400, 300);
     let mut session = engine.spawn(&request).expect("iframe session");
-    let error = session.try_frame(400, 300).expect_err("UA inset border is not lowered");
-    assert!(error.contains("border style or geometry is not lowered"));
+    let scene = session.try_frame(400, 300).expect("UA inset border draws a fallback");
+    assert!(scene.iter_glyph_runs().next().is_some());
+    assert!(scene.ops.iter().any(|op| matches!(op, netrender::SceneOp::Shape(_))));
 }
 
 #[cfg(feature = "scripted")]
 #[test]
-fn scripted_session_checked_frame_reports_rejected_border_and_recovers() {
+fn scripted_session_uses_solid_fallback_after_border_style_mutation() {
     let engine =
         ScriptedSessionEngine::<script_engine_boa::BoaEngine, _>::new("genet.scripted", NoFetch);
     let request = SessionSpawnRequest::new("https://example.test/")
@@ -617,14 +667,16 @@ fn scripted_session_checked_frame_reports_rejected_border_and_recovers() {
         .unwrap();
     concrete.document_mut().evaluate("document.getElementById('target').setAttribute('style', 'width: 32px; height: 32px; border: 4px groove red')")
         .expect("change border style");
-    let error = session.try_frame(64, 64).expect_err("groove border must refuse");
-    assert!(error.contains("paint translation: paint command"));
+    let scene = session.try_frame(64, 64).expect("groove draws a fallback");
+    assert!(scene.ops.iter().any(|op| matches!(
+        op, netrender::SceneOp::Shape(shape) if shape.fill_color == Some([1.0, 0.0, 0.0, 1.0])
+    )));
 
     let concrete = session
         .as_any()
         .downcast_mut::<ScriptedDocumentSession<script_engine_boa::BoaEngine>>()
         .unwrap();
-    assert_eq!(concrete.last_error(), Some(error.as_str()));
+    assert_eq!(concrete.last_error(), None);
     concrete.document_mut().evaluate("document.getElementById('target').setAttribute('style', 'width: 32px; height: 32px; border: 4px solid red')")
         .expect("restore supported border");
     assert!(!session.try_frame(64, 64).expect("corrected frame").ops.is_empty());

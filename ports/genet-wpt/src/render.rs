@@ -785,6 +785,41 @@ mod frame_composite_tests {
         std::fs::remove_dir_all(&dir).expect("remove fixture directory");
     }
 
+    fn scripted_wpt_pixels<E: script_engine_api::ScriptEngine>(
+        renderer: &Renderer,
+        html: &str,
+    ) -> Vec<u8> {
+        let mut doc = genet_scripted::LiveryScriptedDocument::<E>::parse(html)
+            .expect("parse the WPT fixture");
+        let size = 160;
+        let scene = doc.frame(size, size);
+        assert_eq!(doc.last_error(), None);
+        let (texture, _) = renderer.core.rasterize_scaled(
+            &scene, size, size, ColorLoad::Clear(wgpu::Color::WHITE), 1.0,
+        );
+        renderer
+            .core
+            .read_rgba8_texture(&texture, size, size)
+            .expect("scripted WPT readback")
+            .rgba
+    }
+
+    fn groove_differs_from_solid<E: script_engine_api::ScriptEngine>(renderer: &Renderer) {
+        let groove = include_str!("../../../tests/wpt/tests/css/CSS2/borders/groove-default.html");
+        let solid =
+            include_str!("../../../tests/wpt/tests/css/CSS2/borders/groove-ridge-default-notref.html");
+        let groove = scripted_wpt_pixels::<E>(renderer, groove);
+        let solid = scripted_wpt_pixels::<E>(renderer, solid);
+        assert!(groove != solid, "groove must differ from the WPT's solid reference");
+    }
+
+    #[test]
+    fn groove_default_wpt_renders_on_bole_and_vano() {
+        let renderer = Renderer::boot().expect("wgpu device");
+        groove_differs_from_solid::<script_engine_boa::BoaEngine>(&renderer);
+        groove_differs_from_solid::<script_engine_nova::NovaEngine>(&renderer);
+    }
+
     /// A `src` child is fetched through the reftest resolver, laid out at the
     /// frame's used content size, and spliced under a clip to that box.
     #[test]

@@ -572,7 +572,7 @@ fn unsupported_css_borders_keep_the_rest_of_the_document_visible() {
 
 #[cfg(feature = "livery")]
 #[test]
-fn livery_session_uses_solid_fallback_after_border_style_mutation() {
+fn livery_session_paints_groove_after_border_style_mutation() {
     let engine = LiverySessionEngine::new(NoFetch);
     let request = SessionSpawnRequest::new("https://example.test/")
         .with_body("<html><body><div id='target' style='width: 32px; height: 32px; border: 4px solid red'></div></body></html>")
@@ -589,10 +589,12 @@ fn livery_session_uses_solid_fallback_after_border_style_mutation() {
             "width: 32px; height: 32px; border: 4px groove red",
         );
     });
-    let scene = session.try_frame(64, 64).expect("groove draws a fallback");
-    assert!(scene.ops.iter().any(|op| matches!(
-        op, netrender::SceneOp::Shape(shape) if shape.fill_color == Some([1.0, 0.0, 0.0, 1.0])
-    )));
+    let scene = session.try_frame(64, 64).expect("groove frame");
+    for color in [[0.67, 0.0, 0.0, 1.0], [1.0, 0.33, 0.33, 1.0]] {
+        assert!(scene.ops.iter().any(|op| matches!(
+            op, netrender::SceneOp::Shape(shape) if shape.fill_color == Some(color)
+        )));
+    }
     let concrete = session.as_any().downcast_mut::<LiveryDocumentSession>().unwrap();
     assert_eq!(concrete.last_error(), None);
 
@@ -665,9 +667,9 @@ fn scripted_session_uses_solid_fallback_after_border_style_mutation() {
         .as_any()
         .downcast_mut::<ScriptedDocumentSession<script_engine_boa::BoaEngine>>()
         .unwrap();
-    concrete.document_mut().evaluate("document.getElementById('target').setAttribute('style', 'width: 32px; height: 32px; border: 4px groove red')")
+    concrete.document_mut().evaluate("document.getElementById('target').setAttribute('style', 'width: 32px; height: 32px; border: 4px double red')")
         .expect("change border style");
-    let scene = session.try_frame(64, 64).expect("groove draws a fallback");
+    let scene = session.try_frame(64, 64).expect("double draws a fallback");
     assert!(scene.ops.iter().any(|op| matches!(
         op, netrender::SceneOp::Shape(shape) if shape.fill_color == Some([1.0, 0.0, 0.0, 1.0])
     )));

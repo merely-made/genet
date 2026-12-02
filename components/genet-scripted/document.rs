@@ -3669,41 +3669,43 @@ mod tests {
         use super::*;
         use script_engine_boa::BoaEngine;
 
-        fn scripted_frame_paints_solid_fallback_for_groove<E: ScriptEngine>() {
+        fn scripted_frame_paints_groove_shading<E: ScriptEngine>() {
             let mut doc = LiveryScriptedDocument::<E>::parse(
                 "<body><div id='target' style='width: 32px; height: 32px; border: 4px solid red'>Text</div></body>",
             ).expect("scripted document");
-            let assert_frame = |doc: &mut LiveryScriptedDocument<E>, color| {
+            let assert_frame = |doc: &mut LiveryScriptedDocument<E>, colors: &[[f32; 4]]| {
                 let scene = doc.frame(64, 64);
                 assert_eq!(doc.last_error(), None);
                 assert!(scene.iter_glyph_runs().next().is_some(), "text stays visible");
-                assert!(
-                    scene.ops.iter().any(|op| matches!(
-                        op, netrender::SceneOp::Shape(shape) if shape.fill_color == Some(color)
-                    )),
-                    "border paints with {color:?}"
-                );
+                for &color in colors {
+                    assert!(
+                        scene.ops.iter().any(|op| matches!(
+                            op, netrender::SceneOp::Shape(shape) if shape.fill_color == Some(color)
+                        )),
+                        "border paints with {color:?}"
+                    );
+                }
             };
-            assert_frame(&mut doc, [1.0, 0.0, 0.0, 1.0]);
+            assert_frame(&mut doc, &[[1.0, 0.0, 0.0, 1.0]]);
 
             doc.evaluate("document.getElementById('target').setAttribute('style', 'width: 32px; height: 32px; border: 4px groove blue')")
                 .expect("change border style");
-            assert_frame(&mut doc, [0.0, 0.0, 1.0, 1.0]);
+            assert_frame(&mut doc, &[[0.0, 0.0, 0.67, 1.0], [0.33, 0.33, 1.0, 1.0]]);
 
             doc.evaluate("document.getElementById('target').setAttribute('style', 'width: 32px; height: 32px; border: 4px solid red')")
                 .expect("restore solid border");
-            assert_frame(&mut doc, [1.0, 0.0, 0.0, 1.0]);
+            assert_frame(&mut doc, &[[1.0, 0.0, 0.0, 1.0]]);
         }
 
         #[test]
-        fn scripted_frame_paints_solid_fallback_for_groove_on_boa() {
-            scripted_frame_paints_solid_fallback_for_groove::<BoaEngine>();
+        fn scripted_frame_paints_groove_shading_on_boa() {
+            scripted_frame_paints_groove_shading::<BoaEngine>();
         }
 
         #[test]
         #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
-        fn scripted_frame_paints_solid_fallback_for_groove_on_nova() {
-            scripted_frame_paints_solid_fallback_for_groove::<script_engine_nova::NovaEngine>();
+        fn scripted_frame_paints_groove_shading_on_nova() {
+            scripted_frame_paints_groove_shading::<script_engine_nova::NovaEngine>();
         }
 
         fn child_realm_mutations_render<E: ScriptEngine>() {

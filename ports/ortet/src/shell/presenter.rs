@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use genet_documents::RootScrollPaint;
 use genet_render_host::{
     CoreGeneration, RasterizeFailure, RecoveryStatus, RecoverySubscription, RenderCore,
     SharedRenderCore,
@@ -10,6 +11,8 @@ use genet_render_host::{
 use genet_winit_host::SurfaceHost;
 use netrender::{ColorLoad, Scene};
 use winit::window::Window;
+
+use super::root_scroll::RootScrollFragment;
 
 #[cfg(feature = "scripted")]
 use genet_render_host::webgl::{WebGlHost, WebGlImages};
@@ -29,6 +32,7 @@ pub(super) struct Presenter {
     surface: Option<SurfaceHost>,
     target: Option<ViewportTarget>,
     allocations: u64,
+    root_scroll: RootScrollFragment,
     #[cfg(feature = "scripted")]
     webgl: WebGlSlot,
     #[cfg(feature = "scripted")]
@@ -43,6 +47,7 @@ impl Presenter {
             surface: None,
             target: None,
             allocations: 0,
+            root_scroll: RootScrollFragment::default(),
             #[cfg(feature = "scripted")]
             webgl: Arc::new(std::sync::Mutex::new(Some(WebGlHost::new(
                 core.device().clone(),
@@ -67,6 +72,8 @@ impl Presenter {
         let mut status = self.recovery.status();
         if let RecoveryStatus::Waiting { loss, .. } = status {
             self.target = None;
+            self.root_scroll
+                .clear(self.surface.as_ref().map(SurfaceHost::renderer));
             self.surface = None;
             #[cfg(feature = "scripted")]
             {
@@ -125,6 +132,42 @@ impl Presenter {
 
     pub(super) fn detach_surface(&mut self) {
         self.surface = None;
+    }
+
+    pub(super) fn has_surface(&self) -> bool {
+        self.surface.is_some()
+    }
+
+    pub(super) fn clear_root_paint(&mut self) {
+        let core = self.recovery.current().ok();
+        let renderer = self
+            .surface
+            .as_ref()
+            .map(SurfaceHost::renderer)
+            .or_else(|| core.as_ref().map(|core| core.renderer()));
+        self.root_scroll.clear(renderer);
+    }
+
+    pub(super) fn retained_root_scene(
+        &mut self,
+        paint: RootScrollPaint<'_>,
+        scroll: (f32, f32),
+        size: (u32, u32),
+    ) -> Option<Scene> {
+        self.root_scroll
+            .scene(self.surface.as_ref()?.renderer(), paint, scroll, size)
+    }
+
+    pub(super) fn root_paint_translations(&self) -> u64 {
+        self.root_scroll.translations()
+    }
+
+    pub(super) fn fragment_lowers(&self) -> Option<u64> {
+        self.recovery
+            .current()
+            .ok()?
+            .renderer()
+            .fragment_lower_count()
     }
 
     pub(super) fn surface(&self) -> &SurfaceHost {

@@ -129,11 +129,13 @@ where
         self.layout_dirty = true;
     }
 
-    pub fn frame(&mut self, width: u32, height: u32) -> Result<LiveryPaintList, LayoutError> {
-        if let Some((viewport, list)) = &self.cached
-            && *viewport == (width, height)
+    pub(super) fn prepare_frame(&mut self, width: u32, height: u32) -> Result<(), LayoutError> {
+        if self
+            .cached
+            .as_ref()
+            .is_some_and(|(viewport, _)| *viewport == (width, height))
         {
-            return Ok(list.clone().scrolled(-self.scroll.0, -self.scroll.1));
+            return Ok(());
         }
 
         if !self.layout_dirty
@@ -419,7 +421,7 @@ where
         &mut self,
         width: u32,
         height: u32,
-    ) -> Result<LiveryPaintList, LayoutError> {
+    ) -> Result<(), LayoutError> {
         let _paint_span = crate::phase::span(crate::phase::Phase::Paint);
         let layout = self
             .layout
@@ -445,9 +447,9 @@ where
             list.fill_transparent_canvas(self.canvas_base_color(&styles));
         }
         self.retain_active_data_urls(&styles);
-        self.cached = Some(((width, height), list.clone()));
+        self.cached = Some(((width, height), list));
         self.style_only_damage = true;
-        Ok(list.scrolled(-self.scroll.0, -self.scroll.1))
+        Ok(())
     }
 
     /// CSS Color Adjust 1: the canvas takes `Canvas` under the root element's

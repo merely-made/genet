@@ -29,6 +29,7 @@ ortet --url <address> [options]
 
   --url <address>      A file path, a file:// URL, or an http(s) URL.
   --engine <name>      Session engine: livery (default), bole, or vano.
+  --retain-root-paint  Try retained root-scroll paint in native Livery.
   --size <WxH>         Window size in physical pixels (default 960x640).
   --frames <N>         Present N frames, then exit once any receipt condition matches.
   --artifact <path>    Write the captured frame as a PNG and print its digest.
@@ -56,6 +57,14 @@ Steps are separated by `;`, each `<name>:<a>,<b>`:
 The list runs **once**, after the first frame has laid the document out, so a
 click has real geometry to hit. Whatever the actions changed is what the next
 frame — and therefore the captured receipt — shows.
+
+### `--retain-root-paint`
+
+Opt in to reusing native Livery document paint when root scroll changes.
+Ortet places the existing fragment at the new offset and refreshes it when
+the document's paint generation changes. Pages with images, child frames,
+paint layers, or active editing use the ordinary frame path.
+`--timing-json` records root paint translations and renderer fragment lowerings.
 
 ### `--expect-heading`
 

@@ -87,6 +87,7 @@ pub fn scripted_dom_instances() -> usize {
         Doc::invalidate as *const (),
         Doc::last_layout_damage as *const (),
         Doc::frame as *const (),
+        Doc::canonical_paint as *const (),
         Doc::scroll as *const (),
         Doc::scroll_by as *const (),
         Doc::scroll_at as *const (),

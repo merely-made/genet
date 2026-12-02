@@ -45,6 +45,7 @@ pub use browsing_context::{
 pub use engines::{
     LiveryDocumentSession, LiveryHostLayer, LiveryHostLayerFn, LiveryResourcePreparation,
     LiverySessionEngine,
+    RootScrollPaint,
 };
 /// The engine's phase-span instrument, re-exported so a host that depends on
 /// the session layer alone can turn it on and read it back. The spans are

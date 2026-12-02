@@ -56,6 +56,7 @@ pub(crate) use livery::EditableKind;
 pub use livery::{
     LiveryDocumentSession, LiveryHostLayer, LiveryHostLayerFn, LiveryResourcePreparation,
     LiverySessionEngine,
+    RootScrollPaint,
 };
 #[cfg(feature = "scripted")]
 pub use scripted::{ScriptedDocumentSession, ScriptedSessionEngine};

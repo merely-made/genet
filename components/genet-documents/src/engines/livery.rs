@@ -45,6 +45,9 @@ use netrender::Scene;
 
 use super::*;
 
+mod root_scroll;
+pub use root_scroll::RootScrollPaint;
+
 /// Session engine for the owned Livery CSS and Buckram layout path.
 #[cfg(feature = "livery")]
 pub struct LiverySessionEngine<Fetch> {

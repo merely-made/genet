@@ -20,7 +20,7 @@ use document_session_api::session_engine::{
     SessionIme, SessionInput, SessionKey, SessionModifiers, SessionPointerButton, SessionScrollKey,
     SessionSpawnRequest,
 };
-use genet_documents::LiverySessionEngine;
+use genet_documents::{LiveryDocumentSession, LiverySessionEngine};
 #[cfg(feature = "scripted")]
 use genet_documents::{ScriptWake, ScriptWakeEvent, ScriptedSessionEngine};
 #[cfg(not(feature = "scripted"))]
@@ -50,6 +50,9 @@ use crate::mutate::MutationPlan;
 use crate::receipt;
 use crate::timing::{FrameTiming, Phase, TimingLog, TimingSummary, json_string};
 mod presenter;
+mod root_scroll;
+#[cfg(test)]
+mod root_scroll_tests;
 use presenter::Presenter;
 #[cfg(feature = "scripted")]
 use presenter::WebGlSlot;
@@ -604,6 +607,16 @@ impl Ortet {
             ("scale_factor", format!("{:.4}", self.scale_factor)),
             ("presented_frames", self.frames.to_string()),
             ("viewport_target_allocations", self.presenter.allocations().to_string()),
+            (
+                "root_paint_translations",
+                self.presenter.root_paint_translations().to_string(),
+            ),
+            (
+                "root_fragment_lowers",
+                self.presenter
+                    .fragment_lowers()
+                    .map_or_else(|| "null".to_owned(), |n| n.to_string()),
+            ),
             ("mutation_streams", format!("[{streams}]")),
             ("mutations_applied", self.mutations_applied.to_string()),
             ("mutations_missed", self.mutations_missed.to_string()),
@@ -752,7 +765,10 @@ impl Ortet {
             }
         }
         if outcome.address_changed || outcome.installed { self.retitle(); }
-        if outcome.installed { self.publish_accessibility(); }
+        if outcome.installed {
+            self.presenter.clear_root_paint();
+            self.publish_accessibility();
+        }
         if outcome.installed || outcome.address_changed || outcome.input.as_ref().is_some_and(|r| r.effect.is_handled()) {
             self.request_redraw();
         }
@@ -766,6 +782,16 @@ impl Ortet {
         self.present_driver_outcome(&outcome);
     }
     fn driver_frame(&mut self, width: u32, height: u32) -> Scene {
+        if self.config.retain_root_paint && self.presenter.has_surface()
+            && let Some(session) = self.session.as_any().downcast_mut::<LiveryDocumentSession>()
+            && let Some(scene) = session.retained_root_frame(width, height, |paint, scroll| {
+                self.presenter.retained_root_scene(paint, scroll, (width, height))
+            })
+        {
+            let outcome = self.session_driver().sync_address();
+            self.present_driver_outcome(&outcome);
+            return scene;
+        }
         let (scene, outcome) = self.session_driver().frame(width, height);
         self.present_driver_outcome(&outcome); scene
     }

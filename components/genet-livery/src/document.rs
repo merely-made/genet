@@ -334,6 +334,24 @@ where
         &self.text
     }
 
+    /// Current viewport paint with root scroll applied.
+    pub fn frame(&mut self, width: u32, height: u32) -> Result<LiveryPaintList, LayoutError> {
+        let (list, (x, y)) = self.canonical_paint(width, height)?;
+        Ok(list.clone().scrolled(-x, -y))
+    }
+
+    /// Borrow the current paint and its root scroll offset after clamping.
+    /// Nested scroll and other damage are already reflected in the paint.
+    pub fn canonical_paint(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> Result<(&LiveryPaintList, (f32, f32)), LayoutError> {
+        self.prepare_frame(width, height)?;
+        let (_, paint) = self.cached.as_ref().expect("prepared Livery paint");
+        Ok((paint, self.scroll))
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation
     }

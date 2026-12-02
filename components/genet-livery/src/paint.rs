@@ -551,6 +551,11 @@ impl LiveryPaintList {
         self.has_canvas_color = true;
     }
 
+    /// Whether the first command is a viewport-local canvas fill.
+    pub fn has_canvas_color(&self) -> bool {
+        self.has_canvas_color
+    }
+
     /// Scroll the canonical document paint without moving its canvas colour.
     /// The cached list remains unmodified; ordinary element backgrounds and
     /// the retained frame/text/host slots stay inside the scroll transform.

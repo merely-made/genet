@@ -45,7 +45,9 @@ use netrender::Scene;
 
 use super::*;
 
+mod nested_scroll;
 mod root_scroll;
+pub use nested_scroll::NestedScrollPaint;
 pub use root_scroll::RootScrollPaint;
 
 /// Session engine for the owned Livery CSS and Buckram layout path.

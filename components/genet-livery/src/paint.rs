@@ -51,6 +51,8 @@ use buckram::{
 
 mod backdrop;
 mod legacy_clip;
+mod nested_scroll;
+pub use nested_scroll::NestedScrollSlot;
 use backdrop::{BackdropPaint, is_backdrop_blur};
 
 /// Genet paint output produced by the Livery CSS/layout path.
@@ -64,6 +66,8 @@ pub struct LiveryPaintList {
     /// placement and page zoom still transform the whole surface.
     #[serde(skip)]
     has_canvas_color: bool,
+    #[serde(skip)]
+    pub(crate) nested_scroll_slot: Option<NestedScrollSlot>,
     fonts: Vec<FontResource>,
     images: Vec<ImageResource>,
     #[serde(skip)]
@@ -509,6 +513,7 @@ impl LiveryPaintList {
             generation,
             commands: Vec::new(),
             has_canvas_color: false,
+            nested_scroll_slot: None,
             fonts: Vec::new(),
             images: Vec::new(),
             host_leaf_slots: Vec::new(),
@@ -548,6 +553,9 @@ impl LiveryPaintList {
             }),
         );
         self.shift_slots_after(0, 1, None);
+        if let Some(slot) = &mut self.nested_scroll_slot {
+            slot.shift_for_canvas();
+        }
         self.has_canvas_color = true;
     }
 
@@ -1095,6 +1103,7 @@ fn emit_node<D>(
         return;
     };
     record_host_leaf_slot(dom, styles, fragments, id, list);
+    let scroll_start = list.commands.len();
     let scroll_transform = scroll_offsets.get(&id).copied().and_then(scroll_spec);
     if let Some(transform) = &scroll_transform {
         list.commands
@@ -1131,6 +1140,15 @@ fn emit_node<D>(
     if scroll_transform.is_some() {
         list.commands.push(PaintCmd::PopTransform);
     }
+    nested_scroll::record(
+        list,
+        dom,
+        styles,
+        id,
+        clips_descendants,
+        scroll_start,
+        scroll_transform.is_some(),
+    );
     for _ in 0..clips_descendants {
         list.commands.push(PaintCmd::PopClip);
     }
@@ -3382,6 +3400,7 @@ fn emit_normal_node<'a, D>(
         return;
     };
     record_host_leaf_slot(dom, styles, fragments, id, list);
+    let scroll_start = list.commands.len();
     let scroll_transform = scroll_offsets.get(&id).copied().and_then(scroll_spec);
     if let Some(transform) = &scroll_transform {
         list.commands
@@ -3431,6 +3450,15 @@ fn emit_normal_node<'a, D>(
     if scroll_transform.is_some() {
         list.commands.push(PaintCmd::PopTransform);
     }
+    nested_scroll::record(
+        list,
+        dom,
+        styles,
+        id,
+        clips_descendants,
+        scroll_start,
+        scroll_transform.is_some(),
+    );
     for _ in 0..clips_descendants {
         list.commands.push(PaintCmd::PopClip);
     }

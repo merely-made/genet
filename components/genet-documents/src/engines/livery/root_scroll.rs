@@ -60,14 +60,7 @@ impl LiveryDocumentSession {
         height: u32,
         place: impl FnOnce(RootScrollPaint<'_>, (f32, f32)) -> Option<Scene>,
     ) -> Option<Scene> {
-        if self.zoom() != 1.0
-            || !self.frames.is_empty()
-            || self.pending_fragment.is_some()
-            || self.doc.text_selection().is_some()
-            || self.editor.is_some()
-            || self.focused_node.is_some()
-            || self.validation_notice.get_mut().is_some()
-        {
+        if !self.can_retain_scroll_paint() {
             return None;
         }
         let (css_width, css_height) = self.css_viewport(width, height);
@@ -76,5 +69,15 @@ impl LiveryDocumentSession {
         self.last_error = None;
         self.text_input_zoom = Some(1.0);
         Some(scene)
+    }
+
+    pub(super) fn can_retain_scroll_paint(&mut self) -> bool {
+        self.zoom() == 1.0
+            && self.frames.is_empty()
+            && self.pending_fragment.is_none()
+            && self.doc.text_selection().is_none()
+            && self.editor.is_none()
+            && self.focused_node.is_none()
+            && self.validation_notice.get_mut().is_none()
     }
 }

@@ -44,6 +44,7 @@ mod damage_tests;
 mod frame;
 #[cfg(all(test, windows))]
 mod line_scroll_tests;
+mod nested_scroll;
 mod resources;
 #[cfg(test)]
 mod retained_motion_tests;
@@ -168,6 +169,7 @@ where
     transitions: Vec<PropertyTransition<D::NodeId>>,
     keyframe_animation: Option<KeyframeAnimation<D::NodeId>>,
     nested_scroll: HashMap<D::NodeId, (f32, f32)>,
+    retained_nested_paint: Option<nested_scroll::RetainedNestedPaint>,
     image_sources: crate::image_resources::ImageResources,
     font_sources: HashMap<String, Vec<u8>>,
     generic_font_sources: HashMap<String, Vec<u8>>,
@@ -297,6 +299,7 @@ where
             transitions: Vec::new(),
             keyframe_animation: None,
             nested_scroll: HashMap::new(),
+            retained_nested_paint: None,
             image_sources: crate::image_resources::ImageResources::default(),
             font_sources: HashMap::new(),
             generic_font_sources: HashMap::new(),
@@ -347,6 +350,7 @@ where
         width: u32,
         height: u32,
     ) -> Result<(&LiveryPaintList, (f32, f32)), LayoutError> {
+        self.flush_deferred_nested_paint();
         self.prepare_frame(width, height)?;
         let (_, paint) = self.cached.as_ref().expect("prepared Livery paint");
         Ok((paint, self.scroll))
@@ -357,7 +361,8 @@ where
     }
 
     /// Whether spatial observations still describe a completed current frame.
-    /// Mutations, scrolling and pending style/layout changes retire that frame.
+    /// Style or layout damage retires that frame. Admitted scroll placement
+    /// can reuse its completed layout with the latest scroll offset.
     pub fn has_current_frame(&self) -> bool {
         self.cached.is_some() && self.layout.is_some() && !self.layout_dirty
     }

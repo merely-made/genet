@@ -52,7 +52,7 @@ where
         while let Some(candidate) = node {
             if let Some(next) = self.scroll_step(layout, candidate, dx, dy) {
                 self.nested_scroll.insert(candidate, next);
-                self.cached = None;
+                self.nested_scroll_changed(candidate);
                 return true;
             }
             node = self.dom.parent(candidate);
@@ -94,7 +94,7 @@ where
             parent = self.dom.parent(ancestor);
         }
 
-        let mut changed = false;
+        let mut last_changed = None;
         for scrollport in active_scrollports {
             let Some(style) = layout.styles.get(scrollport) else {
                 continue;
@@ -131,13 +131,15 @@ where
             );
             if next != current {
                 self.nested_scroll.insert(scrollport, next);
-                changed = true;
+                if last_changed.replace(scrollport).is_some() {
+                    self.retained_nested_paint = None;
+                }
             }
         }
-        if changed {
-            self.cached = None;
+        if let Some(scrollport) = last_changed {
+            self.nested_scroll_changed(scrollport);
         }
-        changed
+        last_changed.is_some()
     }
 
     /// Return a retained CSS-space point that can activate one accessible

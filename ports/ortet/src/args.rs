@@ -29,6 +29,7 @@ usage: ortet --url <address> [options]
   --url <address>      A file path, a file:// URL, or an http(s) URL.
   --engine <name>      Session engine: livery (default), bole, or vano.
   --rtc-bind <IP>     Concrete local RTC address (default 127.0.0.1; host candidates only).
+  --retain-nested-paint Try retained paint for one nested scrollport.
   --retain-root-paint  Try retained root-scroll paint in native Livery.
   --size <WxH>         Window size in physical pixels (default 960x640).
   --frames <N>         Present N frames, then exit once any receipt condition matches.
@@ -106,6 +107,7 @@ pub struct Config {
     pub rtc_bind: std::net::IpAddr,
     pub size: (u32, u32),
     pub retain_root_paint: bool,
+    pub retain_nested_paint: bool,
     pub frames: Option<u32>,
     pub artifact: Option<PathBuf>,
     /// Where to append the accessibility projections this run publishes. This
@@ -149,6 +151,7 @@ where
     let mut rtc_bind: std::net::IpAddr = "127.0.0.1".parse().unwrap();
     let mut size = DEFAULT_SIZE;
     let mut retain_root_paint = false;
+    let mut retain_nested_paint = false;
     let mut frames = None;
     let mut artifact = None;
     let mut a11y_dump = None;
@@ -177,6 +180,7 @@ where
             },
             "--size" => size = parse_size(&value("--size")?)?,
             "--retain-root-paint" => retain_root_paint = true,
+            "--retain-nested-paint" => retain_nested_paint = true,
             "--frames" => {
                 let raw = value("--frames")?;
                 let count: u32 = raw
@@ -224,6 +228,7 @@ where
         rtc_bind,
         size,
         retain_root_paint,
+        retain_nested_paint,
         frames,
         artifact,
         a11y_dump,

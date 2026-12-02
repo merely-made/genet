@@ -49,6 +49,9 @@ use crate::fetch::OrtetFetcher;
 use crate::mutate::MutationPlan;
 use crate::receipt;
 use crate::timing::{FrameTiming, Phase, TimingLog, TimingSummary, json_string};
+mod nested_scroll;
+#[cfg(test)]
+mod nested_scroll_tests;
 mod presenter;
 mod root_scroll;
 #[cfg(test)]
@@ -590,6 +593,8 @@ impl Ortet {
             .map(|line| json_string(line))
             .collect::<Vec<_>>()
             .join(", ");
+        let fragment_lowers = self.presenter.fragment_lowers()
+            .map_or_else(|| "null".to_owned(), |n| n.to_string());
         let header = vec![
             ("address", json_string(&self.address)),
             ("engine", json_string(self.engine.engine_id())),
@@ -612,11 +617,11 @@ impl Ortet {
                 self.presenter.root_paint_translations().to_string(),
             ),
             (
-                "root_fragment_lowers",
-                self.presenter
-                    .fragment_lowers()
-                    .map_or_else(|| "null".to_owned(), |n| n.to_string()),
+                "nested_paint_translations",
+                self.presenter.nested_paint_translations().to_string(),
             ),
+            ("root_fragment_lowers", fragment_lowers.clone()),
+            ("fragment_lowers", fragment_lowers),
             ("mutation_streams", format!("[{streams}]")),
             ("mutations_applied", self.mutations_applied.to_string()),
             ("mutations_missed", self.mutations_missed.to_string()),
@@ -766,7 +771,7 @@ impl Ortet {
         }
         if outcome.address_changed || outcome.installed { self.retitle(); }
         if outcome.installed {
-            self.presenter.clear_root_paint();
+            self.presenter.clear_retained_paint();
             self.publish_accessibility();
         }
         if outcome.installed || outcome.address_changed || outcome.input.as_ref().is_some_and(|r| r.effect.is_handled()) {
@@ -782,15 +787,26 @@ impl Ortet {
         self.present_driver_outcome(&outcome);
     }
     fn driver_frame(&mut self, width: u32, height: u32) -> Scene {
-        if self.config.retain_root_paint && self.presenter.has_surface()
+        if (self.config.retain_nested_paint || self.config.retain_root_paint)
+            && self.presenter.has_surface()
             && let Some(session) = self.session.as_any().downcast_mut::<LiveryDocumentSession>()
-            && let Some(scene) = session.retained_root_frame(width, height, |paint, scroll| {
-                self.presenter.retained_root_scene(paint, scroll, (width, height))
-            })
         {
-            let outcome = self.session_driver().sync_address();
-            self.present_driver_outcome(&outcome);
-            return scene;
+            let mut scene = None;
+            if self.config.retain_nested_paint {
+                scene = session.retained_nested_frame(width, height, |paint, scroll| {
+                    self.presenter.retained_nested_scene(paint, scroll)
+                });
+            }
+            if scene.is_none() && self.config.retain_root_paint {
+                scene = session.retained_root_frame(width, height, |paint, scroll| {
+                    self.presenter.retained_root_scene(paint, scroll, (width, height))
+                });
+            }
+            if let Some(scene) = scene {
+                let outcome = self.session_driver().sync_address();
+                self.present_driver_outcome(&outcome);
+                return scene;
+            }
         }
         let (scene, outcome) = self.session_driver().frame(width, height);
         self.present_driver_outcome(&outcome); scene

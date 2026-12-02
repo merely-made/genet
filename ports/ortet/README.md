@@ -29,6 +29,7 @@ ortet --url <address> [options]
 
   --url <address>      A file path, a file:// URL, or an http(s) URL.
   --engine <name>      Session engine: livery (default), bole, or vano.
+  --retain-nested-paint Try retained paint for one nested scrollport.
   --retain-root-paint  Try retained root-scroll paint in native Livery.
   --size <WxH>         Window size in physical pixels (default 960x640).
   --frames <N>         Present N frames, then exit once any receipt condition matches.
@@ -65,6 +66,15 @@ Ortet places the existing fragment at the new offset and refreshes it when
 the document's paint generation changes. Pages with images, child frames,
 paint layers, or active editing use the ordinary frame path.
 `--timing-json` records root paint translations and renderer fragment lowerings.
+
+### `--retain-nested-paint`
+
+Opt in to retaining the contents of one rectangular `overflow: auto` scroller
+in native Livery. The clip, its decoration and surrounding paint stay in the
+outer scene while Ortet moves the content fragment. The outer page must be
+at its scroll origin. Additional clips, layers, images, sticky positioning, zoom and
+session overlays use the ordinary frame path. `--timing-json` records
+`nested_paint_translations` and the renderer's total `fragment_lowers`.
 
 ### `--expect-heading`
 

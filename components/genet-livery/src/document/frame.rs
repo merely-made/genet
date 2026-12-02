@@ -447,6 +447,7 @@ where
             list.fill_transparent_canvas(self.canvas_base_color(&styles));
         }
         self.retain_active_data_urls(&styles);
+        self.retained_nested_paint = None;
         self.cached = Some(((width, height), list));
         self.style_only_damage = true;
         Ok(())

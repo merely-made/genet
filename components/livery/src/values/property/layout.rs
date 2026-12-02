@@ -598,18 +598,24 @@ impl fmt::Display for Radius {
     }
 }
 
-/// A non-negative flex/grid gap component.
+/// An explicit gap or the layout context's normal gap.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Gap(pub LengthPercentage);
+pub enum Gap {
+    Normal,
+    Length(LengthPercentage),
+}
 
 impl Gap {
-    pub const ZERO: Self = Self(LengthPercentage::ZERO);
+    pub const ZERO: Self = Self::Length(LengthPercentage::ZERO);
 }
 
 impl FromStr for Gap {
     type Err = ParseError;
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
+        if input.trim().eq_ignore_ascii_case("normal") {
+            return Ok(Self::Normal);
+        }
         let value = input.parse::<LengthPercentage>()?;
         let negative = match value {
             LengthPercentage::Zero => false,
@@ -621,13 +627,16 @@ impl FromStr for Gap {
         if negative {
             return Err(ParseError::expected("a non-negative gap"));
         }
-        Ok(Self(value))
+        Ok(Self::Length(value))
     }
 }
 
 impl fmt::Display for Gap {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(formatter)
+        match self {
+            Self::Normal => formatter.write_str("normal"),
+            Self::Length(value) => value.fmt(formatter),
+        }
     }
 }
 

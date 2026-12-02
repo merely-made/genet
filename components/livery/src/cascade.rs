@@ -1448,6 +1448,7 @@ pub fn parse_declaration_block(input: &str) -> DeclarationBlock {
                 | ShorthandId::BorderRight
                 | ShorthandId::BorderBottom
                 | ShorthandId::BorderLeft
+                | ShorthandId::ColumnRule
         ) {
             expand_border(&mut block, shorthand, &value, important);
         } else if matches!(

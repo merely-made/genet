@@ -17,6 +17,7 @@ mod box_tree;
 mod flow;
 mod fragment_tree;
 mod fragmentation;
+mod multicol;
 mod intrinsic;
 mod positioning;
 mod sticky;
@@ -53,6 +54,7 @@ pub use fragmentation::{
     FragmentainerKind, FragmentationContext, FragmentationContextId, MulticolFill,
     SequentialMulticolInput,
 };
+pub use multicol::{ColumnTracks, LineColumn, LineColumns};
 pub use intrinsic::{
     IntrinsicQueryError, IntrinsicQueryState, IntrinsicSizeCache, IntrinsicSizeKind,
     IntrinsicSizeQuery, IntrinsicSizes, block_intrinsic_sizes_for_definite_inline,

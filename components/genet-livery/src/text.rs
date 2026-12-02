@@ -977,6 +977,7 @@ impl TextSystem {
         let Shaped {
             items,
             break_lines,
+            column_lines,
             baselines,
             positioned_anchors,
             content_inline_extent,
@@ -1048,6 +1049,7 @@ impl TextSystem {
                 }),
                 baselines,
                 items,
+                column_lines,
                 text,
                 text_sources,
                 positioned_anchors,
@@ -1059,6 +1061,7 @@ impl TextSystem {
                 line_bounds: None,
                 baselines: None,
                 items,
+                column_lines,
                 text,
                 text_sources,
                 positioned_anchors,
@@ -2519,6 +2522,9 @@ impl TextSystem {
 
         let mut result = Vec::new();
         let mut break_lines: Option<(f32, f32)> = None;
+        let records_columns = root_style.column_count != livery::values::ColumnCount::Auto
+            || root_style.column_width != livery::values::ColumnWidth::Auto;
+        let mut column_lines = Vec::new();
         // CSS 2.1 10.8: a line box is the union of its boxes' extents about
         // the baseline, starting from a strut in the root's own font.
         let root_metrics = self.box_metrics(root_style);
@@ -3007,6 +3013,9 @@ impl TextSystem {
             if result.len() > emitted || line.break_reason() == BreakReason::Explicit {
                 baselines =
                     Some(baselines.map_or((baseline, baseline), |(first, _)| (first, baseline)));
+                if records_columns {
+                    column_lines.push((line_top, line_top + line_height.max(0.0)));
+                }
             }
             // Each sits on its own font's content area, as an edge does.
             for &(_, x, source) in empty_inlines
@@ -3043,6 +3052,7 @@ impl TextSystem {
             #[cfg(test)]
             finite_break_flags,
             break_lines,
+            column_lines,
             baselines,
             positioned_anchors,
             content_inline_extent,
@@ -3169,6 +3179,7 @@ pub(crate) struct InlineLayout<Source> {
     line_bounds: Option<Fragment>,
     baselines: Option<(f32, f32)>,
     items: Vec<ShapedItem<Source>>,
+    column_lines: Vec<(f32, f32)>,
     text: String,
     text_sources: Vec<TextSource<Source>>,
     positioned_anchors: Vec<(Source, Fragment)>,
@@ -3178,6 +3189,25 @@ pub(crate) struct InlinePlacement<Source> {
     pub(crate) fragments: HashMap<Source, Vec<Fragment>>,
     pub(crate) positioned_anchors: Vec<(Source, Fragment)>,
     line_keys: HashMap<Source, Vec<f32>>,
+}
+
+pub(crate) struct InlineColumnPlacement<'a> {
+    pub(crate) plan: &'a buckram::LineColumns,
+    pub(crate) available_inline: f32,
+    pub(crate) rtl: bool,
+}
+
+impl InlineColumnPlacement<'_> {
+    fn offset(&self, line: f32) -> (f32, f32) {
+        let index = self.plan.column_at_block_offset(line);
+        let at = self.plan.tracks.inline_start(index);
+        let x = if self.rtl {
+            self.available_inline - self.plan.tracks.inline_size - at
+        } else {
+            at
+        };
+        (x, -self.plan.columns[index].source_block_start)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -3223,6 +3253,10 @@ impl<Source> InlinePlacement<Source>
 where
     Source: Copy + Eq + Hash,
 {
+    pub(crate) fn source_line(&self, source: Source, fragment: usize) -> Option<f32> {
+        self.line_keys.get(&source)?.get(fragment).copied()
+    }
+
     fn record(&mut self, source: Source, fragment: Fragment, line_y: f32) {
         let fragments = self.fragments.entry(source).or_default();
         let line_keys = self.line_keys.entry(source).or_default();
@@ -3251,6 +3285,10 @@ where
 {
     pub(crate) fn size(&self) -> (f32, f32) {
         (self.width, self.height)
+    }
+
+    pub(crate) fn column_line_extents(&self) -> &[(f32, f32)] {
+        &self.column_lines
     }
 
     /// The first and last line boxes' baselines, relative to this inline
@@ -3284,6 +3322,7 @@ where
             origin,
             percentage_basis,
             None,
+            None,
         )
     }
 
@@ -3300,19 +3339,33 @@ where
         origin: (f32, f32),
         percentage_basis: f32,
         vertical: Option<VerticalTextPlacement>,
+        columns: Option<InlineColumnPlacement<'_>>,
     ) -> InlinePlacement<Source>
     where
         Id: Copy + Eq + Hash,
         Resolve: FnMut(Source) -> Option<Id>,
     {
-        let physical = |fragment| {
+        let offset = |line| {
+            let delta = columns.as_ref().map_or((0.0, 0.0), |columns| columns.offset(line));
+            (origin.0 + delta.0, origin.1 + delta.1)
+        };
+        let physical = |fragment, line| {
             let mut fragment =
                 vertical.map_or(fragment, |vertical| vertical.physical_rect(fragment));
-            translate_fragment(&mut fragment, origin);
+            translate_fragment(&mut fragment, offset(line));
             fragment
         };
         if let (Some(owner), Some(bounds)) = (owner, self.line_bounds) {
-            frame.record_line_bounds(owner, physical(bounds));
+            let bounds = columns.as_ref().map_or_else(
+                || physical(bounds, bounds.y),
+                |columns| Fragment {
+                    x: origin.0,
+                    y: origin.1,
+                    width: columns.available_inline,
+                    height: columns.plan.block_size,
+                },
+            );
+            frame.record_line_bounds(owner, bounds);
         }
         let container = Fragment {
             x: origin.0,
@@ -3326,7 +3379,7 @@ where
         placement.positioned_anchors.extend(
             self.positioned_anchors
                 .iter()
-                .map(|&(source, anchor)| (source, physical(anchor))),
+                .map(|&(source, anchor)| (source, physical(anchor, anchor.y))),
         );
         let text_sources = self
             .text_sources
@@ -3346,8 +3399,9 @@ where
                     let Some(source) = run.source else {
                         continue;
                     };
-                    let fragment = physical(run.fragment);
+                    let fragment = physical(run.fragment, run.line_y);
                     let line_y = run.line_y + origin.1;
+                    let glyph_origin = offset(run.line_y);
                     let mut glyphs = run.glyphs.clone();
                     let rotation = vertical.map(|vertical| {
                         let inline = run.line_fragment;
@@ -3376,11 +3430,11 @@ where
                     });
                     if rotation.is_none() {
                         for glyph in &mut glyphs {
-                            glyph.point.x += origin.0;
-                            glyph.point.y += origin.1;
+                            glyph.point.x += glyph_origin.0;
+                            glyph.point.y += glyph_origin.1;
                         }
                     }
-                    placement.record(source, fragment, line_y);
+                    placement.record(source, fragment, run.line_y);
                     let Some(source_node) = node_for(source) else {
                         continue;
                     };
@@ -3392,7 +3446,7 @@ where
                         frame.record_text_cluster(
                             cluster_node,
                             cluster.range.clone(),
-                            physical(cluster.fragment),
+                            physical(cluster.fragment, run.line_y),
                             cluster.rtl,
                         );
                     }
@@ -3407,7 +3461,7 @@ where
                             fragment,
                             percentage_basis,
                         );
-                        placement.record(*owner, decorated, line_y);
+                        placement.record(*owner, decorated, run.line_y);
                         frame.record_inline_fragment(owner_node, decorated, line_y);
                         command_owners.push(owner_node);
                     }
@@ -3415,6 +3469,11 @@ where
                     if frame.prepared_sources.insert(source_node) {
                         prepared_sources.push(source_node);
                     }
+                    let column_container = columns.as_ref().map(|columns| Fragment {
+                        x: glyph_origin.0,
+                        height: columns.plan.block_size,
+                        ..container
+                    });
                     visual_commands.push(PreparedCommand {
                         source: source_node,
                         owners: command_owners,
@@ -3425,7 +3484,7 @@ where
                                 if vertical.is_some() {
                                     &run.fragment
                                 } else {
-                                    &container
+                                    column_container.as_ref().unwrap_or(&container)
                                 },
                             )),
                             font_instance: run.font_instance,
@@ -3446,8 +3505,9 @@ where
                     ..
                 } => {
                     let mut fragment = *fragment;
-                    translate_fragment(&mut fragment, origin);
-                    let line_y = *line_y + origin.1;
+                    translate_fragment(&mut fragment, offset(*line_y));
+                    let source_line = *line_y;
+                    let line_y = source_line + origin.1;
                     let source_node = node_for(*source);
                     if let Some(node) = source_node {
                         frame.prepared_sources.insert(node);
@@ -3460,7 +3520,7 @@ where
                         } else {
                             fragment
                         };
-                        placement.record(*source, source_fragment, line_y);
+                        placement.record(*source, source_fragment, source_line);
                         if let Some(node) = source_node {
                             frame.record_inline_fragment(node, source_fragment, line_y);
                         }
@@ -3475,7 +3535,7 @@ where
                             fragment,
                             percentage_basis,
                         );
-                        placement.record(*owner, decorated, line_y);
+                        placement.record(*owner, decorated, source_line);
                         frame.record_inline_fragment(owner_node, decorated, line_y);
                     }
                 },
@@ -3485,7 +3545,7 @@ where
                     line_y,
                 } => {
                     let mut fragment = *fragment;
-                    translate_fragment(&mut fragment, origin);
+                    translate_fragment(&mut fragment, offset(*line_y));
                     if let Some(node) = node_for(*source) {
                         frame.record_inline_fragment(node, fragment, *line_y + origin.1);
                     }
@@ -4536,6 +4596,7 @@ struct Shaped<Id> {
     /// forced break. Such a line box may hold no item, yet CSS 2.1 section
     /// 9.4.2 gives it height; an empty line after a trailing break has none.
     break_lines: Option<(f32, f32)>,
+    column_lines: Vec<(f32, f32)>,
     /// The first and last baselines of the line boxes that hold anything,
     /// a line of atoms alone or of a forced break alone included.
     baselines: Option<(f32, f32)>,

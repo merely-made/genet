@@ -41,6 +41,48 @@ fn inline_canvas_keeps_one_replaced_box_with_block_fallback_content() {
 }
 
 #[test]
+fn multicolumn_inline_lines_keep_geometry_and_fragmentainer_identity() {
+    let dom = StaticDocument::parse(
+        "<div id=cols style='width:220px;columns:2;column-gap:20px;line-height:30px;orphans:1;widows:1'>
+        <span id=first>one</span><br><span id=second>two</span></div>",
+    );
+    let styles = resolve_styles(
+        &dom,
+        &StyleSet::cambium(&[]),
+        &Device::screen(640.0, 480.0),
+        &InteractionStates::default(),
+    );
+    let (_, layout) = layout_with_text_system(
+        &dom,
+        &styles,
+        640.0,
+        480.0,
+        ViewportSizes::uniform(640.0, 480.0),
+        &mut TextSystem::new(),
+        &HashMap::new(),
+    )
+    .expect("balanced inline flow");
+    let find = |id| node_by_id(&dom, dom.document(), id).expect("fixture node");
+    let tree = layout.fragments();
+    let fragment = |id| {
+        let box_id = layout.boxes().principal_box(find(id)).expect("principal box");
+        tree.fragments_for_box(box_id).next().expect("box fragment")
+    };
+    let owner = fragment("cols");
+    let context = tree
+        .fragmentation_context(owner.owned_fragmentation_context().expect("columns"))
+        .expect("context");
+    assert_eq!(context.fragmentainers().len(), 2);
+    assert_eq!(owner.physical_rect().height, 30.0);
+    let first = fragment("first");
+    let second = fragment("second");
+    assert_eq!(first.fragmentainer(), Some(context.fragmentainers()[0]));
+    assert_eq!(second.fragmentainer(), Some(context.fragmentainers()[1]));
+    assert_eq!(first.physical_rect().y, second.physical_rect().y);
+    assert_eq!(second.physical_rect().x - first.physical_rect().x, 120.0);
+}
+
+#[test]
 fn inline_measure_context_slot_is_compact() {
     let slot = std::mem::size_of::<Option<InlineMeasure>>();
     let style = std::mem::size_of::<ComputedValues>();

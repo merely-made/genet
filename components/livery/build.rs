@@ -380,6 +380,7 @@ fn initial_expression(property: &Property) -> &'static str {
         ("flex-wrap", "nowrap") => "crate::values::FlexWrap::NoWrap",
         ("float", "none") => "crate::values::Float::None",
         ("gap", "0") => "crate::values::Gap::ZERO",
+        ("gap", "normal") => "crate::values::Gap::Normal",
         ("grid-auto-flow", "row") => "crate::values::GridAutoFlow::Row",
         ("grid-placement", "auto") => "crate::values::GridPlacement::Auto",
         ("grid-template", "none") => "crate::values::GridTemplate::None",

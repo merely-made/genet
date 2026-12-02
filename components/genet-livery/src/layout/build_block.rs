@@ -46,7 +46,10 @@ pub(in crate::layout) fn lower_sequential_multicol(
     let ColumnCount::Count(column_count) = computed.column_count else {
         return None;
     };
-    let gap = absolute(computed.column_gap.0)?;
+    let gap = match computed.column_gap {
+        CssGap::Normal => font_size_px(&computed.font_size, 16.0),
+        CssGap::Length(value) => absolute(value)?,
+    };
     let column_width = match computed.column_width {
         ColumnWidth::Auto => None,
         ColumnWidth::Length(value) => Some(absolute(value)?),

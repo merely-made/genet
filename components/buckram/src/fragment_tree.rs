@@ -104,6 +104,7 @@ pub struct Fragment {
     containing_fragment: Option<FragmentId>,
     fragmentation_context: FragmentationContextId,
     fragmentainer: Option<FragmentainerId>,
+    owned_fragmentation_context: Option<FragmentationContextId>,
     pub logical_rect: LogicalRect,
     pub continuation: Option<BreakToken>,
     pub baselines: Baselines,
@@ -127,6 +128,7 @@ impl Fragment {
             containing_fragment: None,
             fragmentation_context: FragmentationContextId::INITIAL,
             fragmentainer: None,
+            owned_fragmentation_context: None,
             logical_rect,
             continuation: None,
             baselines: Baselines::default(),
@@ -151,6 +153,7 @@ impl Fragment {
             containing_fragment: None,
             fragmentation_context: FragmentationContextId::INITIAL,
             fragmentainer: None,
+            owned_fragmentation_context: None,
             logical_rect,
             continuation: None,
             baselines: Baselines::default(),
@@ -177,6 +180,7 @@ impl Fragment {
             containing_fragment: None,
             fragmentation_context: FragmentationContextId::INITIAL,
             fragmentainer: None,
+            owned_fragmentation_context: None,
             logical_rect,
             continuation: None,
             baselines: Baselines::default(),
@@ -209,6 +213,10 @@ impl Fragment {
 
     pub fn fragmentainer(&self) -> Option<FragmentainerId> {
         self.fragmentainer
+    }
+
+    pub fn owned_fragmentation_context(&self) -> Option<FragmentationContextId> {
+        self.owned_fragmentation_context
     }
 
     pub fn flow(&self) -> FlowAxes {
@@ -332,6 +340,18 @@ impl FragmentTree {
         id: FragmentationContextId,
     ) -> Option<&FragmentationContext> {
         self.fragmentation_contexts.get(&id)
+    }
+
+    pub fn create_owned_fragmentation_context(
+        &mut self,
+        owner: FragmentId,
+        flow: FlowAxes,
+    ) -> FragmentationContextId {
+        let slot = self.slots[&owner];
+        let parent = self.fragments[slot].fragmentation_context;
+        let context = self.create_fragmentation_context(Some(parent), flow);
+        self.fragments[slot].owned_fragmentation_context = Some(context);
+        context
     }
 
     /// Register one ordered fragmentainer in an existing context.
@@ -744,6 +764,16 @@ impl FragmentTree {
             })
             .collect::<HashSet<_>>();
         let incoming = replacement.subtree_ids(replacement_root);
+        let fragmented = |fragment: &Fragment| {
+            fragment.fragmentainer().is_some() || fragment.owned_fragmentation_context().is_some()
+        };
+        // The splice imports fragment IDs only. Reformat the full tree when
+        // membership or ownership would also need a context-ID remap.
+        if retired.iter().any(|id| self.get(*id).is_some_and(fragmented))
+            || incoming.iter().any(|id| replacement.get(*id).is_some_and(fragmented))
+        {
+            return None;
+        }
         let incoming_set = incoming.iter().copied().collect::<HashSet<_>>();
         let replacement_boxes = incoming
             .iter()

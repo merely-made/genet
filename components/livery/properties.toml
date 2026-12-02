@@ -1026,7 +1026,7 @@ source = "css_box_alignment_3"
 name = "column-gap"
 value_type = "gap"
 inherited = false
-initial = "0"
+initial = "normal"
 grammar = "normal | <length-percentage>"
 seed_values = ["0", "px", "percentage"]
 animation = "by-computed-value"
@@ -2251,6 +2251,45 @@ source = "css_multicol_1"
 longhands = ["column-width", "column-count"]
 grammar = "<column-width> || <column-count>"
 seed_values = ["auto", "20px 2"]
+source = "css_multicol_1"
+
+[[property]]
+name = "column-rule-color"
+value_type = "color"
+group = "column"
+inherited = false
+initial = "currentcolor"
+grammar = "<color>"
+seed_values = ["red"]
+animation = "by-computed-value"
+source = "css_multicol_1"
+
+[[property]]
+name = "column-rule-style"
+value_type = "border-style"
+group = "column"
+inherited = false
+initial = "none"
+grammar = "<line-style>"
+seed_values = ["solid", "groove"]
+animation = "discrete"
+source = "css_multicol_1"
+
+[[property]]
+name = "column-rule-width"
+value_type = "border-width"
+group = "column"
+inherited = false
+initial = "medium"
+grammar = "<line-width>"
+seed_values = ["2px"]
+animation = "by-computed-value"
+source = "css_multicol_1"
+
+[shorthands.column-rule]
+longhands = ["column-rule-width", "column-rule-style", "column-rule-color"]
+grammar = "<'column-rule-width'> || <'column-rule-style'> || <'column-rule-color'>"
+seed_values = ["2px solid red"]
 source = "css_multicol_1"
 
 [[property]]

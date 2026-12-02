@@ -1100,6 +1100,9 @@ fn emit_node<D>(
         list.commands
             .push(PaintCmd::PushTransform(transform.clone()));
     }
+    if let Some(style) = inherited {
+        emit_column_rules(list, fragments, id, style);
+    }
     record_text_paint_slot(dom, id, TextPaintPhase::BeforeContent, list);
     let table = fragments.table_paint_for_node(id);
     if let Some(table) = table {
@@ -3385,6 +3388,9 @@ fn emit_normal_node<'a, D>(
             .push(PaintCmd::PushTransform(transform.clone()));
     }
     record_text_paint_slot(dom, id, TextPaintPhase::BeforeContent, list);
+    if let Some(style) = inherited {
+        emit_column_rules(list, fragments, id, style);
+    }
     record_frame_slot(dom, styles, fragments, id, list);
     if let Some(table) = fragments.table_paint_for_node(id) {
         if let Some(deferred) = deferred_collapsed.as_deref_mut() {
@@ -4972,6 +4978,110 @@ fn emit_shadow(
 
 fn emit_border(list: &mut PaintBuilder<'_>, style: &ComputedValues, fragment: &Fragment) {
     emit_inline_border(list, style, fragment, true, true);
+}
+
+fn emit_column_rules<Id>(
+    list: &mut LiveryPaintList,
+    layout: &LiveryLayout<Id>,
+    id: Id,
+    style: &ComputedValues,
+) where
+    Id: Copy + Eq + Hash,
+{
+    if matches!(
+        style.column_rule_style,
+        CssBorderStyle::None | CssBorderStyle::Hidden
+    ) {
+        return;
+    }
+    let em = used_font_size(style);
+    let width = border_width_px(style.column_rule_style, style.column_rule_width, em);
+    if width <= 0.0 {
+        return;
+    }
+    // Rules snap like border widths. A positive subpixel width remains
+    // visible, while wider rules round down in the CSS-pixel paint space.
+    let width = width.floor().max(1.0);
+    let tree = layout.fragments();
+    let Some(fragment) = layout.principal_fragment(id) else {
+        return;
+    };
+    let Some(context) = fragment
+        .owned_fragmentation_context()
+        .and_then(|id| tree.fragmentation_context(id))
+    else {
+        return;
+    };
+    let color = resolve_color(&style.column_rule_color);
+    let (x, y, content_width, content_height) =
+        crate::layout::content_box_rect(style, fragment);
+    let flow = context.flow();
+    for pair in context.fragmentainers().windows(2) {
+        let (Some(first), Some(second)) =
+            (tree.fragmentainer(pair[0]), tree.fragmentainer(pair[1]))
+        else {
+            continue;
+        };
+        let first = first.logical_rect();
+        let second = second.logical_rect();
+        let gap_middle = (first.inline_start + first.inline_size).midpoint(second.inline_start);
+        let physical = flow.physical_rect(
+            buckram::LogicalRect {
+                inline_start: gap_middle - width * 0.5,
+                inline_size: width,
+                block_start: first.block_start,
+                block_size: first.block_size,
+            },
+            buckram::PhysicalSize {
+                width: content_width,
+                height: content_height,
+            },
+        );
+        if physical.width <= 0.0 || physical.height <= 0.0 {
+            continue;
+        }
+        let rect = LayoutRect::new(
+            LayoutPoint::new(x + physical.x, y + physical.y),
+            LayoutPoint::new(x + physical.x + physical.width, y + physical.y + physical.height),
+        );
+        let orientation = if flow.is_horizontal() {
+            GridEdgeOrientation::BlockRunning
+        } else {
+            GridEdgeOrientation::InlineRunning
+        };
+        let segment_style = match style.column_rule_style {
+            CssBorderStyle::None | CssBorderStyle::Hidden => return,
+            CssBorderStyle::Solid => TableBorderStyle::Solid,
+            CssBorderStyle::Dotted => TableBorderStyle::Dotted,
+            CssBorderStyle::Dashed => TableBorderStyle::Dashed,
+            CssBorderStyle::Double => TableBorderStyle::Double,
+            CssBorderStyle::Inset | CssBorderStyle::Ridge => TableBorderStyle::Ridge,
+            CssBorderStyle::Groove | CssBorderStyle::Outset => {
+                let side = BorderSide {
+                    color,
+                    style: BorderStyle::Groove,
+                };
+                let mut border = NormalBorder {
+                    do_aa: true,
+                    ..NormalBorder::default()
+                };
+                let widths = if flow.is_horizontal() {
+                    border.left = side;
+                    LayoutSideOffsets::new(0.0, 0.0, 0.0, width)
+                } else {
+                    border.top = side;
+                    LayoutSideOffsets::new(width, 0.0, 0.0, 0.0)
+                };
+                list.commands.push(PaintCmd::DrawBorder(BorderItem {
+                    placement: CommonPlacement::new(rect),
+                    widths,
+                    details: BorderDetails::Normal(border),
+                }));
+                continue;
+            },
+        };
+        emit_collapsed_border_style_at(list, rect, orientation, segment_style, color);
+    }
 }
 
 fn emit_inline_border(

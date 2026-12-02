@@ -602,6 +602,15 @@ cannot hide a moved regression.
   continuations that Livery's geometry, paint, hit-test, and extent consumers
   use for the K6c1 fixture.
 
+### 2026-12-02 horizontal inline columns and rules
+
+The [column-rule plan](../design_docs/2026-12-02_multicolumn_rule_plan.md)
+records live columns for a horizontal inline formatting context. Buckram
+resolves the tracks and breaks at line boundaries. Livery places the shaped
+lines, registers the occupied fragmentainers under the container, and emits the
+rule between adjacent columns. Block and mixed child flow, spanners, nested or
+orthogonal continuations, and context-aware retained replacement remain open.
+
 ## Gate verification
 
 Use a unique target directory so K5 and parallel WPT work do not contend for

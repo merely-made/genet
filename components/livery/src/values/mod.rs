@@ -364,7 +364,10 @@ impl ResolveViewport for Gap {
     const RESOLVES_RELATIVE: bool = true;
 
     fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        Self(self.0.resolve_relative(environment))
+        match *self {
+            Self::Normal => Self::Normal,
+            Self::Length(value) => Self::Length(value.resolve_relative(environment)),
+        }
     }
 }
 

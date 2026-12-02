@@ -1050,7 +1050,10 @@ pub(in crate::layout) fn length_percentage(
 }
 
 pub(in crate::layout) fn gap(value: CssGap, em: f32) -> LengthPercentage {
-    length_percentage(value.0, em)
+    match value {
+        CssGap::Normal => LengthPercentage::length(0.0),
+        CssGap::Length(value) => length_percentage(value, em),
+    }
 }
 
 pub(in crate::layout) fn absolute_length_percentage(

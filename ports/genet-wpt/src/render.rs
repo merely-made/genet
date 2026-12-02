@@ -791,15 +791,23 @@ mod frame_composite_tests {
     ) -> Vec<u8> {
         let mut doc = genet_scripted::LiveryScriptedDocument::<E>::parse(html)
             .expect("parse the WPT fixture");
-        let size = 160;
-        let scene = doc.frame(size, size);
+        rasterize_scripted_fixture(renderer, &mut doc, 160, 160)
+    }
+
+    fn rasterize_scripted_fixture<E: script_engine_api::ScriptEngine>(
+        renderer: &Renderer,
+        doc: &mut genet_scripted::LiveryScriptedDocument<E>,
+        width: u32,
+        height: u32,
+    ) -> Vec<u8> {
+        let scene = doc.frame(width, height);
         assert_eq!(doc.last_error(), None);
         let (texture, _) = renderer.core.rasterize_scaled(
-            &scene, size, size, ColorLoad::Clear(wgpu::Color::WHITE), 1.0,
+            &scene, width, height, ColorLoad::Clear(wgpu::Color::WHITE), 1.0,
         );
         renderer
             .core
-            .read_rgba8_texture(&texture, size, size)
+            .read_rgba8_texture(&texture, width, height)
             .expect("scripted WPT readback")
             .rgba
     }
@@ -818,6 +826,54 @@ mod frame_composite_tests {
         let renderer = Renderer::boot().expect("wgpu device");
         groove_differs_from_solid::<script_engine_boa::BoaEngine>(&renderer);
         groove_differs_from_solid::<script_engine_nova::NovaEngine>(&renderer);
+    }
+
+    fn multicolumn_groove_matches_reference<E: script_engine_api::ScriptEngine>(renderer: &Renderer) {
+        use genet_document_resources::{ResourceResponse, ResourceResponseSnapshot};
+
+        let mut resources = ResourceResponseSnapshot::default();
+        let css = "https://wpt.test/fonts/ahem.css";
+        let font = "https://wpt.test/fonts/Ahem.ttf";
+        resources.insert(css, ResourceResponse::new(
+            css,
+            include_bytes!("../../../tests/wpt/tests/fonts/ahem.css").to_vec(),
+        ).with_content_type("text/css"));
+        resources.insert(font, ResourceResponse::new(
+            font,
+            include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+        ).with_content_type("font/ttf"));
+        let render = |html: &str, test: bool| {
+            // The scripted entry point parses HTML. Unwrap the XHTML style
+            // element's CDATA so it receives the same stylesheet as the XML run.
+            let html = html.replace("<![CDATA[", "").replace("]]>", "");
+            let mut doc = genet_scripted::LiveryScriptedDocument::<E>::from_body(
+                &html, resources.clone(), "https://wpt.test/css/css-multicol/fixture.xht",
+            ).expect("load the multicolumn WPT fixture");
+            if test {
+                doc.evaluate("if (document.getElementById('test').getBoundingClientRect().height !== 50) throw Error('expected two balanced columns');")
+                    .expect("observe balanced layout through the script engine");
+            }
+            rasterize_scripted_fixture(renderer, &mut doc, crate::REFTEST_W, crate::REFTEST_H)
+        };
+        let test = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-rule-groove-000.xht");
+        let reference = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-rule-groove-000-ref.xht");
+        let width = crate::REFTEST_W;
+        let height = crate::REFTEST_H;
+        let actual = Image::from_raw(width, height, render(test, true)).unwrap();
+        let expected = Image::from_raw(width, height, render(reference, false)).unwrap();
+        let viewport = RenderViewport::new(width, height, 1.0).unwrap();
+        let fuzzy = crate::reftest::widen_fuzzy_for_gpu(crate::reftest::parse_fuzzy(test), viewport);
+        assert!(
+            crate::reftest::images_match(&actual, &expected, Some(fuzzy)),
+            "the upstream fixture must match its reference under the WPT runner's GPU tolerance"
+        );
+    }
+
+    #[test]
+    fn multicolumn_groove_wpt_renders_on_bole_and_vano() {
+        let renderer = Renderer::boot().expect("wgpu device");
+        multicolumn_groove_matches_reference::<script_engine_boa::BoaEngine>(&renderer);
+        multicolumn_groove_matches_reference::<script_engine_nova::NovaEngine>(&renderer);
     }
 
     /// A `src` child is fetched through the reftest resolver, laid out at the

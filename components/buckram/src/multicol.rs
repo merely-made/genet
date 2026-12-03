@@ -457,10 +457,14 @@ fn breaks(
     widows: usize,
 ) -> impl Iterator<Item = Range<usize>> + '_ {
     let mut start = 0usize;
+    let height = f64::from(height);
     std::iter::from_fn(move || {
         let remaining = lines.get(start..)?.first()?;
-        let ceiling = remaining.0 + height;
-        let fits = lines[start..].partition_point(|&(_, end)| end <= ceiling);
+        // A rounded absolute ceiling can make an equal-sized run fit only
+        // when its column starts later in the source flow.
+        let block_start = f64::from(remaining.0);
+        let fits =
+            lines[start..].partition_point(|&(_, end)| f64::from(end) - block_start <= height);
         let mut count = fits.max(1);
         let left = lines.len() - start;
         if count < left && count >= orphans && left - count < widows {

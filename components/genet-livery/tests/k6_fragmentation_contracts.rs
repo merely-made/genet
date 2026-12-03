@@ -402,6 +402,21 @@ fn nested_columns_reserve_their_own_border_edges() {
 }
 
 #[test]
+fn short_text_balances_in_the_first_piece_of_a_taller_inner_box() {
+    let fixture = Fixture::new(
+        "<body style='margin:0'>
+         <div style='width:800px;height:100px;columns:4;column-gap:16px;column-fill:auto'>
+           <div id='inner' style='height:300px;columns:2;column-gap:16px;font:16px/1.25 sans-serif'>
+             AAAAA<br>BBBBB<br>CCCCC<br>DDDDD<br>EEEEE
+           </div>
+         </div>",
+    );
+    let ([third_x, _], _) = fixture.session.text_target("CCCCC").expect("third line");
+    let ([fourth_x, _], _) = fixture.session.text_target("DDDDD").expect("fourth line");
+    assert!(third_x < 86.0 && fourth_x >= 102.0, "{third_x}, {fourth_x}");
+}
+
+#[test]
 fn vertical_columns_put_the_next_column_on_the_inline_axis() {
     for mode in ["vertical-rl", "vertical-lr"] {
         let fixture = Fixture::new(&format!(

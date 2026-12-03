@@ -43,6 +43,12 @@ The native contract checks the size and painted borders of three cloned pieces a
 
 All three border reftests match on BoLE and Vano. Both engines pass all six upstream parsing and computed-style assertions. The native gate passed 864 checks. The shared census rose from 116 to 120 local matches with four gains and zero losses.
 
+## Balancing short line sequences
+
+Buckram compares each candidate line's extent relative to the start of its column in double precision. An absolute ceiling rounded at a later source offset previously let a run fit there even when the same extent would break in an earlier column. The native contract checks that five 20 px lines balance into three lines followed by two, even when the inner box continues as empty pieces.
+
+Both short-content `-000` reftests match on BoLE and Vano. Buckram and Genet Livery passed 808 native checks after integrating the retained text-paint update. The shared multicolumn census rose from 120 to 141 local matches with 21 gains and zero losses across 923 entries.
+
 ## Verification
 
 - Buckram and Genet Livery passed 797 checks. The continuation contracts cover structural box identity, resumed line placement, paint, hit testing, preserved empty boxes, nested context ownership, and both vertical writing directions. Six existing checks remain ignored, including two table fragmentation contracts.
@@ -52,6 +58,5 @@ All three border reftests match on BoLE and Vano. Both engines pass all six upst
 ## Open in K6
 
 - Extend cloned decoration sizing to other fragmented flows. Join sliced background images, radii, and shadows across pieces.
-- The two short-content `multicol-breaking` and `multicol-breaking-nobackground` `-000` reftests still mismatch.
 - Handle spanners, forced breaks, orthogonal children, floats, and positioned descendants in fragmented flow.
 - Fragment tables and import replacement fragmentation contexts in the retained subtree splice.

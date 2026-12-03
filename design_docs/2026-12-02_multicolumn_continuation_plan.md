@@ -19,6 +19,14 @@
 - Buckram sizes block and mixed flow at the used column inline size and packs measured block and line runs. Auto-height balancing keeps adjacent runs joined across an avoided break. Livery records one principal CSS box with a fragment per piece and uses its typed continuation when materializing the next piece.
 - Nested containers that fit in one outer column own an independent context for their inner columns. Both vertical directions place sequential tracks and rules on the inline axis. Vertical text uses the existing sideways ASCII shaping path.
 
+## Nested block continuations
+
+Buckram retains the measured inner content runs. If an inner block multicolumn box spans outer columns, each outer piece gets its own set of inner tracks. The break token carries both the outer block offset and the next offset in the measured inner content. Earlier pieces fill the available tracks, and the final piece can balance or produce inline overflow according to the container's fill mode. Livery paints the rules from the owning fragment of each set.
+
+The structural contract checks one CSS box identity, two independent sets of inner columns, and four source fragments, each painted in its own placement. The paired-engine GPU gate covers the four upstream `multicol-rule-nested-balancing` fixtures.
+
+All four fixtures match on BoLE and Vano and in the shared Livery runner. Buckram and Genet Livery passed 798 native checks. The shared census went from 100 to 108 local matches with eight gains and zero losses. It recorded 294 mismatches and 521 skips across 923 entries.
+
 ## Verification
 
 - Buckram and Genet Livery passed 797 checks. The continuation contracts cover structural box identity, resumed line placement, paint, hit testing, preserved empty boxes, nested context ownership, and both vertical writing directions. Six existing checks remain ignored, including two table fragmentation contracts.
@@ -27,5 +35,5 @@
 
 ## Open in K6
 
-- Resume a multicolumn container that spans its outer columns. Handle spanners, forced breaks, orthogonal children, floats, and positioned descendants in fragmented flow.
+- Resume inner containers that use the separate direct inline formatting path. Handle spanners, forced breaks, orthogonal children, floats, and positioned descendants in fragmented flow.
 - Fragment tables and import replacement fragmentation contexts in the retained subtree splice.

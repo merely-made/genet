@@ -620,9 +620,12 @@ pieces keep one CSS box identity and carry typed continuation across their
 fragmentainers. An inner multicolumn box establishes its own context under
 the outer column, and vertical writing modes use logical track geometry.
 
-General fragmentation of an inner container across outer columns remains
-open, along with spanners, orthogonal child fragmentation, floats, positioned
-descendants, table fragmentation, and context-aware retained replacement.
+An inner block multicolumn container can resume in another outer column.
+The typed continuation carries its measured content cursor, and each outer
+piece owns the inner tracks and rules it draws. Inner containers on the
+direct inline path, spanners, orthogonal child fragmentation, floats,
+positioned descendants, table fragmentation, and context-aware retained
+replacement remain open.
 
 ## Gate verification
 

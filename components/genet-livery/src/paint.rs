@@ -1448,16 +1448,17 @@ where
                 // The principal CSS box can have several structural pieces.
                 // Table decorations still use the grid rather than its wrapper.
                 let tree = fragments.fragments();
-                let continued = first
-                    .fragmentainer()
+                let in_column = |piece: &buckram::Fragment| {
+                    piece.fragmentainer().and_then(|id| tree.fragmentainer(id))
+                        .is_some_and(|fragmentainer| fragmentainer.kind() == buckram::FragmentainerKind::Column)
+                };
+                // Each outer piece of a nested multicol owns a distinct inner
+                // context, even when the CSS box continues across those sets.
+                let continued = in_column(first)
+                    .then(|| tree.fragments_for_box(first.box_id()).skip(1))
                     .into_iter()
-                    .filter(|&id| {
-                        tree.fragmentainer(id).is_some_and(|fragmentainer| {
-                            fragmentainer.kind() == buckram::FragmentainerKind::Column
-                        })
-                    })
-                    .flat_map(|_| tree.fragments_for_box(first.box_id()).skip(1))
-                    .filter(|piece| piece.fragmentation_context() == first.fragmentation_context());
+                    .flatten()
+                    .filter(|piece| in_column(piece));
                 for fragment in std::iter::once(first)
                     .chain(continued)
                     .filter(|fragment| paintable_fragment(fragment))
@@ -5043,16 +5044,29 @@ fn emit_column_rules<Id>(
     // visible, while wider rules round down in the CSS-pixel paint space.
     let width = width.floor().max(1.0);
     let tree = layout.fragments();
-    let Some(fragment) = layout.principal_fragment(id) else {
+    let Some(first) = layout.principal_fragment(id) else {
         return;
     };
+    let color = resolve_color(&style.column_rule_color);
+    for fragment in tree.fragments_for_box(first.box_id()) {
+        emit_fragment_column_rules(list, tree, fragment, style, width, color);
+    }
+}
+
+fn emit_fragment_column_rules(
+    list: &mut LiveryPaintList,
+    tree: &buckram::FragmentTree,
+    fragment: &buckram::Fragment,
+    style: &ComputedValues,
+    width: f32,
+    color: ColorF,
+) {
     let Some(context) = fragment
         .owned_fragmentation_context()
         .and_then(|id| tree.fragmentation_context(id))
     else {
         return;
     };
-    let color = resolve_color(&style.column_rule_color);
     let (x, y, content_width, content_height) =
         crate::layout::content_box_rect(style, fragment);
     let flow = context.flow();

@@ -10,7 +10,7 @@ pub struct BlockColumnInput {
     pub count: Option<usize>,
     pub width: Option<f32>,
     pub gap: crate::FlowLength,
-    pub balance: bool,
+    pub fill: crate::MulticolFill,
     pub direct_inline: bool,
 }
 
@@ -27,6 +27,200 @@ pub struct BlockColumnLayout {
     pub content_offset: crate::PhysicalOffset,
     pub source_size: crate::PhysicalSize,
     pub available_inline: f32,
+    pub block_edges: crate::LogicalSides<f32>,
+    runs: Vec<ColumnRun>,
+    fill: crate::MulticolFill,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ColumnRunKind {
+    Atomic,
+    Divisible,
+    Nested,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ColumnRun {
+    pub start: f32,
+    pub end: f32,
+    pub kind: ColumnRunKind,
+}
+
+impl ColumnRun {
+    fn divisible(self, limit: Option<f32>) -> bool {
+        match self.kind {
+            ColumnRunKind::Atomic => false,
+            ColumnRunKind::Divisible => true,
+            ColumnRunKind::Nested => limit.is_some_and(|limit| self.end - self.start > limit),
+        }
+    }
+}
+
+impl BlockColumnLayout {
+    #[expect(clippy::too_many_arguments, reason = "store the formatter's resolved geometry and runs")]
+    pub(crate) fn new(
+        tracks: ColumnTracks,
+        runs: Vec<ColumnRun>,
+        block_limit: Option<f32>,
+        fill: crate::MulticolFill,
+        source_size: crate::PhysicalSize,
+        content_offset: crate::PhysicalOffset,
+        available_inline: f32,
+        block_edges: crate::LogicalSides<f32>,
+    ) -> Self {
+        let balance = fill != crate::MulticolFill::Auto;
+        let plan = if runs.iter().any(|run| run.divisible(block_limit)) {
+            format_block_runs(tracks, &runs, 0.0, block_limit, balance, false).0
+        } else {
+            let boundaries: Vec<_> = runs.iter().map(|run| (run.start, run.end)).collect();
+            LineColumns::format(tracks, &boundaries, block_limit, balance, 1, 1)
+        };
+        Self {
+            plan,
+            content_offset,
+            source_size,
+            available_inline,
+            block_edges,
+            runs,
+            fill,
+        }
+    }
+
+    /// Resume the same measured content in a new set of inner tracks. Only
+    /// the last outer fragment may add overflow tracks in the inline direction.
+    pub fn resume_in_outer_column(
+        &self,
+        source: f32,
+        available_block: f32,
+        continues: bool,
+    ) -> (LineColumns, f32) {
+        let balance = self.fill == crate::MulticolFill::BalanceAll
+            || (!continues && self.fill == crate::MulticolFill::Balance);
+        format_block_runs(
+            self.plan.tracks,
+            &self.runs,
+            source,
+            Some(available_block),
+            balance,
+            continues,
+        )
+    }
+}
+
+fn format_block_runs(
+    tracks: ColumnTracks,
+    runs: &[ColumnRun],
+    source: f32,
+    block_limit: Option<f32>,
+    balance: bool,
+    limit_tracks: bool,
+) -> (LineColumns, f32) {
+    let end = runs.last().map_or(source, |last| last.end.max(source));
+    let first = runs.partition_point(|run| run.end <= source);
+    let total = end - runs.get(first).map_or(source, |run| run.start.max(source));
+    let mut height = block_limit.unwrap_or(total);
+    if balance && tracks.count > 1 && total > 0.0 {
+        let tallest = runs[first..]
+            .iter()
+            .filter(|run| !run.divisible(block_limit))
+            .map(|run| run.end - run.start.max(source))
+            .fold(0.0_f32, f32::max);
+        let (mut low, mut high) = (tallest.max(total / tracks.count as f32), total);
+        let fits = |height| {
+            block_columns(runs, first, source, height, block_limit)
+                .take(tracks.count.saturating_add(1))
+                .count()
+                <= tracks.count
+        };
+        if fits(low) {
+            high = low;
+        }
+        for _ in 0..32 {
+            let mid = low.midpoint(high);
+            if mid == low || mid == high {
+                break;
+            }
+            if fits(mid) {
+                high = mid;
+            } else {
+                low = mid;
+            }
+        }
+        height = height.min(high);
+    }
+    let mut next = source;
+    let columns = block_columns(runs, first, source, height, block_limit)
+        .take(if limit_tracks {
+            tracks.count
+        } else {
+            usize::MAX
+        })
+        .map(|(column, end)| {
+            next = end;
+            column
+        })
+        .collect();
+    (
+        LineColumns {
+            tracks,
+            block_size: block_limit.unwrap_or(height),
+            columns,
+        },
+        next,
+    )
+}
+
+fn block_columns(
+    runs: &[ColumnRun],
+    mut index: usize,
+    mut offset: f32,
+    height: f32,
+    block_limit: Option<f32>,
+) -> impl Iterator<Item = (LineColumn, f32)> + '_ {
+    // A single very tall box otherwise creates a column per pixel. Keep its
+    // remaining content in the last column as block overflow.
+    const MAX_SPLITS_PER_RUN: usize = 4096;
+    let mut splits = 0;
+    std::iter::from_fn(move || {
+        let first = index;
+        let start = offset.max(runs.get(first)?.start);
+        let ceiling = start + height;
+        let mut end = start;
+        while let Some(run) = runs.get(index) {
+            let run_start = offset.max(run.start);
+            if run.end > ceiling {
+                if run.divisible(block_limit)
+                    && (first == index || run.end - run_start > height)
+                    && run_start < ceiling
+                    && splits < MAX_SPLITS_PER_RUN
+                {
+                    splits += 1;
+                    offset = ceiling;
+                    return Some((
+                        LineColumn {
+                            lines: first..index + 1,
+                            source_block_start: start,
+                        },
+                        offset,
+                    ));
+                }
+                if first != index {
+                    break;
+                }
+            }
+            end = run.end;
+            offset = end;
+            index += 1;
+            splits = 0;
+        }
+        Some((
+            LineColumn {
+                lines: first..index,
+                source_block_start: start,
+            },
+            end,
+        ))
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

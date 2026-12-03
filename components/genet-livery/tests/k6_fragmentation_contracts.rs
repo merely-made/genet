@@ -249,6 +249,65 @@ fn inner_columns_keep_their_context_inside_the_outer_column() {
 }
 
 #[test]
+fn nested_block_resumes_content_and_owns_a_column_set_in_each_outer_piece() {
+    let mut fixture = Fixture::new(
+        "<body style='margin:0'>
+         <div style='width:400px;height:250px;columns:2;column-gap:20px'>
+           <div id='inner' style='height:400px;columns:2;column-gap:10px'>
+             <div id='continued' style='height:800px;background:lime'></div>
+           </div>
+         </div>",
+    );
+    let pieces = fixture.two_column_chain("inner");
+    assert_eq!(rect(pieces[0]), (0.0, 0.0, 190.0, 200.0));
+    assert_eq!(rect(pieces[1]), (210.0, 0.0, 190.0, 200.0));
+    assert!(matches!(
+        pieces[0].continuation,
+        Some(buckram::BreakToken::ColumnFlow {
+            block_offset: 200.0,
+            nested_content: Some(400.0),
+        })
+    ));
+    let contexts = pieces
+        .iter()
+        .map(|piece| piece.owned_fragmentation_context().unwrap())
+        .collect::<Vec<_>>();
+    assert_ne!(contexts[0], contexts[1]);
+    let tree = fixture.layout().fragments();
+    for (piece, id) in pieces.iter().zip(contexts) {
+        let context = tree.fragmentation_context(id).unwrap();
+        assert_eq!(context.parent(), Some(piece.fragmentation_context()));
+        assert_eq!(context.fragmentainers().len(), 2);
+    }
+    let content = fixture.fragments_of(fixture.only_box("continued"));
+    assert_eq!(
+        content.into_iter().map(rect).collect::<Vec<_>>(),
+        [
+            (0.0, 0.0, 90.0, 200.0),
+            (100.0, 0.0, 90.0, 200.0),
+            (210.0, 0.0, 90.0, 200.0),
+            (310.0, 0.0, 90.0, 200.0)
+        ]
+    );
+    let frame = fixture.session.frame(800, 600).expect("frame");
+    let painted = frame
+        .commands()
+        .iter()
+        .filter_map(|command| {
+            let PaintCmd::DrawRect(rect) = command else {
+                return None;
+            };
+            (rect.color.r == 0.0 && rect.color.g == 1.0 && rect.color.b == 0.0)
+                .then_some((rect.placement.bounds.min.x, rect.placement.bounds.min.y))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        painted,
+        [(0.0, 0.0), (100.0, 0.0), (210.0, 0.0), (310.0, 0.0)]
+    );
+}
+
+#[test]
 fn vertical_columns_put_the_next_column_on_the_inline_axis() {
     for mode in ["vertical-rl", "vertical-lr"] {
         let fixture = Fixture::new(&format!(
@@ -279,10 +338,7 @@ fn vertical_columns_put_the_next_column_on_the_inline_axis() {
 
 #[test]
 fn vertical_block_columns_place_children_in_writing_order() {
-    for (mode, first_x, second_x) in [
-        ("vertical-rl", 20.0, 0.0),
-        ("vertical-lr", 0.0, 20.0),
-    ] {
+    for (mode, first_x, second_x) in [("vertical-rl", 20.0, 0.0), ("vertical-lr", 0.0, 20.0)] {
         let fixture = Fixture::new(&format!(
             "<body style='margin:0'><section id='outer' style='writing-mode:{mode};width:40px;
              height:220px;columns:2;column-gap:20px;column-fill:auto'>

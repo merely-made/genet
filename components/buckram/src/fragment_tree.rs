@@ -422,6 +422,11 @@ impl FragmentTree {
             .and_then(|slot| self.fragments.get(*slot))
     }
 
+    pub fn set_continuation(&mut self, id: FragmentId, token: BreakToken) {
+        let slot = self.slots[&id];
+        self.fragments[slot].continuation = Some(token);
+    }
+
     pub fn fragments_for_box(&self, box_id: BoxId) -> impl Iterator<Item = &Fragment> {
         self.by_box
             .get(&box_id)

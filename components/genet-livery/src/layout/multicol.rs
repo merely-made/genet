@@ -51,7 +51,11 @@ pub(super) fn block_column_input(
         count,
         width,
         gap,
-        balance: style.column_fill != ColumnFill::Auto,
+        fill: match style.column_fill {
+            ColumnFill::Auto => buckram::MulticolFill::Auto,
+            ColumnFill::Balance => buckram::MulticolFill::Balance,
+            ColumnFill::BalanceAll => buckram::MulticolFill::BalanceAll,
+        },
         direct_inline,
     })
 }
@@ -218,22 +222,29 @@ pub(super) struct ColumnVisit {
 
 impl ColumnVisit {
     pub fn resume(mut self, fragments: &FragmentTree, box_id: BoxId, source: LogicalRect) -> Self {
-        let context = fragments
-            .fragmentainer(self.id)
-            .expect("live column")
-            .context();
-        if let Some(previous) = fragments
-            .fragment_ids_for_box(box_id)
-            .iter()
-            .rev()
-            .filter_map(|id| fragments.get(*id))
-            .find(|fragment| fragment.fragmentation_context() == context)
-            && let Some(buckram::BreakToken::ColumnFlow { block_offset }) =
-                previous.continuation.as_ref()
+        if let Some(buckram::BreakToken::ColumnFlow { block_offset, .. }) = self
+            .previous_piece(fragments, box_id)
+            .and_then(|piece| piece.continuation.as_ref())
         {
             self.start = (source.block_start + block_offset).max(self.start);
         }
         self
+    }
+
+    fn previous_piece(self, fragments: &FragmentTree, box_id: BoxId) -> Option<&TreeFragment> {
+        let context = fragments
+            .fragmentainer(self.id)
+            .expect("live column")
+            .context();
+        fragments
+            .fragment_ids_for_box(box_id)
+            .iter()
+            .rev()
+            .filter_map(|id| fragments.get(*id))
+            .find(|fragment| {
+                fragment.fragmentation_context() == context
+                    && fragment.fragmentainer() != Some(self.id)
+            })
     }
 
     pub fn logical(self, mut rect: Fragment) -> LogicalRect {
@@ -294,15 +305,74 @@ where
     Id: Copy + Eq + Hash,
 {
     let flow = boxes[box_id].flow;
-    let columns = register_columns(output.fragments, owner, flow, &layout.plan);
     let outer = output.column;
-    let content = Point {
+    let fragment = output.fragments.get(owner).expect("live column owner");
+    let target_rect = fragment.physical_rect();
+    let block_offset = match fragment.continuation.as_ref() {
+        Some(buckram::BreakToken::ColumnFlow { block_offset, .. }) => Some(*block_offset),
+        _ => None,
+    };
+    let continued_from = outer
+        .and_then(|column| column.previous_piece(output.fragments, box_id))
+        .and_then(|piece| match piece.continuation.as_ref() {
+            Some(buckram::BreakToken::ColumnFlow { nested_content, .. }) => *nested_content,
+            _ => None,
+        });
+    let mut content_offset = layout.content_offset;
+    let mut source_end = f32::INFINITY;
+    let mut resumed = None;
+    if block_offset.is_some() || continued_from.is_some() {
+        let mut edges = layout.block_edges;
+        if continued_from.is_some() {
+            edges.block_start = 0.0;
+        }
+        if block_offset.is_some() {
+            edges.block_end = 0.0;
+        }
+        let physical_edges = flow.physical_sides(edges);
+        content_offset = buckram::PhysicalOffset {
+            x: physical_edges.left,
+            y: physical_edges.top,
+        };
+        let block_size = flow
+            .logical_size(PhysicalSize {
+                width: target_rect.width,
+                height: target_rect.height,
+            })
+            .block;
+        let (plan, next) = layout.resume_in_outer_column(
+            continued_from.unwrap_or(0.0),
+            (block_size - edges.block_start - edges.block_end).max(0.0),
+            block_offset.is_some(),
+        );
+        if let Some(block_offset) = block_offset {
+            source_end = next;
+            output.fragments.set_continuation(
+                owner,
+                buckram::BreakToken::ColumnFlow {
+                    block_offset,
+                    nested_content: Some(next),
+                },
+            );
+        }
+        resumed = Some(plan);
+    }
+    let plan = resumed.as_ref().unwrap_or(&layout.plan);
+    if plan.columns.is_empty() {
+        return Ok(());
+    }
+    let columns = register_columns(output.fragments, owner, flow, plan);
+    let source_origin = Point {
         x: rect.x + layout.content_offset.x,
         y: rect.y + layout.content_offset.y,
     };
+    let content = Point {
+        x: target_rect.x + content_offset.x,
+        y: target_rect.y + content_offset.y,
+    };
     let size = flow.physical_size(buckram::LogicalSize {
         inline: layout.available_inline,
-        block: layout.plan.block_size,
+        block: plan.block_size,
     });
     for (i, id) in columns.into_iter().enumerate() {
         let logical = output
@@ -319,19 +389,18 @@ where
             id,
             container,
             flow,
-            source_origin: content,
+            source_origin,
             source_size: layout.source_size,
             target,
-            start: if i == 0 {
+            start: if i == 0 && continued_from.is_none() {
                 0.0
             } else {
-                layout.plan.columns[i].source_block_start
+                plan.columns[i].source_block_start
             },
-            end: layout
-                .plan
+            end: plan
                 .columns
                 .get(i + 1)
-                .map_or(f32::INFINITY, |next| next.source_block_start),
+                .map_or(source_end, |next| next.source_block_start),
         });
         for &child in tree.children(node) {
             if let Err(error) = collect_inline_fragments(

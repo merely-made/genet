@@ -904,6 +904,33 @@ mod frame_composite_tests {
         }
     }
 
+    #[test]
+    fn multicolumn_nested_balancing_wpts_render_on_bole_and_vano() {
+        let renderer = Renderer::boot().expect("wgpu device");
+        macro_rules! check {
+            ($number:literal) => {{
+                let test = include_str!(concat!(
+                    "../../../tests/wpt/tests/css/css-multicol/multicol-rule-nested-balancing-",
+                    $number, ".html"
+                ));
+                let reference = include_str!(concat!(
+                    "../../../tests/wpt/tests/css/css-multicol/multicol-rule-nested-balancing-",
+                    $number, "-ref.html"
+                ));
+                scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(
+                    &renderer, test, reference, None,
+                );
+                scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(
+                    &renderer, test, reference, None,
+                );
+            }};
+        }
+        check!("001");
+        check!("002");
+        check!("003");
+        check!("004");
+    }
+
     /// A `src` child is fetched through the reftest resolver, laid out at the
     /// frame's used content size, and spliced under a clip to that box.
     #[test]

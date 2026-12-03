@@ -248,7 +248,10 @@ pub enum BreakToken {
     Block(BlockBreakToken),
     Deferred(DeferredBreakToken),
     /// Resume at an already formatted block or line boundary in this flow.
-    ColumnFlow { block_offset: f32 },
+    ColumnFlow {
+        block_offset: f32,
+        nested_content: Option<f32>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

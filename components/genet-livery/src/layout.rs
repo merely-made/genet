@@ -2294,9 +2294,6 @@ where
     {
         return Ok(());
     }
-    let projected = column
-        .zip(source_in_column)
-        .map_or(rect, |(column, source)| column.project(source, true));
     let origin = Point {
         x: rect.x,
         y: rect.y,
@@ -2527,6 +2524,7 @@ where
                     if source.block_start + source.block_size > column.end {
                         fragment.continuation = Some(buckram::BreakToken::ColumnFlow {
                             block_offset: column.end - source.block_start,
+                            nested_content: None,
                         });
                     }
                     output.fragments.push_in_fragmentainer(
@@ -2561,7 +2559,7 @@ where
             node,
             *box_id,
             owner,
-            projected,
+            rect,
             column_layout,
             tables,
             output,

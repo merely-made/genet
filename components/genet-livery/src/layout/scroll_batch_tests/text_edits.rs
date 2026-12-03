@@ -116,3 +116,62 @@ fn a_refused_formatting_shape_restores_the_original_box_tree() {
         live.layout.boxes()
     ));
 }
+
+fn paint_edited(
+    live: &mut Session,
+    cache: &mut crate::RetainedTextPaint,
+) -> crate::LiveryPaintList {
+    let owner = by_id(&live.dom, "edit");
+    cache.emit(
+        &live.dom,
+        &live.styles,
+        &live.layout,
+        paint_list_api::DeviceIntSize::new(360, 240),
+        1,
+        &mut live.text,
+        &HashMap::new(),
+        &HashMap::new(),
+        (0.0, 11.0),
+        live.work.text_paint_edit.map(|edit| (owner, edit)),
+        |_| None,
+        |_| None,
+    )
+}
+
+#[test]
+fn retained_text_paint_matches_wrapping_glyphs_and_preserves_held_snapshots() {
+    use paint_list_api::PaintList;
+    let mut live = Session::new(HTML);
+    let mut cache = crate::RetainedTextPaint::default();
+    let source = text_child(&live.dom, "edit");
+    let baseline = paint_edited(&mut live, &mut cache).commands().to_vec();
+    assert!(live.batch(|dom| dom.set_text(source, "More words wrap here")));
+    let wrapped = paint_edited(&mut live, &mut cache);
+    assert!(cache.work().reused, "isolated wrapping edit");
+    let expected = paint_edited(&mut live, &mut crate::RetainedTextPaint::default());
+    assert_eq!(wrapped.commands(), expected.commands());
+    assert_ne!(wrapped.commands(), baseline);
+
+    // A retained snapshot stays readable after another edit. Rebuilding here
+    // prevents its backing storage from being overwritten by the new glyphs.
+    assert!(live.batch(|dom| dom.set_text(source, "One")));
+    let shrunk = paint_edited(&mut live, &mut cache);
+    assert!(!cache.work().reused);
+    assert_eq!(wrapped.commands(), expected.commands());
+    assert_eq!(shrunk.commands(), baseline);
+}
+
+#[test]
+fn skipped_text_paint_revision_rebuilds_the_new_frame() {
+    use paint_list_api::PaintList;
+    let mut live = Session::new(HTML);
+    let mut cache = crate::RetainedTextPaint::default();
+    let source = text_child(&live.dom, "edit");
+    drop(paint_edited(&mut live, &mut cache));
+    assert!(live.batch(|dom| dom.set_text(source, "intermediate")));
+    assert!(live.batch(|dom| dom.set_text(source, "final")));
+    let updated = paint_edited(&mut live, &mut cache);
+    assert!(!cache.work().reused);
+    let fresh = paint_edited(&mut live, &mut crate::RetainedTextPaint::default());
+    assert_eq!(updated.commands(), fresh.commands());
+}

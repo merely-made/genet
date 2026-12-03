@@ -3851,6 +3851,15 @@ where
         }
     }
 
+    /// A lone source in a clipped formatting root has no sibling or deferred
+    /// inline decorations. Read just its group without draining the live frame.
+    pub(crate) fn isolated_glyphs(&self, source: Id) -> Option<impl Iterator<Item = &PaintCmd>> {
+        let group = self.prepared_groups.get(*self.source_groups.get(&source)?)?;
+        (!group.is_empty() && group.iter().all(|cmd|
+            cmd.source == source && cmd.rotation.is_none() && matches!(cmd.command, PaintCmd::DrawText(_))
+        )).then(|| group.iter().map(|prepared| &prepared.command))
+    }
+
     pub(crate) fn same_source_membership(&self, fresh: &Self, replaced: &HashSet<Id>) -> bool {
         replaced
             .iter()

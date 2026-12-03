@@ -52,6 +52,9 @@ use buckram::{
 mod backdrop;
 mod legacy_clip;
 mod nested_scroll;
+mod retained_text;
+use retained_text::CommandStorage;
+pub use retained_text::{RetainedPaintWork, RetainedTextPaint, RetainedTextPaintEdit};
 pub use nested_scroll::NestedScrollSlot;
 use backdrop::{BackdropPaint, is_backdrop_blur};
 
@@ -60,7 +63,11 @@ use backdrop::{BackdropPaint, is_backdrop_blur};
 pub struct LiveryPaintList {
     viewport: DeviceIntSize,
     generation: u64,
-    commands: Vec<PaintCmd>,
+    commands: CommandStorage,
+    #[serde(skip)]
+    walked_nodes: usize,
+    #[serde(skip)]
+    queried_images: bool,
     /// The first command fills the CSS canvas, rather than a document box.
     /// Keep that colour in the viewport during document scroll. General
     /// placement and page zoom still transform the whole surface.
@@ -68,7 +75,7 @@ pub struct LiveryPaintList {
     has_canvas_color: bool,
     #[serde(skip)]
     pub(crate) nested_scroll_slot: Option<NestedScrollSlot>,
-    fonts: Vec<FontResource>,
+    fonts: std::sync::Arc<Vec<FontResource>>,
     images: Vec<ImageResource>,
     #[serde(skip)]
     host_leaf_slots: Vec<HostLeafSlot>,
@@ -189,7 +196,7 @@ impl LiveryPaintList {
     /// Field selection and carets use [`Self::splice_text_paint_slots`] so they
     /// retain the field's CSS clipping, transforms, scroll and paint order.
     pub fn push_overlay_rect(&mut self, rect: LayoutRect, color: ColorF) {
-        self.commands.push(PaintCmd::DrawRect(RectItem {
+        self.commands.edit().push(PaintCmd::DrawRect(RectItem {
             placement: CommonPlacement::new(rect),
             color,
         }));
@@ -260,14 +267,14 @@ impl LiveryPaintList {
             ),
         );
         self.push_overlay_rect(bounds, ColorF::new(0.12, 0.12, 0.12, 0.96));
-        self.commands.push(PaintCmd::PushClip(ClipSpec {
+        self.commands.edit().push(PaintCmd::PushClip(ClipSpec {
             kind: ClipKind::Rect(bounds),
         }));
         let dx = bounds.min.x + horizontal_padding - text_bounds.min.x;
         let dy = bounds.min.y + vertical_padding - text_bounds.min.y;
         for run in runs {
             if !self.fonts.iter().any(|font| font.key == run.font.key) {
-                self.fonts.push(run.font.clone());
+                std::sync::Arc::make_mut(&mut self.fonts).push(run.font.clone());
             }
             let mut glyphs = run.glyphs.clone();
             for glyph in &mut glyphs {
@@ -278,7 +285,7 @@ impl LiveryPaintList {
                 LayoutPoint::new(run.fragment.min.x + dx, run.fragment.min.y + dy),
                 LayoutPoint::new(run.fragment.max.x + dx, run.fragment.max.y + dy),
             );
-            self.commands.push(PaintCmd::DrawText(TextRunItem {
+            self.commands.edit().push(PaintCmd::DrawText(TextRunItem {
                 placement: CommonPlacement::new(run_bounds),
                 font_instance: run.font_instance,
                 font_size: run.font_size,
@@ -287,7 +294,7 @@ impl LiveryPaintList {
                 options: TextOptions::default(),
             }));
         }
-        self.commands.push(PaintCmd::PopClip);
+        self.commands.edit().push(PaintCmd::PopClip);
         Some(bounds)
     }
 
@@ -330,7 +337,7 @@ impl LiveryPaintList {
             let index = slot.command_index + inserted;
             inserted += replacement.len();
             let added = replacement.len();
-            self.commands.splice(index..index, replacement);
+            self.commands.edit().splice(index..index, replacement);
             self.shift_slots_after(index, added, Some(slot.order));
         }
     }
@@ -357,7 +364,7 @@ impl LiveryPaintList {
             let index = slot.command_index + inserted;
             inserted += replacement.len();
             let added = replacement.len();
-            self.commands.splice(index..index, replacement);
+            self.commands.edit().splice(index..index, replacement);
             self.shift_slots_after(index, added, Some(slot.order));
         }
     }
@@ -386,9 +393,9 @@ impl LiveryPaintList {
     ///   command that names one is rewritten. Splicing without this does not
     ///   fail loudly: it draws the *parent's* image inside the frame.
     pub fn absorb_frame_commands(&mut self, child: &LiveryPaintList) -> Vec<PaintCmd> {
-        for font in &child.fonts {
+        for font in child.fonts.iter() {
             if !self.fonts.iter().any(|existing| existing.key == font.key) {
-                self.fonts.push(font.clone());
+                std::sync::Arc::make_mut(&mut self.fonts).push(font.clone());
             }
         }
         let mut remap = HashMap::new();
@@ -402,7 +409,7 @@ impl LiveryPaintList {
             });
             remap.insert(image.key, key);
         }
-        let mut commands = child.commands.clone();
+        let mut commands = child.commands.to_vec();
         if !remap.is_empty() {
             for command in &mut commands {
                 rewrite_image_keys(command, &remap);
@@ -449,7 +456,7 @@ impl LiveryPaintList {
             let index = slot.command_index + inserted;
             inserted += replacement.len();
             let added = replacement.len();
-            self.commands.splice(index..index, replacement);
+            self.commands.edit().splice(index..index, replacement);
             self.shift_slots_after(index, added, Some(slot.order));
         }
     }
@@ -491,18 +498,18 @@ impl LiveryPaintList {
         if commands.is_empty() {
             return;
         }
-        self.commands.push(PaintCmd::PushTransform(TransformSpec {
+        self.commands.edit().push(PaintCmd::PushTransform(TransformSpec {
             origin,
             transform: LayoutTransform::identity(),
             kind: TransformKind::Standard,
         }));
-        self.commands.extend_from_slice(commands);
-        self.commands.push(PaintCmd::PopTransform);
+        self.commands.edit().extend_from_slice(commands);
+        self.commands.edit().push(PaintCmd::PopTransform);
     }
 
     /// Place one renderer-retained host fragment at a document position.
     pub fn push_host_fragment_at(&mut self, origin: LayoutPoint, id: u64) {
-        self.commands.push(PaintCmd::PlaceRetainedFragment(
+        self.commands.edit().push(PaintCmd::PlaceRetainedFragment(
             paint_list_api::RetainedFragmentRef { id, origin },
         ));
     }
@@ -511,10 +518,12 @@ impl LiveryPaintList {
         Self {
             viewport,
             generation,
-            commands: Vec::new(),
+            commands: CommandStorage::default(),
+            walked_nodes: 0,
+            queried_images: false,
             has_canvas_color: false,
             nested_scroll_slot: None,
-            fonts: Vec::new(),
+            fonts: Default::default(),
             images: Vec::new(),
             host_leaf_slots: Vec::new(),
             frame_slots: Vec::new(),
@@ -545,7 +554,7 @@ impl LiveryPaintList {
                 self.viewport.height.max(0) as f32,
             ),
         );
-        self.commands.insert(
+        self.commands.edit().insert(
             0,
             PaintCmd::DrawRect(RectItem {
                 placement: CommonPlacement::new(canvas),
@@ -587,9 +596,9 @@ impl LiveryPaintList {
             transform: LayoutTransform::translation(x, y, 0.0),
             kind: TransformKind::Standard,
         };
-        self.commands
+        self.commands.edit()
             .insert(start, PaintCmd::PushTransform(transform));
-        self.commands.push(PaintCmd::PopTransform);
+        self.commands.edit().push(PaintCmd::PopTransform);
         self.shift_slots_after(start, 1, None);
         self
     }
@@ -614,8 +623,8 @@ impl LiveryPaintList {
             transform: LayoutTransform::scale(factor, factor, 1.0),
             kind: TransformKind::Standard,
         };
-        self.commands.insert(0, PaintCmd::PushTransform(transform));
-        self.commands.push(PaintCmd::PopTransform);
+        self.commands.edit().insert(0, PaintCmd::PushTransform(transform));
+        self.commands.edit().push(PaintCmd::PopTransform);
         self.shift_slots_after(0, 1, None);
         self
     }
@@ -627,7 +636,7 @@ impl LiveryPaintList {
         let Some(index) = self.commands.iter().position(is_backdrop_blur) else {
             return;
         };
-        self.commands.remove(index);
+        self.commands.edit().remove(index);
         for i in self
             .frame_slots
             .iter_mut()
@@ -679,6 +688,7 @@ impl PaintBuilder<'_> {
         if let Some(key) = self.image_keys.get(url) {
             return Some(*key);
         }
+        self.queried_images = true;
         let image = self.image_sources.decoded(url)?;
         let key = ImageKey::new(IdNamespace(0), self.images.len() as u32 + 1);
         self.images.push(ImageResource {
@@ -695,6 +705,7 @@ impl PaintBuilder<'_> {
     /// else its decoded raster.
     fn document_replaced_for(&mut self, authored: &str) -> Option<ReplacedSource> {
         let key = crate::image_resources::document_image_key(self.document_base_url, authored);
+        self.queried_images = true;
         if let Some(vector) = self.image_sources.vector(&key) {
             return Some(ReplacedSource::Vector(vector));
         }
@@ -705,6 +716,7 @@ impl PaintBuilder<'_> {
     /// URLs already carry their sheet's): a registered vector image, else
     /// its decoded raster.
     pub(crate) fn replaced_for(&mut self, url: &str) -> Option<ReplacedSource> {
+        self.queried_images = true;
         if let Some(vector) = self.image_sources.vector(url) {
             return Some(ReplacedSource::Vector(vector));
         }
@@ -714,9 +726,9 @@ impl PaintBuilder<'_> {
     /// Paint `source` filling `rect`.
     pub(crate) fn push_replaced(&mut self, source: &ReplacedSource, rect: LayoutRect) {
         match source {
-            ReplacedSource::Vector(vector) => self.commands.extend(vector.paint(rect)),
+            ReplacedSource::Vector(vector) => self.commands.edit().extend(vector.paint(rect)),
             ReplacedSource::Raster(image_key) => {
-                self.commands.push(PaintCmd::DrawImage(ImageItem {
+                self.commands.edit().push(PaintCmd::DrawImage(ImageItem {
                     placement: CommonPlacement::new(rect),
                     image_key: *image_key,
                     image_rendering: ImageRendering::Auto,
@@ -985,7 +997,7 @@ where
         canvas_background_source,
         external_textures,
     );
-    list.fonts = text.fonts_for(&text_frame);
+    list.fonts = text.fonts_for(&text_frame).into();
     list.list
 }
 
@@ -1033,7 +1045,7 @@ fn emit_node<D>(
             })
         });
     if let Some(transform) = &transform {
-        list.commands
+        list.commands.edit()
             .push(PaintCmd::PushTransform(transform.clone()));
     }
     if let (Some(style), Some(fragment)) = (styles.get(id), fragments.get(id)) {
@@ -1063,23 +1075,23 @@ fn emit_node<D>(
     let has_filter = !filters.is_empty();
     let combined_layer = own_clip.is_none() && (opacity.is_some() || has_filter);
     if combined_layer {
-        list.commands.push(PaintCmd::PushLayer(LayerSpec {
+        list.commands.edit().push(PaintCmd::PushLayer(LayerSpec {
             opacity: opacity.unwrap_or(1.0),
             filters,
             ..LayerSpec::default()
         }));
     } else {
         if let Some(opacity) = opacity {
-            list.commands.push(PaintCmd::PushLayer(LayerSpec {
+            list.commands.edit().push(PaintCmd::PushLayer(LayerSpec {
                 opacity,
                 ..LayerSpec::default()
             }));
         }
         if let Some(clip) = &own_clip {
-            list.commands.push(PaintCmd::PushClip(clip.clone()));
+            list.commands.edit().push(PaintCmd::PushClip(clip.clone()));
         }
         if has_filter {
-            list.commands.push(PaintCmd::PushLayer(LayerSpec {
+            list.commands.edit().push(PaintCmd::PushLayer(LayerSpec {
                 filters,
                 ..LayerSpec::default()
             }));
@@ -1106,7 +1118,7 @@ fn emit_node<D>(
     let scroll_start = list.commands.len();
     let scroll_transform = scroll_offsets.get(&id).copied().and_then(scroll_spec);
     if let Some(transform) = &scroll_transform {
-        list.commands
+        list.commands.edit()
             .push(PaintCmd::PushTransform(transform.clone()));
     }
     if let Some(style) = inherited {
@@ -1138,7 +1150,7 @@ fn emit_node<D>(
         deferred.flush(styles, fragments, list);
     }
     if scroll_transform.is_some() {
-        list.commands.push(PaintCmd::PopTransform);
+        list.commands.edit().push(PaintCmd::PopTransform);
     }
     nested_scroll::record(
         list,
@@ -1150,23 +1162,23 @@ fn emit_node<D>(
         scroll_transform.is_some(),
     );
     for _ in 0..clips_descendants {
-        list.commands.push(PaintCmd::PopClip);
+        list.commands.edit().push(PaintCmd::PopClip);
     }
     if combined_layer {
-        list.commands.push(PaintCmd::PopLayer);
+        list.commands.edit().push(PaintCmd::PopLayer);
     } else {
         if has_filter {
-            list.commands.push(PaintCmd::PopLayer);
+            list.commands.edit().push(PaintCmd::PopLayer);
         }
         if own_clip.is_some() {
-            list.commands.push(PaintCmd::PopClip);
+            list.commands.edit().push(PaintCmd::PopClip);
         }
         if opacity.is_some() {
-            list.commands.push(PaintCmd::PopLayer);
+            list.commands.edit().push(PaintCmd::PopLayer);
         }
     }
     if transform.is_some() {
-        list.commands.push(PaintCmd::PopTransform);
+        list.commands.edit().push(PaintCmd::PopTransform);
     }
 }
 
@@ -1425,6 +1437,7 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    list.walked_nodes += 1;
     let mut clips_descendants = 0;
     let inherited = match dom.kind(id) {
         NodeKind::Element => {
@@ -1482,7 +1495,7 @@ where
                 && let Some(fragment) = fragments.get(id)
                 && let Some(clip) = descendant_clip(style, fragment, list.viewport)
             {
-                list.commands.push(PaintCmd::PushClip(clip));
+                list.commands.edit().push(PaintCmd::PushClip(clip));
                 clips_descendants += 1;
             }
             // CSS Tables 3 clips a cell that crosses a collapsed track at the
@@ -1492,7 +1505,7 @@ where
                 && let Some(fragment) = fragments.principal_fragment(id)
                 && paintable_fragment(fragment)
             {
-                list.commands.push(PaintCmd::PushClip(ClipSpec {
+                list.commands.edit().push(PaintCmd::PushClip(ClipSpec {
                     kind: ClipKind::Rect(bounds(fragment)),
                 }));
                 clips_descendants += 1;
@@ -1503,15 +1516,15 @@ where
             {
                 let (x, y, width, height) = crate::layout::content_box_rect(style, fragment);
                 if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
-                    list.commands.push(PaintCmd::PushClip(ClipSpec {
+                    list.commands.edit().push(PaintCmd::PushClip(ClipSpec {
                         kind: ClipKind::Rect(LayoutRect::new(
                             LayoutPoint::new(x, y),
                             LayoutPoint::new(x + width, y + height),
                         )),
                     }));
                     text.frame
-                        .drain(id, None, scope.stacking_roots, &mut list.commands);
-                    list.commands.push(PaintCmd::PopClip);
+                        .drain(id, None, scope.stacking_roots, list.commands.edit());
+                    list.commands.edit().push(PaintCmd::PopClip);
                 }
             }
             crate::generated_image::paint::<D>(styles, fragments, id, list);
@@ -1532,7 +1545,7 @@ where
                     id,
                     scope.inline_owner,
                     scope.stacking_roots,
-                    &mut list.commands,
+                    list.commands.edit(),
                 );
             }
             Some(style)
@@ -1544,21 +1557,21 @@ where
                     id,
                     scope.inline_owner,
                     scope.stacking_roots,
-                    &mut list.commands,
+                    list.commands.edit(),
                 );
                 if !drained
                     && let Some(fragment) = fragments.get(id)
                     && paintable_fragment(fragment)
                 {
                     text.system
-                        .emit_single(text.frame, value, style, fragment, &mut list.commands);
+                        .emit_single(text.frame, value, style, fragment, list.commands.edit());
                 }
                 if style.background_clip == BackgroundBox::Text
                     && matches!(style.background_image, BackgroundImage::None)
                 {
                     let color = resolve_color(&style.background_color);
                     if color.a > 0.0 {
-                        for command in &mut list.commands[first_command..] {
+                        for command in &mut list.commands.edit()[first_command..] {
                             if let PaintCmd::DrawText(run) = command {
                                 run.color = color;
                             }
@@ -1599,6 +1612,7 @@ fn emit_canvas_contents<D>(
         )
         .and_then(|value| value.parse::<u64>().ok()) == Some(key)
     });
+    list.queried_images = true;
     let bitmap = list.image_sources.canvas_bitmap(dom.opaque_id(id));
     if bitmap.is_none() && texture_key.is_none() {
         return;
@@ -1624,7 +1638,7 @@ fn emit_canvas_contents<D>(
         });
         list.push_replaced(&ReplacedSource::Raster(key), rect);
     } else if let Some(texture_key) = texture_key {
-        list.commands.push(PaintCmd::DrawExternalTexture(ExternalTextureItem {
+        list.commands.edit().push(PaintCmd::DrawExternalTexture(ExternalTextureItem {
             // Canvas pixels paint in the replaced element's content box.
             // Border and padding remain ordinary Livery commands around it.
             placement: CommonPlacement::new(rect),
@@ -1907,7 +1921,7 @@ fn push_stroke(
             LayoutPoint::new((rect.min.x + rect.max.x) * 0.5, rect.max.y),
         ),
     };
-    list.commands.push(PaintCmd::DrawStroke(StrokeItem {
+    list.commands.edit().push(PaintCmd::DrawStroke(StrokeItem {
         placement: CommonPlacement::new(rect),
         path: PathData {
             commands: vec![PathCommand::MoveTo(start), PathCommand::LineTo(end)],
@@ -1928,7 +1942,7 @@ fn cross_axis_width(rect: LayoutRect, orientation: GridEdgeOrientation) -> f32 {
 }
 
 fn push_rect(list: &mut LiveryPaintList, rect: LayoutRect, color: ColorF) {
-    list.commands.push(PaintCmd::DrawRect(RectItem {
+    list.commands.edit().push(PaintCmd::DrawRect(RectItem {
         placement: CommonPlacement::new(rect),
         color,
     }));
@@ -1964,7 +1978,7 @@ mod collapsed_border_style_tests {
             style,
             ColorF::new(0.3, 0.4, 0.5, 1.0),
         );
-        list.commands
+        list.commands.to_vec()
     }
 
     #[test]
@@ -3227,11 +3241,11 @@ fn emit_stacking_items<'items, D>(
         if !reuse {
             if let Some(current) = open {
                 for scope in current.iter().rev() {
-                    list.commands.push(scope.pop());
+                    list.commands.edit().push(scope.pop());
                 }
             }
             for scope in &item.ancestor_scopes {
-                list.commands.push(scope.push());
+                list.commands.edit().push(scope.push());
             }
             open = Some(&item.ancestor_scopes);
         }
@@ -3250,7 +3264,7 @@ fn emit_stacking_items<'items, D>(
             // honours legacy `clip`; `clip-path` would have made it a context.
             let clip = legacy_clip::positioned_clip(styles, fragments, item.id);
             if let Some(clip) = &clip {
-                list.commands.push(PaintCmd::PushClip(clip.clone()));
+                list.commands.edit().push(PaintCmd::PushClip(clip.clone()));
             }
             emit_normal_node(
                 dom,
@@ -3270,7 +3284,7 @@ fn emit_stacking_items<'items, D>(
                 None,
             );
             if clip.is_some() {
-                list.commands.push(PaintCmd::PopClip);
+                list.commands.edit().push(PaintCmd::PopClip);
             }
         } else {
             emit_node(
@@ -3289,7 +3303,7 @@ fn emit_stacking_items<'items, D>(
     }
     if let Some(current) = open {
         for scope in current.iter().rev() {
-            list.commands.push(scope.pop());
+            list.commands.edit().push(scope.pop());
         }
     }
 }
@@ -3324,18 +3338,18 @@ fn emit_positioned_pseudo<Id: Copy + Eq + Hash>(
     let context = TransformContextFacts::for_box(style, false, false);
     let transform = transform_spec(style, fragment, None, context);
     if let Some(transform) = &transform {
-        list.commands
+        list.commands.edit()
             .push(PaintCmd::PushTransform(transform.clone()));
     }
     let clip = legacy_clip::own_clip(style, fragment);
     if let Some(clip) = &clip {
-        list.commands.push(PaintCmd::PushClip(clip.clone()));
+        list.commands.edit().push(PaintCmd::PushClip(clip.clone()));
     }
     let opacity = style.opacity.value();
     let filters = paint_filters(style);
     let layer = opacity < 1.0 || !filters.is_empty();
     if layer {
-        list.commands.push(PaintCmd::PushLayer(LayerSpec {
+        list.commands.edit().push(PaintCmd::PushLayer(LayerSpec {
             opacity,
             filters,
             ..LayerSpec::default()
@@ -3356,16 +3370,16 @@ fn emit_positioned_pseudo<Id: Copy + Eq + Hash>(
             width,
             height,
         },
-        &mut list.commands,
+        list.commands.edit(),
     );
     if layer {
-        list.commands.push(PaintCmd::PopLayer);
+        list.commands.edit().push(PaintCmd::PopLayer);
     }
     if clip.is_some() {
-        list.commands.push(PaintCmd::PopClip);
+        list.commands.edit().push(PaintCmd::PopClip);
     }
     if transform.is_some() {
-        list.commands.push(PaintCmd::PopTransform);
+        list.commands.edit().push(PaintCmd::PopTransform);
     }
 }
 
@@ -3416,7 +3430,7 @@ fn emit_normal_node<'a, D>(
     let scroll_start = list.commands.len();
     let scroll_transform = scroll_offsets.get(&id).copied().and_then(scroll_spec);
     if let Some(transform) = &scroll_transform {
-        list.commands
+        list.commands.edit()
             .push(PaintCmd::PushTransform(transform.clone()));
     }
     record_text_paint_slot(dom, id, TextPaintPhase::BeforeContent, list);
@@ -3461,7 +3475,7 @@ fn emit_normal_node<'a, D>(
     }
     record_text_paint_slot(dom, id, TextPaintPhase::AfterContent, list);
     if scroll_transform.is_some() {
-        list.commands.push(PaintCmd::PopTransform);
+        list.commands.edit().push(PaintCmd::PopTransform);
     }
     nested_scroll::record(
         list,
@@ -3473,7 +3487,7 @@ fn emit_normal_node<'a, D>(
         scroll_transform.is_some(),
     );
     for _ in 0..clips_descendants {
-        list.commands.push(PaintCmd::PopClip);
+        list.commands.edit().push(PaintCmd::PopClip);
     }
 }
 
@@ -4155,7 +4169,7 @@ fn emit_inline_group<'a, D>(
         );
     }
     if deferred_scope {
-        text.frame.end_deferred_decorations(&mut list.commands);
+        text.frame.end_deferred_decorations(list.commands.edit());
     }
 }
 
@@ -4383,7 +4397,7 @@ fn emit_replaced_image<D>(
     };
     let radius = border_radius(style, fragment);
     if !radius.is_zero() {
-        list.commands.push(PaintCmd::PushClip(ClipSpec {
+        list.commands.edit().push(PaintCmd::PushClip(ClipSpec {
             kind: ClipKind::RoundedRect {
                 rect: bounds(fragment),
                 radius,
@@ -4393,7 +4407,7 @@ fn emit_replaced_image<D>(
     }
     list.push_replaced(&source, bounds(fragment));
     if !radius.is_zero() {
-        list.commands.push(PaintCmd::PopClip);
+        list.commands.edit().push(PaintCmd::PopClip);
     }
 }
 
@@ -4587,7 +4601,7 @@ where
             list.commands.is_empty(),
             "canvas colour precedes document paint"
         );
-        list.commands.push(PaintCmd::DrawRect(RectItem {
+        list.commands.edit().push(PaintCmd::DrawRect(RectItem {
             placement: CommonPlacement::new(bounds(&canvas)),
             color,
         }));
@@ -4618,7 +4632,7 @@ fn emit_background(list: &mut PaintBuilder<'_>, style: &ComputedValues, fragment
         return;
     }
     if !radius.is_zero() {
-        list.commands.push(PaintCmd::PushClip(ClipSpec {
+        list.commands.edit().push(PaintCmd::PushClip(ClipSpec {
             kind: ClipKind::RoundedRect {
                 rect: bounds(fragment),
                 radius,
@@ -4628,12 +4642,12 @@ fn emit_background(list: &mut PaintBuilder<'_>, style: &ComputedValues, fragment
     }
     let painting_rect = background_box_rect(style, bounds(fragment), style.background_clip);
     if style.background_clip != BackgroundBox::BorderBox {
-        list.commands.push(PaintCmd::PushClip(ClipSpec {
+        list.commands.edit().push(PaintCmd::PushClip(ClipSpec {
             kind: ClipKind::Rect(painting_rect),
         }));
     }
     if color.a > 0.0 && !painting_rect.is_empty() {
-        list.commands.push(PaintCmd::DrawRect(RectItem {
+        list.commands.edit().push(PaintCmd::DrawRect(RectItem {
             placement: CommonPlacement::new(painting_rect),
             color,
         }));
@@ -4652,10 +4666,10 @@ fn emit_background(list: &mut PaintBuilder<'_>, style: &ComputedValues, fragment
         painting_rect,
     );
     if style.background_clip != BackgroundBox::BorderBox {
-        list.commands.push(PaintCmd::PopClip);
+        list.commands.edit().push(PaintCmd::PopClip);
     }
     if !radius.is_zero() {
-        list.commands.push(PaintCmd::PopClip);
+        list.commands.edit().push(PaintCmd::PopClip);
     }
 }
 
@@ -4708,7 +4722,7 @@ fn emit_background_image_in(
                 offset_y,
                 style.background_repeat.y,
             );
-            list.commands.push(PaintCmd::PushClip(ClipSpec {
+            list.commands.edit().push(PaintCmd::PushClip(ClipSpec {
                 kind: ClipKind::Rect(painting_rect),
             }));
             for x in xs {
@@ -4717,7 +4731,7 @@ fn emit_background_image_in(
                         LayoutPoint::new(x, y),
                         LayoutPoint::new(x + tile_width, y + tile_height),
                     );
-                    list.commands
+                    list.commands.edit()
                         .push(PaintCmd::DrawLinearGradient(LinearGradientItem {
                             placement: CommonPlacement::new(tile),
                             gradient: LinearGradientPayload {
@@ -4740,7 +4754,7 @@ fn emit_background_image_in(
                         }));
                 }
             }
-            list.commands.push(PaintCmd::PopClip);
+            list.commands.edit().push(PaintCmd::PopClip);
         },
         BackgroundImage::Url(url) => {
             let Some(image_key) = list.image_key_for(url) else {
@@ -4794,7 +4808,7 @@ fn emit_background_image_in(
                 offset_y,
                 style.background_repeat.y,
             );
-            list.commands.push(PaintCmd::PushClip(ClipSpec {
+            list.commands.edit().push(PaintCmd::PushClip(ClipSpec {
                 kind: ClipKind::Rect(painting_rect),
             }));
             for x in xs {
@@ -4803,7 +4817,7 @@ fn emit_background_image_in(
                         LayoutPoint::new(x, y),
                         LayoutPoint::new(x + tile_width, y + tile_height),
                     );
-                    list.commands.push(PaintCmd::DrawImage(ImageItem {
+                    list.commands.edit().push(PaintCmd::DrawImage(ImageItem {
                         placement: CommonPlacement::new(placement),
                         image_key,
                         image_rendering: ImageRendering::Auto,
@@ -4812,7 +4826,7 @@ fn emit_background_image_in(
                     }));
                 }
             }
-            list.commands.push(PaintCmd::PopClip);
+            list.commands.edit().push(PaintCmd::PopClip);
         },
     }
 }
@@ -5005,7 +5019,7 @@ fn emit_shadow(
         radii.bottom_left = inner(radii.bottom_left, left, bottom);
         box_bounds = padding;
     }
-    list.commands.push(PaintCmd::DrawShadow(ShadowItem {
+    list.commands.edit().push(PaintCmd::DrawShadow(ShadowItem {
         placement: CommonPlacement::new(box_bounds),
         box_bounds,
         offset: LayoutVector2D::new(length(shadow.offset_x), length(shadow.offset_y)),
@@ -5126,7 +5140,7 @@ fn emit_fragment_column_rules(
                     border.top = side;
                     LayoutSideOffsets::new(width, 0.0, 0.0, 0.0)
                 };
-                list.commands.push(PaintCmd::DrawBorder(BorderItem {
+                list.commands.edit().push(PaintCmd::DrawBorder(BorderItem {
                     placement: CommonPlacement::new(rect),
                     widths,
                     details: BorderDetails::Normal(border),
@@ -5167,7 +5181,7 @@ fn emit_border_on_edges(
     if widths.top == 0.0 && widths.right == 0.0 && widths.bottom == 0.0 && widths.left == 0.0 {
         return;
     }
-    list.commands.push(PaintCmd::DrawBorder(BorderItem {
+    list.commands.edit().push(PaintCmd::DrawBorder(BorderItem {
         placement: CommonPlacement::new(bounds(fragment)),
         widths,
         details: BorderDetails::Normal(NormalBorder {

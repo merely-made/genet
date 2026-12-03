@@ -123,7 +123,7 @@ pub use livery::{
     is_implemented_shorthand, reconstruct_specified_shorthand, specified_shorthand_longhands,
 };
 pub use paint::{
-    LiveryPaintList, NestedScrollSlot, TextPaintPhase, TransformGap, TransformGapKind, emit_paint_list,
+    LiveryPaintList, NestedScrollSlot, RetainedPaintWork, RetainedTextPaint, RetainedTextPaintEdit, TextPaintPhase, TransformGap, TransformGapKind, emit_paint_list,
     emit_paint_list_with_text_system, emit_paint_list_with_text_system_scrolled_with_images,
     emit_paint_list_with_text_system_scrolled_with_images_and_document_base,
     emit_paint_list_with_text_system_scrolled_with_images_and_external_textures,

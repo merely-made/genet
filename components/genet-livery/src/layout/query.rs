@@ -147,6 +147,10 @@ where
     /// Every DOM source attached to the selected generated-box subtree. The
     /// retained text frame needs this old set as well as the final DOM set so
     /// a removed text node cannot retain a prepared run or selection cluster.
+    pub(crate) fn paint_revision(&self) -> u64 {
+        self.borrowed_revision
+    }
+
     pub(crate) fn generated_subtree_nodes(&self, node: Id) -> HashSet<Id> {
         fn visit<Id>(boxes: &buckram::CssBoxTree<Id>, box_id: BoxId, nodes: &mut HashSet<Id>)
         where

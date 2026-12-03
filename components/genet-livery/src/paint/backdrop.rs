@@ -58,7 +58,7 @@ impl BackdropPaint {
         }
         self.scanned = list.commands.len();
         if self.depth == 0 {
-            list.commands.push(PaintCmd::DrawBackdropBlur(spec));
+            list.commands.edit().push(PaintCmd::DrawBackdropBlur(spec));
             self.emitted = true;
         }
     }

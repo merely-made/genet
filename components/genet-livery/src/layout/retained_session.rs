@@ -18,6 +18,8 @@ pub struct BorrowedLayoutWork {
     /// A size- and position-stable clipping root isolated the text edit
     /// from document scroll extent on both axes.
     pub document_scroll_extent_unchanged: bool,
+    /// Only the certified root can splice its previously recorded paint interval.
+    pub text_paint_edit: Option<crate::RetainedTextPaintEdit>,
     /// Root subtrees in a recognized scroll batch.
     pub entering_roots: usize,
     pub leaving_roots: usize,
@@ -202,6 +204,9 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         if retained {
             work.route = BorrowedLayoutRoute::TextRoot;
             self.borrowed_revision = scroll_batch_delta::next_revision();
+            if let Some(edit) = &mut work.text_paint_edit {
+                edit.next_revision = self.borrowed_revision;
+            }
         }
         Ok(retained)
     }
@@ -383,6 +388,13 @@ where
         work.reused_text_boxes = reuse_boxes;
         work.reused_text_source_order = stable_order;
         work.document_scroll_extent_unchanged = stable_extent;
+        if stable_extent && stable_order {
+            work.text_paint_edit = Some(crate::RetainedTextPaintEdit {
+                owner: dom.opaque_id(root),
+                previous_revision: previous.paint_revision(),
+                next_revision: 0,
+            });
+        }
     }
     Ok(retained)
 }

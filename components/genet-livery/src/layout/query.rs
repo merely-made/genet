@@ -239,15 +239,21 @@ where
     /// only the selected DOM sources.
     pub(crate) fn replace_reconciled_local_formatting_subtree_from(
         &mut self,
-        fresh: &Self,
+        fresh: &mut Self,
         node: Id,
         replaced_nodes: &HashSet<Id>,
-        text_source_order: &[Id],
+        text_source_order: Option<&[Id]>,
+        reuse_boxes: bool,
     ) -> bool {
         let Some(root_box) = retained_root_box(self.buckram.boxes(), node) else {
             return false;
         };
-        let Some(fresh_root_box) = retained_root_box(fresh.buckram.boxes(), node) else {
+        let fresh_boxes = if reuse_boxes {
+            self.buckram.boxes()
+        } else {
+            fresh.buckram.boxes()
+        };
+        let Some(fresh_root_box) = retained_root_box(fresh_boxes, node) else {
             return false;
         };
         if fresh_root_box != root_box {
@@ -267,16 +273,16 @@ where
                     .table_paint
                     .tables
                     .keys()
-                    .all(|grid| box_is_descendant_of(fresh.buckram.boxes(), *grid, fresh_root_box))
+                    .all(|grid| box_is_descendant_of(fresh_boxes, *grid, fresh_root_box))
                 || !fresh
                     .table_paint
                     .tables
                     .keys()
-                    .any(|grid| box_is_descendant_of(fresh.buckram.boxes(), *grid, fresh_root_box))
+                    .any(|grid| box_is_descendant_of(fresh_boxes, *grid, fresh_root_box))
                 || !self.table_shadow.can_replace_subtree(
                     &fresh.table_shadow,
                     self.buckram.boxes(),
-                    fresh.buckram.boxes(),
+                    fresh_boxes,
                     root_box,
                     fresh_root_box,
                 ))
@@ -307,22 +313,29 @@ where
             return false;
         }
         if table_root {
+            let fresh_boxes = if reuse_boxes {
+                self.buckram.boxes()
+            } else {
+                fresh.buckram.boxes()
+            };
             self.table_paint.replace_subtree_from(
                 &fresh.table_paint,
                 self.buckram.boxes(),
-                fresh.buckram.boxes(),
+                fresh_boxes,
                 root_box,
                 fresh_root_box,
             );
             self.table_shadow.replace_subtree_from(
                 &fresh.table_shadow,
                 self.buckram.boxes(),
-                fresh.buckram.boxes(),
+                fresh_boxes,
                 root_box,
                 fresh_root_box,
             );
         }
-        self.buckram.replace_box_tree(fresh.buckram.boxes().clone());
+        if !reuse_boxes {
+            self.buckram.replace_box_tree(fresh.buckram.take_box_tree());
+        }
         self.text_frame
             .as_mut()
             .expect("a checked retained text frame is present")

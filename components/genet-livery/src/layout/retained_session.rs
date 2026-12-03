@@ -11,6 +11,13 @@ use layout_dom_api::DomMutation;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BorrowedLayoutWork {
     pub route: BorrowedLayoutRoute,
+    /// The text edit formatted against the identical retained box tree.
+    pub reused_text_boxes: bool,
+    /// All selected text sources kept their membership and DOM order.
+    pub reused_text_source_order: bool,
+    /// A size- and position-stable clipping root isolated the text edit
+    /// from document scroll extent on both axes.
+    pub document_scroll_extent_unchanged: bool,
     /// Root subtrees in a recognized scroll batch.
     pub entering_roots: usize,
     pub leaving_roots: usize,
@@ -189,7 +196,8 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             root,
             text,
             images,
-            &mut work.formatted_fragments,
+            Some(mutations),
+            work,
         )?;
         if retained {
             work.route = BorrowedLayoutRoute::TextRoot;
@@ -281,50 +289,134 @@ pub(crate) fn reformat_retained_root<D>(
     root: D::NodeId,
     text: &mut TextSystem,
     images: &dyn crate::ImageSourceLookup,
-    formatted_fragments: &mut usize,
+    text_mutations: Option<&[DomMutation<D::NodeId>]>,
+    work: &mut BorrowedLayoutWork,
 ) -> Result<bool, LayoutError>
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    // Promotions share the box tree for this DOM and cascade.
-    let mut boxes = None;
     let mut root = retained_table_owner(previous.boxes(), root).unwrap_or(root);
-    loop {
+    // Text content enters box generation only through its CSS whitespace
+    // class. The borrowed text route already checked unchanged styles and
+    // membership. A missing or ambiguous old text box needs full generation.
+    let reuse_boxes = text_mutations.is_some_and(|mutations| {
+        mutations.iter().all(|mutation| {
+            let DomMutation::CharacterDataChanged { node } = mutation else {
+                return true;
+            };
+            let [id] = previous.boxes().boxes_for_node(*node) else {
+                return false;
+            };
+            let old = &previous.boxes()[*id];
+            old.origin == BoxOrigin::Text(*node)
+                && dom.text(*node).is_some_and(|value| {
+                    crate::box_tree::css_whitespace_only(value) == old.text_is_whitespace_only
+                })
+        })
+    });
+    let mut boxes =
+        reuse_boxes.then(|| GeneratedBoxTree::from_tree(previous.buckram.take_box_tree()));
+    // Promotions share the candidate. The formatter moves it into its
+    // result only upon success, so both exits can return the original tree.
+    let staged = loop {
         match layout_retained_formatting_root(
             dom,
             styles,
             previous_styles,
             previous,
             &mut boxes,
+            reuse_boxes,
             root,
             text,
             images,
-            formatted_fragments,
-        )? {
-            RetainedRootFormatting::Formatted(mut local) => {
-                let mut replaced = HashSet::new();
-                let mut pending = vec![root];
-                while let Some(node) = pending.pop() {
-                    replaced.insert(node);
-                    pending.extend(dom.flat_children(node));
-                }
-                replaced.extend(previous.generated_subtree_nodes(root));
-                local.reconcile_identifiers(previous);
-                let sources = text_sources_in_flat_tree_order(dom);
-                return Ok(previous.replace_reconciled_local_formatting_subtree_from(
-                    &local, root, &replaced, &sources,
-                ));
-            },
-            RetainedRootFormatting::PromoteParent => {
+            &mut work.formatted_fragments,
+        ) {
+            Ok(RetainedRootFormatting::Formatted(local)) => break Ok(Some(local)),
+            Ok(RetainedRootFormatting::PromoteParent) => {
                 let Some(parent) = dom.parent(root) else {
-                    return Ok(false);
+                    break Ok(None);
                 };
                 root = parent;
             },
-            RetainedRootFormatting::Unsupported => return Ok(false),
+            Ok(RetainedRootFormatting::Unsupported) => break Ok(None),
+            Err(error) => break Err(error),
         }
+    };
+    // On refusal or error the candidate still owns the original boxes.
+    if reuse_boxes && let Some(boxes) = boxes {
+        previous.buckram.replace_box_tree(boxes.into_tree());
     }
+    let Some(mut local) = staged? else {
+        return Ok(false);
+    };
+    if reuse_boxes {
+        previous
+            .buckram
+            .replace_box_tree(local.buckram.take_box_tree());
+    } else {
+        local.reconcile_identifiers(previous);
+    }
+    let mut replaced = previous.generated_subtree_nodes(root);
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        replaced.insert(node);
+        pending.extend(dom.flat_children(node));
+    }
+    let stable_order = text_mutations.is_some()
+        && previous
+            .text_frame
+            .as_ref()
+            .zip(local.text_frame.as_ref())
+            .is_some_and(|(old, new)| old.same_source_membership(new, &replaced));
+    let order = (!stable_order).then(|| text_sources_in_flat_tree_order(dom));
+    let stable_extent =
+        reuse_boxes && clipped_root_extent_unchanged(styles, previous, &local, root);
+    let retained = previous.replace_reconciled_local_formatting_subtree_from(
+        &mut local,
+        root,
+        &replaced,
+        order.as_deref(),
+        reuse_boxes,
+    );
+    if retained {
+        work.reused_text_boxes = reuse_boxes;
+        work.reused_text_source_order = stable_order;
+        work.document_scroll_extent_unchanged = stable_extent;
+    }
+    Ok(retained)
+}
+
+/// The document's extent includes the root border box; its line bounds and
+/// descendants stop contributing only when both axes clip. Only the one
+/// unchanged owner fragment can vouch for all rectangles attributed to it.
+fn clipped_root_extent_unchanged<Id: Copy + Eq + Hash>(
+    styles: &StylePlane<Id>,
+    previous: &LiveryLayout<Id>,
+    local: &LiveryLayout<Id>,
+    node: Id,
+) -> bool {
+    let [root] = previous.boxes().boxes_for_node(node) else {
+        return false;
+    };
+    if previous.boxes()[*root].origin != BoxOrigin::Element(node)
+        || !styles.get(node).is_some_and(|s| {
+            s.overflow_x != CssOverflow::Visible && s.overflow_y != CssOverflow::Visible
+        })
+    {
+        return false;
+    }
+    let ([old], [new]) = (
+        previous.fragments().fragment_ids_for_box(*root),
+        local.fragments().fragment_ids_for_box(*root),
+    ) else {
+        return false;
+    };
+    previous
+        .fragments()
+        .get(*old)
+        .zip(local.fragments().get(*new))
+        .is_some_and(|(old, new)| old.physical_rect() == new.physical_rect())
 }
 
 pub(in crate::layout) fn text_sources_in_flat_tree_order<D: LayoutDom>(dom: &D) -> Vec<D::NodeId> {

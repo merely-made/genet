@@ -27,6 +27,7 @@ pub(crate) fn layout_retained_formatting_root<D>(
     previous_styles: &StylePlane<D::NodeId>,
     previous: &LiveryLayout<D::NodeId>,
     box_tree: &mut Option<GeneratedBoxTree<D::NodeId>>,
+    reuse_boxes: bool,
     node: D::NodeId,
     text: &mut TextSystem,
     image_sources: &dyn crate::ImageSourceLookup,
@@ -70,7 +71,9 @@ where
         return Ok(RetainedRootFormatting::Unsupported);
     }
 
-    let Some(previous_root_box) = retained_root_box(previous.boxes(), node) else {
+    let previous_boxes: &buckram::CssBoxTree<_> =
+        if reuse_boxes { boxes } else { previous.boxes() };
+    let Some(previous_root_box) = retained_root_box(previous_boxes, node) else {
         return Ok(RetainedRootFormatting::Unsupported);
     };
     let [previous_root] = previous.fragments().fragment_ids_for_box(previous_root_box) else {
@@ -79,10 +82,10 @@ where
     let Some(previous_root_fragment) = previous.fragments().get(*previous_root) else {
         return Ok(RetainedRootFormatting::Unsupported);
     };
-    let Some(parent_box) = previous.boxes()[previous_root_box].parent() else {
+    let Some(parent_box) = previous_boxes[previous_root_box].parent() else {
         return Ok(RetainedRootFormatting::Unsupported);
     };
-    let Some(parent_node) = previous.boxes().origin_node(parent_box) else {
+    let Some(parent_node) = previous_boxes.origin_node(parent_box) else {
         return Ok(RetainedRootFormatting::Unsupported);
     };
     let Some(parent_style) = previous_styles.get(parent_node) else {

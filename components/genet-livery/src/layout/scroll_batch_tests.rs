@@ -16,6 +16,7 @@ use super::*;
 
 mod harness;
 mod splice;
+mod text_edits;
 mod timing;
 use harness::*;
 

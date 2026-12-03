@@ -246,10 +246,7 @@ fn collect_on_this_stack<D>(
                     WhiteSpaceCollapse::Preserve | WhiteSpaceCollapse::BreakSpaces
                 )
             });
-            let whitespace_only = dom.text(node).is_none_or(|text| {
-                text.chars()
-                    .all(|ch| matches!(ch, ' ' | '\t' | '\n' | '\r' | '\u{c}'))
-            });
+            let whitespace_only = dom.text(node).is_none_or(css_whitespace_only);
             let collapsible_whitespace = !preserves_whitespace && whitespace_only;
             output.push(BoxTreeInput::text(
                 BoxOrigin::Text(node),
@@ -260,6 +257,11 @@ fn collect_on_this_stack<D>(
         },
         _ => {},
     }
+}
+
+pub(crate) fn css_whitespace_only(text: &str) -> bool {
+    text.chars()
+        .all(|ch| matches!(ch, ' ' | '\t' | '\n' | '\r' | '\u{c}'))
 }
 
 fn generated_text_input<D>(

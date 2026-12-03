@@ -221,6 +221,6 @@ fn line_scroll_retained_frame_translation_and_replacement() {
     style(&mut document, "line-height:normal");
     let fresh_frame = document.retained_layout().unwrap().text_frame().unwrap();
     let replaced = HashSet::from([node]);
-    frame.replace_subtree_from(fresh_frame, &replaced, &[]);
+    frame.replace_subtree_from(fresh_frame, &replaced, Some(&[]));
     assert_eq!(frame.line_bounds(node), fresh_frame.line_bounds(node));
 }

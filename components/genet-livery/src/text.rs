@@ -3851,15 +3851,21 @@ where
         }
     }
 
+    pub(crate) fn same_source_membership(&self, fresh: &Self, replaced: &HashSet<Id>) -> bool {
+        replaced
+            .iter()
+            .all(|id| self.text_values.contains_key(id) == fresh.text_values.contains_key(id))
+    }
+
     /// Replace text data produced by one retained formatting subtree without
     /// disturbing shaped commands, clusters, and text order outside it. The
-    /// caller supplies flat-tree text order because a selected root may gain its
-    /// first text source, which has no old frame position to reuse.
+    /// caller supplies flat-tree order if membership or DOM order may have
+    /// changed; otherwise the existing source order remains authoritative.
     pub(crate) fn replace_subtree_from(
         &mut self,
         fresh: &Self,
         replaced: &HashSet<Id>,
-        text_source_order: &[Id],
+        text_source_order: Option<&[Id]>,
     ) {
         let mut merged = Self::default();
         merged.append_prepared_from(self, |source| !replaced.contains(&source));
@@ -3873,11 +3879,14 @@ where
         let fresh_group_base = merged.next_text_group;
         merged.copy_text_from(fresh, |source| replaced.contains(&source), fresh_group_base);
         merged.next_text_group = fresh_group_base.saturating_add(fresh.next_text_group);
-        merged.text_order = text_source_order
-            .iter()
-            .copied()
-            .filter(|source| merged.text_values.contains_key(source))
-            .collect();
+        merged.text_order = match text_source_order {
+            None => std::mem::take(&mut self.text_order),
+            Some(order) => order
+                .iter()
+                .copied()
+                .filter(|source| merged.text_values.contains_key(source))
+                .collect(),
+        };
 
         *self = merged;
     }

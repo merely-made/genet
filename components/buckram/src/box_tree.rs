@@ -248,6 +248,9 @@ pub struct CssBox<Id> {
     pub float: FloatSide,
     pub float_context: FloatContextProvenance,
     pub replaced: bool,
+    /// For a materialized text box, whether its input contained only CSS
+    /// whitespace. Anonymous box fixups depend on this classification.
+    pub text_is_whitespace_only: bool,
     pub formatting_context: Option<FormattingContextKind>,
     pub containing_block_establishment: ContainingBlockEstablishment,
     pub containing_block: ContainingBlock,
@@ -274,6 +277,7 @@ impl<Id> CssBox<Id> {
             float_context: FloatContextProvenance::Block,
             replaced,
             formatting_context,
+            text_is_whitespace_only: false,
             containing_block_establishment: ContainingBlockEstablishment::NONE,
             containing_block,
             parent: None,
@@ -1316,23 +1320,22 @@ where
     Id: Copy + Eq + Hash,
 {
     let children = proto.children;
-    let id = tree.push_allocated(
-        CssBox::new(
-            proto.origin,
-            proto.display,
-            proto.flow,
-            proto.positioning,
-            proto.replaced,
-            proto.formatting_context,
-            containing_blocks.for_position(proto.positioning),
-        )
-        .with_containing_block_establishment(proto.containing_block_establishment)
-        .with_float_context(proto.float_context)
-        .with_float(proto.float),
-        parent,
-        proto.principal,
-        next,
-    );
+    let mut css_box = CssBox::new(
+        proto.origin,
+        proto.display,
+        proto.flow,
+        proto.positioning,
+        proto.replaced,
+        proto.formatting_context,
+        containing_blocks.for_position(proto.positioning),
+    )
+    .with_containing_block_establishment(proto.containing_block_establishment)
+    .with_float_context(proto.float_context)
+    .with_float(proto.float);
+    css_box.text_is_whitespace_only =
+        matches!(css_box.origin, BoxOrigin::Text(_)) && proto.whitespace_only;
+    let id = tree.push_allocated(css_box, parent, proto.principal, next);
+
     let child_containing_blocks = containing_blocks.for_children(
         id,
         proto.display,

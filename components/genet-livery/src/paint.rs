@@ -1442,23 +1442,35 @@ where
                     emit_inline_element_decoration(text.frame, fragments, id, style, list);
                 }
                 emit_inline_replaced_image(dom, text.frame, fragments, id, list);
-            } else if let Some(fragment) = fragments
-                // K4e4: decorations address the principal box. For a table
-                // element that is the grid, which owns background and borders
-                // under CSS 2.1 section 17.4 - painting them on the wrapper
-                // would wrongly cover the captions.
-                .principal_fragment(id)
-                .filter(|fragment| paintable_fragment(fragment))
-                && !fragments.table_paint_manages_node(id)
+            } else if !fragments.table_paint_manages_node(id)
+                && let Some(first) = fragments.principal_fragment(id)
             {
-                emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
-                if !background_propagated {
-                    emit_background(list, style, fragment);
-                }
-                emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
-                emit_replaced_image(dom, list, id, style, fragment);
-                if !fragments.table_paint_uses_collapsed_borders(id) {
-                    emit_border(list, style, fragment);
+                // The principal CSS box can have several structural pieces.
+                // Table decorations still use the grid rather than its wrapper.
+                let tree = fragments.fragments();
+                let continued = first
+                    .fragmentainer()
+                    .into_iter()
+                    .filter(|&id| {
+                        tree.fragmentainer(id).is_some_and(|fragmentainer| {
+                            fragmentainer.kind() == buckram::FragmentainerKind::Column
+                        })
+                    })
+                    .flat_map(|_| tree.fragments_for_box(first.box_id()).skip(1))
+                    .filter(|piece| piece.fragmentation_context() == first.fragmentation_context());
+                for fragment in std::iter::once(first)
+                    .chain(continued)
+                    .filter(|fragment| paintable_fragment(fragment))
+                {
+                    emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
+                    if !background_propagated {
+                        emit_background(list, style, fragment);
+                    }
+                    emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
+                    emit_replaced_image(dom, list, id, style, fragment);
+                    if !fragments.table_paint_uses_collapsed_borders(id) {
+                        emit_border(list, style, fragment);
+                    }
                 }
             }
             emit_canvas_contents(dom, fragments, id, style, scope.external_textures, list);

@@ -54,10 +54,12 @@ pub use fragmentation::{
     FragmentainerKind, FragmentationContext, FragmentationContextId, MulticolFill,
     SequentialMulticolInput,
 };
-pub use multicol::{ColumnTracks, LineColumn, LineColumns};
 pub use intrinsic::{
     IntrinsicQueryError, IntrinsicQueryState, IntrinsicSizeCache, IntrinsicSizeKind,
     IntrinsicSizeQuery, IntrinsicSizes, block_intrinsic_sizes_for_definite_inline,
+};
+pub use multicol::{
+    BlockColumnInput, BlockColumnLayout, ColumnBreakAvoidance, ColumnTracks, LineColumn, LineColumns,
 };
 pub use positioning::{
     PositionedBoxGeometry, PositionedBoxInput, ReplacedSize, solve_positioned_box,

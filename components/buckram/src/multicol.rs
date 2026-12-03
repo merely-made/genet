@@ -5,6 +5,30 @@
 
 use std::ops::Range;
 
+#[derive(Clone, Copy, Debug)]
+pub struct BlockColumnInput {
+    pub count: Option<usize>,
+    pub width: Option<f32>,
+    pub gap: crate::FlowLength,
+    pub balance: bool,
+    pub direct_inline: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ColumnBreakAvoidance {
+    pub before: bool,
+    pub after: bool,
+    pub inside: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct BlockColumnLayout {
+    pub plan: LineColumns,
+    pub content_offset: crate::PhysicalOffset,
+    pub source_size: crate::PhysicalSize,
+    pub available_inline: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColumnTracks {
     pub inline_size: f32,

@@ -140,6 +140,7 @@ where
         &table_paint.fragments(),
         &mut FragmentOutput {
             fragments: &mut fragments,
+            column: None,
         },
         &mut text_frame,
         styles,

@@ -167,6 +167,10 @@ struct AlgorithmNode {
     grid_static_position_uses_grid_area: bool,
     baselines: Baselines,
     sequential_multicol: Option<SequentialMulticolInput>,
+    columns: Option<crate::BlockColumnInput>,
+    column_break_avoidance: crate::ColumnBreakAvoidance,
+    column_layout: Option<Box<crate::BlockColumnLayout>>,
+    column_lines: Vec<(f32, f32)>,
 }
 
 /// A caller-owned arena used only while running layout algorithms.
@@ -178,6 +182,7 @@ pub struct AlgorithmTree<Context, Source> {
     core: AlgorithmCore,
     contexts: Vec<Option<Context>>,
     sources: Vec<Source>,
+    column_lines: Option<fn(&Context, AlgorithmSize<f32>) -> Vec<(f32, f32)>>,
 }
 
 /// The algorithm state of an [`AlgorithmTree`], without its caller-owned
@@ -214,6 +219,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             },
             contexts: Vec::new(),
             sources: Vec::new(),
+            column_lines: None,
         }
     }
 
@@ -308,6 +314,10 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             grid_static_position_uses_grid_area: false,
             baselines: Baselines::default(),
             sequential_multicol: None,
+            columns: None,
+            column_break_avoidance: crate::ColumnBreakAvoidance::default(),
+            column_layout: None,
+            column_lines: Vec::new(),
         });
         self.contexts.push(context);
         self.sources.push(source);
@@ -373,16 +383,22 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
         }
 
         let contexts = &mut self.contexts;
-        let mut measure =
-            |known, available, id: AlgorithmNodeId, constraints: Option<&FloatLineConstraints>| {
+        let mut measure = |known,
+                           available,
+                           id: AlgorithmNodeId,
+                           constraints: Option<&FloatLineConstraints>,
+                           _| {
+            (
                 measure(
                     known,
                     available,
                     id,
                     contexts[id.index()].as_mut(),
                     constraints,
-                )
-            };
+                ),
+                Vec::new(),
+            )
+        };
         let mut run = AlgorithmRun {
             tree: &mut self.core,
             measure: &mut measure,
@@ -390,6 +406,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             nested_float_state: None,
             resolved_shrink_to_fit: None,
             fixed_leaf_intrinsics_enabled: false,
+            record_column_lines: false,
         };
         let result = run.measure_intrinsic_inline_subtree(id, None).ok();
         run.tree.nodes[id.index()].block_style = original_style;
@@ -398,6 +415,29 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
 
     pub fn context(&self, id: AlgorithmNodeId) -> Option<&Context> {
         self.contexts[id.index()].as_ref()
+    }
+
+    pub fn set_column_line_reader(
+        &mut self,
+        reader: fn(&Context, AlgorithmSize<f32>) -> Vec<(f32, f32)>,
+    ) {
+        self.column_lines = Some(reader);
+    }
+
+    pub fn set_block_columns(&mut self, id: AlgorithmNodeId, columns: crate::BlockColumnInput) {
+        self.nodes[id.index()].columns = Some(columns);
+    }
+
+    pub fn set_column_break_avoidance(
+        &mut self,
+        id: AlgorithmNodeId,
+        avoidance: crate::ColumnBreakAvoidance,
+    ) {
+        self.nodes[id.index()].column_break_avoidance = avoidance;
+    }
+
+    pub fn block_columns(&self, id: AlgorithmNodeId) -> Option<&crate::BlockColumnLayout> {
+        self.nodes[id.index()].column_layout.as_deref()
     }
 
     /// The leaf measures intrinsic inline sizes on the physical height axis.
@@ -1091,16 +1131,23 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             height: to_taffy_available(available.height),
         };
         let contexts = &mut self.contexts;
-        let mut measure =
-            |known, available, id: AlgorithmNodeId, constraints: Option<&FloatLineConstraints>| {
-                measure(
-                    known,
-                    available,
-                    id,
-                    contexts[id.index()].as_mut(),
-                    constraints,
-                )
+        let read_lines = self.column_lines;
+        let mut measure = |known,
+                           available,
+                           id: AlgorithmNodeId,
+                           constraints: Option<&FloatLineConstraints>,
+                           record| {
+            let context = &mut contexts[id.index()];
+            let size = measure(known, available, id, context.as_mut(), constraints);
+            let lines = if record {
+                read_lines
+                    .zip(context.as_ref())
+                    .map_or_else(Vec::new, |(read, ctx)| read(ctx, size))
+            } else {
+                Vec::new()
             };
+            (size, lines)
+        };
         let mut run = AlgorithmRun {
             tree: &mut self.core,
             measure: &mut measure,
@@ -1108,6 +1155,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             nested_float_state: None,
             resolved_shrink_to_fit: None,
             fixed_leaf_intrinsics_enabled: false,
+            record_column_lines: false,
         };
         compute_root_layout(&mut run, root.into_taffy(), available);
         round_layout(&mut run, root.into_taffy());

@@ -796,7 +796,8 @@ where
         })
     });
     let requested_width = known_inline.or(intrinsic_width).unwrap_or(query_width);
-    let column_tracks = (intrinsic_kind.is_none() && !vertical)
+    let column_tracks = (intrinsic_kind.is_none()
+        && (!context.style.writing_mode.is_vertical() || vertical))
         .then(|| multicol::column_tracks(boxes, context, requested_width))
         .flatten();
     let flow_width = column_tracks.map_or(requested_width, |tracks| tracks.inline_size);
@@ -820,7 +821,12 @@ where
         && let Some(layout) = context.layout_for_width(flow_width)
         && let Some(columns) = multicol::line_columns(context, layout, tracks)
     {
-        return AlgorithmSize::new(requested_width, known_block.unwrap_or(columns.block_size));
+        let block = known_block.unwrap_or(columns.block_size);
+        return if vertical {
+            AlgorithmSize::new(block, requested_width)
+        } else {
+            AlgorithmSize::new(requested_width, block)
+        };
     }
     let inline = known_inline.or(intrinsic_width).unwrap_or_else(|| {
         definite_cap.map_or(measured_width, |cap| measured_width.min(cap.max(0.0)))
@@ -1420,6 +1426,7 @@ pub fn fragment_edges(style: &ComputedValues, fragment: &TreeFragment) -> Fragme
 
 struct FragmentOutput<'a> {
     fragments: &'a mut FragmentTree,
+    column: Option<multicol::ColumnVisit>,
 }
 
 #[derive(Clone, Copy)]
@@ -2280,6 +2287,16 @@ where
                 .map(TreeFragment::physical_rect)
         })
         .unwrap_or(rounded_rect);
+    let column = output.column;
+    let source_in_column = column.map(|column| column.logical(rect));
+    if let Some((column, source)) = column.zip(source_in_column)
+        && !column.overlaps(source)
+    {
+        return Ok(());
+    }
+    let projected = column
+        .zip(source_in_column)
+        .map_or(rect, |(column, source)| column.project(source, true));
     let origin = Point {
         x: rect.x,
         y: rect.y,
@@ -2292,7 +2309,9 @@ where
     };
     let formatting = tree.context(node).and_then(|context| {
         let group_width = context.physical_inline_size(computed.width, computed.height);
-        let tracks = multicol::column_tracks(boxes, context, group_width);
+        let tracks = (!context.style.writing_mode.is_vertical() || context.uses_vertical_text())
+            .then(|| multicol::column_tracks(boxes, context, group_width))
+            .flatten();
         let width = tracks.map_or(group_width, |tracks| tracks.inline_size);
         let layout = context.layout_for_width(width)?;
         Some((context, layout, group_width, width, tracks))
@@ -2300,13 +2319,25 @@ where
     let columns = formatting
         .and_then(|(context, layout, _, _, tracks)| multicol::line_columns(context, layout, tracks?));
     let column_flow = formatting.map(|(context, ..)| boxes[context.formatting_owner].flow);
+    let translated = column
+        .zip(source_in_column)
+        .map_or(rect, |(column, source)| column.project(source, false));
+    let line_slice = column
+        .zip(source_in_column)
+        .filter(|_| columns.is_none())
+        .map(|(column, source)| {
+            (
+                column.start - source.block_start,
+                column.end - source.block_start,
+            )
+        });
     let placement = formatting.map(|(context, layout, group_width, width, _)| {
         layout.place_in_flow(
             text_frame,
             styles,
             boxes.origin_node(context.formatting_owner),
             |box_id| crate::generated_image::inline_node(boxes, box_id),
-            (origin.x, origin.y),
+            (translated.x, translated.y),
             width,
             context
                 .uses_vertical_text()
@@ -2315,23 +2346,28 @@ where
                     columns_start_on_right: context.style.writing_mode
                         == livery::values::WritingMode::VerticalRl,
                 }),
-            columns.as_ref().map(|plan| crate::text::InlineColumnPlacement {
-                plan,
-                available_inline: group_width,
-                rtl: context.style.direction == livery::values::Direction::Rtl,
-            }),
+            columns
+                .as_ref()
+                .map(|plan| crate::text::InlineColumnPlacement {
+                    plan,
+                    available_inline: group_width,
+                    flow: boxes[context.formatting_owner].flow,
+                }),
+            line_slice,
         )
     });
     let fragmentainers = columns.as_ref().zip(column_flow).and_then(|(plan, flow)| {
         let (context, ..) = formatting?;
-        let owner = output
-            .fragments
-            .fragment_ids_for_box(context.formatting_owner)
-            .last()
-            .copied()?;
-        Some(multicol::register_columns(output.fragments, owner, flow, plan))
+        let owner = last_fragment_in_column(output.fragments, context.formatting_owner, column)?;
+        Some(multicol::register_columns(
+            output.fragments,
+            owner,
+            flow,
+            plan,
+        ))
     });
-    if let Some(placement) = &placement
+    if column.is_none()
+        && let Some(placement) = &placement
         && let Some(parent) = cursor.parent
         && let Some(source) = output
             .fragments
@@ -2353,28 +2389,23 @@ where
     }
     let mut child_parent = cursor.parent;
     {
-        let mut source_ids = tree.source(node).clone();
+        let mut source_ids = if line_slice.is_some() && placement.is_some() {
+            Vec::new()
+        } else {
+            tree.source(node).clone()
+        };
         if let Some(placement) = &placement {
             source_ids.extend(placement.fragments.keys().copied());
         }
         source_ids.sort_unstable();
         source_ids.dedup();
         for box_id in source_ids {
-            if let Some(existing) = output
-                .fragments
-                .fragment_ids_for_box(box_id)
-                .last()
-                .copied()
-            {
+            if let Some(existing) = last_fragment_in_column(output.fragments, box_id, column) {
                 child_parent.get_or_insert(existing);
                 continue;
             }
             let structural_parent = boxes[box_id].parent().and_then(|parent_box| {
-                output
-                    .fragments
-                    .fragment_ids_for_box(parent_box)
-                    .last()
-                    .copied()
+                last_fragment_in_column(output.fragments, parent_box, column)
             });
             let parent = structural_parent.or(cursor.parent);
             let line_fragments = placement
@@ -2389,7 +2420,7 @@ where
                         width: line_fragment.width,
                         height: line_fragment.height,
                     };
-                    let column = fragmentainers
+                    let inner_column = fragmentainers
                         .as_ref()
                         .zip(columns.as_ref())
                         .zip(column_flow)
@@ -2398,7 +2429,7 @@ where
                             let index = columns.column_at_block_offset(line);
                             Some((ids[index], flow))
                         });
-                    let flow = column.map_or(boxes[box_id].flow, |(_, flow)| flow);
+                    let flow = inner_column.map_or(boxes[box_id].flow, |(_, flow)| flow);
                     let static_rect = flow.logical_rect(
                         relative_line,
                         PhysicalSize {
@@ -2408,7 +2439,7 @@ where
                     );
                     record_static_position(boxes, box_id, parent, static_rect, None, output);
                     let baselines = fragment_baselines(tree, boxes, node, box_id, *line_fragment);
-                    let fragment_id = if let Some((fragmentainer, flow)) = column {
+                    let fragment_id = if let Some((fragmentainer, flow)) = inner_column {
                         let fragment = TreeFragment::from_physical_with_logical(
                             box_id,
                             *line_fragment,
@@ -2421,6 +2452,20 @@ where
                             parent,
                             parent,
                             fragmentainer,
+                        )
+                    } else if let Some(column) = column {
+                        let fragment = TreeFragment::from_physical_with_logical(
+                            box_id,
+                            *line_fragment,
+                            static_rect,
+                            flow,
+                        )
+                        .with_baselines(baselines);
+                        output.fragments.push_in_fragmentainer(
+                            fragment,
+                            parent,
+                            Some(column.container),
+                            column.id,
                         )
                     } else {
                         let fragment = fragment_for_box(
@@ -2459,18 +2504,70 @@ where
                         output,
                     );
                 }
-                let fragment_id = output.fragments.push(
-                    fragment_for_box(boxes, box_id, rect, relative_rect, cursor.containing)
-                        .with_baselines(fragment_baselines(tree, boxes, node, box_id, rect)),
-                    parent,
-                    parent,
-                );
+                let baselines = fragment_baselines(tree, boxes, node, box_id, rect);
+                let fragment_id = if let Some((column, source)) = column.zip(source_in_column) {
+                    let column = column.resume(output.fragments, box_id, source);
+                    let piece = column.project(source, true);
+                    let logical = if flow.is_horizontal() {
+                        LogicalRect::from_horizontal_physical(piece)
+                    } else {
+                        LogicalRect {
+                            block_size: flow
+                                .logical_size(PhysicalSize {
+                                    width: piece.width,
+                                    height: piece.height,
+                                })
+                                .block,
+                            ..static_rect
+                        }
+                    };
+                    let mut fragment =
+                        TreeFragment::from_physical_with_logical(box_id, piece, logical, flow)
+                            .with_baselines(baselines);
+                    if source.block_start + source.block_size > column.end {
+                        fragment.continuation = Some(buckram::BreakToken::ColumnFlow {
+                            block_offset: column.end - source.block_start,
+                        });
+                    }
+                    output.fragments.push_in_fragmentainer(
+                        fragment,
+                        parent,
+                        Some(column.container),
+                        column.id,
+                    )
+                } else {
+                    output.fragments.push(
+                        fragment_for_box(boxes, box_id, rect, relative_rect, cursor.containing)
+                            .with_baselines(baselines),
+                        parent,
+                        parent,
+                    )
+                };
                 if let Some(emitted) = tables.get(&box_id) {
                     commit_table_structure(emitted, origin, fragment_id, boxes, output);
                 }
                 child_parent.get_or_insert(fragment_id);
             }
         }
+    }
+    if let Some(column_layout) = tree.block_columns(node)
+        && !column_layout.plan.columns.is_empty()
+        && let [box_id] = tree.source(node).as_slice()
+        && let Some(owner) = last_fragment_in_column(output.fragments, *box_id, column)
+    {
+        return multicol::collect_block_columns(
+            tree,
+            boxes,
+            node,
+            *box_id,
+            owner,
+            projected,
+            column_layout,
+            tables,
+            output,
+            text_frame,
+            styles,
+        );
     }
     for child in tree.children(node) {
         collect_inline_fragments(
@@ -2489,6 +2586,19 @@ where
         )?;
     }
     Ok(())
+}
+
+fn last_fragment_in_column(
+    fragments: &FragmentTree,
+    box_id: BoxId,
+    column: Option<multicol::ColumnVisit>,
+) -> Option<FragmentId> {
+    let mut ids = fragments.fragment_ids_for_box(box_id).iter().copied();
+    if let Some(column) = column {
+        ids.rfind(|id| fragments.get(*id).and_then(TreeFragment::fragmentainer) == Some(column.id))
+    } else {
+        ids.next_back()
+    }
 }
 
 /// Normalize HTML table attributes at the Livery boundary, then ask Buckram

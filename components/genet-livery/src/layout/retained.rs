@@ -187,6 +187,7 @@ where
     let mut text_frame = TextFrame::default();
     let mut output = FragmentOutput {
         fragments: &mut fragments,
+        column: None,
     };
     let table_paint = state.table_paint_plane();
     let tables = table_paint.fragments();

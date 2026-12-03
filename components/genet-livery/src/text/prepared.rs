@@ -458,13 +458,14 @@ impl PreparedInlineGroup {
             .first()
             .and_then(|root| boxes[*root].parent())
             .is_some_and(|parent| !boxes[parent].positioning.is_in_flow());
-        result.vertical_text = (!result.positioned_offsets.is_empty() || measures_positioned_box)
-            && matches!(
-                parent_style.writing_mode,
-                livery::values::WritingMode::VerticalLr | livery::values::WritingMode::VerticalRl
-            )
-            && result.events.is_empty()
-            && result.text.is_ascii();
+        result.vertical_text = matches!(
+            parent_style.writing_mode,
+            livery::values::WritingMode::VerticalLr | livery::values::WritingMode::VerticalRl
+        ) && result.events.is_empty()
+            && result.text.is_ascii()
+            && (!result.positioned_offsets.is_empty()
+                || measures_positioned_box
+                || has_vertical_columns(styles, boxes, roots, parent_style));
         result.style_first_letter(styles, boxes, roots);
         result
     }

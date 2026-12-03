@@ -4,7 +4,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // SPDX-License-Identifier: MPL-2.0
 
-//! Ignored K6 continuation contracts for sequential-fill multicol.
+//! K6 continuation contracts for sequential-fill multicol.
 //!
 //! These fixtures pin the first structural and retained-session receipts for
 //! block, inline, and table roots. They compile before the K6 continuation
@@ -12,11 +12,12 @@
 //! consumers land.
 
 use genet_livery::{
-    BoxId, Device, Fragment, FragmentationContextId, InteractionStates, InternalTableRole,
-    LiveryDocument, LiveryLayout, StyleSet, layout, resolve_styles,
+    BoxId, Device, Fragment, FragmentationContextId, InternalTableRole, LiveryDocument,
+    LiveryLayout, StyleSet,
 };
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
+use paint_list_api::{PaintCmd, PaintList};
 
 type NodeId = <StaticDocument as LayoutDom>::NodeId;
 
@@ -39,35 +40,35 @@ fn rect(fragment: &Fragment) -> (f32, f32, f32, f32) {
 }
 
 struct Fixture {
-    document: StaticDocument,
-    layout: LiveryLayout<NodeId>,
+    session: LiveryDocument<StaticDocument>,
 }
 
 impl Fixture {
     fn new(html: &str) -> Self {
-        let document = StaticDocument::parse(html);
-        let styles = resolve_styles(
-            &document,
-            &StyleSet::cambium(&[]),
-            &Device::screen(800.0, 600.0),
-            &InteractionStates::default(),
-        );
-        let layout = layout(&document, &styles, 800.0, 600.0).expect("layout");
-        Self { document, layout }
+        let mut session = session(html);
+        session.frame(800, 600).expect("layout");
+        Self { session }
+    }
+
+    fn layout(&self) -> &LiveryLayout<NodeId> {
+        self.session.retained_layout().expect("frame layout")
     }
 
     fn node(&self, id: &str) -> NodeId {
-        find(&self.document, self.document.document(), id).expect(id)
+        session_node(&self.session, id)
     }
 
     fn only_box(&self, id: &str) -> BoxId {
-        let boxes = self.layout.boxes().boxes_for_node(self.node(id));
+        let boxes = self.layout().boxes().boxes_for_node(self.node(id));
         assert_eq!(boxes.len(), 1, "{id} keeps one CSS box: {boxes:?}");
         boxes[0]
     }
 
     fn fragments_of(&self, box_id: BoxId) -> Vec<&Fragment> {
-        self.layout.fragments().fragments_for_box(box_id).collect()
+        self.layout()
+            .fragments()
+            .fragments_for_box(box_id)
+            .collect()
     }
 
     fn two_column_chain(&self, id: &str) -> Vec<&Fragment> {
@@ -157,7 +158,6 @@ fn table_html() -> String {
 }
 
 #[test]
-#[ignore = "K6: block continuation is not connected to the live formatter"]
 fn continued_block_root_resumes_across_two_columns() {
     let fixture = Fixture::new(&block_html());
     let chain = fixture.two_column_chain("continued");
@@ -171,10 +171,24 @@ fn continued_block_root_resumes_across_two_columns() {
 }
 
 #[test]
-#[ignore = "K6: fragmented block session consumers not implemented"]
 fn document_session_hosts_a_continued_block_root() {
     let mut session = session(&block_html());
-    session.frame(800, 600).expect("frame");
+    let frame = session.frame(800, 600).expect("frame");
+    let bands = frame
+        .commands()
+        .iter()
+        .filter_map(|command| {
+            let PaintCmd::DrawRect(rect) = command else {
+                return None;
+            };
+            (rect.color.r == 0.0 && rect.color.g == 1.0 && rect.color.b == 0.0)
+                .then_some((rect.placement.bounds.min.x, rect.placement.bounds.min.y))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        bands,
+        [(0.0, 0.0), (0.0, 50.0), (120.0, 0.0), (120.0, 50.0)]
+    );
     assert_eq!(session.content_height(600), 110);
     assert_eq!(
         session.hit_test(170.0, 25.0),
@@ -187,7 +201,6 @@ fn document_session_hosts_a_continued_block_root() {
 }
 
 #[test]
-#[ignore = "K6: inline continuation kernel not implemented"]
 fn continued_inline_root_resumes_its_lines_in_the_next_column() {
     let fixture = Fixture::new(&inline_html());
     let chain = fixture.two_column_chain("lines");
@@ -199,7 +212,6 @@ fn continued_inline_root_resumes_its_lines_in_the_next_column() {
 }
 
 #[test]
-#[ignore = "K6: fragmented inline session consumers not implemented"]
 fn document_session_hosts_a_continued_inline_root() {
     let mut session = session(&inline_html());
     session.frame(800, 600).expect("frame");
@@ -211,18 +223,115 @@ fn document_session_hosts_a_continued_inline_root() {
 }
 
 #[test]
+fn inner_columns_keep_their_context_inside_the_outer_column() {
+    let fixture = Fixture::new(&format!(
+        "<body style='margin:0'><div id='outer' style='{COLUMNS}'>
+         <div style='height:50px'></div>
+         <div id='inner' style='columns:2;column-gap:10px;height:50px;column-fill:auto;line-height:25px'>
+           one<br>two<br>three<br>four
+         </div>
+         <div id='tail' style='height:50px'></div></div>"
+    ));
+    let tree = fixture.layout().fragments();
+    let outer = fixture.fragments_of(fixture.only_box("outer"))[0];
+    let inner = fixture.fragments_of(fixture.only_box("inner"))[0];
+    let outer_id = outer.owned_fragmentation_context().expect("outer context");
+    let inner_id = inner.owned_fragmentation_context().expect("inner context");
+    let inner_context = tree
+        .fragmentation_context(inner_id)
+        .expect("inner context record");
+    assert_eq!(inner.fragmentation_context(), outer_id);
+    assert_eq!(inner_context.parent(), Some(outer_id));
+    assert_eq!(inner_context.fragmentainers().len(), 2);
+    assert_eq!(rect(inner), (0.0, 50.0, 100.0, 50.0));
+    let tail = fixture.fragments_of(fixture.only_box("tail"))[0];
+    assert_eq!(rect(tail), (120.0, 0.0, 100.0, 50.0));
+}
+
+#[test]
+fn vertical_columns_put_the_next_column_on_the_inline_axis() {
+    for mode in ["vertical-rl", "vertical-lr"] {
+        let fixture = Fixture::new(&format!(
+            "<body style='margin:0'><div id='outer' style='writing-mode:{mode};
+             width:40px;height:220px;columns:2;column-gap:20px;column-fill:auto;line-height:20px'>
+             one<br>two<br>three<br>four
+             </div>"
+        ));
+        let tree = fixture.layout().fragments();
+        let owner = fixture.fragments_of(fixture.only_box("outer"))[0];
+        let context = tree
+            .fragmentation_context(owner.owned_fragmentation_context().expect(mode))
+            .expect("vertical context record");
+        assert!(!context.flow().is_horizontal());
+        assert_eq!(context.fragmentainers().len(), 2);
+        let second = tree
+            .fragmentainer(context.fragmentainers()[1])
+            .expect("second column");
+        assert_eq!(second.logical_rect().inline_start, 120.0);
+        assert_eq!(second.logical_rect().block_size, 40.0);
+        let ([_, y], _) = fixture.session.text_target("three").expect("third line");
+        assert!(
+            (120.0..220.0).contains(&y),
+            "{mode} places the third line in the second column: {y}"
+        );
+    }
+}
+
+#[test]
+fn vertical_block_columns_place_children_in_writing_order() {
+    for (mode, first_x, second_x) in [
+        ("vertical-rl", 20.0, 0.0),
+        ("vertical-lr", 0.0, 20.0),
+    ] {
+        let fixture = Fixture::new(&format!(
+            "<body style='margin:0'><section id='outer' style='writing-mode:{mode};width:40px;
+             height:220px;columns:2;column-gap:20px;column-fill:auto'>
+             <div id='a' style='width:20px'></div><div id='b' style='width:20px'></div>
+             <div id='c' style='width:20px'></div><div id='d' style='width:20px'></div></section>"
+        ));
+        let layout = fixture.layout();
+        let tree = layout.fragments();
+        let outer = fixture.fragments_of(fixture.only_box("outer"))[0];
+        let context = tree
+            .fragmentation_context(outer.owned_fragmentation_context().expect(mode))
+            .expect("vertical block context");
+        assert_eq!(context.fragmentainers().len(), 2);
+        for (id, x, y) in [
+            ("a", first_x, 0.0),
+            ("b", second_x, 0.0),
+            ("c", first_x, 120.0),
+            ("d", second_x, 120.0),
+        ] {
+            let fragments = fixture.fragments_of(fixture.only_box(id));
+            assert_eq!(fragments.len(), 1, "{mode} {id}");
+            assert_eq!(rect(fragments[0]), (x, y, 20.0, 100.0), "{mode} {id}");
+        }
+    }
+}
+
+#[test]
+fn empty_block_flow_preserves_unpainted_child_geometry() {
+    let fixture = Fixture::new(&format!(
+        "<body style='margin:0'><div style='{COLUMNS}'><div id='empty'></div></div>"
+    ));
+    let fragments = fixture.fragments_of(fixture.only_box("empty"));
+    assert_eq!(fragments.len(), 1);
+    assert_eq!(rect(fragments[0]), (0.0, 0.0, 100.0, 0.0));
+}
+
+#[test]
 #[ignore = "K6: table continuation kernel not implemented"]
 fn continued_table_root_repeats_its_header_and_footer_in_each_column() {
     let fixture = Fixture::new(&table_html());
     let table = fixture.node("table");
-    let boxes = fixture.layout.boxes().boxes_for_node(table);
+    let boxes = fixture.layout().boxes().boxes_for_node(table);
     assert_eq!(boxes.len(), 2, "the table keeps one wrapper and one grid");
     assert_eq!(
-        fixture.layout.boxes()[boxes[0]].display.internal_table,
+        fixture.layout().boxes()[boxes[0]].display.internal_table,
         Some(InternalTableRole::Wrapper)
     );
     assert_eq!(
-        fixture.layout.boxes()[boxes[1]].display.internal_table,
+        fixture.layout().boxes()[boxes[1]].display.internal_table,
         Some(InternalTableRole::Grid)
     );
     for id in ["head", "body", "foot"] {

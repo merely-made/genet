@@ -308,6 +308,7 @@ where
     let mut fragments = FragmentTree::default();
     let mut output = FragmentOutput {
         fragments: &mut fragments,
+        column: None,
     };
     collect_fragments(
         &state.tree,
@@ -372,6 +373,7 @@ where
         fragments = FragmentTree::default();
         let mut output = FragmentOutput {
             fragments: &mut fragments,
+            column: None,
         };
         collect_fragments(
             &state.tree,
@@ -924,7 +926,10 @@ pub(in crate::layout) fn merge_atomic_subtrees<Id>(
                 x: grid_fragment.x,
                 y: grid_fragment.y,
             };
-            let mut output = FragmentOutput { fragments };
+            let mut output = FragmentOutput {
+                fragments,
+                column: None,
+            };
             commit_table_structure(emitted, origin, grid_id, boxes, &mut output);
         }
 
@@ -969,7 +974,10 @@ pub(in crate::layout) fn append_atomic_fragment<Id>(
         .parent()
         .and_then(|parent_box| fragments.fragment_ids_for_box(parent_box).last().copied())
         .or(Some(root_id));
-    let output = FragmentOutput { fragments };
+    let output = FragmentOutput {
+        fragments,
+        column: None,
+    };
     let static_position = static_position_record(
         boxes,
         box_id,
@@ -1104,6 +1112,7 @@ where
     let mut fragments = FragmentTree::default();
     let mut output = FragmentOutput {
         fragments: &mut fragments,
+        column: None,
     };
     collect_inline_fragments(
         &state.tree,
@@ -1218,6 +1227,7 @@ where
         text_frame = TextFrame::default();
         let mut output = FragmentOutput {
             fragments: &mut fragments,
+            column: None,
         };
         collect_inline_fragments(
             &state.tree,

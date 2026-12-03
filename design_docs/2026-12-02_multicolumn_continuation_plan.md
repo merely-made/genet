@@ -1,0 +1,31 @@
+# Multicolumn continuation
+
+**Status 2026-12-02** Implemented. The open fragmentation cases are listed below.
+
+## Done-conditions
+
+- Buckram measures normal-flow children at the column inline size and records continuations at block and line boundaries. Continued fragments keep their CSS box identity and remain visible to paint, text geometry, and hit testing.
+- An inner multicolumn box owns a context parented to the outer column context. Both contexts supply independent rule geometry.
+- Vertical writing modes resolve the column inline and block axes through `FlowAxes`. Rules and text placement follow the result.
+- The live K6 continuation contracts and the upstream groove reftest are checked after the change.
+
+## Findings
+
+- 2026-12-02. The current live column path handles direct horizontal line boxes. The block kernel is experimental and the existing block and paragraph contracts are ignored.
+
+## Progress
+
+- 2026-12-02. Pulled Genet and identified the typed fragment tree as the common path for the three requested capabilities.
+- Buckram sizes block and mixed flow at the used column inline size and packs measured block and line runs. Auto-height balancing keeps adjacent runs joined across an avoided break. Livery records one principal CSS box with a fragment per piece and uses its typed continuation when materializing the next piece.
+- Nested containers that fit in one outer column own an independent context for their inner columns. Both vertical directions place sequential tracks and rules on the inline axis. Vertical text uses the existing sideways ASCII shaping path.
+
+## Verification
+
+- Buckram and Genet Livery passed 797 checks. The continuation contracts cover structural box identity, resumed line placement, paint, hit testing, preserved empty boxes, nested context ownership, and both vertical writing directions. Six existing checks remain ignored, including two table fragmentation contracts.
+- The scripted GPU tests compare the upstream groove, block balancing, and nested column-rule fixtures with their references on BoLE and Vano.
+- The shared Livery `css/css-multicol` census moved from 92 to 100 local pixel matches, with 21 gains and 13 losses across 923 entries. There were 302 mismatches and 521 skips. The losses include spanners and inner containers that need to continue into another outer column. The census still lacks independent reference qualification.
+
+## Open in K6
+
+- Resume a multicolumn container that spans its outer columns. Handle spanners, forced breaks, orthogonal children, floats, and positioned descendants in fragmented flow.
+- Fragment tables and import replacement fragmentation contexts in the retained subtree splice.

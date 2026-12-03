@@ -247,6 +247,8 @@ pub enum BreakToken {
     #[cfg(feature = "experimental-fragmentation-kernel")]
     Block(BlockBreakToken),
     Deferred(DeferredBreakToken),
+    /// Resume at an already formatted block or line boundary in this flow.
+    ColumnFlow { block_offset: f32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

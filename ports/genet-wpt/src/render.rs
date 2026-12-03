@@ -828,7 +828,12 @@ mod frame_composite_tests {
         groove_differs_from_solid::<script_engine_nova::NovaEngine>(&renderer);
     }
 
-    fn multicolumn_groove_matches_reference<E: script_engine_api::ScriptEngine>(renderer: &Renderer) {
+    fn scripted_multicolumn_matches_reference<E: script_engine_api::ScriptEngine>(
+        renderer: &Renderer,
+        test: &str,
+        reference: &str,
+        test_script: Option<&str>,
+    ) {
         use genet_document_resources::{ResourceResponse, ResourceResponseSnapshot};
 
         let mut resources = ResourceResponseSnapshot::default();
@@ -842,25 +847,23 @@ mod frame_composite_tests {
             font,
             include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
         ).with_content_type("font/ttf"));
-        let render = |html: &str, test: bool| {
+        let render = |html: &str, script: Option<&str>| {
             // The scripted entry point parses HTML. Unwrap the XHTML style
             // element's CDATA so it receives the same stylesheet as the XML run.
             let html = html.replace("<![CDATA[", "").replace("]]>", "");
             let mut doc = genet_scripted::LiveryScriptedDocument::<E>::from_body(
                 &html, resources.clone(), "https://wpt.test/css/css-multicol/fixture.xht",
             ).expect("load the multicolumn WPT fixture");
-            if test {
-                doc.evaluate("if (document.getElementById('test').getBoundingClientRect().height !== 50) throw Error('expected two balanced columns');")
+            if let Some(script) = script {
+                doc.evaluate(script)
                     .expect("observe balanced layout through the script engine");
             }
             rasterize_scripted_fixture(renderer, &mut doc, crate::REFTEST_W, crate::REFTEST_H)
         };
-        let test = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-rule-groove-000.xht");
-        let reference = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-rule-groove-000-ref.xht");
         let width = crate::REFTEST_W;
         let height = crate::REFTEST_H;
-        let actual = Image::from_raw(width, height, render(test, true)).unwrap();
-        let expected = Image::from_raw(width, height, render(reference, false)).unwrap();
+        let actual = Image::from_raw(width, height, render(test, test_script)).unwrap();
+        let expected = Image::from_raw(width, height, render(reference, None)).unwrap();
         let viewport = RenderViewport::new(width, height, 1.0).unwrap();
         let fuzzy = crate::reftest::widen_fuzzy_for_gpu(crate::reftest::parse_fuzzy(test), viewport);
         assert!(
@@ -872,8 +875,33 @@ mod frame_composite_tests {
     #[test]
     fn multicolumn_groove_wpt_renders_on_bole_and_vano() {
         let renderer = Renderer::boot().expect("wgpu device");
-        multicolumn_groove_matches_reference::<script_engine_boa::BoaEngine>(&renderer);
-        multicolumn_groove_matches_reference::<script_engine_nova::NovaEngine>(&renderer);
+        let test = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-rule-groove-000.xht");
+        let reference = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-rule-groove-000-ref.xht");
+        let script = Some("if (document.getElementById('test').getBoundingClientRect().height !== 50) throw Error('expected two balanced columns');");
+        scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(&renderer, test, reference, script);
+        scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(&renderer, test, reference, script);
+    }
+
+    #[test]
+    fn multicolumn_continuation_wpts_render_on_bole_and_vano() {
+        let renderer = Renderer::boot().expect("wgpu device");
+        for (test, reference) in [
+            (
+                include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-fill-000.xht"),
+                include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-fill-000-ref.xht"),
+            ),
+            (
+                include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-nested-column-rule-001.xht"),
+                include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-nested-column-rule-001-ref.xht"),
+            ),
+        ] {
+            scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(
+                &renderer, test, reference, None,
+            );
+            scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(
+                &renderer, test, reference, None,
+            );
+        }
     }
 
     /// A `src` child is fetched through the reftest resolver, laid out at the

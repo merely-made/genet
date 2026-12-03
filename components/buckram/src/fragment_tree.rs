@@ -105,6 +105,7 @@ pub struct Fragment {
     fragmentation_context: FragmentationContextId,
     fragmentainer: Option<FragmentainerId>,
     owned_fragmentation_context: Option<FragmentationContextId>,
+    is_column_container: bool,
     pub logical_rect: LogicalRect,
     pub continuation: Option<BreakToken>,
     pub baselines: Baselines,
@@ -129,6 +130,7 @@ impl Fragment {
             fragmentation_context: FragmentationContextId::INITIAL,
             fragmentainer: None,
             owned_fragmentation_context: None,
+            is_column_container: false,
             logical_rect,
             continuation: None,
             baselines: Baselines::default(),
@@ -154,6 +156,7 @@ impl Fragment {
             fragmentation_context: FragmentationContextId::INITIAL,
             fragmentainer: None,
             owned_fragmentation_context: None,
+            is_column_container: false,
             logical_rect,
             continuation: None,
             baselines: Baselines::default(),
@@ -181,6 +184,7 @@ impl Fragment {
             fragmentation_context: FragmentationContextId::INITIAL,
             fragmentainer: None,
             owned_fragmentation_context: None,
+            is_column_container: false,
             logical_rect,
             continuation: None,
             baselines: Baselines::default(),
@@ -490,7 +494,14 @@ impl FragmentTree {
         self.ids.push(id);
         let previous = self.slots.insert(id, self.fragments.len() - 1);
         assert!(previous.is_none(), "a fragment id cannot occupy two slots");
-        self.by_box.entry(box_id).or_default().push(id);
+        if !self
+            .fragments
+            .last()
+            .expect("pushed fragment")
+            .is_column_container
+        {
+            self.by_box.entry(box_id).or_default().push(id);
+        }
         match parent {
             // A push always takes the highest slot, so appending keeps the
             // child list in slot order.
@@ -516,14 +527,21 @@ impl FragmentTree {
             .get(&fragmentainer)
             .expect("a fragment must name a live fragmentainer")
             .clone();
-        assert_eq!(
-            fragment.flow(),
-            record.flow(),
-            "a fragment's flow must match its fragmentainer"
-        );
         fragment.fragmentation_context = record.context();
         fragment.fragmentainer = Some(fragmentainer);
         self.push(fragment, parent, containing_fragment)
+    }
+
+    /// A column is a structural containing fragment, without another CSS
+    /// box identity or another painted rectangle for the multicol element.
+    pub fn push_column_container(
+        &mut self,
+        mut fragment: Fragment,
+        parent: FragmentId,
+        column: FragmentainerId,
+    ) -> FragmentId {
+        fragment.is_column_container = true;
+        self.push_in_fragmentainer(fragment, Some(parent), Some(parent), column)
     }
 
     fn allocate_fragment_id(&mut self) -> FragmentId {
@@ -1025,7 +1043,9 @@ impl FragmentTree {
                 self.slots.insert(id, slot).is_none(),
                 "a fragment id cannot occupy two slots"
             );
-            self.by_box.entry(fragment.box_id).or_default().push(id);
+            if !fragment.is_column_container {
+                self.by_box.entry(fragment.box_id).or_default().push(id);
+            }
             match fragment.parent {
                 Some(parent) => self.children.entry(parent).or_default().push(id),
                 None => self.roots.push(id),
@@ -1039,10 +1059,10 @@ impl FragmentTree {
         }
         self.by_box.clear();
         for (slot, id) in self.ids.iter().copied().enumerate() {
-            self.by_box
-                .entry(self.fragments[slot].box_id)
-                .or_default()
-                .push(id);
+            let fragment = &self.fragments[slot];
+            if !fragment.is_column_container {
+                self.by_box.entry(fragment.box_id).or_default().push(id);
+            }
         }
         let positions = std::mem::take(&mut self.static_positions);
         self.static_positions = positions
@@ -1134,9 +1154,11 @@ impl FragmentTree {
                 assert!(self.slots.contains_key(&containing));
             }
             assert!(
-                self.by_box
-                    .get(&fragment.box_id())
-                    .is_some_and(|ids| ids.contains(&id))
+                fragment.is_column_container
+                    || self
+                        .by_box
+                        .get(&fragment.box_id())
+                        .is_some_and(|ids| ids.contains(&id))
             );
             if let Some(fragmentainer) = fragment.fragmentainer() {
                 let record = self
@@ -1144,7 +1166,6 @@ impl FragmentTree {
                     .get(&fragmentainer)
                     .expect("a fragmentainer link must name a live record");
                 assert_eq!(fragment.fragmentation_context(), record.context());
-                assert_eq!(fragment.flow(), record.flow());
                 assert!(
                     self.fragmentation_contexts
                         .get(&record.context())
@@ -1195,6 +1216,7 @@ impl FragmentTree {
 
 fn same_fragment_context(current: &Fragment, previous: &Fragment) -> bool {
     current.box_id == previous.box_id
+        && current.is_column_container == previous.is_column_container
         && current.flow == previous.flow
         && current.fragmentation_context == previous.fragmentation_context
         && current.fragmentainer == previous.fragmentainer

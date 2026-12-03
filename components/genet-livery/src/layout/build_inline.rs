@@ -189,6 +189,23 @@ where
                     box_id,
                     node,
                 );
+                self.tree
+                    .set_column_break_avoidance(node, multicol::break_avoidance(&computed));
+                if kind == AlgorithmKind::Block
+                    && matches!(
+                        self.boxes[box_id].display.inside,
+                        Some(DisplayInside::Flow | DisplayInside::FlowRoot)
+                    )
+                    && let Some(columns) = multicol::block_column_input(
+                        &computed,
+                        matches!(children.as_slice(), [child] if self.tree.context(*child)
+                            .is_some_and(|context| context.formatting_owner == box_id)),
+                    )
+                {
+                    self.tree
+                        .set_column_line_reader(multicol::measured_column_lines);
+                    self.tree.set_block_columns(node, columns);
+                }
                 if let Some((grid, cell_nodes, out_of_flow_parts)) = table_handoff {
                     self.pending_tables.push(PendingTable {
                         table: box_id,
@@ -852,7 +869,10 @@ where
                 },
             );
             text_batch::check_errors(tree)?;
-            let mut output = FragmentOutput { fragments };
+            let mut output = FragmentOutput {
+                fragments,
+                column: None,
+            };
             collect_inline_fragments(
                 tree,
                 *boxes,

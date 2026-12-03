@@ -3194,19 +3194,27 @@ pub(crate) struct InlinePlacement<Source> {
 pub(crate) struct InlineColumnPlacement<'a> {
     pub(crate) plan: &'a buckram::LineColumns,
     pub(crate) available_inline: f32,
-    pub(crate) rtl: bool,
+    pub(crate) flow: buckram::FlowAxes,
 }
 
 impl InlineColumnPlacement<'_> {
     fn offset(&self, line: f32) -> (f32, f32) {
         let index = self.plan.column_at_block_offset(line);
         let at = self.plan.tracks.inline_start(index);
-        let x = if self.rtl {
-            self.available_inline - self.plan.tracks.inline_size - at
-        } else {
-            at
-        };
-        (x, -self.plan.columns[index].source_block_start)
+        let physical = self.flow.physical_size(buckram::LogicalSize {
+            inline: self.available_inline,
+            block: self.plan.block_size,
+        });
+        let rect = self.flow.physical_rect(
+            buckram::LogicalRect {
+                inline_start: at,
+                block_start: -self.plan.columns[index].source_block_start,
+                inline_size: self.plan.tracks.inline_size,
+                block_size: self.plan.block_size,
+            },
+            physical,
+        );
+        (rect.x, rect.y)
     }
 }
 
@@ -3214,6 +3222,28 @@ impl InlineColumnPlacement<'_> {
 pub(crate) struct VerticalTextPlacement {
     pub(crate) width: f32,
     pub(crate) columns_start_on_right: bool,
+}
+
+fn has_vertical_columns<Id: Copy + Eq + Hash>(
+    styles: &StylePlane<Id>,
+    boxes: &CssBoxTree<Id>,
+    roots: &[BoxId],
+    parent_style: &ComputedValues,
+) -> bool {
+    let establishes_columns = |style: &ComputedValues| {
+        style.writing_mode.is_vertical()
+            && (style.column_count != livery::values::ColumnCount::Auto
+                || style.column_width != livery::values::ColumnWidth::Auto)
+    };
+    let parent = roots.first().and_then(|root| boxes[*root].parent());
+    establishes_columns(parent_style)
+        || std::iter::successors(parent, |parent| boxes[*parent].parent())
+            .take_while(|parent| !boxes[*parent].flow.is_horizontal())
+            .any(|parent| {
+                boxes.origin_node(parent)
+                    .and_then(|node| styles.get(node))
+                    .is_some_and(establishes_columns)
+            })
 }
 
 impl VerticalTextPlacement {
@@ -3291,6 +3321,35 @@ where
         &self.column_lines
     }
 
+    pub(crate) fn measured_column_lines(&self) -> Vec<(f32, f32)> {
+        if !self.column_lines.is_empty() {
+            return self.column_lines.clone();
+        }
+        let mut lines: Vec<(f32, f32)> = Vec::new();
+        for fragment in self.items.iter().filter_map(|item| match item {
+            ShapedItem::Text(run) => Some(run.line_fragment),
+            ShapedItem::InlineBox { line_fragment, .. } => Some(*line_fragment),
+            ShapedItem::Empty { .. } => None,
+        }) {
+            let end = fragment.y + fragment.height;
+            if let Some(last) = lines.last_mut().filter(|last| last.0 == fragment.y) {
+                last.1 = last.1.max(end);
+            } else {
+                lines.push((fragment.y, end));
+            }
+        }
+        if let Some(bounds) = self.line_bounds {
+            if let Some(first) = lines.first_mut() {
+                first.0 = first.0.min(bounds.y);
+                let last = lines.last_mut().expect("nonempty line extents");
+                last.1 = last.1.max(bounds.y + bounds.height);
+            } else {
+                lines.push((bounds.y, bounds.y + bounds.height));
+            }
+        }
+        lines
+    }
+
     /// The first and last line boxes' baselines, relative to this inline
     /// formatting context's block-start edge; a line of atoms alone has one
     /// too (CSS 2.1 10.8), as does a line holding only a forced break (9.4.2).
@@ -3323,6 +3382,7 @@ where
             percentage_basis,
             None,
             None,
+            None,
         )
     }
 
@@ -3340,6 +3400,7 @@ where
         percentage_basis: f32,
         vertical: Option<VerticalTextPlacement>,
         columns: Option<InlineColumnPlacement<'_>>,
+        line_slice: Option<(f32, f32)>,
     ) -> InlinePlacement<Source>
     where
         Id: Copy + Eq + Hash,
@@ -3355,14 +3416,29 @@ where
             translate_fragment(&mut fragment, offset(line));
             fragment
         };
+        let within_slice = |line| line_slice.is_none_or(|(start, end)| line >= start && line < end);
         if let (Some(owner), Some(bounds)) = (owner, self.line_bounds) {
             let bounds = columns.as_ref().map_or_else(
-                || physical(bounds, bounds.y),
-                |columns| Fragment {
-                    x: origin.0,
-                    y: origin.1,
-                    width: columns.available_inline,
-                    height: columns.plan.block_size,
+                || {
+                    let mut bounds = bounds;
+                    if let Some((start, end)) = line_slice {
+                        let bottom = (bounds.y + bounds.height).min(end);
+                        bounds.y = bounds.y.max(start);
+                        bounds.height = (bottom - bounds.y).max(0.0);
+                    }
+                    physical(bounds, bounds.y)
+                },
+                |columns| {
+                    let size = columns.flow.physical_size(buckram::LogicalSize {
+                        inline: columns.available_inline,
+                        block: columns.plan.block_size,
+                    });
+                    Fragment {
+                        x: origin.0,
+                        y: origin.1,
+                        width: size.width,
+                        height: size.height,
+                    }
                 },
             );
             frame.record_line_bounds(owner, bounds);
@@ -3379,6 +3455,7 @@ where
         placement.positioned_anchors.extend(
             self.positioned_anchors
                 .iter()
+                .filter(|(_, anchor)| within_slice(anchor.y))
                 .map(|&(source, anchor)| (source, physical(anchor, anchor.y))),
         );
         let text_sources = self
@@ -3395,7 +3472,7 @@ where
 
         for item in &self.items {
             match item {
-                ShapedItem::Text(run) => {
+                ShapedItem::Text(run) if within_slice(run.line_y) => {
                     let Some(source) = run.source else {
                         continue;
                     };
@@ -3420,8 +3497,8 @@ where
                                 0.0,
                                 1.0,
                                 0.0,
-                                origin.0 + vertical.column_end(inline),
-                                origin.1,
+                                glyph_origin.0 + vertical.column_end(inline),
+                                glyph_origin.1,
                                 0.0,
                                 1.0,
                             ),
@@ -3466,7 +3543,9 @@ where
                         command_owners.push(owner_node);
                     }
                     frame.used_fonts.insert(run.font_instance);
-                    if frame.prepared_sources.insert(source_node) {
+                    if frame.prepared_sources.insert(source_node)
+                        || (line_slice.is_some() && !prepared_sources.contains(&source_node))
+                    {
                         prepared_sources.push(source_node);
                     }
                     let column_container = columns.as_ref().map(|columns| Fragment {
@@ -3503,7 +3582,7 @@ where
                     paint,
                     line_y,
                     ..
-                } => {
+                } if within_slice(*line_y) => {
                     let mut fragment = *fragment;
                     translate_fragment(&mut fragment, offset(*line_y));
                     let source_line = *line_y;
@@ -3543,16 +3622,28 @@ where
                     source,
                     fragment,
                     line_y,
-                } => {
+                } if within_slice(*line_y) => {
                     let mut fragment = *fragment;
                     translate_fragment(&mut fragment, offset(*line_y));
                     if let Some(node) = node_for(*source) {
                         frame.record_inline_fragment(node, fragment, *line_y + origin.1);
                     }
                 },
+                _ => {},
             }
         }
-        frame.record_prepared_group(prepared_sources, visual_commands);
+        if line_slice.is_some()
+            && let Some(&group) = prepared_sources
+                .iter()
+                .find_map(|source| frame.source_groups.get(source))
+        {
+            frame.prepared_groups[group].extend(visual_commands);
+            for source in prepared_sources {
+                frame.source_groups.insert(source, group);
+            }
+        } else {
+            frame.record_prepared_group(prepared_sources, visual_commands);
+        }
         placement
     }
 }

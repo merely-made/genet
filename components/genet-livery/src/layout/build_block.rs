@@ -685,7 +685,10 @@ where
                     measure_text_algorithm_node(known, available, context)
                 },
             );
-            let mut output = FragmentOutput { fragments };
+            let mut output = FragmentOutput {
+                fragments,
+                column: None,
+            };
             collect_fragments(
                 &self.tree,
                 self.boxes,

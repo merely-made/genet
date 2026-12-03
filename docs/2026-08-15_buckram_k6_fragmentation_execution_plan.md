@@ -611,6 +611,19 @@ lines, registers the occupied fragmentainers under the container, and emits the
 rule between adjacent columns. Block and mixed child flow, spanners, nested or
 orthogonal continuations, and context-aware retained replacement remain open.
 
+### 2026-12-02 block continuations, nested contexts, and vertical columns
+
+The [multicolumn continuation plan](../design_docs/2026-12-02_multicolumn_continuation_plan.md)
+records live formatting for ordinary block and mixed flow. Buckram measures
+at the used column width and chooses block and line boundaries. Structural
+pieces keep one CSS box identity and carry typed continuation across their
+fragmentainers. An inner multicolumn box establishes its own context under
+the outer column, and vertical writing modes use logical track geometry.
+
+General fragmentation of an inner container across outer columns remains
+open, along with spanners, orthogonal child fragmentation, floats, positioned
+descendants, table fragmentation, and context-aware retained replacement.
+
 ## Gate verification
 
 Use a unique target directory so K5 and parallel WPT work do not contend for

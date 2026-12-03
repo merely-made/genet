@@ -622,10 +622,10 @@ the outer column, and vertical writing modes use logical track geometry.
 
 An inner block multicolumn container can resume in another outer column.
 The typed continuation carries its measured content cursor, and each outer
-piece owns the inner tracks and rules it draws. Inner containers on the
-direct inline path, spanners, orthogonal child fragmentation, floats,
-positioned descendants, table fragmentation, and context-aware retained
-replacement remain open.
+piece owns the inner tracks and rules it draws. Direct inline containers
+continue using shaped line boundaries and the same content cursor. Spanners,
+orthogonal child fragmentation, floats, positioned descendants, table
+fragmentation, and context-aware retained replacement remain open.
 
 ## Gate verification
 

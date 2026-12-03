@@ -170,7 +170,7 @@ struct AlgorithmNode {
     columns: Option<crate::BlockColumnInput>,
     column_break_avoidance: crate::ColumnBreakAvoidance,
     column_layout: Option<Box<crate::BlockColumnLayout>>,
-    column_lines: Vec<(f32, f32)>,
+    column_lines: crate::ColumnLineMeasure,
 }
 
 /// A caller-owned arena used only while running layout algorithms.
@@ -182,7 +182,7 @@ pub struct AlgorithmTree<Context, Source> {
     core: AlgorithmCore,
     contexts: Vec<Option<Context>>,
     sources: Vec<Source>,
-    column_lines: Option<fn(&Context, AlgorithmSize<f32>) -> Vec<(f32, f32)>>,
+    column_lines: Option<fn(&Context, AlgorithmSize<f32>) -> crate::ColumnLineMeasure>,
 }
 
 /// The algorithm state of an [`AlgorithmTree`], without its caller-owned
@@ -317,7 +317,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             columns: None,
             column_break_avoidance: crate::ColumnBreakAvoidance::default(),
             column_layout: None,
-            column_lines: Vec::new(),
+            column_lines: crate::ColumnLineMeasure::default(),
         });
         self.contexts.push(context);
         self.sources.push(source);
@@ -396,7 +396,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
                     contexts[id.index()].as_mut(),
                     constraints,
                 ),
-                Vec::new(),
+                crate::ColumnLineMeasure::default(),
             )
         };
         let mut run = AlgorithmRun {
@@ -407,6 +407,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             resolved_shrink_to_fit: None,
             fixed_leaf_intrinsics_enabled: false,
             record_column_lines: false,
+            column_block_limit: None,
         };
         let result = run.measure_intrinsic_inline_subtree(id, None).ok();
         run.tree.nodes[id.index()].block_style = original_style;
@@ -419,7 +420,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
 
     pub fn set_column_line_reader(
         &mut self,
-        reader: fn(&Context, AlgorithmSize<f32>) -> Vec<(f32, f32)>,
+        reader: fn(&Context, AlgorithmSize<f32>) -> crate::ColumnLineMeasure,
     ) {
         self.column_lines = Some(reader);
     }
@@ -1142,9 +1143,9 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             let lines = if record {
                 read_lines
                     .zip(context.as_ref())
-                    .map_or_else(Vec::new, |(read, ctx)| read(ctx, size))
+                    .map_or_else(crate::ColumnLineMeasure::default, |(read, ctx)| read(ctx, size))
             } else {
-                Vec::new()
+                crate::ColumnLineMeasure::default()
             };
             (size, lines)
         };
@@ -1156,6 +1157,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             resolved_shrink_to_fit: None,
             fixed_leaf_intrinsics_enabled: false,
             record_column_lines: false,
+            column_block_limit: None,
         };
         compute_root_layout(&mut run, root.into_taffy(), available);
         round_layout(&mut run, root.into_taffy());

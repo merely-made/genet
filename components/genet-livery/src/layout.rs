@@ -535,6 +535,7 @@ struct InlineMeasure {
     height: f32,
     /// Natural content-box dimensions for a directly measured replaced leaf.
     replaced_size: Option<(f32, f32)>,
+    measured_column_tracks: Option<buckram::ColumnTracks>,
     layouts: Vec<InlineLayoutEntry>,
     placement_constraints: Option<FloatLineConstraints>,
     prepared: Option<text_batch::PreparedMeasure>,
@@ -801,6 +802,7 @@ where
         .then(|| multicol::column_tracks(boxes, context, requested_width))
         .flatten();
     let flow_width = column_tracks.map_or(requested_width, |tracks| tracks.inline_size);
+    context.measured_column_tracks = None;
     let (measured_width, measured_height) = measure_inline_context(
         text,
         dom,
@@ -821,6 +823,9 @@ where
         && let Some(layout) = context.layout_for_width(flow_width)
         && let Some(columns) = multicol::line_columns(context, layout, tracks)
     {
+        context.measured_column_tracks = column_tracks.filter(|_| {
+            context.roots.iter().all(|&root| boxes[root].positioning.is_in_flow())
+        });
         let block = known_block.unwrap_or(columns.block_size);
         return if vertical {
             AlgorithmSize::new(block, requested_width)
@@ -2288,6 +2293,8 @@ where
         })
         .unwrap_or(rounded_rect);
     let column = output.column;
+    let direct_group = column.and_then(|column| column.direct_group_rect(node));
+    let rect = direct_group.unwrap_or(rect);
     let source_in_column = column.map(|column| column.logical(rect));
     if let Some((column, source)) = column.zip(source_in_column)
         && !column.overlaps(source)
@@ -2305,8 +2312,12 @@ where
         height: rect.height,
     };
     let formatting = tree.context(node).and_then(|context| {
-        let group_width = context.physical_inline_size(computed.width, computed.height);
-        let tracks = (!context.style.writing_mode.is_vertical() || context.uses_vertical_text())
+        let group_width = direct_group.map_or_else(
+            || context.physical_inline_size(computed.width, computed.height),
+            |group| context.physical_inline_size(group.width, group.height),
+        );
+        let tracks = (direct_group.is_none()
+            && (!context.style.writing_mode.is_vertical() || context.uses_vertical_text()))
             .then(|| multicol::column_tracks(boxes, context, group_width))
             .flatten();
         let width = tracks.map_or(group_width, |tracks| tracks.inline_size);
@@ -2339,7 +2350,7 @@ where
             context
                 .uses_vertical_text()
                 .then_some(crate::text::VerticalTextPlacement {
-                    width: computed.width,
+                    width: direct_group.map_or(computed.width, |group| group.width),
                     columns_start_on_right: context.style.writing_mode
                         == livery::values::WritingMode::VerticalRl,
                 }),
@@ -2552,6 +2563,11 @@ where
         && !column_layout.plan.columns.is_empty()
         && let [box_id] = tree.source(node).as_slice()
         && let Some(owner) = last_fragment_in_column(output.fragments, *box_id, column)
+        && (!column_layout.is_direct_inline()
+            || !column_layout.direct_outer_breaks().is_empty()
+            || column.is_some_and(|column| column.resumes_direct_group(
+                output.fragments, *box_id, owner
+            )))
     {
         return multicol::collect_block_columns(
             tree,

@@ -9078,6 +9078,7 @@ fn late_errors_at_both_measurement_entrypoints_preserve_context() {
                 width: 123.0,
                 height: 45.0,
                 replaced_size: None,
+                measured_column_tracks: None,
                 layouts: Vec::new(),
                 placement_constraints: None,
                 prepared: Some(text_batch::PreparedMeasure {

@@ -31,7 +31,7 @@ pub(in crate::taffy_adapter) type MeasureFn<'m> = dyn FnMut(
         AlgorithmNodeId,
         Option<&FloatLineConstraints>,
         bool,
-    ) -> (AlgorithmSize<f32>, Vec<(f32, f32)>)
+    ) -> (AlgorithmSize<f32>, crate::ColumnLineMeasure)
     + 'm;
 
 pub(in crate::taffy_adapter) struct AlgorithmRun<'a> {
@@ -42,6 +42,7 @@ pub(in crate::taffy_adapter) struct AlgorithmRun<'a> {
     pub(in crate::taffy_adapter) resolved_shrink_to_fit: Option<AlgorithmNodeId>,
     pub(in crate::taffy_adapter) fixed_leaf_intrinsics_enabled: bool,
     pub(in crate::taffy_adapter) record_column_lines: bool,
+    pub(in crate::taffy_adapter) column_block_limit: Option<f32>,
 }
 
 #[derive(Clone, Copy)]
@@ -1314,7 +1315,7 @@ impl AlgorithmRun<'_> {
             })
             .ok_or(BlockDeferral::IndefiniteInlineSize)?;
         let columns = self.tree.nodes[node_index].columns.filter(|input| {
-            !input.direct_inline && self.supports_column_children(node, style.flow)
+            input.direct_inline.is_none() && self.supports_column_children(node, style.flow)
         });
         let tracks = columns.and_then(|input| {
             crate::ColumnTracks::resolve(
@@ -1339,6 +1340,10 @@ impl AlgorithmRun<'_> {
 
         if let Some(deferral) = self.block_subtree_deferral(node) {
             return Err(deferral);
+        }
+        let outer_column_limit = self.column_block_limit;
+        if let Some(block) = tracks.and(content_block) {
+            self.column_block_limit = Some(outer_column_limit.map_or(block, |outer| outer.min(block)));
         }
 
         let collapse_parent_start = style
@@ -1720,8 +1725,24 @@ impl AlgorithmRun<'_> {
                 content_padding_border,
             )
         });
+        let direct_layout = (|| {
+            let input = self.tree.nodes[node_index].columns?;
+            let [child] = self.tree.nodes[node_index].children.as_slice() else {
+                return None;
+            };
+            crate::BlockColumnLayout::from_direct_lines(
+                &self.tree.nodes[child.index()].column_lines,
+                input,
+                content_block,
+                style.flow,
+                container_inline,
+                content_padding_border,
+                outer_column_limit,
+            )
+        })();
         let auto_outer_block = column_layout
             .as_ref()
+            .or_else(|| direct_layout.as_ref().filter(|layout| !layout.direct_outer_breaks().is_empty()))
             .map_or(used_content_block, |columns| columns.plan.block_size)
             + content_padding_border.block_start
             + content_padding_border.block_end;
@@ -1777,7 +1798,8 @@ impl AlgorithmRun<'_> {
             child_layout.margin = to_taffy_rect(child.margin);
             self.set_unrounded_layout(child.child.into_taffy(), &child_layout);
         }
-        self.tree.nodes[node_index].column_layout = column_layout.map(Box::new);
+        self.tree.nodes[node_index].column_layout =
+            column_layout.or(direct_layout).map(Box::new);
         let final_size = taffy::Size {
             width: final_size.width,
             height: final_size.height,
@@ -1877,9 +1899,28 @@ impl AlgorithmRun<'_> {
             out.push(run(ColumnRunKind::Atomic));
             return;
         }
-        if !node.column_lines.is_empty() {
+        if let Some(layout) = node.column_layout.as_ref()
+            && let Some((_, breaks)) = layout.direct_outer_breaks().split_last()
+        {
+            let mut start = rect.block_start;
+            let rect_end = rect.block_start + rect.block_size;
+            for &offset in breaks {
+                let end = rect.block_start + layout.block_edges.block_start + offset;
+                if end >= rect_end {
+                    break;
+                }
+                out.push(ColumnRun { start, end, kind: ColumnRunKind::Atomic });
+                start = end;
+            }
+            out.push(ColumnRun {
+                start, end: rect_end, kind: ColumnRunKind::Atomic,
+            });
+            return;
+        }
+        if !node.column_lines.lines.is_empty() {
             out.extend(
                 node.column_lines
+                    .lines
                     .iter()
                     .map(|(start, end)| ColumnRun {
                         start: rect.block_start + start, end: rect.block_start + end, kind: ColumnRunKind::Atomic,
@@ -1941,12 +1982,14 @@ impl AlgorithmRun<'_> {
     ) -> LayoutOutput {
         crate::box_tree::with_box_tree_stack(move || {
             let previous = self.record_column_lines;
+            let column_block_limit = self.column_block_limit;
             self.record_column_lines |= self.tree.nodes
                 [AlgorithmNodeId::from_taffy(node_id).index()]
             .columns
-            .is_some_and(|columns| !columns.direct_inline);
+            .is_some_and(|columns| columns.direct_inline.is_none());
             let output = self.compute_node_on_this_stack(node_id, inputs, block_context);
             self.record_column_lines = previous;
+            self.column_block_limit = column_block_limit;
             output
         })
     }

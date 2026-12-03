@@ -308,6 +308,64 @@ fn nested_block_resumes_content_and_owns_a_column_set_in_each_outer_piece() {
 }
 
 #[test]
+fn direct_inline_columns_resume_at_shaped_line_boundaries() {
+    for (outer_height, sizing) in [(120, "height:200px"), (100, "column-fill:auto")] {
+        let fixture = Fixture::new(&format!(
+            "<body style='margin:0'>
+         <div style='width:360px;height:{outer_height}px;columns:2;column-gap:20px'>
+           <div id='inner' style='{sizing};columns:2;column-gap:10px;line-height:50px'>
+             one<br>two<br>three<br>four<br>five<br>six<br>seven<br>eight
+           </div>
+         </div>"
+        ));
+        let pieces = fixture.two_column_chain("inner");
+        assert!(matches!(
+            pieces[0].continuation,
+            Some(buckram::BreakToken::ColumnFlow {
+                block_offset: 100.0,
+                nested_content: Some(200.0),
+            })
+        ));
+        for (word, start) in [
+            ("one", 0.0),
+            ("three", 90.0),
+            ("five", 190.0),
+            ("seven", 280.0),
+        ] {
+            let ([x, y], _) = fixture.session.text_target(word).expect(word);
+            assert!((start..start + 80.0).contains(&x), "{sizing} {word}: {x}");
+            assert!((0.0..50.0).contains(&y), "{sizing} {word}: {y}");
+        }
+    }
+}
+
+#[test]
+fn direct_inline_nested_columns_resume_in_vertical_writing_modes() {
+    for mode in ["vertical-rl", "vertical-lr"] {
+        let fixture = Fixture::new(&format!(
+            "<body style='margin:0'>
+             <div style='writing-mode:{mode};width:120px;height:360px;columns:2;column-gap:20px'>
+               <div id='inner' style='width:200px;columns:2;column-gap:10px;line-height:50px'>
+                 one<br>two<br>three<br>four<br>five<br>six<br>seven<br>eight
+               </div>
+             </div>"
+        ));
+        let pieces = fixture.two_column_chain("inner");
+        assert_eq!(rect(pieces[0]).1, 0.0);
+        assert_eq!(rect(pieces[1]).1, 190.0);
+        for (word, start) in [
+            ("one", 0.0),
+            ("three", 90.0),
+            ("five", 190.0),
+            ("seven", 280.0),
+        ] {
+            let ([_, y], _) = fixture.session.text_target(word).expect(word);
+            assert!((start..start + 80.0).contains(&y), "{mode} {word}: {y}");
+        }
+    }
+}
+
+#[test]
 fn vertical_columns_put_the_next_column_on_the_inline_axis() {
     for mode in ["vertical-rl", "vertical-lr"] {
         let fixture = Fixture::new(&format!(

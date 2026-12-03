@@ -59,7 +59,8 @@ pub use intrinsic::{
     IntrinsicSizeQuery, IntrinsicSizes, block_intrinsic_sizes_for_definite_inline,
 };
 pub use multicol::{
-    BlockColumnInput, BlockColumnLayout, ColumnBreakAvoidance, ColumnTracks, LineColumn, LineColumns,
+    BlockColumnInput, BlockColumnLayout, ColumnBreakAvoidance, ColumnLineMeasure, ColumnTracks,
+    LineColumn, LineColumns,
 };
 pub use positioning::{
     PositionedBoxGeometry, PositionedBoxInput, ReplacedSize, solve_positioned_box,

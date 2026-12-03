@@ -11,7 +11,13 @@ pub struct BlockColumnInput {
     pub width: Option<f32>,
     pub gap: crate::FlowLength,
     pub fill: crate::MulticolFill,
-    pub direct_inline: bool,
+    pub direct_inline: Option<(usize, usize)>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ColumnLineMeasure {
+    pub lines: Vec<(f32, f32)>,
+    pub tracks: Option<ColumnTracks>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -28,8 +34,19 @@ pub struct BlockColumnLayout {
     pub source_size: crate::PhysicalSize,
     pub available_inline: f32,
     pub block_edges: crate::LogicalSides<f32>,
-    runs: Vec<ColumnRun>,
+    content: ColumnContent,
     fill: crate::MulticolFill,
+}
+
+#[derive(Clone, Debug)]
+enum ColumnContent {
+    Blocks(Vec<ColumnRun>),
+    Lines {
+        lines: Vec<(f32, f32)>,
+        orphans: usize,
+        widows: usize,
+        outer_breaks: Vec<f32>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +74,10 @@ impl ColumnRun {
 }
 
 impl BlockColumnLayout {
-    #[expect(clippy::too_many_arguments, reason = "store the formatter's resolved geometry and runs")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "store the formatter's resolved geometry and runs"
+    )]
     pub(crate) fn new(
         tracks: ColumnTracks,
         runs: Vec<ColumnRun>,
@@ -81,8 +101,109 @@ impl BlockColumnLayout {
             source_size,
             available_inline,
             block_edges,
-            runs,
+            content: ColumnContent::Blocks(runs),
             fill,
+        }
+    }
+
+    pub(crate) fn from_direct_lines(
+        measured: &ColumnLineMeasure,
+        input: BlockColumnInput,
+        block_limit: Option<f32>,
+        flow: crate::FlowAxes,
+        available_inline: f32,
+        block_edges: crate::LogicalSides<f32>,
+        outer_block_limit: Option<f32>,
+    ) -> Option<Self> {
+        let tracks = measured.tracks?;
+        let (orphans, widows) = input.direct_inline?;
+        let &(_, end) = measured.lines.last()?;
+        // A single line is monolithic even if the outer column is shorter.
+        if measured.lines.len() < 2 {
+            return None;
+        }
+        let edges = flow.physical_sides(block_edges);
+        let mut plan = LineColumns::format(
+            tracks,
+            &measured.lines,
+            block_limit,
+            input.fill != crate::MulticolFill::Auto,
+            orphans,
+            widows,
+        );
+        let mut outer_breaks = Vec::new();
+        if block_limit.is_none()
+            && let Some(limit) = outer_block_limit
+                .map(|limit| limit - block_edges.block_start - block_edges.block_end)
+                .filter(|&limit| limit > 0.0 && limit < plan.block_size)
+        {
+            let sequential =
+                LineColumns::format(tracks, &measured.lines, Some(limit), false, orphans, widows);
+            let mut groups = sequential.columns.chunks(tracks.count).peekable();
+            let mut used = 0.0;
+            while let Some(group) = groups.next() {
+                if groups.peek().is_some() {
+                    used += limit;
+                    outer_breaks.push(used);
+                    continue;
+                }
+                let start = group[0].lines.start;
+                let remaining = &measured.lines[start..];
+                let final_size = if input.fill == crate::MulticolFill::Auto {
+                    group
+                        .iter()
+                        .map(|column| {
+                            measured.lines[column.lines.end - 1].1 - column.source_block_start
+                        })
+                        .fold(0.0_f32, f32::max)
+                } else {
+                    LineColumns::format(tracks, remaining, None, true, orphans, widows).block_size
+                };
+                outer_breaks.push(used + final_size);
+                if used == 0.0 {
+                    plan = LineColumns::format(
+                        tracks,
+                        remaining,
+                        Some(final_size),
+                        input.fill != crate::MulticolFill::Auto,
+                        orphans,
+                        widows,
+                    );
+                } else {
+                    plan.block_size = used + final_size;
+                }
+            }
+        }
+        Some(Self {
+            plan,
+            content_offset: crate::PhysicalOffset {
+                x: edges.left,
+                y: edges.top,
+            },
+            source_size: flow.physical_size(crate::LogicalSize {
+                inline: tracks.inline_size,
+                block: end,
+            }),
+            available_inline,
+            block_edges,
+            content: ColumnContent::Lines {
+                lines: measured.lines.clone(),
+                orphans,
+                widows,
+                outer_breaks,
+            },
+            fill: input.fill,
+        })
+    }
+
+    pub fn is_direct_inline(&self) -> bool {
+        matches!(self.content, ColumnContent::Lines { .. })
+    }
+
+    pub fn direct_outer_breaks(&self) -> &[f32] {
+        match &self.content {
+            ColumnContent::Lines { outer_breaks, .. } => outer_breaks,
+            ColumnContent::Blocks(_) => &[],
         }
     }
 
@@ -96,14 +217,61 @@ impl BlockColumnLayout {
     ) -> (LineColumns, f32) {
         let balance = self.fill == crate::MulticolFill::BalanceAll
             || (!continues && self.fill == crate::MulticolFill::Balance);
-        format_block_runs(
-            self.plan.tracks,
-            &self.runs,
-            source,
-            Some(available_block),
-            balance,
-            continues,
-        )
+        let tracks = self.plan.tracks;
+        match &self.content {
+            ColumnContent::Blocks(runs) => format_block_runs(
+                tracks,
+                runs,
+                source,
+                Some(available_block),
+                balance,
+                continues,
+            ),
+            ColumnContent::Lines {
+                lines,
+                orphans,
+                widows,
+                ..
+            } => {
+                let first = lines.partition_point(|&(_, end)| end <= source);
+                let remaining = &lines[first..];
+                let max_columns = if continues { tracks.count } else { usize::MAX };
+                let mut plan = LineColumns::format_with_limit(
+                    tracks,
+                    remaining,
+                    Some(available_block),
+                    balance,
+                    *orphans,
+                    *widows,
+                    max_columns,
+                );
+                // An explicit box height may leave more outer pieces once
+                // the text has finished. Balance the final occupied set.
+                if !balance
+                    && self.fill == crate::MulticolFill::Balance
+                    && plan
+                        .columns
+                        .last()
+                        .is_some_and(|column| column.lines.end == remaining.len())
+                {
+                    plan = LineColumns::format_with_limit(
+                        tracks,
+                        remaining,
+                        Some(available_block),
+                        true,
+                        *orphans,
+                        *widows,
+                        max_columns,
+                    );
+                }
+                let next = plan.columns.last().map_or(source, |column| {
+                    remaining
+                        .get(column.lines.end)
+                        .map_or(remaining[column.lines.end - 1].1, |&(start, _)| start)
+                });
+                (plan, next)
+            },
+        }
     }
 }
 
@@ -284,6 +452,26 @@ impl LineColumns {
         orphans: usize,
         widows: usize,
     ) -> Self {
+        Self::format_with_limit(
+            tracks,
+            lines,
+            block_limit,
+            balance,
+            orphans,
+            widows,
+            usize::MAX,
+        )
+    }
+
+    fn format_with_limit(
+        tracks: ColumnTracks,
+        lines: &[(f32, f32)],
+        block_limit: Option<f32>,
+        balance: bool,
+        orphans: usize,
+        widows: usize,
+        max_columns: usize,
+    ) -> Self {
         if lines.is_empty() {
             return Self {
                 tracks,
@@ -326,6 +514,7 @@ impl LineColumns {
             height = height.min(high);
         }
         let columns = breaks(lines, height, orphans, widows)
+            .take(max_columns)
             .map(|range| LineColumn {
                 source_block_start: lines[range.start].0,
                 lines: range,

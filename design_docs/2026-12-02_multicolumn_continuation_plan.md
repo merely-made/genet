@@ -1,6 +1,6 @@
 # Multicolumn continuation
 
-**Status 2026-12-02** Implemented. The open fragmentation cases are listed below.
+**Status 2026-12-03** Block and direct inline continuations are implemented. The open fragmentation cases are listed below.
 
 ## Done-conditions
 
@@ -27,6 +27,14 @@ The structural contract checks one CSS box identity, two independent sets of inn
 
 All four fixtures match on BoLE and Vano and in the shared Livery runner. Buckram and Genet Livery passed 798 native checks. The shared census went from 100 to 108 local matches with eight gains and zero losses. It recorded 294 mismatches and 521 skips across 923 entries.
 
+## Nested direct inline continuations
+
+Livery hands off the shaped line boundaries and resolved track width to Buckram. An inner container can resume the same line sequence in a new set of tracks. For an auto-height inner container, the available outer column height constrains each set. The line formatter applies the container's widows and orphans settings, and a single unbreakable line can overflow its column. With `column-fill: balance`, the last set that contains lines balances even when the box has a later empty piece.
+
+The native contract checks the resumed line cursor and text placement for fixed and auto height. It also checks placement in both vertical writing directions. The scripted rendering check compares an eight-line continuation with an independently positioned reference and retains the upstream tall-line guard.
+
+BoLE and Vano both match the eight recovered `multicol-breaking` reftests, and both pass the upstream widows and orphans test in `multicol-nested-006.html`. All 804 native checks passed. The shared census went from 108 to 116 local matches with eight gains and zero losses. The `-004` border-cloning cases and the `-006` sliced-border case remain open.
+
 ## Verification
 
 - Buckram and Genet Livery passed 797 checks. The continuation contracts cover structural box identity, resumed line placement, paint, hit testing, preserved empty boxes, nested context ownership, and both vertical writing directions. Six existing checks remain ignored, including two table fragmentation contracts.
@@ -35,5 +43,5 @@ All four fixtures match on BoLE and Vano and in the shared Livery runner. Buckra
 
 ## Open in K6
 
-- Resume inner containers that use the separate direct inline formatting path. Handle spanners, forced breaks, orthogonal children, floats, and positioned descendants in fragmented flow.
+- Handle fragmented border decoration, spanners, forced breaks, orthogonal children, floats, and positioned descendants in fragmented flow.
 - Fragment tables and import replacement fragmentation contexts in the retained subtree splice.

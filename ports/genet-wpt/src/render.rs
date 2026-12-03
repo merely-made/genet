@@ -931,6 +931,51 @@ mod frame_composite_tests {
         check!("004");
     }
 
+    #[test]
+    fn multicolumn_direct_inline_continuation_renders_on_bole_and_vano() {
+        let renderer = Renderer::boot().expect("wgpu device");
+        let nested = r#"<!doctype html>
+          <body style="margin:0;line-height:50px">
+          <div style="width:360px;height:100px;columns:2;column-gap:20px">
+            <div style="columns:2;column-gap:10px;column-fill:auto">
+              one<br>two<br>three<br>four<br>five<br>six<br>seven<br>eight
+            </div>
+          </div>"#;
+        let reference = r#"<!doctype html>
+          <body style="margin:0;line-height:50px">
+          <div style="position:absolute;top:0;left:0">one<br>two</div>
+          <div style="position:absolute;top:0;left:90px">three<br>four</div>
+          <div style="position:absolute;top:0;left:190px">five<br>six</div>
+          <div style="position:absolute;top:0;left:280px">seven<br>eight</div>"#;
+        macro_rules! wpt_pair {
+            ($stem:literal) => {
+                (
+                    include_str!(concat!("../../../tests/wpt/tests/css/css-multicol/", $stem, ".html")),
+                    include_str!(concat!("../../../tests/wpt/tests/css/css-multicol/", $stem, "-ref.html")),
+                )
+            };
+        }
+        for (test, reference) in [
+            (nested, reference),
+            wpt_pair!("nested-with-too-tall-line"),
+            wpt_pair!("multicol-breaking-001"),
+            wpt_pair!("multicol-breaking-002"),
+            wpt_pair!("multicol-breaking-003"),
+            wpt_pair!("multicol-breaking-005"),
+            wpt_pair!("multicol-breaking-nobackground-001"),
+            wpt_pair!("multicol-breaking-nobackground-002"),
+            wpt_pair!("multicol-breaking-nobackground-003"),
+            wpt_pair!("multicol-breaking-nobackground-005"),
+        ] {
+            scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(
+                &renderer, test, reference, None,
+            );
+            scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(
+                &renderer, test, reference, None,
+            );
+        }
+    }
+
     /// A `src` child is fetched through the reftest resolver, laid out at the
     /// frame's used content size, and spliced under a clip to that box.
     #[test]

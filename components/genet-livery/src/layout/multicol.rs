@@ -56,18 +56,23 @@ pub(super) fn block_column_input(
             ColumnFill::Balance => buckram::MulticolFill::Balance,
             ColumnFill::BalanceAll => buckram::MulticolFill::BalanceAll,
         },
-        direct_inline,
+        direct_inline: direct_inline.then_some((style.orphans.0 as usize, style.widows.0 as usize)),
     })
 }
 
 pub(super) fn measured_column_lines(
     context: &InlineMeasure,
     size: AlgorithmSize<f32>,
-) -> Vec<(f32, f32)> {
-    let width = context.physical_inline_size(size.width, size.height);
-    context
+) -> buckram::ColumnLineMeasure {
+    let tracks = context.measured_column_tracks;
+    let width = tracks.map_or_else(
+        || context.physical_inline_size(size.width, size.height),
+        |tracks| tracks.inline_size,
+    );
+    let lines = context
         .layout_for_width(width)
-        .map_or_else(Vec::new, InlineLayout::measured_column_lines)
+        .map_or_else(Vec::new, InlineLayout::measured_column_lines);
+    buckram::ColumnLineMeasure { lines, tracks }
 }
 
 pub(super) fn column_tracks<Id>(
@@ -218,9 +223,39 @@ pub(super) struct ColumnVisit {
     pub target: Fragment,
     pub start: f32,
     pub end: f32,
+    direct_group: Option<AlgorithmNodeId>,
 }
 
 impl ColumnVisit {
+    pub fn direct_group_rect(self, node: AlgorithmNodeId) -> Option<Fragment> {
+        (self.direct_group == Some(node)).then_some(Fragment {
+            x: self.source_origin.x,
+            y: self.source_origin.y,
+            width: self.source_size.width,
+            height: self.source_size.height,
+        })
+    }
+
+    pub fn resumes_direct_group(
+        self,
+        fragments: &FragmentTree,
+        box_id: BoxId,
+        owner: FragmentId,
+    ) -> bool {
+        fragments
+            .get(owner)
+            .is_some_and(|piece| piece.continuation.is_some())
+            || self.previous_piece(fragments, box_id).is_some_and(|piece| {
+                matches!(
+                    piece.continuation,
+                    Some(buckram::BreakToken::ColumnFlow {
+                        nested_content: Some(_),
+                        ..
+                    })
+                )
+            })
+    }
+
     pub fn resume(mut self, fragments: &FragmentTree, box_id: BoxId, source: LogicalRect) -> Self {
         if let Some(buckram::BreakToken::ColumnFlow { block_offset, .. }) = self
             .previous_piece(fragments, box_id)
@@ -374,6 +409,7 @@ where
         inline: layout.available_inline,
         block: plan.block_size,
     });
+    let direct_group = layout.is_direct_inline().then(|| tree.children(node)[0]);
     for (i, id) in columns.into_iter().enumerate() {
         let logical = output
             .fragments
@@ -401,6 +437,7 @@ where
                 .columns
                 .get(i + 1)
                 .map_or(source_end, |next| next.source_block_start),
+            direct_group,
         });
         for &child in tree.children(node) {
             if let Err(error) = collect_inline_fragments(

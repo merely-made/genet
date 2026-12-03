@@ -1740,9 +1740,11 @@ impl AlgorithmRun<'_> {
                 outer_column_limit,
             )
         })();
+        let direct_extent = direct_layout
+            .as_ref()
+            .and_then(|layout| layout.direct_outer_breaks().last().copied());
         let auto_outer_block = column_layout
             .as_ref()
-            .or_else(|| direct_layout.as_ref().filter(|layout| !layout.direct_outer_breaks().is_empty()))
             .map_or(used_content_block, |columns| columns.plan.block_size)
             + content_padding_border.block_start
             + content_padding_border.block_end;
@@ -1751,9 +1753,9 @@ impl AlgorithmRun<'_> {
         } else {
             (style.min_size.width, style.max_size.width)
         };
-        let final_block = outer_logical.block.unwrap_or_else(|| {
+        let final_block = outer_logical.block.map(|size| direct_extent.unwrap_or(size)).unwrap_or_else(|| {
             clamp_outer_dimension(
-                auto_outer_block,
+                direct_extent.unwrap_or(auto_outer_block),
                 minimum_block,
                 maximum_block,
                 own_parent.block,
@@ -1905,7 +1907,7 @@ impl AlgorithmRun<'_> {
             let mut start = rect.block_start;
             let rect_end = rect.block_start + rect.block_size;
             for &offset in breaks {
-                let end = rect.block_start + layout.block_edges.block_start + offset;
+                let end = rect.block_start + offset;
                 if end >= rect_end {
                     break;
                 }

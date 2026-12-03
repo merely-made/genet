@@ -1344,25 +1344,7 @@ fn resolve_container_subtree<D>(
 /// Return a fragment's physical content-box size after its computed padding
 /// and borders are removed.
 pub fn content_box_size(style: &ComputedValues, fragment: &TreeFragment) -> (f32, f32) {
-    let em = match style.font_size {
-        FontSize::Value(CssLengthPercentage::Length(Length {
-            value,
-            unit: livery::values::LengthUnit::Px,
-        })) => value,
-        _ => 16.0,
-    };
-    let padding_left = length_percentage_px(style.padding_left.0, em, fragment.width);
-    let padding_right = length_percentage_px(style.padding_right.0, em, fragment.width);
-    let padding_top = length_percentage_px(style.padding_top.0, em, fragment.width);
-    let padding_bottom = length_percentage_px(style.padding_bottom.0, em, fragment.width);
-    let border_left = border_width_px(style.border_left_style, style.border_left_width, em);
-    let border_right = border_width_px(style.border_right_style, style.border_right_width, em);
-    let border_top = border_width_px(style.border_top_style, style.border_top_width, em);
-    let border_bottom = border_width_px(style.border_bottom_style, style.border_bottom_width, em);
-    (
-        (fragment.width - padding_left - padding_right - border_left - border_right).max(0.0),
-        (fragment.height - padding_top - padding_bottom - border_top - border_bottom).max(0.0),
-    )
+    content_size_with_edges(fragment, fragment_edges(style, fragment))
 }
 
 /// A fragment's physical content box: its border-box rectangle inset by the
@@ -1372,24 +1354,11 @@ pub fn content_box_size(style: &ComputedValues, fragment: &TreeFragment) -> (f32
 /// iframe composite needs because a child browsing context is laid out and
 /// painted in the *content* box, not the border box the fragment records.
 pub fn content_box_rect(style: &ComputedValues, fragment: &TreeFragment) -> (f32, f32, f32, f32) {
-    let em = match style.font_size {
-        FontSize::Value(CssLengthPercentage::Length(Length {
-            value,
-            unit: livery::values::LengthUnit::Px,
-        })) => value,
-        _ => 16.0,
-    };
-    // Percentage padding resolves against the containing block's inline size;
-    // Livery's fragment width is the closest value available here, and the
-    // same approximation `content_box_size` already makes.
-    let padding_left = length_percentage_px(style.padding_left.0, em, fragment.width);
-    let padding_top = length_percentage_px(style.padding_top.0, em, fragment.width);
-    let border_left = border_width_px(style.border_left_style, style.border_left_width, em);
-    let border_top = border_width_px(style.border_top_style, style.border_top_width, em);
-    let (width, height) = content_box_size(style, fragment);
+    let edges = fragment_edges(style, fragment);
+    let (width, height) = content_size_with_edges(fragment, edges);
     (
-        fragment.x + border_left + padding_left,
-        fragment.y + border_top + padding_top,
+        fragment.x + edges.border[3] + edges.padding[3],
+        fragment.y + edges.border[0] + edges.padding[0],
         width,
         height,
     )
@@ -1400,6 +1369,15 @@ pub fn content_box_rect(style: &ComputedValues, fragment: &TreeFragment) -> (f32
 pub struct FragmentEdges {
     pub border: [f32; 4],
     pub padding: [f32; 4],
+}
+
+fn content_size_with_edges(fragment: &TreeFragment, edges: FragmentEdges) -> (f32, f32) {
+    let [top, right, bottom, left] = edges.padding;
+    let [border_top, border_right, border_bottom, border_left] = edges.border;
+    (
+        (fragment.width - left - right - border_left - border_right).max(0.0),
+        (fragment.height - top - bottom - border_top - border_bottom).max(0.0),
+    )
 }
 
 /// Resolve a fragment's border and padding widths with the same em and
@@ -1413,7 +1391,7 @@ pub fn fragment_edges(style: &ComputedValues, fragment: &TreeFragment) -> Fragme
         _ => 16.0,
     };
     let pad = |value| length_percentage_px(value, em, fragment.width);
-    FragmentEdges {
+    let mut edges = FragmentEdges {
         border: [
             border_width_px(style.border_top_style, style.border_top_width, em),
             border_width_px(style.border_right_style, style.border_right_width, em),
@@ -1426,7 +1404,14 @@ pub fn fragment_edges(style: &ComputedValues, fragment: &TreeFragment) -> Fragme
             pad(style.padding_bottom.0),
             pad(style.padding_left.0),
         ],
+    };
+    for (side, present) in fragment.decoration_edges().into_iter().enumerate() {
+        if !present {
+            edges.border[side] = 0.0;
+            edges.padding[side] = 0.0;
+        }
     }
+    edges
 }
 
 struct FragmentOutput<'a> {
@@ -2532,6 +2517,15 @@ where
                     let mut fragment =
                         TreeFragment::from_physical_with_logical(box_id, piece, logical, flow)
                             .with_baselines(baselines);
+                    if boxes.origin_node(box_id)
+                        .and_then(|node| styles.get(node))
+                        .is_none_or(|style| style.box_decoration_break == livery::values::BoxDecorationBreak::Slice)
+                    {
+                        fragment = fragment.with_sliced_block_edges(
+                            source.block_start < column.start,
+                            source.block_start + source.block_size > column.end,
+                        );
+                    }
                     if source.block_start + source.block_size > column.end {
                         fragment.continuation = Some(buckram::BreakToken::ColumnFlow {
                             block_offset: column.end - source.block_start,

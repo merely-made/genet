@@ -2315,6 +2315,17 @@ animation = "discrete"
 source = "css_break_3"
 
 [[property]]
+name = "box-decoration-break"
+value_type = "box-decoration-break"
+group = "fragmentation"
+inherited = false
+initial = "slice"
+grammar = "slice | clone"
+seed_values = ["slice", "clone"]
+animation = "discrete"
+source = "css_break_3"
+
+[[property]]
 name = "break-inside"
 value_type = "break-inside"
 group = "fragmentation"

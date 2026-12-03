@@ -366,6 +366,42 @@ fn direct_inline_nested_columns_resume_in_vertical_writing_modes() {
 }
 
 #[test]
+fn nested_columns_reserve_their_own_border_edges() {
+    let lines = (1..=17).map(|_| "line").collect::<Vec<_>>().join("<br>");
+    for (outer, sizing, expected) in [
+        (
+            125,
+            "height:300px;box-decoration-break:clone;border-top:5px solid green",
+            &[(125.0, true), (125.0, true), (125.0, true)][..],
+        ),
+        (100, "height:auto", &[(100.0, false), (100.0, true)][..]),
+    ] {
+        let mut fixture = Fixture::new(&format!(
+            "<body style='margin:0'>
+             <div style='width:600px;height:{outer}px;columns:3;column-gap:0;column-fill:auto'>
+               <div id='inner' style='columns:2;line-height:20px;border-bottom:20px solid green;{sizing}'>
+                 {lines}
+               </div>
+             </div>"
+        ));
+        let fragments = fixture.fragments_of(fixture.only_box("inner"));
+        let edges: Vec<_> = fragments
+            .iter()
+            .map(|piece| (rect(piece).3, piece.decoration_edges()[2]))
+            .collect();
+        assert_eq!(edges, expected);
+        let frame = fixture.session.frame(800, 600).expect("frame");
+        let bottom_borders = frame.commands().iter().filter(|command| {
+            matches!(command, PaintCmd::DrawBorder(border) if border.widths.bottom == 20.0)
+        }).count();
+        assert_eq!(
+            bottom_borders,
+            expected.iter().filter(|(_, present)| *present).count()
+        );
+    }
+}
+
+#[test]
 fn vertical_columns_put_the_next_column_on_the_inline_axis() {
     for mode in ["vertical-rl", "vertical-lr"] {
         let fixture = Fixture::new(&format!(

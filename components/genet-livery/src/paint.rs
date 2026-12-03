@@ -1470,7 +1470,7 @@ where
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
                     emit_replaced_image(dom, list, id, style, fragment);
                     if !fragments.table_paint_uses_collapsed_borders(id) {
-                        emit_border(list, style, fragment);
+                        emit_border_on_edges(list, style, fragment, fragment.decoration_edges());
                     }
                 }
             }
@@ -5145,20 +5145,24 @@ fn emit_inline_border(
     paint_left: bool,
     paint_right: bool,
 ) {
+    emit_border_on_edges(list, style, fragment, [true, paint_right, true, paint_left]);
+}
+
+fn emit_border_on_edges(
+    list: &mut PaintBuilder<'_>,
+    style: &ComputedValues,
+    fragment: &Fragment,
+    [top, right, bottom, left]: [bool; 4],
+) {
     let em = used_font_size(style);
+    let width = |present, style, width| {
+        if present { border_width_px(style, width, em) } else { 0.0 }
+    };
     let widths = LayoutSideOffsets::new(
-        border_width_px(style.border_top_style, style.border_top_width, em),
-        if paint_right {
-            border_width_px(style.border_right_style, style.border_right_width, em)
-        } else {
-            0.0
-        },
-        border_width_px(style.border_bottom_style, style.border_bottom_width, em),
-        if paint_left {
-            border_width_px(style.border_left_style, style.border_left_width, em)
-        } else {
-            0.0
-        },
+        width(top, style.border_top_style, style.border_top_width),
+        width(right, style.border_right_style, style.border_right_width),
+        width(bottom, style.border_bottom_style, style.border_bottom_width),
+        width(left, style.border_left_style, style.border_left_width),
     );
     if widths.top == 0.0 && widths.right == 0.0 && widths.bottom == 0.0 && widths.left == 0.0 {
         return;

@@ -627,6 +627,11 @@ continue using shaped line boundaries and the same content cursor. Spanners,
 orthogonal child fragmentation, floats, positioned descendants, table
 fragmentation, and context-aware retained replacement remain open.
 
+Nested direct inline columns reserve cloned borders and padding on each outer
+piece. The fragment records which block edges survive a slice for geometry and
+paint. The multicolumn continuation plan records the three border reftests
+and the remaining decoration work.
+
 ## Gate verification
 
 Use a unique target directory so K5 and parallel WPT work do not contend for

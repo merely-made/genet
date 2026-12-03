@@ -11,7 +11,7 @@ use livery::media::{ViewportSize, ViewportSizes};
 use livery::values::{
     Alignment, AnimationDelay, AnimationName, AspectRatio, BackgroundAttachment, BackgroundBox,
     BackgroundImage, BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderCollapse,
-    BorderStyle, BorderWidth, BoxShadow, BoxSizing, BreakAfter, BreakBefore, BreakInside,
+    BorderStyle, BorderWidth, BoxDecorationBreak, BoxShadow, BoxSizing, BreakAfter, BreakBefore, BreakInside,
     CaptionSide, Clear, ClipPath, Color, ColumnCount, ColumnFill, ColumnWidth, Contain,
     ContainIntrinsicSize, CssValue, Direction, Display, Duration, EmptyCells, FlexBasis,
     FlexDirection, FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSettings, FontSize,
@@ -65,6 +65,9 @@ fn k6a_fragmentation_values_enforce_css_grammars() {
     for value in ["auto", "avoid-column", "avoid-region"] {
         assert_round_trip::<BreakInside>(value);
     }
+    for value in ["slice", "clone"] {
+        assert_round_trip::<BoxDecorationBreak>(value);
+    }
     for value in ["1", "2", "99", "calc(0)"] {
         assert_round_trip::<Orphans>(value);
         assert_round_trip::<Widows>(value);
@@ -73,6 +76,7 @@ fn k6a_fragmentation_values_enforce_css_grammars() {
         ("column-count", "0"),
         ("column-width", "-1px"),
         ("column-width", "calc(10px + 0%)"),
+        ("box-decoration-break", "auto"),
         ("orphans", "0"),
         ("widows", "-2"),
     ] {

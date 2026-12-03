@@ -33,7 +33,15 @@ Livery hands off the shaped line boundaries and resolved track width to Buckram.
 
 The native contract checks the resumed line cursor and text placement for fixed and auto height. It also checks placement in both vertical writing directions. The scripted rendering check compares an eight-line continuation with an independently positioned reference and retains the upstream tall-line guard.
 
-BoLE and Vano both match the eight recovered `multicol-breaking` reftests, and both pass the upstream widows and orphans test in `multicol-nested-006.html`. All 804 native checks passed. The shared census went from 108 to 116 local matches with eight gains and zero losses. The `-004` border-cloning cases and the `-006` sliced-border case remain open.
+BoLE and Vano both match the eight recovered `multicol-breaking` reftests, and both pass the upstream widows and orphans test in `multicol-nested-006.html`. All 804 native checks passed. The shared census went from 108 to 116 local matches with eight gains and zero losses.
+
+## Fragmented borders
+
+Livery parses `box-decoration-break` with `slice` as the initial value. Buckram reserves cloned block edges on each outer piece of a nested direct inline multicolumn box. A sliced piece keeps the start and end edges only where they belong. The fragment records those edges so content-box queries, column rules, and border paint use the same geometry. [CSS Fragmentation 5.4](https://drafts.csswg.org/css-break/#break-decoration)
+
+The native contract checks the size and painted borders of three cloned pieces and two sliced pieces. The paired GPU gate covers both `-004` clone references and the `-006` slice reference.
+
+All three border reftests match on BoLE and Vano. Both engines pass all six upstream parsing and computed-style assertions. The native gate passed 864 checks. The shared census rose from 116 to 120 local matches with four gains and zero losses.
 
 ## Verification
 
@@ -43,5 +51,7 @@ BoLE and Vano both match the eight recovered `multicol-breaking` reftests, and b
 
 ## Open in K6
 
-- Handle fragmented border decoration, spanners, forced breaks, orthogonal children, floats, and positioned descendants in fragmented flow.
+- Extend cloned decoration sizing to other fragmented flows. Join sliced background images, radii, and shadows across pieces.
+- The two short-content `multicol-breaking` and `multicol-breaking-nobackground` `-000` reftests still mismatch.
+- Handle spanners, forced breaks, orthogonal children, floats, and positioned descendants in fragmented flow.
 - Fragment tables and import replacement fragmentation contexts in the retained subtree splice.

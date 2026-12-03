@@ -57,6 +57,7 @@ pub(super) fn block_column_input(
             ColumnFill::BalanceAll => buckram::MulticolFill::BalanceAll,
         },
         direct_inline: direct_inline.then_some((style.orphans.0 as usize, style.widows.0 as usize)),
+        clone_block_edges: style.box_decoration_break == livery::values::BoxDecorationBreak::Clone,
     })
 }
 
@@ -358,10 +359,10 @@ where
     let mut resumed = None;
     if block_offset.is_some() || continued_from.is_some() {
         let mut edges = layout.block_edges;
-        if continued_from.is_some() {
+        if continued_from.is_some() && !layout.clone_block_edges {
             edges.block_start = 0.0;
         }
-        if block_offset.is_some() {
+        if block_offset.is_some() && !layout.clone_block_edges {
             edges.block_end = 0.0;
         }
         let physical_edges = flow.physical_sides(edges);

@@ -170,6 +170,8 @@ macro_rules! break_value {
     };
 }
 
+break_value!(BoxDecorationBreak, [Slice => "slice", Clone => "clone"]);
+
 break_value!(BreakBefore, [
     Auto => "auto", Avoid => "avoid", Always => "always",
     AvoidPage => "avoid-page", Page => "page", Left => "left", Right => "right",

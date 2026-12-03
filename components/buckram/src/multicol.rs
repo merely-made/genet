@@ -5,6 +5,10 @@
 
 use std::ops::Range;
 
+mod nested_lines;
+
+const MAX_SPLITS_PER_RUN: usize = 4096;
+
 #[derive(Clone, Copy, Debug)]
 pub struct BlockColumnInput {
     pub count: Option<usize>,
@@ -12,6 +16,7 @@ pub struct BlockColumnInput {
     pub gap: crate::FlowLength,
     pub fill: crate::MulticolFill,
     pub direct_inline: Option<(usize, usize)>,
+    pub clone_block_edges: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -34,6 +39,7 @@ pub struct BlockColumnLayout {
     pub source_size: crate::PhysicalSize,
     pub available_inline: f32,
     pub block_edges: crate::LogicalSides<f32>,
+    pub clone_block_edges: bool,
     content: ColumnContent,
     fill: crate::MulticolFill,
 }
@@ -101,99 +107,10 @@ impl BlockColumnLayout {
             source_size,
             available_inline,
             block_edges,
+            clone_block_edges: false,
             content: ColumnContent::Blocks(runs),
             fill,
         }
-    }
-
-    pub(crate) fn from_direct_lines(
-        measured: &ColumnLineMeasure,
-        input: BlockColumnInput,
-        block_limit: Option<f32>,
-        flow: crate::FlowAxes,
-        available_inline: f32,
-        block_edges: crate::LogicalSides<f32>,
-        outer_block_limit: Option<f32>,
-    ) -> Option<Self> {
-        let tracks = measured.tracks?;
-        let (orphans, widows) = input.direct_inline?;
-        let &(_, end) = measured.lines.last()?;
-        // A single line is monolithic even if the outer column is shorter.
-        if measured.lines.len() < 2 {
-            return None;
-        }
-        let edges = flow.physical_sides(block_edges);
-        let mut plan = LineColumns::format(
-            tracks,
-            &measured.lines,
-            block_limit,
-            input.fill != crate::MulticolFill::Auto,
-            orphans,
-            widows,
-        );
-        let mut outer_breaks = Vec::new();
-        if block_limit.is_none()
-            && let Some(limit) = outer_block_limit
-                .map(|limit| limit - block_edges.block_start - block_edges.block_end)
-                .filter(|&limit| limit > 0.0 && limit < plan.block_size)
-        {
-            let sequential =
-                LineColumns::format(tracks, &measured.lines, Some(limit), false, orphans, widows);
-            let mut groups = sequential.columns.chunks(tracks.count).peekable();
-            let mut used = 0.0;
-            while let Some(group) = groups.next() {
-                if groups.peek().is_some() {
-                    used += limit;
-                    outer_breaks.push(used);
-                    continue;
-                }
-                let start = group[0].lines.start;
-                let remaining = &measured.lines[start..];
-                let final_size = if input.fill == crate::MulticolFill::Auto {
-                    group
-                        .iter()
-                        .map(|column| {
-                            measured.lines[column.lines.end - 1].1 - column.source_block_start
-                        })
-                        .fold(0.0_f32, f32::max)
-                } else {
-                    LineColumns::format(tracks, remaining, None, true, orphans, widows).block_size
-                };
-                outer_breaks.push(used + final_size);
-                if used == 0.0 {
-                    plan = LineColumns::format(
-                        tracks,
-                        remaining,
-                        Some(final_size),
-                        input.fill != crate::MulticolFill::Auto,
-                        orphans,
-                        widows,
-                    );
-                } else {
-                    plan.block_size = used + final_size;
-                }
-            }
-        }
-        Some(Self {
-            plan,
-            content_offset: crate::PhysicalOffset {
-                x: edges.left,
-                y: edges.top,
-            },
-            source_size: flow.physical_size(crate::LogicalSize {
-                inline: tracks.inline_size,
-                block: end,
-            }),
-            available_inline,
-            block_edges,
-            content: ColumnContent::Lines {
-                lines: measured.lines.clone(),
-                orphans,
-                widows,
-                outer_breaks,
-            },
-            fill: input.fill,
-        })
     }
 
     pub fn is_direct_inline(&self) -> bool {
@@ -347,7 +264,6 @@ fn block_columns(
 ) -> impl Iterator<Item = (LineColumn, f32)> + '_ {
     // A single very tall box otherwise creates a column per pixel. Keep its
     // remaining content in the last column as block overflow.
-    const MAX_SPLITS_PER_RUN: usize = 4096;
     let mut splits = 0;
     std::iter::from_fn(move || {
         let first = index;

@@ -961,10 +961,13 @@ mod frame_composite_tests {
             wpt_pair!("multicol-breaking-001"),
             wpt_pair!("multicol-breaking-002"),
             wpt_pair!("multicol-breaking-003"),
+            wpt_pair!("multicol-breaking-004"),
             wpt_pair!("multicol-breaking-005"),
+            wpt_pair!("multicol-breaking-006"),
             wpt_pair!("multicol-breaking-nobackground-001"),
             wpt_pair!("multicol-breaking-nobackground-002"),
             wpt_pair!("multicol-breaking-nobackground-003"),
+            wpt_pair!("multicol-breaking-nobackground-004"),
             wpt_pair!("multicol-breaking-nobackground-005"),
         ] {
             scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(

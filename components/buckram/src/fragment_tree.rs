@@ -106,6 +106,7 @@ pub struct Fragment {
     fragmentainer: Option<FragmentainerId>,
     owned_fragmentation_context: Option<FragmentationContextId>,
     is_column_container: bool,
+    sliced_block_edges: [bool; 2],
     pub logical_rect: LogicalRect,
     pub continuation: Option<BreakToken>,
     pub baselines: Baselines,
@@ -131,6 +132,7 @@ impl Fragment {
             fragmentainer: None,
             owned_fragmentation_context: None,
             is_column_container: false,
+            sliced_block_edges: [false; 2],
             logical_rect,
             continuation: None,
             baselines: Baselines::default(),
@@ -157,6 +159,7 @@ impl Fragment {
             fragmentainer: None,
             owned_fragmentation_context: None,
             is_column_container: false,
+            sliced_block_edges: [false; 2],
             logical_rect,
             continuation: None,
             baselines: Baselines::default(),
@@ -185,6 +188,7 @@ impl Fragment {
             fragmentainer: None,
             owned_fragmentation_context: None,
             is_column_container: false,
+            sliced_block_edges: [false; 2],
             logical_rect,
             continuation: None,
             baselines: Baselines::default(),
@@ -225,6 +229,24 @@ impl Fragment {
 
     pub fn flow(&self) -> FlowAxes {
         self.flow
+    }
+
+    pub fn with_sliced_block_edges(mut self, block_start: bool, block_end: bool) -> Self {
+        self.sliced_block_edges = [block_start, block_end];
+        self
+    }
+
+    /// Whether each physical decoration edge survives fragmentation, in
+    /// top, right, bottom, left order.
+    pub fn decoration_edges(&self) -> [bool; 4] {
+        let [start, end] = self.sliced_block_edges;
+        let sides = self.flow.physical_sides(crate::LogicalSides {
+            block_start: !start,
+            block_end: !end,
+            inline_start: true,
+            inline_end: true,
+        });
+        [sides.top, sides.right, sides.bottom, sides.left]
     }
 
     pub fn physical_rect(&self) -> PhysicalRect {

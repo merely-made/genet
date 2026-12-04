@@ -31,46 +31,16 @@ impl ReftestRenderer {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MatchKind {
-    Match,
-    Mismatch,
-}
-
-/// The first `<link rel="match"|"mismatch" href="...">` in a reftest.
-pub(crate) fn reftest_ref(html: &str) -> Option<(MatchKind, String)> {
-    let doc = StaticDocument::parse_auto(html);
-    let no_ns = layout_dom_api::Namespace::default();
-    let rel = LocalName::from("rel");
-    let href = LocalName::from("href");
-    let mut stack = vec![doc.document()];
-    while let Some(id) = stack.pop() {
-        if doc
-            .element_name(id)
-            .is_some_and(|q| q.local.as_str() == "link")
-        {
-            let kind = match doc.attribute(id, &no_ns, &rel) {
-                Some("match") => Some(MatchKind::Match),
-                Some("mismatch") => Some(MatchKind::Mismatch),
-                _ => None,
-            };
-            if let Some(kind) = kind {
-                if let Some(h) = doc.attribute(id, &no_ns, &href) {
-                    return Some((kind, h.to_string()));
-                }
-            }
-        }
-        stack.extend(doc.dom_children(id));
-    }
-    None
-}
+mod references;
+use references::*;
+pub(crate) use references::{resolve_reftest_reference, source_references};
 
 /// Skip reftests whose pixels depend on script having run. Inline + linked CSS
 /// and local images are loaded; remote resources just render as missing.
 ///
 /// Reftests render with no JS engine, so the question is not "is there script"
 /// but "would running it change the screenshot". A document with no `<script>`
-/// at all is runnable, as before. One with script is runnable only if every
+/// or event/wait entry points is runnable. One with script is runnable only if every
 /// script is a property read (`document.body.offsetTop;`) and nothing else in
 /// the document can hand script a way in. That read is a WPT idiom for forcing
 /// a style/layout flush partway through parsing, so the flushed and unflushed
@@ -82,12 +52,10 @@ pub(crate) fn reftest_ref(html: &str) -> Option<(MatchKind, String)> {
 /// count as needing script.
 pub(crate) fn needs_script(html: &str) -> bool {
     let lower = html.to_ascii_lowercase();
-    let mut saw_script = false;
     let mut cursor = 0;
     // Lexical, not DOM: a `<script` inside a comment or in text counts as a
     // script here. That over-counts, which is the safe direction.
     while let Some(offset) = lower[cursor..].find("<script") {
-        saw_script = true;
         let open = cursor + offset;
         let Some(tag_end) = lower[open..].find('>').map(|i| open + i) else {
             return true;
@@ -104,12 +72,35 @@ pub(crate) fn needs_script(html: &str) -> bool {
         }
         cursor = close;
     }
-    if !saw_script {
+    if !lower.contains("on") && !lower.contains("class") {
         return false;
     }
-    // Inert script elements settle only the script elements. These two say the
-    // document expects script to run regardless of what the elements contain.
-    lower.contains("reftest-wait") || has_event_handler_attribute(&lower)
+    let doc = StaticDocument::parse_auto(html);
+    let Some(root) = doc
+        .dom_children(doc.document())
+        .find(|&id| doc.element_name(id).is_some())
+    else {
+        return false;
+    };
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        for attr in doc.attributes(id) {
+            let name = attr.name.local.as_str();
+            if name.strip_prefix("on").is_some_and(|suffix| {
+                !suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_alphabetic())
+            }) || (id == root
+                && name == "class"
+                && attr
+                    .value
+                    .split_ascii_whitespace()
+                    .any(|class| class == "reftest-wait"))
+            {
+                return true;
+            }
+        }
+        stack.extend(doc.dom_children(id));
+    }
+    false
 }
 
 /// A script body that can only read: every statement is a bare property access,
@@ -140,33 +131,6 @@ pub(crate) fn is_property_path(text: &str) -> bool {
         })
 }
 
-/// An `on…=` attribute anywhere in the lowercased source: an entry point this
-/// runner will not fire, so whatever it would have painted is not what we
-/// screenshot.
-pub(crate) fn has_event_handler_attribute(lower: &str) -> bool {
-    let bytes = lower.as_bytes();
-    let mut cursor = 0;
-    while let Some(offset) = lower[cursor..].find("on") {
-        let start = cursor + offset;
-        cursor = start + 2;
-        // An attribute name starts after whitespace inside a tag.
-        if start == 0 || !bytes[start - 1].is_ascii_whitespace() {
-            continue;
-        }
-        let mut end = cursor;
-        while bytes.get(end).is_some_and(u8::is_ascii_lowercase) {
-            end += 1;
-        }
-        if end == cursor {
-            continue;
-        }
-        if attribute_value_follows(bytes, end) {
-            return true;
-        }
-    }
-    false
-}
-
 /// Whether `name` appears as an attribute name in a lowercased open tag.
 pub(crate) fn has_attribute(tag: &str, name: &str) -> bool {
     let bytes = tag.as_bytes();
@@ -194,6 +158,7 @@ pub(crate) fn attribute_value_follows(bytes: &[u8], mut at: usize) -> bool {
 /// WPT `<meta name="fuzzy" content="...">` tolerance, as
 /// inclusive `(max_per_channel_difference, max_differing_pixels)` ranges.
 /// Common forms: `maxDifference=0-2;totalPixels=0-100` or `0-2;0-100`.
+#[cfg(test)]
 pub(crate) fn parse_fuzzy(html: &str) -> Option<FuzzyRange> {
     let doc = StaticDocument::parse_auto(html);
     let no_ns = layout_dom_api::Namespace::default();
@@ -263,35 +228,13 @@ pub(crate) fn parse_fuzzy_range(value: &str) -> Option<(u64, u64)> {
 /// of pixels with any non-zero delta must fall within their independent WPT
 /// ranges. WPT treats a zero observation as acceptable when that metric's
 /// lower bound is zero, even if the other metric has a positive lower bound.
+#[cfg(test)]
 pub(crate) fn images_match(
     a: &render::Image,
     b: &render::Image,
     fuzzy: Option<FuzzyRange>,
 ) -> bool {
-    if a.dimensions() != b.dimensions() {
-        return false;
-    }
-    let mut pixels_different = 0u64;
-    let mut max_per_channel = 0u16;
-    for (pa, pb) in a.pixels().zip(b.pixels()) {
-        let channel_max =
-            pa.0.iter()
-                .zip(pb.0.iter())
-                .map(|(x, y)| (i16::from(*x) - i16::from(*y)).unsigned_abs())
-                .max()
-                .unwrap_or(0);
-        if channel_max != 0 {
-            pixels_different += 1;
-            max_per_channel = max_per_channel.max(channel_max);
-        }
-    }
-    let Some(((difference_lo, difference_hi), (pixels_lo, pixels_hi))) = fuzzy else {
-        return pixels_different == 0 && max_per_channel == 0;
-    };
-    (pixels_different == 0 && pixels_lo == 0)
-        || (max_per_channel == 0 && difference_lo == 0)
-        || ((difference_lo..=difference_hi).contains(&max_per_channel)
-            && (pixels_lo..=pixels_hi).contains(&pixels_different))
+    diff_stats(a, b).matches(fuzzy)
 }
 
 pub(crate) fn widen_fuzzy_for_gpu(
@@ -428,6 +371,7 @@ pub(crate) fn validate_reference_verification_path(
 /// `max_channel_diff` small with many `differing` → anti-aliasing / sub-pixel
 /// (a fuzzy-tolerance case); `max_channel_diff` large but `differing` localized →
 /// a specific paint/feature gap. `!same_dims` → a sizing divergence before paint.
+#[derive(Clone, Debug)]
 pub(crate) struct DiffStats {
     pub(crate) same_dims: bool,
     pub(crate) differing: u64,
@@ -435,35 +379,62 @@ pub(crate) struct DiffStats {
     pub(crate) max_channel_diff: u16,
 }
 
-pub(crate) fn diff_stats(a: &render::Image, b: &render::Image) -> DiffStats {
-    let total = u64::from(a.width()) * u64::from(a.height());
-    if a.dimensions() != b.dimensions() {
-        return DiffStats {
-            same_dims: false,
-            differing: total,
-            total,
-            max_channel_diff: 255,
+impl DiffStats {
+    fn matches(&self, fuzzy: Option<FuzzyRange>) -> bool {
+        if !self.same_dims {
+            return false;
+        }
+        let Some(((difference_lo, difference_hi), (pixels_lo, pixels_hi))) = fuzzy else {
+            return self.differing == 0;
         };
+        (self.differing == 0 && pixels_lo == 0)
+            || (self.max_channel_diff == 0 && difference_lo == 0)
+            || ((difference_lo..=difference_hi).contains(&self.max_channel_diff)
+                && (pixels_lo..=pixels_hi).contains(&self.differing))
     }
-    let (mut differing, mut max_channel_diff) = (0u64, 0u16);
-    for (pa, pb) in a.pixels().zip(b.pixels()) {
-        let channel_max =
-            pa.0.iter()
-                .zip(pb.0.iter())
-                .map(|(x, y)| (i16::from(*x) - i16::from(*y)).unsigned_abs())
-                .max()
-                .unwrap_or(0);
-        if channel_max > 0 {
-            differing += 1;
-            max_channel_diff = max_channel_diff.max(channel_max);
+}
+
+pub(crate) fn diff_stats(a: &render::Image, b: &render::Image) -> DiffStats {
+    comparison_stats(a, b).0
+}
+
+/// The upstream Python executor calculates its pixel mask from an 8-bit
+/// luminance conversion of the RGB difference. Small red or blue changes can
+/// round to zero there. Keep its observed metrics apart from the authored ones.
+fn comparison_stats(a: &render::Image, b: &render::Image) -> (DiffStats, DiffStats) {
+    let total = u64::from(a.width()) * u64::from(a.height());
+    let initial = DiffStats {
+        same_dims: a.dimensions() == b.dimensions(),
+        total,
+        differing: 0,
+        max_channel_diff: 0,
+    };
+    let mut authored = initial.clone();
+    let mut upstream = initial;
+    if authored.same_dims {
+        for (a, b) in a.pixels().zip(b.pixels()) {
+            if a == b {
+                continue;
+            }
+            let rgb = [
+                a[0].abs_diff(b[0]),
+                a[1].abs_diff(b[1]),
+                a[2].abs_diff(b[2]),
+            ];
+            let max_rgb = rgb[0].max(rgb[1]).max(rgb[2]) as u16;
+            authored.differing += 1;
+            authored.max_channel_diff = authored
+                .max_channel_diff
+                .max(max_rgb.max(a[3].abs_diff(b[3]) as u16));
+            if 19595 * u32::from(rgb[0]) + 38470 * u32::from(rgb[1]) + 7471 * u32::from(rgb[2])
+                >= 32768
+            {
+                upstream.differing += 1;
+                upstream.max_channel_diff = upstream.max_channel_diff.max(max_rgb);
+            }
         }
     }
-    DiffStats {
-        same_dims: true,
-        differing,
-        total,
-        max_channel_diff,
-    }
+    (authored, upstream)
 }
 
 /// One-line classification of a FAIL's diff shape, for `-v` triage.
@@ -481,38 +452,6 @@ pub(crate) fn diff_label(s: &DiffStats) -> &'static str {
     }
 }
 
-/// Follow a `match` ref chain to its final reference, returning that
-/// reference's path + HTML. `mismatch` chains are not followed (the direct
-/// reference is used). Capped to avoid cycles.
-pub(crate) fn final_ref(
-    start: PathBuf,
-    kind: MatchKind,
-    tests_root: &Path,
-) -> Option<(PathBuf, String)> {
-    let mut ref_path = start;
-    let mut html = String::from_utf8_lossy(&fs::read(&ref_path).ok()?).into_owned();
-    if kind == MatchKind::Mismatch {
-        return Some((ref_path, html));
-    }
-    for _ in 0..10 {
-        match reftest_ref(&html) {
-            Some((MatchKind::Match, next_href)) => {
-                if let Some(reference) = about_blank_reference(&next_href, tests_root) {
-                    return Some(reference);
-                }
-                let Some(next) = resolve_ref(&ref_path, &next_href, tests_root) else {
-                    break;
-                };
-                let Ok(bytes) = fs::read(&next) else { break };
-                ref_path = next;
-                html = String::from_utf8_lossy(&bytes).into_owned();
-            },
-            _ => break,
-        }
-    }
-    Some((ref_path, html))
-}
-
 pub(crate) const ABOUT_BLANK_DOCUMENT: &str = "<!doctype html><meta charset=\"utf-8\">";
 
 /// Represent WPT's built-in empty document without treating it as a file under
@@ -526,22 +465,6 @@ pub(crate) fn about_blank_reference(href: &str, tests_root: &Path) -> Option<(Pa
             ABOUT_BLANK_DOCUMENT.into(),
         )
     })
-}
-
-/// Resolve a reftest reference, including WPT's built-in empty document.
-pub(crate) fn resolve_reftest_reference(
-    test_path: &Path,
-    href: &str,
-    kind: MatchKind,
-    tests_root: &Path,
-) -> Result<Option<(PathBuf, String)>, ()> {
-    if let Some(reference) = about_blank_reference(href, tests_root) {
-        return Ok(Some(reference));
-    }
-    let Some(direct_ref) = resolve_ref(test_path, href, tests_root) else {
-        return Err(());
-    };
-    Ok(final_ref(direct_ref, kind, tests_root))
 }
 
 /// Resolve a reftest `href` to a file: `/`-absolute against the tests
@@ -708,6 +631,8 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
     // Per-test coarse status for the optional expectations baseline (mirrors the
     // testharness lane's `ActualRecord`s), fed to `finish_expectations` below.
     let mut actuals: Vec<ActualRecord> = Vec::new();
+    let mut gpu_disagreements = 0;
+    let mut executor_disagreements = 0;
     for test in tests {
         let Ok(bytes) = fs::read(&test.path) else {
             errored += 1;
@@ -720,133 +645,106 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
             actuals.push(ActualRecord::with_reason(test, "skip", "non-reftest"));
             continue;
         }
-        let (kind, href) = if let Some((href, cmp)) = test.refs.first() {
-            let kind = match cmp {
-                manifest::RefMatch::Equal => MatchKind::Match,
-                manifest::RefMatch::NotEqual => MatchKind::Mismatch,
-            };
-            (kind, href.clone())
-        } else {
-            let Some((kind, href)) = reftest_ref(&test_html) else {
-                skipped += 1;
-                actuals.push(ActualRecord::with_reason(test, "skip", "no-ref"));
-                continue;
-            };
-            (kind, href)
-        };
-        let reference = match resolve_reftest_reference(&test.path, &href, kind, tests_root) {
-            Ok(Some(reference)) => reference,
-            Ok(None) => {
-                errored += 1;
-                actuals.push(ActualRecord::with_reason(test, "error", "ref-missing"));
-                println!("ERROR ref-missing {}", test.name());
-                continue;
+        let (outcome, diagnostics) = match compare_test(
+            test,
+            &test_html,
+            &renderer,
+            tests_root,
+            viewport,
+            &mut table_ledger,
+        ) {
+            Ok(edges) => {
+                let gpu_tolerance_pass = verdict(&edges, Some(viewport)).pass();
+                let diagnostics = conformance::ReftestDiagnostics {
+                    references: edges.len(),
+                    compared: edges.iter().filter(|e| e.pixels.is_ok()).count(),
+                    gpu_tolerance_pass,
+                    wptrunner_projection_pass: executor_pass(&edges),
+                };
+                (verdict(&edges, None), Some(diagnostics))
             },
-            Err(()) => {
-                skipped += 1;
-                actuals.push(ActualRecord::with_reason(test, "skip", "ref-unresolved"));
-                continue;
-            },
+            Err(issue) => (Verdict::Incomplete(issue), None),
         };
-        let (ref_path, ref_html) = reference;
-        if needs_script(&test_html) || needs_script(&ref_html) {
-            skipped += 1;
-            actuals.push(ActualRecord::with_reason(test, "skip", "needs-script"));
-            if args.verbose {
-                println!("SKIP  script   {}", test.name());
-            }
-            continue;
-        }
-
-        // Apply the GPU-jitter floor (see FUZZ_FLOOR_*): never compare tighter
-        // than its upper bounds. Keep WPT's authored lower bounds intact.
-        let fuzzy = widen_fuzzy_for_gpu(test.fuzzy.or_else(|| parse_fuzzy(&test_html)), viewport);
-        let test_dir = test.path.parent().unwrap_or(tests_root);
-        let ref_dir = ref_path.parent().unwrap_or(tests_root);
-        let test_xml = is_xml_path(&test.path);
-        let ref_xml = is_xml_path(&ref_path);
-        let rendered = panic::catch_unwind(AssertUnwindSafe(|| {
-            let render = |html: &str, dir: &Path, xml: bool| {
-                renderer.render_html(html, dir, tests_root, viewport, xml)
-                    .map(|rendered| (rendered.image, Some(rendered.table_ledger)))
-            };
-            let t = render(&test_html, test_dir, test_xml)?;
-            let r = render(&ref_html, ref_dir, ref_xml)?;
-            Ok::<_, String>((t, r))
-        }));
-        let ((test_img, test_ledger), (ref_img, ref_ledger)) = match rendered {
-            Ok(Ok(pair)) => pair,
-            Ok(Err(error)) => {
-                failed += 1;
-                actuals.push(ActualRecord::with_reason(test, "fail", error.clone()));
-                println!("FAIL  render   {}: {error}", test.name());
-                continue;
-            },
-            Err(_) => {
-                failed += 1;
-                actuals.push(ActualRecord::with_reason(test, "fail", "crash"));
-                println!("FAIL  crash    {}", test.name());
-                continue;
-            },
-        };
-        if let Some(summary) = &mut table_ledger {
-            if let Some(ledger) = test_ledger.as_ref() {
-                summary.record(ledger);
-            }
-            if let Some(ledger) = ref_ledger.as_ref() {
-                summary.record(ledger);
-            }
-        }
-
-        let matches = images_match(&test_img, &ref_img, Some(fuzzy));
-        let pass = match kind {
-            MatchKind::Match => matches,
-            MatchKind::Mismatch => !matches,
-        };
-        if pass {
-            passed += 1;
-            if let Some(reason) = reference_verification.reason_for(test.name()) {
-                reference_unverified += 1;
-                actuals.push(ActualRecord::with_reason(test, "pass", reason));
-                if args.verbose {
-                    println!("PASS  reference-unverified {}", test.name());
+        let canonical_pass = outcome.pass();
+        match outcome {
+            Verdict::Pass => {
+                passed += 1;
+                if let Some(reason) = reference_verification.reason_for(test.name()) {
+                    reference_unverified += 1;
+                    actuals.push(ActualRecord::with_reason(test, "pass", reason));
+                    if args.verbose {
+                        println!("PASS  {reason} {}", test.name());
+                    }
+                } else {
+                    actuals.push(ActualRecord::new(test, "pass"));
+                    if args.verbose {
+                        println!("PASS  {}", test.name());
+                    }
                 }
-            } else {
-                actuals.push(ActualRecord::new(test, "pass"));
-                if args.verbose {
-                    println!("PASS  {}", test.name());
-                }
-            }
-        } else {
-            failed += 1;
-            actuals.push(ActualRecord::new(test, "fail"));
-            let k = if kind == MatchKind::Match {
-                "match   "
-            } else {
-                "mismatch"
-            };
-            // Diagnose the diff shape (Lever 2 triage). `match` failures get a
-            // bucket from the test-vs-ref pixel diff; `mismatch` failures are
-            // "matched when it shouldn't", a different shape, tallied separately.
-            if kind == MatchKind::Match {
-                let s = diff_stats(&test_img, &ref_img);
-                let label = diff_label(&s);
+            },
+            Verdict::Fail { label, url, stats } => {
+                failed += 1;
+                actuals.push(ActualRecord::new(test, "fail"));
                 *buckets.entry(label).or_insert(0) += 1;
                 if args.verbose {
-                    let pct = (s.differing * 100).checked_div(s.total).unwrap_or(0);
                     println!(
-                        "FAIL  {k} [{label:5}] diff={pct}% maxδ={} {}",
-                        s.max_channel_diff,
-                        test.name()
+                        "FAIL  [{label}] {} vs {url} ({} differing pixels, maxδ={})",
+                        test.name(),
+                        stats.differing,
+                        stats.max_channel_diff
                     );
                 } else {
-                    println!("FAIL  {k} [{label:5}] {}", test.name());
+                    println!("FAIL  [{label}] {}", test.name());
                 }
-            } else {
-                *buckets.entry("mismatch-eq").or_insert(0) += 1;
-                println!("FAIL  {k} {}", test.name());
+            },
+            Verdict::Incomplete(RefIssue::Skip(reason)) => {
+                skipped += 1;
+                actuals.push(ActualRecord::with_reason(test, "skip", reason));
+                if args.verbose {
+                    println!("SKIP  {reason} {}", test.name());
+                }
+            },
+            Verdict::Incomplete(RefIssue::Error(reason)) => {
+                errored += 1;
+                actuals.push(ActualRecord::with_reason(test, "error", reason));
+                println!("ERROR {reason} {}", test.name());
+            },
+            Verdict::Incomplete(RefIssue::Render(reason)) => {
+                failed += 1;
+                println!("FAIL  render   {}: {reason}", test.name());
+                actuals.push(ActualRecord::with_reason(test, "fail", reason));
+            },
+        }
+        if let Some(d) = &diagnostics
+            && let Some(pass) = canonical_pass
+        {
+            for (name, alternative, count) in [
+                (
+                    "GPU tolerance",
+                    d.gpu_tolerance_pass,
+                    &mut gpu_disagreements,
+                ),
+                (
+                    "wptrunner projection",
+                    d.wptrunner_projection_pass,
+                    &mut executor_disagreements,
+                ),
+            ] {
+                if let Some(other) = alternative
+                    && other != pass
+                {
+                    *count += 1;
+                    if args.verbose {
+                        println!(
+                            "  {name}: {} for {}",
+                            if other { "pass" } else { "fail" },
+                            test.name()
+                        );
+                    }
+                }
             }
         }
+        actuals.last_mut().unwrap().diagnostics = diagnostics;
     }
 
     panic::set_hook(prev);
@@ -860,6 +758,9 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
         skipped,
         errored,
         tests.len()
+    );
+    println!(
+        "  GPU tolerance disagrees: {gpu_disagreements}; wptrunner projection disagrees: {executor_disagreements}"
     );
     if reference_unverified != 0 {
         println!(

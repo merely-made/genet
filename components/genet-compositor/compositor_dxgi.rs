@@ -5,65 +5,37 @@
 //! Windows DXGI Composition `OsCompositorBackend` impl.
 //!
 //! Bridges netrender's wgpu master texture into a DirectComposition
-//! visual tree attached to an HWND. Each declared
-//! [`SurfaceKey`](netrender_device::compositor::SurfaceKey) maps to
-//! one [`IDCompositionVisual`] in the tree; the
-//! [`crate::interop::Dx12FenceSynchronizer`] gates the
-//! consumer-side blit on netrender's render submit completing.
+//! visual tree attached to an HWND. The master and each declared surface
+//! use a two-buffer flip-model swapchain on the host's D3D12 queue.
 //!
 //! ## Construction
 //!
 //! Call [`WindowsDxgiBackend::new`] with an HWND (the embedder's
 //! window) and the [`HostWgpuContext`]. The backend creates a
-//! `DCompositionDevice` from the same D3D12 device netrender uses,
+//! `DCompositionDevice` and swapchains backed by netrender's D3D12 queue,
 //! a `Target` bound to the HWND, and a root visual that holds the
 //! per-`SurfaceKey` children.
 //!
-//! ## Per-frame flow
-//!
-//! 1. [`Paint::render`] calls
-//!    [`netrender::Renderer::render_with_compositor`].
-//! 2. netrender records its submit on the wgpu D3D12 queue and signals
-//!    the fence at `dx12_sync.advance()`.
-//! 3. netrender's `Compositor::present_frame` fires; the
-//!    [`crate::compositor::ServoCompositor::present_frame`] glue calls
-//!    this backend's [`Self::present_master`] (and per-surface
-//!    [`Self::present`] for declared compositor surfaces).
-//! 4. The backend queue-waits the fence, blits the master into a
-//!    DCOMP-bound texture, updates each visual's transform / clip /
-//!    opacity, and `Commit`s the composition tree.
-//!
-//! ## Status
-//!
-//! The master/full-window DCOMP path is wired: `present_master` copies
-//! the netrender master texture into the composition swapchain,
-//! presents it, and commits the root visual tree. Per-[`SurfaceKey`]
-//! presentation is also wired: `declare` creates a child visual with a
-//! composition swapchain, and `present` copies the keyed destination
-//! into that swapchain before updating transform / clip / opacity.
+//! After rendering, a wgpu copy writes DXGI's current backbuffer and restores
+//! its PRESENT state. A shared D3D12 fence signals completion of that copy.
+//! DirectComposition commits the root or child visual after its native Present.
 
 use rustc_hash::FxHashMap;
 use wgpu::Texture;
 use windows::Win32::{
     Foundation::HWND,
-    Graphics::Direct3D12::{
-        D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_RESOURCE_BARRIER, D3D12_RESOURCE_BARRIER_0,
-        D3D12_RESOURCE_BARRIER_FLAG_NONE, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
-        D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST,
-        D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT,
-        D3D12_RESOURCE_TRANSITION_BARRIER, ID3D12CommandAllocator, ID3D12CommandList,
-        ID3D12CommandQueue, ID3D12Device, ID3D12GraphicsCommandList, ID3D12Resource,
-    },
+    Graphics::Direct3D12::{ID3D12CommandQueue, ID3D12Resource},
     Graphics::DirectComposition::{
-        DCompositionCreateDevice, IDCompositionDevice, IDCompositionMatrixTransform,
-        IDCompositionRectangleClip, IDCompositionTarget, IDCompositionVisual, IDCompositionVisual3,
+        DCompositionCreateDevice, IDCompositionDevice, IDCompositionEffectGroup,
+        IDCompositionMatrixTransform, IDCompositionRectangleClip, IDCompositionTarget,
+        IDCompositionVisual,
     },
     Graphics::Dxgi::{
         Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC},
         CreateDXGIFactory2, DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS, DXGI_PRESENT,
         DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
         DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIFactory4,
-        IDXGISwapChain1,
+        IDXGISwapChain3,
     },
 };
 use windows::core::Interface;
@@ -79,9 +51,8 @@ struct DxgiSurface {
     visual: IDCompositionVisual,
     transform: IDCompositionMatrixTransform,
     clip: IDCompositionRectangleClip,
-    swapchain: IDXGISwapChain1,
-    cmd_allocator: ID3D12CommandAllocator,
-    cmd_list: ID3D12GraphicsCommandList,
+    opacity_effect: IDCompositionEffectGroup,
+    swapchain: IDXGISwapChain3,
     /// Destination wgpu texture in D3D12-shared form. Sized to the
     /// surface's `world_bounds` at declare time; reallocated on
     /// resize.
@@ -101,20 +72,18 @@ const INITIAL_SIZE: u32 = 256;
 ///   handle to our D3D12 device)
 /// - A `Target` bound to the embedder's HWND
 /// - A root `Visual` that owns per-surface child visuals
-/// - An `IDXGISwapChain1` in composition mode, attached to the
-///   root visual via [`IDCompositionVisual::SetContent`]. The wgpu
-///   D3D12 command queue is the swapchain's device queue, so
-///   netrender's render submits land directly into the swapchain
-///   without a cross-device blit.
+/// - An `IDXGISwapChain3` in composition mode, attached to the
+///   root visual via [`IDCompositionVisual::SetContent`]. The host queue
+///   orders netrender's rendering and the copy into the current backbuffer.
 /// - A [`Dx12FenceSynchronizer`] for the producer/consumer fence
-///   dance when present moves to a dedicated consumer queue.
+///   signal after every submitted copy.
 pub struct WindowsDxgiBackend {
     dcomp_device: IDCompositionDevice,
-    target: IDCompositionTarget,
+    _target: IDCompositionTarget,
     root_visual: IDCompositionVisual,
     /// Composition swapchain. Backbuffer is the destination of the
     /// per-frame master copy.
-    swapchain: IDXGISwapChain1,
+    swapchain: IDXGISwapChain3,
     /// DXGI factory reused for per-surface composition swapchains.
     dxgi_factory: IDXGIFactory4,
     /// Current swapchain backbuffer dimensions. Reallocated on
@@ -126,11 +95,7 @@ pub struct WindowsDxgiBackend {
     /// submit-then-copy ordering on this queue is naturally
     /// FIFO-correct without an explicit fence wait.
     queue: ID3D12CommandQueue,
-    d3d_device: ID3D12Device,
-    /// Reusable command allocator + list for the per-frame
-    /// copy. Reset and re-recorded each call to `present_master`.
-    cmd_allocator: ID3D12CommandAllocator,
-    cmd_list: ID3D12GraphicsCommandList,
+    host: HostWgpuContext,
     surfaces: FxHashMap<SurfaceKey, DxgiSurface>,
     dx12_sync: Dx12FenceSynchronizer,
 }
@@ -163,37 +128,6 @@ impl WindowsDxgiBackend {
             let q = hal_queue.as_raw().clone();
             drop(hal_queue);
             q
-        };
-
-        // The wgpu D3D12 device. Used for the per-frame command
-        // allocator + list allocation below.
-        let d3d_device: ID3D12Device = unsafe {
-            let hal_device = host
-                .device
-                .as_hal::<wgpu::wgc::api::Dx12>()
-                .ok_or(BackendError::NoHalDevice)?;
-            let d = hal_device.raw_device().clone();
-            drop(hal_device);
-            d
-        };
-
-        // Pre-allocate a one-shot command allocator + command list
-        // that the per-frame copy resets and re-records into. Closed
-        // immediately after creation so subsequent `Reset()` calls
-        // succeed (a fresh command list opens in recording state and
-        // must be `Close()`'d before its first `Reset()`).
-        let cmd_allocator: ID3D12CommandAllocator = unsafe {
-            d3d_device
-                .CreateCommandAllocator::<ID3D12CommandAllocator>(D3D12_COMMAND_LIST_TYPE_DIRECT)
-                .map_err(|e| BackendError::DComp(format!("CreateCommandAllocator: {e}")))?
-        };
-        let cmd_list: ID3D12GraphicsCommandList = unsafe {
-            let list: ID3D12GraphicsCommandList = d3d_device
-                .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &cmd_allocator, None)
-                .map_err(|e| BackendError::DComp(format!("CreateCommandList: {e}")))?;
-            list.Close()
-                .map_err(|e| BackendError::DComp(format!("CommandList::Close(initial): {e}")))?;
-            list
         };
 
         // DCOMP device — `DCompositionCreateDevice(None)` tells DCOMP
@@ -249,9 +183,10 @@ impl WindowsDxgiBackend {
             Stereo: false.into(),
             Flags: 0,
         };
-        let swapchain: IDXGISwapChain1 = unsafe {
+        let swapchain: IDXGISwapChain3 = unsafe {
             dxgi_factory
                 .CreateSwapChainForComposition(&d3d_queue, &swap_desc, None)
+                .and_then(|chain| chain.cast())
                 .map_err(|e| BackendError::DComp(format!("CreateSwapChainForComposition: {e}")))?
         };
 
@@ -269,23 +204,19 @@ impl WindowsDxgiBackend {
 
         Ok(Self {
             dcomp_device,
-            target,
+            _target: target,
             root_visual,
             swapchain,
             dxgi_factory,
             swapchain_size: (INITIAL_SIZE, INITIAL_SIZE),
             queue: d3d_queue,
-            d3d_device,
-            cmd_allocator,
-            cmd_list,
+            host: host.clone(),
             surfaces: FxHashMap::default(),
             dx12_sync,
         })
     }
 
-    /// Borrow of the Dx12 fence synchronizer. The producer (netrender)
-    /// reads `current_value` after submit; the consumer (this
-    /// backend's blit path) `queue_wait`s the fence before sampling.
+    /// Shared fence for consumers waiting on a copy submitted by this backend.
     pub fn dx12_sync(&self) -> &Dx12FenceSynchronizer {
         &self.dx12_sync
     }
@@ -295,7 +226,7 @@ impl WindowsDxgiBackend {
         width: u32,
         height: u32,
         label: &str,
-    ) -> Result<IDXGISwapChain1, BackendError> {
+    ) -> Result<IDXGISwapChain3, BackendError> {
         let swap_desc = DXGI_SWAP_CHAIN_DESC1 {
             Width: width,
             Height: height,
@@ -315,33 +246,13 @@ impl WindowsDxgiBackend {
         unsafe {
             self.dxgi_factory
                 .CreateSwapChainForComposition(&self.queue, &swap_desc, None)
+                .and_then(|chain| chain.cast())
                 .map_err(|e| {
                     BackendError::DComp(format!(
                         "CreateSwapChainForComposition({label}, {width}x{height}): {e}"
                     ))
                 })
         }
-    }
-
-    fn create_command_pair(
-        &self,
-        label: &str,
-    ) -> Result<(ID3D12CommandAllocator, ID3D12GraphicsCommandList), BackendError> {
-        let allocator: ID3D12CommandAllocator = unsafe {
-            self.d3d_device
-                .CreateCommandAllocator::<ID3D12CommandAllocator>(D3D12_COMMAND_LIST_TYPE_DIRECT)
-                .map_err(|e| BackendError::DComp(format!("CreateCommandAllocator({label}): {e}")))?
-        };
-        let list: ID3D12GraphicsCommandList = unsafe {
-            let list: ID3D12GraphicsCommandList = self
-                .d3d_device
-                .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)
-                .map_err(|e| BackendError::DComp(format!("CreateCommandList({label}): {e}")))?;
-            list.Close()
-                .map_err(|e| BackendError::DComp(format!("CommandList::Close({label}): {e}")))?;
-            list
-        };
-        Ok((allocator, list))
     }
 
     fn configure_surface_visual(
@@ -405,13 +316,9 @@ impl WindowsDxgiBackend {
                 .map_err(|e| BackendError::DComp(format!("MatrixTransform::Set(2,1): {e}")))?;
             Self::configure_surface_visual(surface, clip)?;
             surface
-                .visual
-                .cast::<IDCompositionVisual3>()
-                .map_err(|e| {
-                    BackendError::DComp(format!("Visual cast to IDCompositionVisual3: {e}"))
-                })?
+                .opacity_effect
                 .SetOpacity2(opacity.clamp(0.0, 1.0))
-                .map_err(|e| BackendError::DComp(format!("Visual3::SetOpacity2: {e}")))?;
+                .map_err(|e| BackendError::DComp(format!("EffectGroup::SetOpacity: {e}")))?;
         }
         Ok(())
     }
@@ -431,111 +338,120 @@ impl WindowsDxgiBackend {
 
         Self::apply_surface_state(surface, transform, clip, opacity)?;
 
-        let source_d3d: ID3D12Resource = unsafe {
-            let hal_tex = surface
-                .destination
-                .as_hal::<wgpu::wgc::api::Dx12>()
-                .ok_or(BackendError::NoHalDevice)?;
-            let r = hal_tex.raw_resource().clone();
-            drop(hal_tex);
-            r
-        };
-        let backbuffer: ID3D12Resource = unsafe {
-            surface
-                .swapchain
-                .GetBuffer::<ID3D12Resource>(0)
-                .map_err(|e| BackendError::DComp(format!("surface GetBuffer({key:?}): {e}")))?
-        };
+        Self::copy_to_backbuffer(&self.host, &surface.swapchain, &surface.destination)?;
+        self.present_swapchain(&surface.swapchain)
+    }
 
-        unsafe {
-            surface.cmd_allocator.Reset().map_err(|e| {
-                BackendError::DComp(format!("surface Allocator::Reset({key:?}): {e}"))
-            })?;
-            surface
-                .cmd_list
-                .Reset(&surface.cmd_allocator, None)
-                .map_err(|e| {
-                    BackendError::DComp(format!("surface CommandList::Reset({key:?}): {e}"))
-                })?;
-
-            let pre = [
-                transition_barrier(
-                    &source_d3d,
-                    D3D12_RESOURCE_STATE_COPY_DEST,
-                    D3D12_RESOURCE_STATE_COPY_SOURCE,
-                ),
-                transition_barrier(
-                    &backbuffer,
-                    D3D12_RESOURCE_STATE_PRESENT,
-                    D3D12_RESOURCE_STATE_COPY_DEST,
-                ),
-            ];
-            surface.cmd_list.ResourceBarrier(&pre);
-
-            surface.cmd_list.CopyResource(&backbuffer, &source_d3d);
-
-            let post = [
-                transition_barrier(
-                    &backbuffer,
-                    D3D12_RESOURCE_STATE_COPY_DEST,
-                    D3D12_RESOURCE_STATE_PRESENT,
-                ),
-                transition_barrier(
-                    &source_d3d,
-                    D3D12_RESOURCE_STATE_COPY_SOURCE,
-                    D3D12_RESOURCE_STATE_COPY_DEST,
-                ),
-            ];
-            surface.cmd_list.ResourceBarrier(&post);
-
-            surface.cmd_list.Close().map_err(|e| {
-                BackendError::DComp(format!("surface CommandList::Close({key:?}): {e}"))
-            })?;
-
-            let lists: [Option<ID3D12CommandList>; 1] =
-                [Some(surface.cmd_list.cast().map_err(|e| {
-                    BackendError::DComp(format!("surface CommandList cast({key:?}): {e}"))
-                })?)];
-            self.queue.ExecuteCommandLists(&lists);
-
-            surface
-                .swapchain
-                .Present(0, DXGI_PRESENT(0))
-                .ok()
-                .map_err(|e| BackendError::DComp(format!("surface Present({key:?}): {e}")))?;
-            self.dcomp_device
-                .Commit()
-                .map_err(|e| BackendError::DComp(format!("surface Commit({key:?}): {e}")))?;
+    /// Write the whole current flip buffer using the same device and queue as the
+    /// source. wgpu tracks the source state and retires the encoder and resources
+    /// when this submission completes, including across surface destruction.
+    fn copy_to_backbuffer(
+        host: &HostWgpuContext,
+        swapchain: &IDXGISwapChain3,
+        source: &Texture,
+    ) -> Result<(), BackendError> {
+        let size = source.size();
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        if source.format().remove_srgb_suffix() != format
+            || source.dimension() != wgpu::TextureDimension::D2
+            || size.depth_or_array_layers != 1
+            || source.sample_count() != 1
+            || !source.usage().contains(wgpu::TextureUsages::COPY_SRC)
+        {
+            return Err(BackendError::DComp(format!(
+                "incompatible swapchain copy source: {:?}",
+                source.format()
+            )));
         }
-
+        // SAFETY: our flip chain was created on this host queue with this format,
+        // one mip and one sample, at the source dimensions. DXGI owns the buffer
+        // in PRESENT state. GetBuffer supplies a strong reference consumed by
+        // wgpu. We overwrite the entire buffer before exposing its contents.
+        let destination = unsafe {
+            let index = swapchain.GetCurrentBackBufferIndex();
+            let resource = swapchain
+                .GetBuffer::<ID3D12Resource>(index)
+                .map_err(|e| BackendError::DComp(format!("GetBuffer({index}): {e}")))?;
+            let raw = wgpu::hal::dx12::Device::texture_from_raw(
+                resource,
+                format,
+                wgpu::TextureDimension::D2,
+                size,
+                1,
+                1,
+            );
+            host.device.create_texture_from_hal::<wgpu::wgc::api::Dx12>(
+                raw,
+                &wgpu::TextureDescriptor {
+                    label: Some("DXGI flip buffer"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                },
+                wgpu::TextureUses::PRESENT,
+            )
+        };
+        let mut encoder = host
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("DXGI present copy"),
+            });
+        encoder.copy_texture_to_texture(source.as_image_copy(), destination.as_image_copy(), size);
+        encoder.transition_resources(
+            std::iter::empty(),
+            std::iter::once(wgpu::TextureTransition {
+                texture: &destination,
+                selector: None,
+                state: wgpu::TextureUses::PRESENT,
+            }),
+        );
+        host.queue.submit([encoder.finish()]);
+        destination.destroy();
         Ok(())
     }
 
-    /// Present the netrender master texture into the composition
-    /// swapchain. The master is copied into backbuffer 0, the
-    /// swapchain is presented, and the DCOMP visual tree is
-    /// committed so the OS compositor picks up the new frame.
-    ///
-    /// Same-queue flow: the wgpu D3D12 command queue holds both
-    /// netrender's render submits AND this method's `CopyResource`,
-    /// so submit-then-copy is naturally ordered without an explicit
-    /// fence wait. The [`Dx12FenceSynchronizer::advance`] call
-    /// preserves the fence-value protocol for any future multi-queue
-    /// path.
-    ///
-    /// State barriers:
-    /// - master: COMMON ↔ COPY_SOURCE (round-trip; wgpu's tracker view
-    ///   of the master is unchanged after the call)
-    /// - backbuffer: PRESENT → COPY_DEST → PRESENT
-    pub fn present_master(&mut self, master: &Texture) -> Result<(), BackendError> {
-        let _producer_value = self.dx12_sync.advance();
-        let size = master.size();
+    fn present_swapchain(&self, swapchain: &IDXGISwapChain3) -> Result<(), BackendError> {
+        self.dx12_sync
+            .signal_after_submit()
+            .map_err(|e| BackendError::DComp(format!("signal copy completion: {e}")))?;
+        unsafe {
+            swapchain
+                .Present(0, DXGI_PRESENT(0))
+                .ok()
+                .map_err(|e| BackendError::DComp(format!("Present: {e}")))?;
+            self.dcomp_device
+                .Commit()
+                .map_err(|e| BackendError::DComp(format!("Commit: {e}")))?;
+        }
+        Ok(())
+    }
 
-        // Resize the swapchain to match the master if needed. The
-        // composition swapchain stretches via `DXGI_SCALING_STRETCH`,
-        // so size mismatch is non-fatal — but matching avoids the
-        // extra GPU stretch and keeps pixel-perfect.
+    // A native Present follows its wgpu copy on the queue. A wgpu callback
+    // registered against only that copy may run while DXGI still uses a buffer.
+    fn retire_swapchains(&self, chains: Vec<IDXGISwapChain3>) {
+        self.host.queue.submit([]);
+        self.host.queue.on_submitted_work_done(move || drop(chains));
+    }
+
+    /// Copy the master into DXGI's current flip buffer and commit the root visual.
+    pub fn present_master(&mut self, master: &Texture) -> Result<(), BackendError> {
+        let size = master.size();
         if (size.width, size.height) != self.swapchain_size {
+            // DXGI Present also enqueues work after the wgpu copy. Insert the
+            // retirement submission after those presents before releasing the
+            // old buffers. Waiting for just the previous copy is insufficient.
+            let retired = self.host.queue.submit([]);
+            self.host
+                .device
+                .poll(wgpu::PollType::Wait {
+                    submission_index: Some(retired),
+                    timeout: Some(std::time::Duration::from_secs(1)),
+                })
+                .map_err(|e| BackendError::DComp(format!("retire buffers before resize: {e}")))?;
             unsafe {
                 self.swapchain
                     .ResizeBuffers(
@@ -549,106 +465,21 @@ impl WindowsDxgiBackend {
             }
             self.swapchain_size = (size.width, size.height);
         }
-
-        // Pull the master's `ID3D12Resource` from wgpu-hal.
-        let master_d3d: ID3D12Resource = unsafe {
-            let hal_tex = master
-                .as_hal::<wgpu::wgc::api::Dx12>()
-                .ok_or(BackendError::NoHalDevice)?;
-            let r = hal_tex.raw_resource().clone();
-            drop(hal_tex);
-            r
-        };
-
-        // Acquire the current backbuffer.
-        let backbuffer: ID3D12Resource = unsafe {
-            self.swapchain
-                .GetBuffer::<ID3D12Resource>(0)
-                .map_err(|e| BackendError::DComp(format!("GetBuffer(0): {e}")))?
-        };
-
-        // Record the copy.
-        unsafe {
-            self.cmd_allocator
-                .Reset()
-                .map_err(|e| BackendError::DComp(format!("Allocator::Reset: {e}")))?;
-            self.cmd_list
-                .Reset(&self.cmd_allocator, None)
-                .map_err(|e| BackendError::DComp(format!("CommandList::Reset: {e}")))?;
-
-            let pre = [
-                transition_barrier(
-                    &master_d3d,
-                    D3D12_RESOURCE_STATE_COMMON,
-                    D3D12_RESOURCE_STATE_COPY_SOURCE,
-                ),
-                transition_barrier(
-                    &backbuffer,
-                    D3D12_RESOURCE_STATE_PRESENT,
-                    D3D12_RESOURCE_STATE_COPY_DEST,
-                ),
-            ];
-            self.cmd_list.ResourceBarrier(&pre);
-
-            self.cmd_list.CopyResource(&backbuffer, &master_d3d);
-
-            let post = [
-                transition_barrier(
-                    &backbuffer,
-                    D3D12_RESOURCE_STATE_COPY_DEST,
-                    D3D12_RESOURCE_STATE_PRESENT,
-                ),
-                transition_barrier(
-                    &master_d3d,
-                    D3D12_RESOURCE_STATE_COPY_SOURCE,
-                    D3D12_RESOURCE_STATE_COMMON,
-                ),
-            ];
-            self.cmd_list.ResourceBarrier(&post);
-
-            self.cmd_list
-                .Close()
-                .map_err(|e| BackendError::DComp(format!("CommandList::Close: {e}")))?;
-
-            let lists: [Option<ID3D12CommandList>; 1] =
-                [Some(self.cmd_list.cast().map_err(|e| {
-                    BackendError::DComp(format!("CommandList cast: {e}"))
-                })?)];
-            self.queue.ExecuteCommandLists(&lists);
-
-            self.swapchain
-                .Present(0, DXGI_PRESENT(0))
-                .ok()
-                .map_err(|e| BackendError::DComp(format!("Present: {e}")))?;
-            self.dcomp_device
-                .Commit()
-                .map_err(|e| BackendError::DComp(format!("Commit(frame): {e}")))?;
-        }
-
-        let _ = (&self.target, &self.root_visual);
-        Ok(())
+        Self::copy_to_backbuffer(&self.host, &self.swapchain, master)?;
+        self.present_swapchain(&self.swapchain)
     }
 }
 
-/// Helper to construct a `D3D12_RESOURCE_BARRIER` for a single-resource
-/// transition. Uses `BarrierFlag::None`, `Subresource = u32::MAX`
-/// (transition-all-subresources).
-fn transition_barrier(
-    resource: &ID3D12Resource,
-    before: windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_STATES,
-    after: windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_STATES,
-) -> D3D12_RESOURCE_BARRIER {
-    D3D12_RESOURCE_BARRIER {
-        Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
-        Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
-        Anonymous: D3D12_RESOURCE_BARRIER_0 {
-            Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
-                pResource: std::mem::ManuallyDrop::new(Some(resource.clone())),
-                Subresource: u32::MAX,
-                StateBefore: before,
-                StateAfter: after,
-            }),
-        },
+impl Drop for WindowsDxgiBackend {
+    fn drop(&mut self) {
+        let chains = std::iter::once(self.swapchain.clone())
+            .chain(
+                self.surfaces
+                    .values()
+                    .map(|surface| surface.swapchain.clone()),
+            )
+            .collect();
+        self.retire_swapchains(chains);
     }
 }
 
@@ -705,10 +536,11 @@ impl OsCompositorBackend for WindowsDxgiBackend {
             .map_err(|e| Box::new(BackendError::DComp(format!("CreateMatrixTransform: {e}"))))?;
         let clip = unsafe { self.dcomp_device.CreateRectangleClip() }
             .map_err(|e| Box::new(BackendError::DComp(format!("CreateRectangleClip: {e}"))))?;
+        let opacity_effect = unsafe { self.dcomp_device.CreateEffectGroup() }
+            .map_err(|e| BackendError::DComp(format!("CreateEffectGroup: {e}")))?;
         let swapchain = self
             .create_composition_swapchain(width, height, "surface")
             .map_err(Box::new)?;
-        let (cmd_allocator, cmd_list) = self.create_command_pair("surface").map_err(Box::new)?;
         unsafe {
             transform.SetMatrixElement2(0, 0, 1.0).map_err(|e| {
                 Box::new(BackendError::DComp(format!(
@@ -752,18 +584,8 @@ impl OsCompositorBackend for WindowsDxgiBackend {
                 )))
             })?;
             visual
-                .cast::<IDCompositionVisual3>()
-                .map_err(|e| {
-                    Box::new(BackendError::DComp(format!(
-                        "Visual cast to IDCompositionVisual3: {e}"
-                    )))
-                })?
-                .SetOpacity2(1.0)
-                .map_err(|e| {
-                    Box::new(BackendError::DComp(format!(
-                        "Visual3::SetOpacity2(surface): {e}"
-                    )))
-                })?;
+                .SetEffect(&opacity_effect)
+                .map_err(|e| BackendError::DComp(format!("Visual::SetEffect: {e}")))?;
             self.root_visual
                 .AddVisual(&visual, true, None::<&IDCompositionVisual>)
                 .map_err(|e| {
@@ -781,9 +603,8 @@ impl OsCompositorBackend for WindowsDxgiBackend {
                 visual,
                 transform,
                 clip,
+                opacity_effect,
                 swapchain,
-                cmd_allocator,
-                cmd_list,
                 destination: destination.clone(),
                 size: (width, height),
             },
@@ -801,6 +622,7 @@ impl OsCompositorBackend for WindowsDxgiBackend {
                     log::warn!("[WindowsDxgiBackend] Commit(destroy {key:?}) failed: {err}");
                 }
             }
+            self.retire_swapchains(vec![surface.swapchain]);
         }
     }
 
@@ -843,3 +665,6 @@ impl std::fmt::Display for BackendError {
 }
 
 impl std::error::Error for BackendError {}
+
+#[cfg(test)]
+mod tests;

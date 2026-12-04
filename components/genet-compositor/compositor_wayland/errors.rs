@@ -22,6 +22,8 @@ pub enum BackendError {
     /// No `(DRM format, modifier)` pair is supported by both Vulkan
     /// (RADV) and the Wayland compositor.
     NoCompatibleFormat,
+    /// The compositor has not released either buffer in the requested pool.
+    BuffersBusy,
     /// A Vulkan call failed during dmabuf import setup.
     Dmabuf(String),
     /// A Wayland protocol call failed.
@@ -45,6 +47,7 @@ impl std::fmt::Display for BackendError {
                 "WaylandSubsurfaceBackend: no (DRM format, modifier) pair supported by both \
                  the Vulkan device and the Wayland compositor",
             ),
+            Self::BuffersBusy => f.write_str("Wayland presentation buffers in use"),
             Self::Dmabuf(m) => write!(f, "WaylandSubsurfaceBackend: dmabuf setup failed: {m}"),
             Self::Wayland(m) => write!(f, "WaylandSubsurfaceBackend: wayland call failed: {m}"),
             Self::Unwired(area) => {
@@ -55,3 +58,12 @@ impl std::fmt::Display for BackendError {
 }
 
 impl std::error::Error for BackendError {}
+
+impl BackendError {
+    pub(super) fn into_presentation_error(self) -> crate::compositor::BoxedBackendError {
+        match self {
+            Self::BuffersBusy => Box::new(crate::compositor::PresentationPending),
+            other => Box::new(other),
+        }
+    }
+}

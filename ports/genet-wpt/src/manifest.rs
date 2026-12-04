@@ -67,6 +67,14 @@ pub enum RefMatch {
     NotEqual,
 }
 
+/// A single authored image comparison and its own WPT tolerance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reference {
+    pub url: String,
+    pub relation: RefMatch,
+    pub fuzzy: Option<super::FuzzyRange>,
+}
+
 /// One runnable test enumerated from the manifest. A `.any.js` test or a
 /// multi-`?query` test expands to several of these (one per variant URL).
 #[derive(Clone, Debug, PartialEq)]
@@ -77,10 +85,8 @@ pub struct ManifestTest {
     /// The test URL, `url_base`-relative (e.g. `/FileAPI/Blob/x.any.worker.html`).
     pub url: String,
     pub kind: TestKind,
-    /// Reftest references `(ref_url, comparison)`; empty for testharness tests.
-    pub refs: Vec<(String, RefMatch)>,
-    /// Fuzzy tolerance, if declared: `(max_pixel_diff_range, total_pixels_range)`.
-    pub fuzzy: Option<((u32, u32), (u32, u32))>,
+    /// Direct references declared by this runnable variant.
+    pub refs: Vec<Reference>,
     /// Whether the manifest marks the test `timeout: long`.
     pub long_timeout: bool,
 }
@@ -381,15 +387,23 @@ impl Manifest {
             .and_then(|e| e.get("timeout"))
             .and_then(Value::as_str)
             == Some("long");
-        let fuzzy = extras
-            .and_then(|e| e.get("fuzzy"))
-            .and_then(|value| parse_fuzzy(value, &url, refs.first()));
+        let fuzzy = extras.and_then(|extras| extras.get("fuzzy"));
+        let refs = refs
+            .into_iter()
+            .map(|reference| {
+                let ranges = fuzzy.and_then(|value| parse_fuzzy(value, &url, Some(&reference)));
+                Reference {
+                    url: reference.0,
+                    relation: reference.1,
+                    fuzzy: super::manifest_fuzzy_range(ranges),
+                }
+            })
+            .collect();
         Some(ManifestTest {
             source_path: prefix.to_string(),
             url,
             kind,
             refs,
-            fuzzy,
             long_timeout,
         })
     }
@@ -583,9 +597,12 @@ mod tests {
         assert_eq!(r.kind, TestKind::Reftest);
         assert_eq!(
             r.refs,
-            vec![("/css/ref-ref.html".to_string(), RefMatch::Equal)]
+            vec![Reference {
+                url: "/css/ref-ref.html".into(),
+                relation: RefMatch::Equal,
+                fuzzy: Some(((0, 2), (0, 40))),
+            }]
         );
-        assert_eq!(r.fuzzy, Some(((0, 2), (0, 40))));
     }
 
     #[test]

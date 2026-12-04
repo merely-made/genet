@@ -450,26 +450,17 @@ pub struct BufferSlot {
 }
 
 impl SurfaceBufferPool {
-    /// Take the first `!in_flight` slot. Marks it `in_flight = true`.
-    /// Returns the slot index + a reference to the wl_buffer + the
-    /// wgpu::Texture for the encoder.
+    /// Reserve the first released slot. Returns its index or `None` when both are in use.
     pub fn acquire(&mut self) -> Option<usize> {
-        for (i, slot) in self.slots.iter().enumerate() {
-            let mut g = slot.in_flight.lock().expect("in_flight mutex");
-            if !*g {
-                *g = true;
-                return Some(i);
-            }
-        }
-        None
+        acquire_slot(self.slots.iter().map(|slot| slot.in_flight.as_ref()))
     }
+}
 
-    /// Whether at least one slot is available without an event roundtrip.
-    pub fn has_available(&self) -> bool {
-        self.slots
-            .iter()
-            .any(|s| !*s.in_flight.lock().expect("in_flight mutex"))
-    }
+fn acquire_slot<'a>(mut slots: impl Iterator<Item = &'a Mutex<bool>>) -> Option<usize> {
+    slots.position(|flag| {
+        let mut in_flight = flag.lock().expect("in_flight mutex");
+        !std::mem::replace(&mut *in_flight, true)
+    })
 }
 
 impl Drop for SurfaceBufferPool {
@@ -537,27 +528,14 @@ mod tests {
     }
 
     #[test]
-    fn acquire_picks_first_available_then_blocks() {
+    fn busy_pool_returns_immediately_and_resumes_after_release() {
         let in_flight_a = Arc::new(Mutex::new(false));
         let in_flight_b = Arc::new(Mutex::new(false));
-        // Constructing a real BufferSlot requires a wl_buffer; the
-        // acquire predicate operates on the in_flight Mutex slice alone.
-        // Test the predicate directly.
-        let bools = [in_flight_a.clone(), in_flight_b.clone()];
-        fn first_available(bools: &[Arc<Mutex<bool>>; 2]) -> Option<usize> {
-            for (i, b) in bools.iter().enumerate() {
-                let mut g = b.lock().unwrap();
-                if !*g {
-                    *g = true;
-                    return Some(i);
-                }
-            }
-            None
-        }
-        assert_eq!(first_available(&bools), Some(0));
-        assert_eq!(first_available(&bools), Some(1));
-        assert_eq!(first_available(&bools), None);
+        let flags = [&*in_flight_a, &*in_flight_b];
+        assert_eq!(acquire_slot(flags.into_iter()), Some(0));
+        assert_eq!(acquire_slot(flags.into_iter()), Some(1));
+        assert_eq!(acquire_slot(flags.into_iter()), None);
         *in_flight_a.lock().unwrap() = false;
-        assert_eq!(first_available(&bools), Some(0));
+        assert_eq!(acquire_slot(flags.into_iter()), Some(0));
     }
 }

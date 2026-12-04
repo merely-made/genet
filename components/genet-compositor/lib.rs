@@ -22,7 +22,7 @@ pub mod interop;
 pub mod rendering_context_core;
 
 pub use crate::compositor::{
-    OsCompositorBackend, PaintCompositor, PresentationOutcome, PresentationRoute,
+    OsCompositorBackend, PaintCompositor, PresentationOutcome, PresentationPending, PresentationRoute,
     PresentationStage, ServoCompositor, WgpuMasterCaptureBackend,
 };
 #[cfg(target_vendor = "apple")]

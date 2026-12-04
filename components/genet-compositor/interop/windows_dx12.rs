@@ -13,10 +13,8 @@
 //! 2. The OS-side consumer opens its own reference to the fence (e.g.
 //!    `ID3D11Device5::OpenSharedFence` or `ID3D12Device::OpenSharedHandle`)
 //!    via [`Dx12FenceSynchronizer::shared_handle`].
-//! 3. Per frame, the producer (netrender's wgpu queue) calls
-//!    [`Dx12FenceSynchronizer::advance`] for the next signal value
-//!    and signals the fence at that value when its render submit
-//!    completes.
+//! 3. After submitting a copy, the backend calls
+//!    [`Dx12FenceSynchronizer::signal_after_submit`] on the same D3D12 queue.
 //! 4. The consumer reads `current_value` and waits on its own queue.
 //!
 //! Mirrors the inherent-method surface of WNTI's
@@ -27,6 +25,7 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use windows::Win32::{
@@ -43,13 +42,13 @@ use super::{HostWgpuContext, InteropBackend, InteropError};
 ///
 /// Construct one per [`HostWgpuContext`] (i.e. per wgpu D3D12 device).
 /// Reuse across frames. Pass [`shared_handle`](Self::shared_handle) to
-/// the consumer once at startup; call [`advance`](Self::advance)
-/// before each frame to obtain the value the producer should signal.
+/// the consumer once at startup. Use [`Self::signal_after_submit`] to publish a copy.
 pub struct Dx12FenceSynchronizer {
     fence: ID3D12Fence,
     queue: ID3D12CommandQueue,
     shared_handle: HANDLE,
     next_value: AtomicU64,
+    signaled: Mutex<u64>,
 }
 
 unsafe impl Send for Dx12FenceSynchronizer {}
@@ -104,6 +103,7 @@ impl Dx12FenceSynchronizer {
             queue,
             shared_handle,
             next_value: AtomicU64::new(0),
+            signaled: Mutex::new(0),
         })
     }
 
@@ -115,25 +115,32 @@ impl Dx12FenceSynchronizer {
         self.shared_handle
     }
 
-    /// Increment the fence counter and return the new value. The
-    /// producer (netrender's wgpu D3D12 queue) signals at this value
-    /// when the render submit completes.
+    /// Reserve a timeline value. This operation does not enqueue a signal.
+    /// Use [`Self::signal_after_submit`] for completion values published to consumers.
     pub fn advance(&self) -> u64 {
         self.next_value.fetch_add(1, Ordering::SeqCst) + 1
     }
 
-    /// The current fence value (highest value returned by
-    /// [`advance`](Self::advance), or `0` if `advance` has not been
-    /// called).
-    pub fn current_value(&self) -> u64 {
-        self.next_value.load(Ordering::SeqCst)
+    /// Signal completion of all earlier host-queue work and publish the value
+    /// only after the queue accepts the signal. Serialize signalers so the
+    /// shared timeline always advances in submission order.
+    pub fn signal_after_submit(&self) -> Result<u64, InteropError> {
+        let mut signaled = self.signaled.lock().expect("DX12 timeline mutex");
+        let value = self.advance();
+        unsafe { self.queue.Signal(&self.fence, value) }
+            .map_err(|err| InteropError::Dx12(format!("Signal({value}): {err}")))?;
+        *signaled = value;
+        Ok(value)
     }
 
-    /// Queue a `Wait(value)` on the wgpu D3D12 queue itself, gating
-    /// any subsequent producer-side submit on the consumer reaching
-    /// `value`. Useful when the consumer signals a separate "I'm done
-    /// reading" fence whose latest value the producer should wait on
-    /// before re-rendering into the same surface.
+    /// Value of the last successful queue signal, initially zero. A CPU
+    /// reservation made with [`Self::advance`] does not publish a signal.
+    pub fn current_value(&self) -> u64 {
+        *self.signaled.lock().expect("DX12 timeline mutex")
+    }
+
+    /// Queue a wait on this shared fence. An external producer must order
+    /// its signal independently if the requested value has not been published yet.
     pub fn queue_wait(&self, value: u64) -> Result<(), InteropError> {
         if value == 0 {
             return Ok(());

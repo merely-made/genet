@@ -53,6 +53,24 @@ pub struct SubtestSummary {
     pub observed_files_without_counts: usize,
 }
 
+/// Alternative outcomes from Genet's captured images, independent of canonical
+/// status and of reference capability verification. Older receipts omit these.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+pub struct ReftestDiagnostics {
+    pub references: usize,
+    pub compared: usize,
+    pub gpu_tolerance_pass: Option<bool>,
+    pub wptrunner_projection_pass: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+pub struct ReftestDiagnosticCounts {
+    pub observed_files: usize,
+    pub comparisons: usize,
+    pub gpu_tolerance_disagreements: usize,
+    pub wptrunner_projection_disagreements: usize,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub struct LaneSummary {
     pub manifest_tests: usize,
@@ -66,6 +84,8 @@ pub struct LaneSummary {
     /// result-format compatibility and subtracted for capability credit.
     #[serde(default)]
     pub reference_unverified_passes: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reftest_diagnostics: Option<ReftestDiagnosticCounts>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subtests: Option<SubtestSummary>,
 }
@@ -132,6 +152,7 @@ impl Lane {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ResultRecord {
+    diagnostics: Option<ReftestDiagnostics>,
     status: String,
     reason: Option<String>,
     subtests: Option<(usize, usize)>,
@@ -470,6 +491,7 @@ fn validate_sha256(field: &str, digest: &str, path: &Path) -> Result<(), String>
 fn parse_result_record(url: &str, value: serde_json::Value) -> Result<ResultRecord, String> {
     match value {
         serde_json::Value::String(status) => Ok(ResultRecord {
+            diagnostics: None,
             status: normalize_status(&status)?,
             reason: None,
             subtests: None,
@@ -510,7 +532,13 @@ fn parse_result_record(url: &str, value: serde_json::Value) -> Result<ResultReco
                     ));
                 },
             };
+            let diagnostics = fields
+                .get("reftest_diagnostics")
+                .map(|value| serde_json::from_value::<ReftestDiagnostics>(value.clone()))
+                .transpose()
+                .map_err(|e| format!("invalid reftest diagnostics for {url}: {e}"))?;
             Ok(ResultRecord {
+                diagnostics,
                 status: normalize_status(status)?,
                 reason,
                 subtests,
@@ -551,6 +579,25 @@ fn summarize_lane(
         }
         if let Some(record) = records.get(&url) {
             summary.observed_tests += 1;
+            if let Some(d) = &record.diagnostics {
+                if lane != Lane::Reftest || d.compared > d.references {
+                    return Err(format!("unexpected reftest comparisons for {url}"));
+                }
+                let counts = summary
+                    .reftest_diagnostics
+                    .get_or_insert_with(Default::default);
+                counts.observed_files += 1;
+                counts.comparisons += d.compared;
+                if matches!(record.status.as_str(), "pass" | "fail") {
+                    let pass = record.status == "pass";
+                    counts.gpu_tolerance_disagreements +=
+                        usize::from(d.gpu_tolerance_pass.is_some_and(|value| value != pass));
+                    counts.wptrunner_projection_disagreements += usize::from(
+                        d.wptrunner_projection_pass
+                            .is_some_and(|value| value != pass),
+                    );
+                }
+            }
             summary.statuses.record(&record.status)?;
             if lane == Lane::Reftest
                 && record.status == "pass"
@@ -592,7 +639,10 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
     let bytes =
         fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     // sha2 0.11 digests have no `LowerHex`; same lowercase hex, byte by byte.
-    Ok(Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 impl ConformanceReport {
@@ -648,6 +698,9 @@ impl ConformanceReport {
             .subtests
             .as_ref()
             .expect("testharness summary always carries subtests");
+        let diagnostics = reftest.reftest_diagnostics.as_ref().map_or_else(String::new, |d|
+            format!("\n  reference comparisons: {} across {} files, GPU tolerance disagrees {}, wptrunner projection disagrees {}",
+                d.comparisons, d.observed_files, d.gpu_tolerance_disagreements, d.wptrunner_projection_disagreements));
         format!(
             "absolute WPT conformance\n\
              subset: {}\n\
@@ -659,7 +712,7 @@ impl ConformanceReport {
                files: pass {}  fail {}  skip {}  error {}  no-results {}\n\
                subtests: {}/{} passed; {} observed files had no subtest counts\n\
              reftest: observed {}/{} hostable, unhostable {}, missing {}\n\
-               files: pass {} (verified {}, reference-unverified {})  fail {}  skip {}  error {}\n\
+               files: pass {} (verified {}, reference-unverified {})  fail {}  skip {}  error {}{diagnostics}\n\
              unsupported manifest kinds: {}",
             self.subset,
             self.testharness_cssom,
@@ -846,7 +899,6 @@ mod tests {
             url: url.to_string(),
             kind,
             refs: Vec::new(),
-            fuzzy: None,
             long_timeout: false,
         }
     }

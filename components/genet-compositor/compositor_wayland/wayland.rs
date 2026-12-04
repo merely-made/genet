@@ -193,15 +193,6 @@ impl WaylandState {
         Ok(())
     }
 
-    /// Block until at least one event is dispatched. Called when the
-    /// buffer pool is starved.
-    pub fn roundtrip(&mut self) -> Result<(), BackendError> {
-        self.event_queue
-            .roundtrip(&mut self.dispatch_state)
-            .map_err(|e| BackendError::Wayland(format!("roundtrip: {e}")))?;
-        Ok(())
-    }
-
     /// Flush queued protocol messages to the compositor.
     pub fn flush(&mut self) -> Result<(), BackendError> {
         self.connection

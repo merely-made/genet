@@ -157,7 +157,6 @@ fn about_blank_reference_is_an_empty_html_document() {
     let (path, html) = resolve_reftest_reference(
         Path::new("tests/wpt/tests/css/example.html"),
         "about:blank#fragment",
-        MatchKind::Match,
         tests_root,
     )
     .expect("about:blank is resolvable")
@@ -192,6 +191,7 @@ fn expectations_accept_exact_statuses() {
     let path = temp_expectations_path("exact");
     let actuals = vec![
         ActualRecord {
+            diagnostics: None,
             test: "dom/example-a.html".into(),
             status: "pass",
             reason: None,
@@ -199,6 +199,7 @@ fn expectations_accept_exact_statuses() {
             subtest_results: None,
         },
         ActualRecord {
+            diagnostics: None,
             test: "dom/example-b.html".into(),
             status: "fail",
             reason: None,
@@ -216,6 +217,7 @@ fn expectations_accept_exact_statuses() {
 fn expectations_reject_changed_statuses() {
     let path = temp_expectations_path("changed");
     let expected = vec![ActualRecord {
+        diagnostics: None,
         test: "dom/example.html".into(),
         status: "pass",
         reason: None,
@@ -225,6 +227,7 @@ fn expectations_reject_changed_statuses() {
     write_expectations(&path, test_result_metadata("foreign", "dom"), &expected)
         .expect("write expectations");
     let actual = vec![ActualRecord {
+        diagnostics: None,
         test: "dom/example.html".into(),
         status: "fail",
         reason: None,
@@ -242,6 +245,7 @@ fn expectations_accept_pinned_reasons_and_legacy_strings() {
     let path = temp_expectations_path("reason");
     let expected = vec![
         ActualRecord {
+            diagnostics: None,
             test: "dom/example-a.html".into(),
             status: "skip",
             reason: Some("worker-only".into()),
@@ -249,6 +253,7 @@ fn expectations_accept_pinned_reasons_and_legacy_strings() {
             subtest_results: None,
         },
         ActualRecord {
+            diagnostics: None,
             test: "dom/example-b.html".into(),
             status: "pass",
             reason: None,
@@ -266,6 +271,7 @@ fn expectations_accept_pinned_reasons_and_legacy_strings() {
 fn expectations_reject_changed_pinned_reason() {
     let path = temp_expectations_path("reason-changed");
     let expected = vec![ActualRecord {
+        diagnostics: None,
         test: "dom/example.html".into(),
         status: "skip",
         reason: Some("worker-only".into()),
@@ -275,6 +281,7 @@ fn expectations_reject_changed_pinned_reason() {
     write_expectations(&path, test_result_metadata("foreign", "dom"), &expected)
         .expect("write expectations");
     let actual = vec![ActualRecord {
+        diagnostics: None,
         test: "dom/example.html".into(),
         status: "skip",
         reason: Some("xhtml".into()),
@@ -294,6 +301,7 @@ fn expectations_reject_changed_pinned_reason() {
 fn expectations_pin_subtest_counts_within_a_failing_file() {
     let path = temp_expectations_path("subtests");
     let expected = vec![ActualRecord {
+        diagnostics: None,
         test: "css/example.html".into(),
         status: "fail",
         reason: None,
@@ -309,6 +317,7 @@ fn expectations_pin_subtest_counts_within_a_failing_file() {
     // A subtest regression inside a still-failing file is unexpected --
     // this is the case a status-only pin cannot see.
     let regressed = vec![ActualRecord {
+        diagnostics: None,
         test: "css/example.html".into(),
         status: "fail",
         reason: None,
@@ -322,6 +331,7 @@ fn expectations_pin_subtest_counts_within_a_failing_file() {
     // A progression is also unexpected, so the baseline gets re-pinned
     // rather than silently drifting below reality.
     let progressed = vec![ActualRecord {
+        diagnostics: None,
         test: "css/example.html".into(),
         status: "fail",
         reason: None,
@@ -338,6 +348,7 @@ fn expectations_pin_subtest_counts_within_a_failing_file() {
 fn expectations_pin_named_subtests_even_when_aggregate_counts_do_not_move() {
     let path = temp_expectations_path("named-subtests");
     let expected = vec![ActualRecord {
+        diagnostics: None,
         test: "css/example.html".into(),
         status: "fail",
         reason: None,
@@ -358,6 +369,7 @@ fn expectations_pin_named_subtests_even_when_aggregate_counts_do_not_move() {
     check_expectations(&path, "livery", &expected).expect("named subtests match");
 
     let changed = vec![ActualRecord {
+        diagnostics: None,
         test: "css/example.html".into(),
         status: "fail",
         reason: None,
@@ -420,6 +432,7 @@ fn opt_in_expected_nonpasses_require_a_reason() {
 fn generated_opt_in_todo_is_not_an_accepted_reason() {
     let path = temp_expectations_path("opt-in-todo");
     let actuals = vec![ActualRecord {
+        diagnostics: None,
         test: "dom/example.html".into(),
         status: "fail",
         reason: None,
@@ -481,7 +494,6 @@ fn opt_in_policy_uses_the_expectation_map_as_its_include_list() {
             url: "dom/selected.html".into(),
             kind: Kind::Testharness,
             refs: Vec::new(),
-            fuzzy: None,
             long_timeout: false,
             from_manifest: true,
         },
@@ -490,7 +502,6 @@ fn opt_in_policy_uses_the_expectation_map_as_its_include_list() {
             url: "dom/new.html".into(),
             kind: Kind::Testharness,
             refs: Vec::new(),
-            fuzzy: None,
             long_timeout: false,
             from_manifest: true,
         },
@@ -524,6 +535,7 @@ fn expectations_without_counts_pin_status_only() {
     )
     .expect("write legacy file");
     let actual = vec![ActualRecord {
+        diagnostics: None,
         test: "css/example.html".into(),
         status: "fail",
         reason: None,
@@ -539,6 +551,7 @@ fn expectations_without_counts_pin_status_only() {
 fn expectations_reject_a_renderer_mismatch() {
     let path = temp_expectations_path("renderer");
     let expected = vec![ActualRecord {
+        diagnostics: None,
         test: "css/example.html".into(),
         status: "pass",
         reason: None,
@@ -566,6 +579,14 @@ fn reftest_renderer_accepts_only_the_owned_lane() {
 #[test]
 fn a_document_without_script_still_runs() {
     assert!(!needs_script("<p>hello</p>"));
+    assert!(needs_script("<body onload='document.body.remove()'>"));
+    assert!(needs_script("<html class='ready reftest&#45;wait'>"));
+    assert!(!needs_script(
+        "<div class='reftest-wait'>onload='inert'</div>"
+    ));
+    assert!(!needs_script(
+        "<p title=\" onload='inert'\">reftest-wait</p>"
+    ));
     assert!(!needs_script("<div onload-ish>no attribute here</div>"));
 }
 

@@ -50,9 +50,9 @@ mod manifest;
 mod render;
 mod test262;
 mod testdriver;
-mod worker_helper;
 #[cfg(all(test, feature = "webgl-tests"))]
 mod webgl_conformance;
+mod worker_helper;
 
 // The upstream WPT checkout lives under `tests/wpt/tests/`
 // (`tests/wpt/mozilla/` holds servo-specific tests).
@@ -63,15 +63,8 @@ const VIEWPORT_H: f32 = 600.0;
 const REFTEST_W: u32 = 800;
 const REFTEST_H: u32 = 600;
 
-// GPU anti-aliasing jitter floor. Vello rasterization is not bit-exact
-// run-to-run: two renders of identical input differ by up to ~1/255 on a
-// sub-1% sliver of (anti-aliased edge) pixels. Exact-match scoring (0,0)
-// therefore flips borderline tests between runs, making the pass count
-// non-deterministic. This floor — at most `FUZZ_FLOOR_DIFF` per-channel
-// delta on at most one hundredth of the physical raster pixels — absorbs exactly that
-// jitter and nothing near a real paint bug (those differ by 255 over a
-// localized region). Applied as a *lower bound* on every comparison: a
-// test's own `<meta name=fuzzy>` still wins where it is looser.
+// Diagnostic GPU tolerance on the physical raster. Authored comparisons
+// determine the WPT verdict, including tests that request exact equality.
 const FUZZ_FLOOR_DIFF: u16 = 1;
 
 fn fuzz_floor_pixels(viewport: render::RenderViewport) -> u64 {
@@ -145,12 +138,15 @@ fn is_xml_path(path: &Path) -> bool {
 }
 
 /// Classify a test by filename + path conventions and a cheap content scan.
-fn classify(path: &Path, contents: &str) -> Kind {
+fn classify(path: &Path, contents: &str, has_references: bool) -> Kind {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name);
     let path_str = path.to_string_lossy().replace('\\', "/");
 
-    // References are not tests themselves.
+    // A reference can also be a runnable test with its own authored links.
+    if has_references {
+        return Kind::Reftest;
+    }
     if stem.ends_with("-ref")
         || stem.ends_with(".ref")
         || stem.starts_with("ref-")
@@ -163,13 +159,6 @@ fn classify(path: &Path, contents: &str) -> Kind {
     }
     if path_str.contains("/crashtests/") || stem.ends_with("-crash") {
         return Kind::Crashtest;
-    }
-    if contents.contains("rel=\"match\"")
-        || contents.contains("rel=match")
-        || contents.contains("rel=\"mismatch\"")
-        || contents.contains("rel=mismatch")
-    {
-        return Kind::Reftest;
     }
     if contents.contains("testharness.js") {
         return Kind::Testharness;
@@ -194,8 +183,7 @@ struct TestCase {
     /// is the stable identity used for listings, expectations, and server mode.
     url: String,
     kind: Kind,
-    refs: Vec<(String, manifest::RefMatch)>,
-    fuzzy: Option<FuzzyRange>,
+    refs: Vec<manifest::Reference>,
     long_timeout: bool,
     from_manifest: bool,
 }
@@ -205,14 +193,19 @@ impl TestCase {
         let contents = fs::read(&path)
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default();
-        let kind = classify(&path, &contents);
+        let url = rel(&path, tests_root);
+        let refs = if contents.contains("match") {
+            source_references(&format!("http://web-platform.test/{url}"), &contents)
+        } else {
+            Vec::new()
+        };
+        let kind = classify(&path, &contents, !refs.is_empty());
         let long_timeout = source_has_long_timeout(&contents);
         TestCase {
-            url: rel(&path, tests_root),
+            url,
             path,
             kind,
-            refs: Vec::new(),
-            fuzzy: None,
+            refs,
             long_timeout,
             from_manifest: false,
         }
@@ -232,7 +225,6 @@ impl TestCase {
             url: normalize_test_url(&test.url),
             kind: Kind::from_manifest(test.kind),
             refs: test.refs,
-            fuzzy: manifest_fuzzy_range(test.fuzzy),
             long_timeout: test.long_timeout,
             from_manifest: true,
         })
@@ -247,7 +239,6 @@ impl TestCase {
             url: normalize_test_url(&url),
             kind: Kind::Testharness,
             refs: Vec::new(),
-            fuzzy: None,
             long_timeout,
             from_manifest: true,
         }
@@ -1125,40 +1116,20 @@ fn dump(tests: &[TestCase], args: &Args) {
         if test.kind != Kind::Reftest {
             continue;
         }
-        let (kind, href) = if let Some((href, cmp)) = test.refs.first() {
-            let kind = match cmp {
-                manifest::RefMatch::Equal => MatchKind::Match,
-                manifest::RefMatch::NotEqual => MatchKind::Mismatch,
-            };
-            (kind, href.clone())
-        } else {
-            let Some((kind, href)) = reftest_ref(&test_html) else {
-                continue;
-            };
-            (kind, href)
-        };
-        let Ok(Some((ref_path, ref_html))) =
-            resolve_reftest_reference(&test.path, &href, kind, tests_root)
-        else {
+        let refs = &test.refs;
+        if refs.is_empty() {
             continue;
-        };
+        }
         let test_dir = test.path.parent().unwrap_or(tests_root);
-        let ref_dir = ref_path.parent().unwrap_or(tests_root);
         let render = |html: &str, dir: &Path, xml: bool| {
-            renderer.render_html(html, dir, tests_root, viewport, xml)
+            renderer
+                .render_html(html, dir, tests_root, viewport, xml)
                 .map(|rendered| rendered.image)
         };
         let t = match render(&test_html, test_dir, is_xml_path(&test.path)) {
             Ok(image) => image,
             Err(error) => {
                 eprintln!("cannot dump {}: {error}", test.name());
-                continue;
-            },
-        };
-        let r = match render(&ref_html, ref_dir, is_xml_path(&ref_path)) {
-            Ok(image) => image,
-            Err(error) => {
-                eprintln!("cannot dump {} reference: {error}", test.name());
                 continue;
             },
         };
@@ -1173,17 +1144,40 @@ fn dump(tests: &[TestCase], args: &Args) {
             format!("@{}x", viewport.device_scale())
         };
         let tp = out_dir.join(format!("{stem}{scale_suffix}.test.png"));
-        let rp = out_dir.join(format!("{stem}{scale_suffix}.ref.png"));
         let _ = t.save(&tp);
-        let _ = r.save(&rp);
-        let s = diff_stats(&t, &r);
-        let pct = (s.differing * 100).checked_div(s.total).unwrap_or(0);
-        println!(
-            "DUMP {} -> {} / {}  (diff={pct}% maxδ={})",
-            test.name(),
-            tp.display(),
-            rp.display(),
-            s.max_channel_diff
-        );
+        for (i, edge) in refs.iter().enumerate() {
+            let Ok(Some((ref_path, ref_html))) =
+                resolve_reftest_reference(&test.path, &edge.url, tests_root)
+            else {
+                eprintln!("cannot dump {} reference {}", test.name(), edge.url);
+                continue;
+            };
+            let ref_dir = ref_path.parent().unwrap_or(tests_root);
+            let r = match render(&ref_html, ref_dir, is_xml_path(&ref_path)) {
+                Ok(image) => image,
+                Err(error) => {
+                    eprintln!("cannot dump {} reference: {error}", test.name());
+                    continue;
+                },
+            };
+            let suffix = if i == 0 {
+                String::new()
+            } else {
+                format!("-{}", i + 1)
+            };
+            let rp = out_dir.join(format!("{stem}{scale_suffix}.ref{suffix}.png"));
+            let _ = r.save(&rp);
+            let s = diff_stats(&t, &r);
+            let pct = (s.differing * 100).checked_div(s.total).unwrap_or(0);
+            println!(
+                "DUMP {} {:?} {} -> {} / {}  (diff={pct}% maxδ={})",
+                test.name(),
+                edge.relation,
+                edge.url,
+                tp.display(),
+                rp.display(),
+                s.max_channel_diff
+            );
+        }
     }
 }

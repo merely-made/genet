@@ -525,6 +525,7 @@ fn decode_outcome(test: &TestCase, line: &str) -> Option<OneOutcome> {
     };
     Some(OneOutcome {
         record: ActualRecord {
+            diagnostics: None,
             test: test.name().to_string(),
             status,
             reason: value
@@ -804,7 +805,6 @@ addEventListener('load',function(){for(var i=0;i<complete.length;i++)complete[i]
             url: page.into(),
             kind: Kind::Testharness,
             refs: vec![],
-            fuzzy: None,
             long_timeout: false,
             from_manifest: false,
         }

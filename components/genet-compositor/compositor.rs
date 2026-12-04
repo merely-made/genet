@@ -38,7 +38,7 @@
 //! See [`docs/2026-05-05_genet_netrender_cut_plan.md`](../../docs/2026-05-05_genet_netrender_cut_plan.md)
 //! § C4 for the cut design.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use netrender_device::compositor::{Compositor, PresentedFrame, SurfaceKey};
 use rustc_hash::FxHashMap;
@@ -68,6 +68,11 @@ pub enum PresentationStage {
 pub enum PresentationOutcome {
     DisplayHandoff,
     CaptureReady,
+    /// The OS is still using the available presentation buffers. The host may
+    /// present again after processing display events.
+    Pending {
+        stage: PresentationStage,
+    },
     Failed {
         stage: PresentationStage,
         message: String,
@@ -308,6 +313,19 @@ pub trait OsCompositorBackend: Send {
 /// first failure for the host and skips a layer whose declaration fails.
 pub type BoxedBackendError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
+/// A native backend can return this temporary condition from a presentation
+/// call. The host receives [`PresentationOutcome::Pending`].
+#[derive(Debug)]
+pub struct PresentationPending;
+
+impl std::fmt::Display for PresentationPending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("presentation buffers in use")
+    }
+}
+
+impl std::error::Error for PresentationPending {}
+
 /// Production compositor wrapper. Holds an [`OsCompositorBackend`], a
 /// [`HostWgpuContext`] for GPU encode access, and a per-`SurfaceKey`
 /// destination-texture pool. `present_frame` blits from the master
@@ -316,6 +334,7 @@ pub type BoxedBackendError = Box<dyn std::error::Error + Send + Sync + 'static>;
 pub struct ServoCompositor<B: OsCompositorBackend> {
     host: HostWgpuContext,
     destinations: HashMap<SurfaceKey, Texture>,
+    missed_updates: HashSet<SurfaceKey>,
     backend: B,
     last_outcome: Option<PresentationOutcome>,
 }
@@ -337,6 +356,7 @@ impl<B: OsCompositorBackend> ServoCompositor<B> {
         Self {
             host,
             destinations: HashMap::new(),
+            missed_updates: HashSet::new(),
             backend,
             last_outcome: None,
         }
@@ -349,6 +369,12 @@ impl<B: OsCompositorBackend> ServoCompositor<B> {
     }
 
     fn record_failure(&mut self, stage: PresentationStage, error: BoxedBackendError) {
+        if error.is::<PresentationPending>() {
+            if matches!(self.last_outcome, Some(PresentationOutcome::DisplayHandoff)) {
+                self.last_outcome = Some(PresentationOutcome::Pending { stage });
+            }
+            return;
+        }
         log::warn!("[ServoCompositor] {stage:?} failed: {error}");
         if !matches!(
             self.last_outcome.as_ref(),
@@ -371,6 +397,7 @@ impl<B: OsCompositorBackend> Compositor for ServoCompositor<B> {
     }
 
     fn destroy_surface(&mut self, key: SurfaceKey) {
+        self.missed_updates.remove(&key);
         self.destinations.remove(&key);
         self.backend.destroy(key);
     }
@@ -379,6 +406,10 @@ impl<B: OsCompositorBackend> Compositor for ServoCompositor<B> {
         // Step 1 — present the master through the OS compositor.
         self.last_outcome = Some(PresentationOutcome::DisplayHandoff);
         if let Err(error) = self.backend.present_master(frame.master) {
+            // Dirty is relative to the previous renderer frame. Remember updates
+            // skipped here even if a later retry marks the layer clean.
+            self.missed_updates
+                .extend(frame.layers.iter().filter(|l| l.dirty).map(|l| l.key));
             self.record_failure(PresentationStage::Master, error);
             return;
         }
@@ -470,7 +501,8 @@ impl<B: OsCompositorBackend> Compositor for ServoCompositor<B> {
             // one. Without this OR-in, a `declare` failure on
             // frame N followed by success on a clean (non-dirty)
             // frame N+1 presents an uninitialized destination.
-            if layer.dirty || needs_alloc {
+            let missed_update = self.missed_updates.remove(&layer.key);
+            if layer.dirty || needs_alloc || missed_update {
                 encoder.copy_texture_to_texture(
                     wgpu::TexelCopyTextureInfo {
                         texture: frame.master,
@@ -521,6 +553,8 @@ mod tests {
     struct RejectingBackend {
         backend: InteropBackend,
         reject_master: bool,
+        busy_master: bool,
+        busy_surface: bool,
         reject_declare: bool,
         reject_surface: bool,
         declare_calls: usize,
@@ -533,6 +567,9 @@ mod tests {
         }
 
         fn present_master(&mut self, _: &Texture) -> Result<(), BoxedBackendError> {
+            if self.busy_master {
+                return Err(PresentationPending.into());
+            }
             if self.reject_master {
                 Err("master rejected".into())
             } else {
@@ -576,6 +613,9 @@ mod tests {
             _: f32,
         ) -> Result<(), BoxedBackendError> {
             self.surface_calls += 1;
+            if self.busy_surface {
+                return Err(PresentationPending.into());
+            }
             if self.reject_surface {
                 Err("surface rejected".into())
             } else {
@@ -625,6 +665,8 @@ mod tests {
             RejectingBackend {
                 backend: host.backend,
                 reject_master: true,
+                busy_master: false,
+                busy_surface: false,
                 reject_declare: false,
                 reject_surface: false,
                 declare_calls: 0,
@@ -720,6 +762,48 @@ mod tests {
             master: &master,
             handles: &handles,
             layers: std::slice::from_ref(&layer),
+        });
+        assert_eq!(
+            compositor.take_presentation_outcome(),
+            Some(PresentationOutcome::DisplayHandoff)
+        );
+
+        compositor.backend.busy_master = true;
+        compositor.present_frame(PresentedFrame {
+            master: &master,
+            handles: &handles,
+            layers: std::slice::from_ref(&layer),
+        });
+        assert_eq!(
+            compositor.take_presentation_outcome(),
+            Some(PresentationOutcome::Pending {
+                stage: PresentationStage::Master,
+            })
+        );
+        assert!(compositor.missed_updates.contains(&key));
+        compositor.backend.busy_master = false;
+        compositor.backend.busy_surface = true;
+        let clean = LayerPresent {
+            dirty: false,
+            ..layer
+        };
+        compositor.present_frame(PresentedFrame {
+            master: &master,
+            handles: &handles,
+            layers: std::slice::from_ref(&clean),
+        });
+        assert!(!compositor.missed_updates.contains(&key));
+        assert_eq!(
+            compositor.take_presentation_outcome(),
+            Some(PresentationOutcome::Pending {
+                stage: PresentationStage::Surface(key),
+            })
+        );
+        compositor.backend.busy_surface = false;
+        compositor.present_frame(PresentedFrame {
+            master: &master,
+            handles: &handles,
+            layers: std::slice::from_ref(&clean),
         });
         assert_eq!(
             compositor.take_presentation_outcome(),

@@ -19,35 +19,9 @@
 //! source — the pelt embedder pulls them from winit and hands the
 //! `display` / `surface` fields here.
 //!
-//! ## Why this is dep-light right now
-//!
-//! A working Wayland backend needs `wayland-client` + the
-//! `linux-dmabuf-v1` protocol from `wayland-protocols`, plus
-//! `ash`-shaped Vulkan-to-DMABUF export glue. That's ~400-600 LOC of
-//! protocol + extension code that needs to be authored on a Linux
-//! workstation where `cargo check` actually runs the wayland
-//! protocol-binding macros against a live `libwayland-client.so`.
-//!
-//! This file is the **shape lock**: trait signature, construction
-//! argument types, FIXME-documented per-frame steps. The full impl
-//! lands in a focused Linux session that adds the deps and authors
-//! the protocol code.
-//!
-//! ## Status
-//!
-//! Substantive infrastructure landed; backend skeleton remains. Phase 4
-//! (dmabuf): `ExportableImage` allocates VkImages with the dmabuf+modifier
-//! chain, exports the fd, and wraps the VkImage back into a `wgpu::Texture`;
-//! `ModifierTable` picks `(ABGR8888, LINEAR)` from the Vulkan/Wayland
-//! intersection; `SurfaceBufferPool` is the N=2 mailbox pool keyed by
-//! `BufferSlotUserData`. Phase 5 (wayland): `WaylandState` adopts the
-//! embedder's `wl_display`/`wl_surface`, binds globals, dispatches release
-//! events.
-//!
-//! The `WaylandSubsurfaceBackend` struct itself still has the skeleton
-//! `present_master` / `declare` / `present` / `destroy` paths returning
-//! `BackendError::Unwired` (or trait defaults). Phase 6 replaces those with
-//! the per-frame body that uses the infrastructure above.
+//! Release notifications are drained on each presentation attempt. If both
+//! mailbox buffers are still attached, the host gets a retryable pending
+//! outcome and can continue processing window events.
 
 #![allow(unsafe_code)]
 #![allow(dead_code)]
@@ -264,14 +238,7 @@ impl WaylandSubsurfaceBackend {
         }
         let pool = self.master_side.as_mut().expect("just allocated");
 
-        // Acquire a slot; if both in flight, roundtrip until one
-        // releases.
-        let slot_index = loop {
-            if let Some(i) = pool.acquire() {
-                break i;
-            }
-            self.wayland.roundtrip()?;
-        };
+        let slot_index = pool.acquire().ok_or(BackendError::BuffersBusy)?;
         let slot = &pool.slots[slot_index];
 
         // Encode master -> side-buffer blit on wgpu's queue.
@@ -414,28 +381,14 @@ impl WaylandSubsurfaceBackend {
             return self.present_baked_path(key, transform, clip, opacity);
         }
 
-        // Acquire a swap slot; roundtrip if starved.
-        // We use a raw index approach to avoid conflicting borrows of
-        // self.surfaces and self.wayland in the loop body.
-        let slot_index = loop {
-            if let Some(i) = self
-                .surfaces
-                .get_mut(&key)
-                .ok_or_else(|| {
-                    BackendError::Wayland(format!("present({key:?}): surface not declared"))
-                })?
-                .swap_pool
-                .acquire()
-            {
-                break i;
-            }
-            self.wayland.roundtrip()?;
-        };
-
         let surface = self.surfaces.get_mut(&key).ok_or_else(|| {
             BackendError::Wayland(format!("present({key:?}): surface not declared"))
         })?;
 
+        let slot_index = surface
+            .swap_pool
+            .acquire()
+            .ok_or(BackendError::BuffersBusy)?;
         let slot = &surface.swap_pool.slots[slot_index];
 
         // Copy dest → slot.image on wgpu's queue.
@@ -584,21 +537,15 @@ impl WaylandSubsurfaceBackend {
             surface.bake = Some(new_pool);
         }
 
-        // Acquire a bake slot; roundtrip if starved.
-        let slot_index = loop {
-            if let Some(i) = self
-                .surfaces
-                .get_mut(&key)
-                .expect("re-borrowed")
-                .bake
-                .as_mut()
-                .expect("just allocated")
-                .acquire()
-            {
-                break i;
-            }
-            self.wayland.roundtrip()?;
-        };
+        let slot_index = self
+            .surfaces
+            .get_mut(&key)
+            .expect("re-borrowed")
+            .bake
+            .as_mut()
+            .expect("just allocated")
+            .acquire()
+            .ok_or(BackendError::BuffersBusy)?;
 
         // Run bake: dest_texture -> slot.image with the linear affine
         // + opacity multiplier (1.0 when alpha_modifier handles opacity).
@@ -699,7 +646,7 @@ impl OsCompositorBackend for WaylandSubsurfaceBackend {
         master: &Texture,
     ) -> Result<(), crate::compositor::BoxedBackendError> {
         WaylandSubsurfaceBackend::present_master(self, master)
-            .map_err(|err| Box::new(err) as crate::compositor::BoxedBackendError)
+            .map_err(BackendError::into_presentation_error)
     }
 
     fn declare(
@@ -723,7 +670,7 @@ impl OsCompositorBackend for WaylandSubsurfaceBackend {
         opacity: f32,
     ) -> Result<(), crate::compositor::BoxedBackendError> {
         WaylandSubsurfaceBackend::present_inherent(self, key, transform, clip, opacity)
-            .map_err(|err| Box::new(err) as crate::compositor::BoxedBackendError)
+            .map_err(BackendError::into_presentation_error)
     }
 
     fn destroy(&mut self, key: SurfaceKey) {

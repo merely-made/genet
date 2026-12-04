@@ -49,6 +49,7 @@ pub(crate) fn subtest_status(status: i64) -> String {
 }
 
 pub(crate) struct ActualRecord {
+    pub(crate) diagnostics: Option<conformance::ReftestDiagnostics>,
     pub(crate) test: String,
     pub(crate) status: &'static str,
     pub(crate) reason: Option<String>,
@@ -64,6 +65,7 @@ pub(crate) struct ActualRecord {
 impl ActualRecord {
     pub(crate) fn new(test: &TestCase, status: &'static str) -> ActualRecord {
         ActualRecord {
+            diagnostics: None,
             test: test.name().to_string(),
             status,
             reason: None,
@@ -78,6 +80,7 @@ impl ActualRecord {
         reason: impl Into<String>,
     ) -> ActualRecord {
         ActualRecord {
+            diagnostics: None,
             test: test.name().to_string(),
             status,
             reason: Some(reason.into()),
@@ -94,6 +97,7 @@ impl ActualRecord {
         let total = results.len();
         let passed = results.iter().filter(|result| result.passed()).count();
         ActualRecord {
+            diagnostics: None,
             test: test.name().to_string(),
             status,
             reason: None,
@@ -393,6 +397,12 @@ pub(crate) fn write_expectations(
             (None, None) => serde_json::Value::String(actual.status.to_string()),
         };
         let mut value = value;
+        if let Some(diagnostics) = &actual.diagnostics {
+            if value.is_string() {
+                value = serde_json::json!({ "status": actual.status });
+            }
+            value["reftest_diagnostics"] = serde_json::json!(diagnostics);
+        }
         if let Some(subtests) = named_subtests {
             value["subtests"] = serde_json::Value::Array(subtests);
         }

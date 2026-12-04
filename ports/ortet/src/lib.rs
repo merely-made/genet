@@ -41,5 +41,7 @@ pub mod receipt;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod shell;
 pub mod timing;
+#[cfg(any(target_arch = "wasm32", test))]
+mod wheel;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

@@ -1,0 +1,104 @@
+<!-- Copyright 2026 Mark Alan Boykin
+     SPDX-License-Identifier: MPL-2.0 -->
+<!doctype html>
+<meta charset="utf-8">
+<title>Ortet mount and device recovery</title>
+<style>
+  body { margin: 0; background: #e7edf3; }
+  #ortet { display: block; width: 320px; height: 200px; }
+</style>
+<canvas id="ortet" aria-label="Retained Ortet frame"></canvas>
+<pre id="receipt">ORTET_MOUNT pending</pre>
+<script type="module">
+  const output = document.querySelector("#receipt");
+  const canvas = document.querySelector("#ortet");
+  const deadline = (promise, ms, name) => Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`${name} exceeded ${ms} ms`)), ms)),
+  ]);
+  try {
+    const { default: init, start } = await import("./ortet.js");
+    await deadline(init(), 10000, "wasm initialization");
+    const article = `<!doctype html><style>
+      body { margin: 0; background: #d8e6dc; color: #17324d; }
+      article { margin: 24px; width: 240px; height: 120px; background: #8a2f24; }
+    </style><article>Retained browser frame</article>`;
+    const address = `data:text/html,${encodeURIComponent(article)}`;
+    const mount = await deadline(start(canvas, address), 10000, "Ortet start");
+
+    // Capture actual canvas pixels after the asynchronous checked frame has
+    // completed. The source HTML and scene alone are not a drawing witness.
+    async function countRetainedTone() {
+      const image = new Image();
+      image.src = canvas.toDataURL("image/png");
+      await image.decode();
+      const copy = new OffscreenCanvas(canvas.width, canvas.height);
+      const context = copy.getContext("2d", { willReadFrequently: true });
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, copy.width, copy.height).data;
+      let count = 0;
+      for (let index = 0; index < pixels.length; index += 4) {
+        if (pixels[index] > 100 && pixels[index] < 180 &&
+            pixels[index + 1] < 90 && pixels[index + 2] < 80 && pixels[index + 3] === 255) {
+          count++;
+        }
+      }
+      return count;
+    }
+    let colored = 0;
+    const drawDeadline = performance.now() + 12000;
+    while (performance.now() < drawDeadline && colored < 100) {
+      await new Promise(requestAnimationFrame);
+      colored = await countRetainedTone();
+    }
+    if (colored < 100) throw new Error(`retained frame pixels absent: colored=${colored}`);
+
+    function sendsWheel(target) {
+      const event = new WheelEvent("wheel", {deltaMode: 1, deltaY: 1, cancelable: true});
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    if (!sendsWheel(canvas)) throw new Error("live mount missed wheel input");
+    const oldGeneration = mount.device_generation_for_test();
+    const rebound = new Promise(resolve =>
+      canvas.addEventListener("ortet-fixture-presented", resolve, {once: true}));
+    mount.inject_surface_loss_for_test();
+    await deadline(rebound, 12000, "presentation after surface-only loss");
+    if (mount.device_generation_for_test() !== oldGeneration || await countRetainedTone() < 100) {
+      throw new Error("surface-only loss failed to preserve the device and document");
+    }
+    const nextPresent = new Promise(resolve => {
+      const observed = () => {
+        if (mount.device_generation_for_test() !== oldGeneration) {
+          canvas.removeEventListener("ortet-fixture-presented", observed);
+          resolve();
+        }
+      };
+      canvas.addEventListener("ortet-fixture-presented", observed);
+    });
+    mount.destroy_device_for_test();
+    await deadline(nextPresent, 20000, "first presentation after destroying Ortet's device");
+    const recoveredPixels = await countRetainedTone();
+    if (recoveredPixels < 100) throw new Error("recovered document pixels absent");
+
+    mount.dispose();
+    mount.dispose();
+    if (sendsWheel(canvas)) throw new Error("disposed mount consumed wheel input");
+
+    // An embedder may discard the handle. Moving the canvas preserves input,
+    // and removing its containing shadow host tears down the second mount.
+    const shadowHost = document.body.appendChild(document.createElement("div"));
+    const root = shadowHost.attachShadow({mode: "open"});
+    await deadline(start(canvas, address), 10000, "remount");
+    root.appendChild(canvas);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (!sendsWheel(canvas)) throw new Error("moving a live mount disposed it");
+    shadowHost.remove();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (sendsWheel(canvas)) throw new Error("removed mount consumed wheel input");
+
+    output.textContent = `ORTET_MOUNT pixels=${colored} recovered_pixels=${recoveredPixels} disposed=true removed=true`;
+  } catch (error) {
+    output.textContent = `ORTET_MOUNT error=${error}`;
+  }
+</script>

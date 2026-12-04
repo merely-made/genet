@@ -75,7 +75,7 @@ js-sys = "=0.3.106"
 gloo-timers = { version = "0.3", features = ["futures"] }
 wgpu = { workspace = true, features = ["webgpu"] }
 web-sys = { version = "=0.3.106", features = [
-    "AbortController", "AbortSignal", "Document", "DomRect", "Element", "Event", "EventTarget", "Headers", "Response", "Request", "RequestInit", "Location", "Performance", "Url",
+    "AbortController", "AbortSignal", "Document", "DomRect", "Element", "Event", "EventTarget", "Headers", "Response", "Request", "RequestInit", "Location", "Performance", "Url", "MutationObserver",
     "ReadableStream", "ReadableStreamDefaultReader",
     "FocusEvent", "HtmlCanvasElement", "HtmlElement", "KeyboardEvent", "MouseEvent",
     "PointerEvent", "WheelEvent", "Window", "console",

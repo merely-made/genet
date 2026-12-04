@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<meta charset="utf-8"><title>Ortet wheel units</title>
+<style>body{margin:0} canvas{display:block;width:320px;height:200px}</style>
+<canvas></canvas><pre id="receipt">ORTET_WHEEL pending</pre>
+<script type="module">
+  const canvas = document.querySelector("canvas");
+  const receipt = document.querySelector("#receipt");
+  try {
+    const {default: init, start} = await import("./ortet.js");
+    await init();
+    const doc = `<style>html,body{margin:0;height:1800px}
+      i{position:absolute;left:0;width:48px;height:16px;background:red;top:100px}
+      b{position:absolute;left:0;width:48px;height:16px;background:blue;top:315px}</style><i></i><b></b>`;
+    const mount = await start(canvas, "data:text/html," + encodeURIComponent(doc));
+    async function waitForMarker(expected, blue = false) {
+      const until = performance.now() + 10000;
+      let actual;
+      do {
+        await new Promise(requestAnimationFrame);
+        const image = new Image();
+        image.src = canvas.toDataURL();
+        await image.decode();
+        const context = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
+        context.drawImage(image, 0, 0);
+        const data = context.getImageData(8, 0, 1, canvas.height).data;
+        actual = null;
+        for (let y = 0; y < canvas.height; ++y) {
+          if (data[4*y + (blue ? 2 : 0)] > 230 && data[4*y + 1] < 15 &&
+              data[4*y + (blue ? 0 : 2)] < 15) {
+            actual = y / (canvas.height / 200);
+            break;
+          }
+        }
+        if (actual === expected) return;
+      } while (performance.now() < until);
+      throw new Error(`expected marker at CSS y=${expected}; saw ${actual}`);
+    }
+    function wheel(deltaMode, deltaY) {
+      canvas.dispatchEvent(new WheelEvent("wheel", {deltaMode, deltaY, cancelable:true}));
+    }
+    await waitForMarker(100);
+    wheel(0, 8);
+    await waitForMarker(92);
+    wheel(1, 1);
+    await waitForMarker(76);
+    mount.set_wheel_line_pixels(24);
+    wheel(1, 1);
+    await waitForMarker(52);
+    wheel(2, 1);
+    await waitForMarker(67, true);
+    mount.dispose();
+    receipt.textContent = `ORTET_WHEEL dpr=${devicePixelRatio} css_y=100,92,76,52,67`;
+  } catch (error) {
+    receipt.textContent = `ORTET_WHEEL error=${error}`;
+  }
+</script>

@@ -13,6 +13,23 @@ when those crates moved to Mere on 2026-09-03.
 
 See `design_docs/2026-09-03_ortet_founding_plan.md`.
 
+## Embedding a browser canvas
+
+After Wasm initialization, `await start(canvas, address)` returns an
+`OrtetMount`. An embedder may discard the handle. Removing the canvas tears
+down its listeners, surface and document when the browser delivers the DOM
+mutation. Call `mount.dispose()` to release them immediately. Moving the
+canvas within its document, including into a shadow tree, preserves the mount.
+
+Wheel pixels are CSS pixels. Lines default to 16 CSS pixels and
+`mount.set_wheel_line_pixels(distance)` accepts a positive finite distance.
+Page units use the canvas viewport width and height. A lost surface is rebound
+to the current GPU device. Device replacement retains the document. The
+browser-frame fixture exercises recovery and teardown in
+[`tests/web/mount_lifecycle.html`](tests/web/mount_lifecycle.html).
+[`tests/web/wheel_units.html`](tests/web/wheel_units.html) measures scroll
+distances from rendered pixels, including a configurable line distance.
+
 ## What it is not
 
 No tabs, no tiles, no reader lane, no smolweb, no profiles, no settings, no

@@ -42,6 +42,10 @@ use web_sys::{
     PointerEvent, Response, WheelEvent,
 };
 
+mod mount;
+mod recovery;
+pub use mount::OrtetMount;
+
 /// Browser-host bounds for one navigation. The remote fetch policy is the
 /// same host contract the native transport consumes. Aggregate byte and
 /// resource counts belong to this browser document preparation path.
@@ -118,7 +122,7 @@ impl BrowserResourceLimits {
 /// scheduling remain in this host; the document engine receives only immutable
 /// response snapshots through its existing synchronous resource seam.
 #[wasm_bindgen]
-pub async fn start(canvas: HtmlCanvasElement, address: String) -> Result<(), JsValue> {
+pub async fn start(canvas: HtmlCanvasElement, address: String) -> Result<OrtetMount, JsValue> {
     start_with_limits(canvas, address, BrowserResourceLimits::default()).await
 }
 
@@ -128,14 +132,21 @@ pub async fn start_with_limits(
     canvas: HtmlCanvasElement,
     address: String,
     limits: BrowserResourceLimits,
-) -> Result<(), JsValue> {
+) -> Result<OrtetMount, JsValue> {
     limits.validate()?;
+    let initially_connected = canvas.is_connected();
     let (layout_width, layout_height, scale, physical_width, physical_height) =
         canvas_size(&canvas)?;
     canvas.set_width(physical_width);
     canvas.set_height(physical_height);
     canvas.set_tab_index(0);
-    let loaded = load_session(&address, layout_width, layout_height, limits.clone()).await?;
+    let is_current = || !initially_connected || canvas.is_connected();
+    let loaded = load_session_request(
+        &address, layout_width, layout_height, limits.clone(), None, is_current,
+    ).await?;
+    if !is_current() {
+        return Err(JsValue::from_str("canvas removed during startup"));
+    }
     let options = NetrenderOptions {
         tile_cache_size: Some(64),
         enable_vello: true,
@@ -144,6 +155,9 @@ pub async fn start_with_limits(
     let core = Arc::new(RenderCore::boot_async(options)
         .await
         .map_err(|error| JsValue::from_str(&format!("could not boot renderer: {error}")))?);
+    if !is_current() {
+        return Err(JsValue::from_str("canvas removed during startup"));
+    }
     let surface = core
         .create_surface(
             wgpu::SurfaceTarget::Canvas(canvas.clone()),
@@ -154,8 +168,10 @@ pub async fn start_with_limits(
 
     let host = Rc::new(RefCell::new(WebOrtet {
         canvas: canvas.clone(),
-        core,
-        surface,
+        recovery: recovery::Recovery::new(&core),
+        surface: Some(surface),
+        #[cfg(feature = "browser-frame-fixture")]
+        inject_surface_loss: false,
         address: loaded.navigation_address,
         session: loaded.session,
         layout_width,
@@ -164,6 +180,8 @@ pub async fn start_with_limits(
         physical_width,
         physical_height,
         cursor: (0.0, 0.0),
+        wheel_line_pixels: 16.0,
+        disposed: false,
         modifiers: SessionModifiers::default(),
         pointer_capture_id: None,
         browser_limits: limits,
@@ -178,15 +196,18 @@ pub async fn start_with_limits(
         outdated_retry_remaining: 0,
     }));
     host.borrow_mut().self_weak = Rc::downgrade(&host);
+    host.borrow().recovery.attach(Rc::downgrade(&host));
+    let mount = OrtetMount::new(&host, install_dom_events(&host)?)?;
     host.borrow_mut().render();
-    install_dom_events(&host)?;
-    Ok(())
+    Ok(mount)
 }
 
 struct WebOrtet {
     canvas: HtmlCanvasElement,
-    core: Arc<RenderCore>,
-    surface: WindowSurface,
+    recovery: recovery::Recovery,
+    surface: Option<WindowSurface>,
+    #[cfg(feature = "browser-frame-fixture")]
+    inject_surface_loss: bool,
     address: String,
     session: Box<dyn DocumentSession<Scene>>,
     layout_width: u32,
@@ -195,6 +216,8 @@ struct WebOrtet {
     physical_width: u32,
     physical_height: u32,
     cursor: (f32, f32),
+    wheel_line_pixels: f32,
+    disposed: bool,
     modifiers: SessionModifiers,
     pointer_capture_id: Option<i32>,
     browser_limits: BrowserResourceLimits,
@@ -217,6 +240,14 @@ struct LoadedSession {
 }
 
 impl WebOrtet {
+    fn acquire_surface(&mut self, core: &RenderCore) -> SurfaceAcquire {
+        #[cfg(feature = "browser-frame-fixture")]
+        if std::mem::take(&mut self.inject_surface_loss) {
+            return SurfaceAcquire::SurfaceLost;
+        }
+        self.surface.as_mut().expect("prepared surface").acquire_status(core)
+    }
+
     fn render(&mut self) {
         self.render_revision = self.render_revision.wrapping_add(1);
         self.outdated_retry_remaining = 1;
@@ -341,7 +372,15 @@ async fn run_render_queue(host: Weak<RefCell<WebOrtet>>) {
                 state.render_running = false;
                 BrowserRenderAttempt::Idle
             } else {
-                let core = state.core.clone();
+                let core = match state.prepare_surface() {
+                    Ok(Some(core)) => core,
+                    Ok(None) => { state.render_running = false; return; }
+                    Err(error) => {
+                        state.render_running = false;
+                        web_sys::console::warn_1(&JsValue::from_str(&error));
+                        return;
+                    }
+                };
                 match core.try_begin_browser_frame() {
                     Err(BrowserFrameStartError::Busy) => BrowserRenderAttempt::Retry,
                     Err(BrowserFrameStartError::Refused(error)) => {
@@ -360,7 +399,7 @@ async fn run_render_queue(host: Weak<RefCell<WebOrtet>>) {
                         let result = submission.submit(|commands| {
                             if state.surface_resize_pending {
                                 let (width, height) = (state.physical_width, state.physical_height);
-                                state.surface.resize(&core, width, height);
+                                state.surface.as_mut().expect("prepared surface").resize(&core, width, height);
                                 state.surface_resize_pending = false;
                             }
                             let (texture, view) = commands.rasterize_scaled_for(
@@ -371,7 +410,7 @@ async fn run_render_queue(host: Weak<RefCell<WebOrtet>>) {
                                 ColorLoad::Clear(wgpu::Color::WHITE),
                                 state.scale,
                             )?;
-                            let frame = match state.surface.acquire_status(&core) {
+                            let frame = match state.acquire_surface(&core) {
                                 SurfaceAcquire::Frame(frame) => frame,
                                 SurfaceAcquire::DeviceLost(loss) => {
                                     return Err(RasterizeFailure::DeviceLost(loss));
@@ -384,6 +423,8 @@ async fn run_render_queue(host: Weak<RefCell<WebOrtet>>) {
                                     return Ok(None);
                                 },
                                 SurfaceAcquire::SurfaceLost => {
+                                    state.surface.take();
+                                    outdated.set(true);
                                     return Ok(None);
                                 },
                             };
@@ -391,7 +432,7 @@ async fn run_render_queue(host: Weak<RefCell<WebOrtet>>) {
                             commands.compose_external_texture(
                                 &view,
                                 &target,
-                                state.surface.format(),
+                                state.surface.as_ref().expect("acquired surface").format(),
                                 state.physical_width,
                                 state.physical_height,
                                 ExternalTexturePlacement::new([
@@ -447,7 +488,7 @@ async fn run_render_queue(host: Weak<RefCell<WebOrtet>>) {
                         if let Some((_texture, frame)) = surface_frame {
                             let (size_is_current, render_is_current) = host.upgrade().map(|owner| {
                                 let state = owner.borrow();
-                                (state.surface_size_generation == size_generation,
+                                (!state.disposed && state.surface_size_generation == size_generation,
                                  state.render_revision == render_revision)
                             }).unwrap_or((false, false));
                             match (accepted.check_current(), core.upgrade(), size_is_current && render_is_current) {
@@ -518,11 +559,17 @@ fn launch_pending_navigation(host: &Rc<RefCell<WebOrtet>>) {
         };
         Some((host.navigation_generation, address, request, host.layout_width, host.layout_height, host.browser_limits.clone()))
     })() else { return; };
-    let host = host.clone();
+    let host = Rc::downgrade(host);
     spawn_local(async move {
-        match load_session_request(&address, width, height, limits, request.as_ref(), || {
-            host.borrow().navigation_generation == generation
-        }).await {
+        let loaded = load_session_request(&address, width, height, limits, request.as_ref(), || {
+            host.upgrade().is_some_and(|host| {
+                let state = host.borrow();
+                !state.disposed && state.navigation_generation == generation
+            })
+        }).await;
+        let Some(host) = host.upgrade() else { return };
+        if host.borrow().disposed { return; }
+        match loaded {
             Ok(loaded) => {
                 let mut host = host.borrow_mut();
                 if host.navigation_generation != generation { return; }
@@ -536,15 +583,6 @@ fn launch_pending_navigation(host: &Rc<RefCell<WebOrtet>>) {
             },
         }
     });
-}
-
-async fn load_session(
-    address: &str,
-    width: u32,
-    height: u32,
-    limits: BrowserResourceLimits,
-) -> Result<LoadedSession, JsValue> {
-    load_session_request(address, width, height, limits, None, || true).await
 }
 
 async fn load_session_request(address: &str, width: u32, height: u32,
@@ -1047,11 +1085,12 @@ mod tests {
     }
 }
 
-fn install_dom_events(host: &Rc<RefCell<WebOrtet>>) -> Result<(), JsValue> {
+fn install_dom_events(host: &Rc<RefCell<WebOrtet>>) -> Result<mount::Listeners, JsValue> {
+    let mut listeners = mount::Listeners::default();
     let canvas = host.borrow().canvas.clone();
     let target: &EventTarget = canvas.unchecked_ref();
 
-    listen(target, "pointermove", {
+    listeners.listen(target, "pointermove", {
         let host = host.clone();
         move |event| {
             let Some(event) = event.dyn_ref::<PointerEvent>() else {
@@ -1068,7 +1107,7 @@ fn install_dom_events(host: &Rc<RefCell<WebOrtet>>) -> Result<(), JsValue> {
             launch_pending_navigation(&host);
         }
     })?;
-    listen(target, "pointerdown", {
+    listeners.listen(target, "pointerdown", {
         let host = host.clone();
         move |event| {
             let Some(event) = event.dyn_ref::<PointerEvent>() else {
@@ -1098,7 +1137,7 @@ fn install_dom_events(host: &Rc<RefCell<WebOrtet>>) -> Result<(), JsValue> {
             launch_pending_navigation(&host);
         }
     })?;
-    listen(target, "pointerup", {
+    listeners.listen(target, "pointerup", {
         let host = host.clone();
         move |event| {
             let Some(event) = event.dyn_ref::<PointerEvent>() else {
@@ -1122,7 +1161,7 @@ fn install_dom_events(host: &Rc<RefCell<WebOrtet>>) -> Result<(), JsValue> {
             launch_pending_navigation(&host);
         }
     })?;
-    listen(target, "pointercancel", {
+    listeners.listen(target, "pointercancel", {
         let host = host.clone();
         move |event| {
             let Some(event) = event.dyn_ref::<PointerEvent>() else {
@@ -1133,7 +1172,7 @@ fn install_dom_events(host: &Rc<RefCell<WebOrtet>>) -> Result<(), JsValue> {
             host.release_pointer(event.pointer_id());
         }
     })?;
-    listen(target, "wheel", {
+    listeners.listen(target, "wheel", {
         let host = host.clone();
         move |event| {
             let Some(event) = event.dyn_ref::<WheelEvent>() else {
@@ -1141,19 +1180,22 @@ fn install_dom_events(host: &Rc<RefCell<WebOrtet>>) -> Result<(), JsValue> {
             };
             event.prevent_default();
             let mut host = host.borrow_mut();
-            let scale = if host.scale > 0.0 { host.scale } else { 1.0 };
+            let mode = event.delta_mode();
+            let (dx, dy) = crate::wheel::css_wheel_delta(
+                mode, event.delta_x() as f32, event.delta_y() as f32,
+                host.wheel_line_pixels, host.layout_width, host.layout_height,
+            );
             let (x, y) = host.cursor;
             if host.session.scroll_at(
                 x,
                 y,
-                event.delta_x() as f32 / scale,
-                event.delta_y() as f32 / scale,
+                dx, dy,
             ) {
                 host.render();
             }
         }
     })?;
-    listen(target, "keydown", {
+    listeners.listen(target, "keydown", {
         let host = host.clone();
         move |event| {
             let Some(event) = event.dyn_ref::<KeyboardEvent>() else {
@@ -1196,7 +1238,7 @@ fn install_dom_events(host: &Rc<RefCell<WebOrtet>>) -> Result<(), JsValue> {
             launch_pending_navigation(&host);
         }
     })?;
-    listen(target, "keyup", {
+    listeners.listen(target, "keyup", {
         let host = host.clone();
         move |event| {
             let Some(event) = event.dyn_ref::<KeyboardEvent>() else {
@@ -1216,13 +1258,13 @@ fn install_dom_events(host: &Rc<RefCell<WebOrtet>>) -> Result<(), JsValue> {
             launch_pending_navigation(&host);
         }
     })?;
-    listen(target, "focus", {
+    listeners.listen(target, "focus", {
         let host = host.clone();
         move |_| {
             host.borrow_mut().dispatch_input(SessionInput::Focus(true));
         }
     })?;
-    listen(target, "blur", {
+    listeners.listen(target, "blur", {
         let host = host.clone();
         move |_| {
             let mut host = host.borrow_mut();
@@ -1233,32 +1275,17 @@ fn install_dom_events(host: &Rc<RefCell<WebOrtet>>) -> Result<(), JsValue> {
             host.dispatch_input(SessionInput::Focus(false));
         }
     })?;
-    let window =
-        web_sys::window().ok_or_else(|| JsValue::from_str("browser window is unavailable"))?;
+    let window = canvas_window(&canvas)?;
     let window_target: &EventTarget = window.unchecked_ref();
-    listen(window_target, "resize", {
+    listeners.listen(window_target, "resize", {
         let host = host.clone();
         move |_| host.borrow_mut().resize()
     })?;
-    Ok(())
-}
-
-fn listen(
-    target: &EventTarget,
-    event: &str,
-    handler: impl FnMut(Event) + 'static,
-) -> Result<(), JsValue> {
-    let closure = Closure::wrap(Box::new(handler) as Box<dyn FnMut(Event)>);
-    target.add_event_listener_with_callback(event, closure.as_ref().unchecked_ref())?;
-    // The browser owns the listener for the lifetime of its canvas. Holding the
-    // closure in JS also retains the host state captured by each handler.
-    closure.forget();
-    Ok(())
+    Ok(listeners)
 }
 
 fn canvas_size(canvas: &HtmlCanvasElement) -> Result<(u32, u32, f32, u32, u32), JsValue> {
-    let window =
-        web_sys::window().ok_or_else(|| JsValue::from_str("browser window is unavailable"))?;
+    let window = canvas_window(canvas)?;
     let rect = canvas.get_bounding_client_rect();
     let layout_width = rect.width().round().max(1.0) as u32;
     let layout_height = rect.height().round().max(1.0) as u32;
@@ -1270,6 +1297,11 @@ fn canvas_size(canvas: &HtmlCanvasElement) -> Result<(u32, u32, f32, u32, u32), 
         (layout_width as f32 * scale).round().max(1.0) as u32,
         (layout_height as f32 * scale).round().max(1.0) as u32,
     ))
+}
+
+fn canvas_window(canvas: &HtmlCanvasElement) -> Result<web_sys::Window, JsValue> {
+    canvas.owner_document().and_then(|doc| doc.default_view())
+        .ok_or_else(|| JsValue::from_str("canvas window is unavailable"))
 }
 
 fn modifiers_from_pointer(event: &PointerEvent) -> SessionModifiers {

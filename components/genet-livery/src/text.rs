@@ -1251,10 +1251,6 @@ impl TextSystem {
             frame.record_line_bounds(node, line);
             translate_fragment(&mut run.fragment, origin);
             let line_y = run.line_y + origin.1;
-            for glyph in &mut run.glyphs {
-                glyph.point.x += origin.0;
-                glyph.point.y += origin.1;
-            }
             frame.record_inline_fragment(node, run.fragment, line_y);
             for cluster in &run.clusters {
                 let mut cluster_fragment = cluster.fragment;
@@ -1272,7 +1268,8 @@ impl TextSystem {
                 owners: vec![node],
                 line_y,
                 rotation: None,
-                command: PaintCmd::DrawText(TextRunItem {
+                glyph_origin: (origin.0.into(), origin.1.into()),
+                run: TextRunItem {
                     placement: CommonPlacement::new(LayoutRect::new(
                         LayoutPoint::new(origin_x, origin_y),
                         LayoutPoint::new(origin_x + width, origin_y + height),
@@ -1282,7 +1279,7 @@ impl TextSystem {
                     color: run.color,
                     glyphs: run.glyphs,
                     options: TextOptions::default(),
-                }),
+                },
             });
         }
         if frame.prepared_controls.insert(node) {
@@ -1741,10 +1738,6 @@ impl TextSystem {
                     };
                     translate_fragment(&mut run.fragment, origin);
                     let line_y = run.line_y + origin.1;
-                    for glyph in &mut run.glyphs {
-                        glyph.point.x += origin.0;
-                        glyph.point.y += origin.1;
-                    }
                     frame.record_inline_fragment(source, run.fragment, line_y);
                     for cluster in &run.clusters {
                         let mut cluster_fragment = cluster.fragment;
@@ -1768,14 +1761,14 @@ impl TextSystem {
                             line_y,
                         );
                     }
-                    let command = PaintCmd::DrawText(TextRunItem {
+                    let text = TextRunItem {
                         placement: CommonPlacement::new(super::paint::bounds(parent_fragment)),
                         font_instance: run.font_instance,
                         font_size: run.font_size,
                         color: run.color,
                         glyphs: run.glyphs,
                         options: TextOptions::default(),
-                    });
+                    };
                     frame.used_fonts.insert(run.font_instance);
                     if frame.prepared_sources.insert(source) {
                         prepared_sources.push(source);
@@ -1785,7 +1778,8 @@ impl TextSystem {
                         owners: run.owners,
                         line_y,
                         rotation: None,
-                        command,
+                        glyph_origin: (origin.0.into(), origin.1.into()),
+                        run: text,
                     });
                 },
                 ShapedItem::InlineBox {
@@ -3479,7 +3473,6 @@ where
                     let fragment = physical(run.fragment, run.line_y);
                     let line_y = run.line_y + origin.1;
                     let glyph_origin = offset(run.line_y);
-                    let mut glyphs = run.glyphs.clone();
                     let rotation = vertical.map(|vertical| {
                         let inline = run.line_fragment;
                         TransformSpec {
@@ -3505,12 +3498,6 @@ where
                             kind: TransformKind::Standard,
                         }
                     });
-                    if rotation.is_none() {
-                        for glyph in &mut glyphs {
-                            glyph.point.x += glyph_origin.0;
-                            glyph.point.y += glyph_origin.1;
-                        }
-                    }
                     placement.record(source, fragment, run.line_y);
                     let Some(source_node) = node_for(source) else {
                         continue;
@@ -3558,7 +3545,8 @@ where
                         owners: command_owners,
                         line_y,
                         rotation,
-                        command: PaintCmd::DrawText(TextRunItem {
+                        glyph_origin: (glyph_origin.0.into(), glyph_origin.1.into()),
+                        run: TextRunItem {
                             placement: CommonPlacement::new(super::paint::bounds(
                                 if vertical.is_some() {
                                     &run.fragment
@@ -3569,9 +3557,9 @@ where
                             font_instance: run.font_instance,
                             font_size: run.font_size,
                             color: run.color,
-                            glyphs,
+                            glyphs: run.glyphs.clone(),
                             options: TextOptions::default(),
-                        }),
+                        },
                     });
                 },
                 ShapedItem::InlineBox {
@@ -3853,11 +3841,10 @@ where
 
     /// A lone source in a clipped formatting root has no sibling or deferred
     /// inline decorations. Read just its group without draining the live frame.
-    pub(crate) fn isolated_glyphs(&self, source: Id) -> Option<impl Iterator<Item = &PaintCmd>> {
+    pub(crate) fn isolated_glyphs(&self, source: Id) -> Option<impl Iterator<Item = PaintCmd> + '_> {
         let group = self.prepared_groups.get(*self.source_groups.get(&source)?)?;
-        (!group.is_empty() && group.iter().all(|cmd|
-            cmd.source == source && cmd.rotation.is_none() && matches!(cmd.command, PaintCmd::DrawText(_))
-        )).then(|| group.iter().map(|prepared| &prepared.command))
+        (!group.is_empty() && group.iter().all(|cmd| cmd.source == source && cmd.rotation.is_none()))
+            .then(|| group.iter().map(|cmd| draw_glyphs_at(cmd.run.clone(), cmd.glyph_origin)))
     }
 
     pub(crate) fn same_source_membership(&self, fresh: &Self, replaced: &HashSet<Id>) -> bool {
@@ -3903,9 +3890,7 @@ where
     fn rebuild_used_fonts(&mut self) {
         self.used_fonts.clear();
         for command in self.prepared_groups.iter().flatten() {
-            if let PaintCmd::DrawText(run) = &command.command {
-                self.used_fonts.insert(run.font_instance);
-            }
+            self.used_fonts.insert(command.run.font_instance);
         }
     }
 
@@ -4026,7 +4011,13 @@ where
                         rotation.transform.m41 += offset.0;
                         rotation.transform.m42 += offset.1;
                     } else {
-                        translate_paint_command(&mut prepared.command, offset);
+                        prepared.glyph_origin.0 += f64::from(offset.0);
+                        prepared.glyph_origin.1 += f64::from(offset.1);
+                        let bounds = &mut prepared.run.placement.bounds;
+                        bounds.min.x += offset.0;
+                        bounds.max.x += offset.0;
+                        bounds.min.y += offset.1;
+                        bounds.max.y += offset.1;
                     }
                 }
             }
@@ -4553,17 +4544,20 @@ struct PreparedCommand<Id> {
     /// that begins on its line has been emitted.
     line_y: f32,
     rotation: Option<TransformSpec>,
-    command: PaintCmd,
+    // Keep shaped glyph coordinates local. Positioning a subtree moves the run
+    // origin; adding it to every glyph earlier would round twice.
+    glyph_origin: (f64, f64),
+    run: TextRunItem,
 }
 
 impl<Id> PreparedCommand<Id> {
     fn emit(self, commands: &mut Vec<PaintCmd>) {
         if let Some(rotation) = self.rotation {
             commands.push(PaintCmd::PushTransform(rotation));
-            commands.push(self.command);
+            commands.push(PaintCmd::DrawText(self.run));
             commands.push(PaintCmd::PopTransform);
         } else {
-            commands.push(self.command);
+            commands.push(draw_glyphs_at(self.run, self.glyph_origin));
         }
     }
 }
@@ -5906,18 +5900,12 @@ where
     }
 }
 
-fn translate_paint_command(command: &mut PaintCmd, offset: (f32, f32)) {
-    let PaintCmd::DrawText(run) = command else {
-        return;
-    };
-    run.placement.bounds.min.x += offset.0;
-    run.placement.bounds.max.x += offset.0;
-    run.placement.bounds.min.y += offset.1;
-    run.placement.bounds.max.y += offset.1;
+fn draw_glyphs_at(mut run: TextRunItem, origin: (f64, f64)) -> PaintCmd {
     for glyph in &mut run.glyphs {
-        glyph.point.x += offset.0;
-        glyph.point.y += offset.1;
+        glyph.point.x = (f64::from(glyph.point.x) + origin.0) as f32;
+        glyph.point.y = (f64::from(glyph.point.y) + origin.1) as f32;
     }
+    PaintCmd::DrawText(run)
 }
 
 fn is_inline<D>(dom: &D, styles: &StylePlane<D::NodeId>, id: D::NodeId) -> bool

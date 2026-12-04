@@ -320,8 +320,8 @@ impl Seed {
         let frame = layout.text_frame()?;
         let mut new_fonts = HashSet::new();
         for command in frame.isolated_glyphs(source)? {
-            new_fonts.insert(glyph_font(command)?);
-            replacement.push(command.clone());
+            new_fonts.insert(glyph_font(&command)?);
+            replacement.push(command);
         }
         // Outside glyphs keep their keys. Equal local membership means the
         // same complete font resource table remains valid without enumerating it.

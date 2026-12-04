@@ -156,6 +156,7 @@ def run(args):
             *wpt, "run", "genet", *selection, "--binary", ortet, *driver_args, *run_info_args,
             "--binary-arg=--engine", f"--binary-arg={args.engine}",
             "--manifest", manifest, "--no-manifest-update", "--no-manifest-download",
+            "--no-pause-after-test",
             "--log-wptreport", upstream_path, *raw_log,
             "--timeout-multiplier", str(args.timeout_multiplier), "--test-types", *UPSTREAM_TYPES,
         ]

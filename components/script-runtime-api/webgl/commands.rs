@@ -16,13 +16,27 @@ impl<E: ScriptEngine> NativeFn<E> for CreateContext {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let width = parse_u32::<E>(cx, 0)?;
         let height = parse_u32::<E>(cx, 1)?;
-        let id = create_webgl_context::<E>(cx, width, height);
+        let id = create_webgl_context::<E>(cx, width, height, None);
         // -1 is only an internal failure signal. The JS creation helper
         // returns null and never exposes a context object for it.
         cx.make_string(
             &id.map(|i| i.to_string())
                 .unwrap_or_else(|| "-1".to_string()),
         )
+    }
+}
+
+pub(crate) struct RestoreContext;
+impl<E: ScriptEngine> NativeFn<E> for RestoreContext {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let id = parse_ctx::<E>(cx)?;
+        let width = parse_u32::<E>(cx, 1)?;
+        let height = parse_u32::<E>(cx, 2)?;
+        let restored = usize::try_from(id)
+            .ok()
+            .and_then(|index| create_webgl_context::<E>(cx, width, height, Some(index)))
+            .is_some();
+        cx.make_string(if restored { "1" } else { "0" })
     }
 }
 

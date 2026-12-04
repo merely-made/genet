@@ -28,6 +28,8 @@ struct ViewportTarget {
 
 /// Owns the window's same-device render target and swapchain attachment.
 pub(super) struct Presenter {
+    #[cfg(feature = "scripted")]
+    restore_webgl: bool,
     recovery: Arc<SharedRenderCore>,
     subscription: Option<RecoverySubscription>,
     surface: Option<SurfaceHost>,
@@ -44,6 +46,8 @@ pub(super) struct Presenter {
 impl Presenter {
     pub(super) fn new(core: Arc<RenderCore>) -> Self {
         Self {
+            #[cfg(feature = "scripted")]
+            restore_webgl: false,
             recovery: core.shared_recovery(),
             subscription: None,
             surface: None,
@@ -66,8 +70,9 @@ impl Presenter {
         window: &Arc<dyn Window>,
         width: u32,
         height: u32,
+        #[cfg(feature = "scripted")] mut webgl_transition: impl FnMut(bool) -> Result<(), String>,
     ) -> Result<bool, String> {
-        let subscription = self.subscription.get_or_insert_with(|| {
+        self.subscription.get_or_insert_with(|| {
             let window = Arc::clone(window);
             self.recovery
                 .subscribe(Arc::new(move || window.request_redraw()))
@@ -78,21 +83,25 @@ impl Presenter {
             let renderer = self.surface.as_ref().map(SurfaceHost::renderer);
             self.root_scroll.clear(renderer);
             self.nested_scroll.clear(renderer);
-            self.surface = None;
+            self.detach_surface();
             #[cfg(feature = "scripted")]
             {
-                let mut webgl = self.webgl.lock().expect("Ortet WebGL slot");
-                if webgl.as_ref().is_some_and(|host| host.live_contexts() != 0) {
-                    return Err(
-                        "cannot recover Ortet's render device with live WebGL contexts".into(),
-                    );
+                let old = self.webgl.lock().expect("Ortet WebGL slot").take();
+                if let Some(old) = old {
+                    webgl_transition(false)?;
+                    debug_assert_eq!(old.live_contexts(), 0);
+                    self.restore_webgl = true;
                 }
-                *webgl = None;
-                self.webgl_images = WebGlImages::default();
             }
-            self.recovery
-                .acknowledge_detached(subscription, loss.generation);
+            let subscription = self.subscription.as_ref().expect("installed recovery subscription");
+            self.recovery.acknowledge_detached(subscription, loss.generation);
             status = self.recovery.recover();
+            #[cfg(feature = "scripted")]
+            if self.restore_webgl && matches!(status, RecoveryStatus::Ready { .. }) {
+                // Deliver restoration on a later shell task than the loss event.
+                window.request_redraw();
+                return Ok(false);
+            }
         }
         match status {
             RecoveryStatus::Ready { .. } => {
@@ -118,6 +127,11 @@ impl Presenter {
                             WebGlHost::new(core.device().clone(), core.queue().clone())
                         });
                 }
+                #[cfg(feature = "scripted")]
+                if self.restore_webgl {
+                    webgl_transition(true)?;
+                    self.restore_webgl = false;
+                }
                 Ok(true)
             },
             RecoveryStatus::Waiting { .. } | RecoveryStatus::Recovering { .. } => Ok(false),
@@ -135,6 +149,10 @@ impl Presenter {
     }
 
     pub(super) fn detach_surface(&mut self) {
+        #[cfg(feature = "scripted")]
+        if let Some(surface) = &self.surface {
+            self.webgl_images.clear(surface.renderer());
+        }
         self.surface = None;
     }
 

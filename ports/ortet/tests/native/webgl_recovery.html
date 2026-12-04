@@ -1,0 +1,20 @@
+<!doctype html>
+<style>html,body{margin:0;background:navy}canvas{display:block;width:64px;height:64px}</style>
+<canvas id="canvas" width="64" height="64"></canvas>
+<script>
+const canvas = document.getElementById("canvas");
+const gl = canvas.getContext("webgl");
+const buffer = gl.createBuffer();
+gl.clearColor(1, 0, 0, 1);
+gl.clear(gl.COLOR_BUFFER_BIT);
+canvas.addEventListener("webglcontextlost", event => {
+    if (event.target === canvas && gl.isContextLost()) event.preventDefault();
+});
+canvas.addEventListener("webglcontextrestored", () => {
+    if (canvas.getContext("webgl") !== gl || gl.isContextLost() || gl.isBuffer(buffer)) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    if (gl.getError() !== gl.INVALID_OPERATION) return;
+    gl.clearColor(0, 1, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+});
+</script>

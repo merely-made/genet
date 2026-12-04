@@ -16,6 +16,12 @@
   function set(map, key, value) { apply(wmSet, map, [key, value]); return value; }
   function has(map, key) { return apply(wmHas, map, [key]); }
   var agent = globalThis.__agentTimers;
+  var canvasBridge = agent.webglCanvasBridge;
+  delete agent.webglCanvasBridge;
+  var instances = [];
+  var Weak = typeof WeakRef === 'function' ? WeakRef : null;
+  var deref = Weak && Weak.prototype.deref;
+  var staleResource = {};
   var contexts = agent.webglContexts || (agent.webglContexts = new W());
   var resources = agent.webglResources || (agent.webglResources = new W());
   var lifetimes = agent.webglRealmLifetimes || (agent.webglRealmLifetimes = create(null));
@@ -32,7 +38,7 @@
   // Surface::set_function makes these setup-only globals configurable. After
   // capture, authored script cannot call the registry-indexed native sinks.
   var native = create(null);
-  var sinkNames = 'create_context external_texture_key resize_context clear_color clear enable disable is_enabled color_mask viewport get_error read_pixels_rgba8 create_buffer bind_buffer buffer_data_f32 create_shader shader_source compile_shader get_shader_compile_status get_shader_info_log create_program attach_shader link_program get_program_link_status get_program_info_log use_program get_attrib_location get_uniform_location enable_vertex_attrib_array vertex_attrib_pointer uniform4f uniform_matrix4fv uniform1i create_texture bind_texture_2d active_texture tex_image_2d_rgba8 draw_arrays'.split(' ');
+  var sinkNames = 'create_context restore_context external_texture_key resize_context clear_color clear enable disable is_enabled color_mask viewport get_error read_pixels_rgba8 create_buffer bind_buffer buffer_data_f32 create_shader shader_source compile_shader get_shader_compile_status get_shader_info_log create_program attach_shader link_program get_program_link_status get_program_info_log use_program get_attrib_location get_uniform_location enable_vertex_attrib_array vertex_attrib_pointer uniform4f uniform_matrix4fv uniform1i create_texture bind_texture_2d active_texture tex_image_2d_rgba8 draw_arrays'.split(' ');
   for (var si = 0; si < sinkNames.length; si++) {
     var name = '__webgl_' + sinkNames[si];
     native[sinkNames[si]] = globalThis[name];
@@ -99,6 +105,10 @@
   function resourceState(ctx, value, kind) {
     if (!has(resources, value)) throw new TypeError('Invalid WebGL resource');
     var state = get(resources, value);
+    if (state.owner === ctx && state.generation !== ctx.generation) {
+      ctx.pendingError = K.INVALID_OPERATION;
+      throw staleResource;
+    }
     if (state.kind !== kind || state.owner !== ctx || !state.live)
       throw new TypeError('WebGL resource belongs to another context or is deleted');
     return state;
@@ -108,15 +118,15 @@
     return resourceState(ctx, value, kind).id;
   }
   function makeResource(ctx, constructor, kind, id, program) {
-    if (id === '0' && kind !== 'uniform') return null;
+    if (!ctx.lost && id === '0' && kind !== 'uniform') return null;
     var value = create(constructor.prototype);
-    set(resources, value, { owner: ctx, kind: kind, id: id, live: true,
+    set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id, live: true,
       program: program || null, epoch: program ? program.epoch : 0 });
     return value;
   }
   function isResource(ctx, value, kind) {
     var state = has(resources, value) ? get(resources, value) : null;
-    return !!(state && state.kind === kind && state.owner === ctx && state.live);
+    return !!(state && state.kind === kind && state.owner === ctx && state.generation === ctx.generation && state.live);
   }
   function deleteResource(ctx, value, kind) {
     if (value == null) return;
@@ -183,11 +193,14 @@
     for (var k in K) { if (K.hasOwnProperty(k)) this[k] = K[k]; }
     // Creation is attempted before this constructor runs, so an unavailable
     // host context never becomes a context-shaped JS object.
-    var state = { id: contextId, life: lifetime() };
+    var state = { id: contextId, life: lifetime(), generation: 0, lost: false,
+      notify: false, eligible: false, pendingError: 0, canvas: null, width: width, height: height };
+    instances[instances.length] = Weak ? new Weak(this) : this;
     state.ops = checkedOps(state);
     set(contexts, this, state);
-    this.drawingBufferWidth = width;
-    this.drawingBufferHeight = height;
+    define(this, 'drawingBufferWidth', { get: function() { var s = contextState(this); return s.lost ? 0 : s.width; } });
+    define(this, 'drawingBufferHeight', { get: function() { var s = contextState(this); return s.lost ? 0 : s.height; } });
+    define(this, 'canvas', { get: function() { return contextState(this).canvas; } });
     state.externalTextureKey = state.ops.external_texture_key(S(contextId));
     define(this, '_externalTextureKey', { configurable: false,
       get: function() { return contextState(this).externalTextureKey; } });
@@ -197,8 +210,8 @@
   P._resizeDrawingBuffer = function(width, height) {
     var ctx = contextState(this), w = max(1, u32(width)), h = max(1, u32(height));
     ctx.ops.resize_context(S(ctx.id), w, h);
-    this.drawingBufferWidth = w;
-    this.drawingBufferHeight = h;
+    ctx.width = w;
+    ctx.height = h;
   };
 
   // State / framebuffer.
@@ -222,7 +235,12 @@
     var ctx = contextState(this);
     ctx.ops.viewport(S(ctx.id), i32(x), i32(y), u32(w), u32(h));
   };
-  P.getError = function() { var ctx = contextState(this); return parseInteger(ctx.ops.get_error(S(ctx.id)), 10) | 0; };
+  P.isContextLost = function() { return contextState(this).lost; };
+  P.getError = function() {
+    var ctx = contextState(this), error = ctx.pendingError;
+    ctx.pendingError = K.NO_ERROR;
+    return error || (ctx.lost ? K.NO_ERROR : parseInteger(ctx.ops.get_error(S(ctx.id)), 10) | 0);
+  };
   P.readPixels = function(x, y, w, h, format, type, dst) {
     // The smoke uses RGBA / UNSIGNED_BYTE only — a richer pixel-pack
     // path lands with the broader read-back conformance.
@@ -443,6 +461,76 @@
   // Cooperative scheduling hooks some tests call; harmless here.
   P.flush = function() { contextState(this); };
   P.finish = function() { contextState(this); };
+
+  // Loss suppresses commands and uses the WebGL return values for the
+  // represented getter types. Invalidated resources on a restored context
+  // report INVALID_OPERATION without issuing their old numeric handle.
+  var unavailable = { __proto__: null, getProgramParameter: null,
+    getShaderParameter: null, getUniformLocation: null, getAttribLocation: -1,
+    getProgramInfoLog: null, getShaderInfoLog: null, getExtension: null,
+    getSupportedExtensions: null, getParameter: null, isEnabled: false,
+    isProgram: false, isShader: false, isBuffer: false, isTexture: false };
+  function guarded(name, original) {
+    return function() {
+      var ctx = contextState(this);
+      if (ctx.lost) {
+        // Resource creation during loss returns a branded, already-invalid
+        // object without allocating a native object (WebGL 1, context loss).
+        switch (name) {
+          case 'createBuffer': return makeResource(ctx, WebGLBuffer, 'buffer', '0');
+          case 'createProgram': return makeResource(ctx, WebGLProgram, 'program', '0');
+          case 'createTexture': return makeResource(ctx, WebGLTexture, 'texture', '0');
+          case 'createShader':
+            var stage = u32(arguments[0]);
+            return stage === K.VERTEX_SHADER || stage === K.FRAGMENT_SHADER
+              ? makeResource(ctx, WebGLShader, 'shader', '0') : null;
+          default: return unavailable[name];
+        }
+      }
+      try { return apply(original, this, arguments); }
+      catch (error) { if (error !== staleResource) throw error; return unavailable[name]; }
+    };
+  }
+  for (var method in P) {
+    if (method !== '_resizeDrawingBuffer' && method !== 'isContextLost' && method !== 'getError') {
+      P[method] = guarded(method, P[method]);
+    }
+  }
+  canvasBridge.bind = function(context, canvas) {
+    if (has(contexts, context)) get(contexts, context).canvas = canvas;
+  };
+  globalThis.__webglDeviceTransition = function(phase) {
+    var count = 0;
+    for (var i = 0, length = instances.length; i < length; i++) {
+      var context = Weak ? apply(deref, instances[i], []) : instances[i];
+      if (!context) continue;
+      instances[count++] = instances[i];
+      var state = get(contexts, context);
+      if (!state.life.live) continue;
+      if (phase === 'mark-lost' && !state.lost) {
+        state.lost = true;
+        state.generation++;
+        state.pendingError = K.CONTEXT_LOST_WEBGL;
+        state.externalTextureKey = '';
+        state.notify = true;
+        if (state.canvas) canvasBridge.update(state.canvas, '');
+      } else if (phase === 'notify-lost' && state.notify) {
+        state.notify = false;
+        state.eligible = !!state.canvas && !canvasBridge.event(state.canvas, 'webglcontextlost');
+      } else if (phase === 'restore' && state.lost && state.eligible) {
+        if (native.restore_context(S(state.id), state.width, state.height) !== '1') continue;
+        state.lost = false;
+        state.eligible = false;
+        state.pendingError = K.NO_ERROR;
+        state.externalTextureKey = native.external_texture_key(S(state.id));
+        canvasBridge.update(state.canvas, state.externalTextureKey);
+        canvasBridge.event(state.canvas, 'webglcontextrestored');
+      }
+    }
+    // A restored listener may already have created additional canvases.
+    for (var j = length; j < instances.length; j++) instances[count++] = instances[j];
+    instances.length = count;
+  };
 
   // Constructors on the global so tests can `instanceof` them.
   globalThis.WebGLRenderingContext = WebGLRenderingContext;

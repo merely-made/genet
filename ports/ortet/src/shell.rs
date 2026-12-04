@@ -60,8 +60,14 @@ use presenter::Presenter;
 #[cfg(feature = "scripted")]
 use presenter::WebGlSlot;
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(any(all(test, target_os = "linux"), feature = "native-recovery-fixture"))]
 mod presenter_tests;
+
+#[cfg(feature = "native-recovery-fixture")]
+#[doc(hidden)]
+pub fn native_webgl_recovery_fixture(engine: &str) {
+    presenter_tests::run_target_probe(engine);
+}
 
 #[cfg(feature = "scripted")]
 fn worker_helper(backend: script_runtime_api::WorkerBackend) -> Option<script_runtime_api::WorkerProcessLauncher> {
@@ -987,9 +993,36 @@ impl Ortet {
         allows_default_scroll
     }
 
+    #[cfg(feature = "scripted")]
+    fn webgl_device_transition(
+        session: &mut dyn DocumentSession<Scene>,
+        restored: bool,
+    ) -> Result<(), String> {
+        use genet_documents::ScriptedDocumentSession;
+        if let Some(session) = session
+            .as_any()
+            .downcast_mut::<ScriptedDocumentSession<script_engine_boa::BoaEngine>>()
+        {
+            let doc = session.document_mut();
+            return if restored { doc.webgl_device_restored() } else { doc.webgl_device_lost() };
+        }
+        #[cfg(all(feature = "scripted-nova", target_pointer_width = "64"))]
+        if let Some(session) = session
+            .as_any()
+            .downcast_mut::<ScriptedDocumentSession<script_engine_nova::NovaEngine>>()
+        {
+            let doc = session.document_mut();
+            return if restored { doc.webgl_device_restored() } else { doc.webgl_device_lost() };
+        }
+        Ok(())
+    }
+
     fn prepare_presenter(&mut self, event_loop: &dyn ActiveEventLoop) -> bool {
         let Some(window) = self.window.as_ref() else { return false };
-        match self.presenter.prepare(window, self.width, self.height) {
+        match self.presenter.prepare(window, self.width, self.height,
+            #[cfg(feature = "scripted")]
+            |restored| Self::webgl_device_transition(self.session.as_mut(), restored),
+        ) {
             Ok(ready) => ready,
             Err(error) => {
                 self.failure = Some(error);

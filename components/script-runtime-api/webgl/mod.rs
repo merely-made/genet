@@ -133,20 +133,31 @@ fn create_webgl_context<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     width: u32,
     height: u32,
+    existing: Option<usize>,
 ) -> Option<usize> {
     let data = cx.host_data()?;
     let cell = data.downcast_ref::<RefCell<HostState>>()?;
     let mut host = cell.borrow_mut();
     // Split the borrow so the FnMut factory and the registry Vec can be held
     // mutably at the same time.
+    if host.webgl_suspended {
+        return None;
+    }
     let HostState {
         webgl_factory,
         webgl_contexts,
         ..
     } = &mut *host;
     let factory = webgl_factory.as_mut()?;
-    let handler = factory(width, height)?;
-    webgl_contexts.push(handler);
+    if let Some(index) = existing {
+        let slot = webgl_contexts.get_mut(index)?;
+        if slot.is_some() {
+            return None;
+        }
+        *slot = Some(factory(width, height)?);
+        return Some(index);
+    }
+    webgl_contexts.push(Some(factory(width, height)?));
     Some(webgl_contexts.len() - 1)
 }
 
@@ -167,7 +178,7 @@ where
         return default;
     };
     let mut host = cell.borrow_mut();
-    match host.webgl_contexts.get_mut(ctx_id as usize) {
+    match host.webgl_contexts.get_mut(ctx_id as usize).and_then(Option::as_mut) {
         Some(h) => f(h.as_mut()),
         None => default,
     }
@@ -250,6 +261,7 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.set_function::<CreateContext>("__webgl_create_context", 2)?;
+    engine.set_function::<RestoreContext>("__webgl_restore_context", 3)?;
     engine.set_function::<ExternalTextureKey>("__webgl_external_texture_key", 1)?;
     engine.set_function::<ResizeContext>("__webgl_resize_context", 3)?;
     engine.set_function::<ClearColor>("__webgl_clear_color", 5)?;
@@ -303,3 +315,42 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
 /// `__createWebGLContext(w, h)` helper is for host code / tests that want a
 /// bare context.
 const WEBGL_BOOTSTRAP: &str = include_str!("bootstrap.js");
+
+impl<E: ScriptEngine> crate::Runtime<E> {
+    /// Release every backing handler before the host acknowledges device loss.
+    /// Give every live realm its lost state before calling the first listener.
+    pub fn webgl_device_lost(&mut self) -> Result<(), script_engine_api::RealmError> {
+        let realms: Vec<_> = self.agent.borrow().hosts.keys().copied().collect();
+        let hosts = self.agent.borrow().host_lifetimes.clone();
+        for weak in hosts {
+            if let Some(host) = weak.upgrade() {
+                let mut host = host.borrow_mut();
+                host.webgl_suspended = true;
+                for context in &mut host.webgl_contexts {
+                    *context = None;
+                }
+            }
+        }
+        for phase in ["mark-lost", "notify-lost"] {
+            for &realm in &realms {
+                if self.agent.borrow().hosts.contains_key(&realm) {
+                    self.call_task(realm, "__webglDeviceTransition", &[phase])?;
+                }
+            }
+        }
+        self.perform_microtask_checkpoint();
+        Ok(())
+    }
+
+    /// The host has installed its replacement device in the shared factory.
+    pub fn webgl_device_restored(&mut self) -> Result<(), script_engine_api::RealmError> {
+        let realms: Vec<_> = self.agent.borrow().hosts.keys().copied().collect();
+        for realm in realms {
+            let Some(host) = self.agent.borrow().hosts.get(&realm).cloned() else { continue; };
+            host.borrow_mut().webgl_suspended = false;
+            self.call_task(realm, "__webglDeviceTransition", &["restore"])?;
+        }
+        self.perform_microtask_checkpoint();
+        Ok(())
+    }
+}

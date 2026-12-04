@@ -20,6 +20,14 @@ scripted-nova = ["scripted", "genet-documents/scripted-nova", "dep:genet-vano"]
 # Browser-only real-device lease probe; never exposed in ordinary artifacts.
 browser-frame-fixture = []
 browser-fetch-fixture = []
+# Main-thread headed device-recovery test, including AppKit's event loop.
+native-recovery-fixture = ["scripted"]
+
+[[test]]
+name = "native_webgl_recovery"
+path = "tests/native_webgl_recovery.rs"
+harness = false
+required-features = ["native-recovery-fixture"]
 
 [lib]
 name = "ortet"

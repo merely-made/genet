@@ -1957,6 +1957,22 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let _ = self.rt.dispatch_event(document, "resume");
     }
 
+    pub fn webgl_device_lost(&mut self) -> Result<(), String> {
+        self.rt
+            .webgl_device_lost()
+            .map_err(|error| error.to_string())?;
+        self.flush_dom_capture();
+        Ok(())
+    }
+
+    pub fn webgl_device_restored(&mut self) -> Result<(), String> {
+        self.rt
+            .webgl_device_restored()
+            .map_err(|error| error.to_string())?;
+        self.flush_dom_capture();
+        Ok(())
+    }
+
     pub fn evaluate(&mut self, source: &str) -> Result<(), String> {
         let result = self.rt.eval(source);
         if result.is_ok() {

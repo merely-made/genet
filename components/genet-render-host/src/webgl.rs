@@ -54,7 +54,6 @@ type Registry = Arc<Mutex<HashMap<u64, RegisteredContext>>>;
 pub struct WebGlHost {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    next_key: Arc<AtomicU64>,
     contexts: Registry,
 }
 
@@ -65,7 +64,6 @@ impl WebGlHost {
         Self {
             device,
             queue,
-            next_key: Arc::new(AtomicU64::new(1)),
             contexts: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -96,7 +94,10 @@ impl WebGlHost {
             )
             .ok()?,
         ));
-        let key = self.next_key.fetch_add(1, Ordering::Relaxed);
+        // Scene keys can survive device replacement in retained documents.
+        // Never allocate a previous device's key to a new drawing buffer.
+        static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
+        let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
         let content_generation = Arc::new(AtomicU64::new(1));
         self.contexts.lock().expect("WebGL registry lock").insert(
             key,
@@ -130,6 +131,13 @@ impl WebGlImages {
     /// Number of images staged in this renderer for the current document.
     pub fn staged_count(&self) -> usize {
         self.staged.len()
+    }
+
+    /// Retire the texture views registered with this renderer before detaching it.
+    pub fn clear(&mut self, renderer: &netrender::Renderer) {
+        for key in self.staged.drain() {
+            renderer.unregister_external_image(key);
+        }
     }
 
     /// Refresh the trusted images for this frame and retire absent images.

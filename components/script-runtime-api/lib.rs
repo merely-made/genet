@@ -363,7 +363,9 @@ pub struct HostState {
     /// Live WebGL contexts, indexed by the id in the JS bootstrap's private
     /// context brand. Each captured `__webgl_*` sink routes by its leading
     /// context-id argument. Grows by one per `getContext('webgl')`.
-    pub webgl_contexts: Vec<Box<dyn WebGlHandler>>,
+    pub webgl_contexts: Vec<Option<Box<dyn WebGlHandler>>>,
+    /// While the host device is detached, creation is refused in this realm.
+    pub webgl_suspended: bool,
     /// Canvas elements that have minted a live drawing context, by raw node id.
     /// A context's registry index means something only in *this* host, and the
     /// handler behind it owns a texture producer with no ownership transaction,
@@ -651,7 +653,7 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__moPump", "__ioUpdate", "__websocketOpen", "__websocketMessageText",
     "__websocketMessageBinary", "__websocketFlushed", "__websocketError",
     "__websocketClose", "__websocketPending", "__websocketFailAll",
-    "__subtleExposure", "__rtcDeliver", "__rtcDiscard",
+    "__subtleExposure", "__rtcDeliver", "__rtcDiscard", "__webglDeviceTransition",
 ];
 const AGENT_TASK_HOOKS: &[&str] = &[
     "__runTimers", "__nextTimerDelay", "__runOneAnimationFrameCallback",

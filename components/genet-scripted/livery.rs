@@ -49,6 +49,7 @@ fn trusted_canvas_textures(host: &HostState) -> HashMap<NodeId, u64> {
     let allowed: HashSet<u64> = host
         .webgl_contexts
         .iter()
+        .flatten()
         .filter_map(|context| context.external_texture_key())
         .collect();
     if allowed.is_empty() {

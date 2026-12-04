@@ -45,6 +45,43 @@
   // Captured before authored code runs: parser lifecycle events cannot depend
   // on the page-deletable public Event global at dispatch time.
   var userAgentEventConstructor = globalThis.Event;
+  // The WebGL bootstrap installs its context binder after DOM setup. Keep the
+  // per-realm handoff private once the host removes __agentTimers.
+  var webglEventPrototype = Object.create(userAgentEventConstructor.prototype);
+  var webglStatusMessages = new WeakMap();
+  function webglContextEvent(type, bubbles, cancelable, composed, trusted, message) {
+    var event = privateEvent(type, webglEventPrototype, bubbles, cancelable, trusted,
+      { __proto__: null, composed: composed });
+    applyDOMBrand(gcWeakMapSet, webglStatusMessages, [event, message]);
+    return event;
+  }
+  Object.defineProperty(webglEventPrototype, 'statusMessage', { configurable: true, enumerable: true,
+    get: function() {
+      var message = applyDOMBrand(gcWeakMapGet, webglStatusMessages, [this]);
+      if (message === undefined) throw new TypeError('Illegal WebGLContextEvent receiver');
+      return message;
+    }
+  });
+  var webglCanvasBridge = globalThis.__agentTimers.webglCanvasBridge = {
+    bind: null,
+    update: function(canvas, key) {
+      if (key) setContentAttribute(canvas, 'data-genet-external-texture-key', key);
+      else moRemoveAttribute(canvas.__ref, 'data-genet-external-texture-key');
+    },
+    event: function(canvas, type) {
+      var ev = webglContextEvent(type, false, true, false, true, '');
+      return applyDOMBrand(dispatchNodeEvent, canvas, [ev]);
+    }
+  };
+  function WebGLContextEvent(type, init) {
+    if (!new.target) throw new TypeError('WebGLContextEvent requires new');
+    init = init || {};
+    return webglContextEvent(String(type), !!init.bubbles, !!init.cancelable, !!init.composed, false,
+      init.statusMessage === undefined ? '' : String(init.statusMessage));
+  }
+  WebGLContextEvent.prototype = webglEventPrototype;
+  WebGLContextEvent.prototype.constructor = WebGLContextEvent;
+  globalThis.WebGLContextEvent = WebGLContextEvent;
   var userAgentEventPrototype = userAgentEventConstructor.prototype;
   var userAgentTouchEventConstructor = globalThis.TouchEvent;
   var userAgentWheelEventConstructor = globalThis.WheelEvent;
@@ -3967,7 +4004,7 @@
       // WebGL helpers use the standard back-reference for drawing-buffer
       // dimensions and context classification. Keep it on the context rather
       // than making the runtime API know about DOM wrapper identity.
-      this.__webglContext.canvas = this;
+      if (webglCanvasBridge.bind) webglCanvasBridge.bind(context, this);
       // Tell the host this canvas now owns a drawing context. The context's
       // registry index is meaningful only in this host, so the adoption
       // boundary must be able to refuse this element specifically rather than

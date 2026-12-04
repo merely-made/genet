@@ -1070,11 +1070,15 @@ impl ServerCtx {
 
 /// Own the entire server tree from the moment the launcher is created, including
 /// during startup. WPT starts a separate child for each protocol listener.
-struct ServerProcess(Option<Box<dyn ChildWrapper>>);
+struct ServerProcess {
+    child: Option<Box<dyn ChildWrapper>>,
+    #[cfg(windows)]
+    bound_ports: Option<std::sync::mpsc::Receiver<std::collections::BTreeSet<u16>>>,
+}
 
 impl Drop for ServerProcess {
     fn drop(&mut self) {
-        let Some(mut child) = self.0.take() else {
+        let Some(mut child) = self.child.take() else {
             return;
         };
         if let Err(error) = child.start_kill() {
@@ -1085,9 +1089,14 @@ impl Drop for ServerProcess {
         let deadline = Instant::now() + Duration::from_secs(5);
         #[cfg(unix)]
         let pgid = nix::unistd::Pid::from_raw(child.id() as i32);
+        #[cfg(windows)]
+        let ports = self.bound_ports.take();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let result = child.wait().map(|_| ());
+            drop(child);
+            #[cfg(windows)]
+            let result = result.and_then(|()| wait_for_server_sockets(ports, deadline));
             // waitpid only reaps direct children. A grandchild can briefly keep
             // listening after its launcher has exited and SIGKILL was delivered.
             #[cfg(unix)]
@@ -1095,11 +1104,11 @@ impl Drop for ServerProcess {
             let _ = tx.send(result);
         });
         match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-            Ok(Ok(())) => {},
+            Ok(Ok(())) => {}
             Ok(Err(error)) => eprintln!("wpt serve: waiting for shutdown: {error}"),
             Err(error) => {
                 eprintln!("wpt serve: shutdown did not complete in five seconds: {error}")
-            },
+            }
         }
     }
 }
@@ -1112,10 +1121,40 @@ fn wait_for_server_group(pgid: nix::unistd::Pid, deadline: Instant) -> std::io::
             Err(error) => return Err(error.into()),
             Ok(()) if Instant::now() >= deadline => {
                 return Err(std::io::ErrorKind::TimedOut.into());
-            },
+            }
             Ok(()) => std::thread::sleep(Duration::from_millis(10)),
         }
     }
+}
+
+// A Windows job can report zero active processes before Winsock has fully
+// closed the workers' listeners. Wait for their inherited stdout to close,
+// then check the loopback ports WPT actually reported binding.
+#[cfg(windows)]
+fn wait_for_server_sockets(
+    ports: Option<std::sync::mpsc::Receiver<std::collections::BTreeSet<u16>>>,
+    deadline: Instant,
+) -> std::io::Result<()> {
+    let Some(ports) = ports else { return Ok(()) };
+    let ports = ports
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))?;
+    for port in ports {
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            if std::net::TcpStream::connect_timeout(&addr, remaining.min(Duration::from_millis(75)))
+                .is_err()
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    Ok(())
 }
 
 pub struct ServerHandle {
@@ -1134,7 +1173,7 @@ impl ServerHandle {
                     "bin/python"
                 };
                 Command::new(path.join(python))
-            },
+            }
             None => Command::new("python"),
         };
         cmd.arg("-u").arg("wpt");
@@ -1160,22 +1199,40 @@ impl ServerHandle {
         let child = cmd
             .spawn()
             .map_err(|e| format!("starting wpt serve: {e}"))?;
-        let mut process = ServerProcess(Some(child));
-        let child = process.0.as_mut().expect("newly spawned server");
+        let mut process = ServerProcess {
+            child: Some(child),
+            #[cfg(windows)]
+            bound_ports: None,
+        };
+        let child = process.child.as_mut().expect("newly spawned server");
         let stdout = child.stdout().take().ok_or("no stdout from wpt serve")?;
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (first_http, rx) = std::sync::mpsc::channel();
+        #[cfg(windows)]
+        let bound_ports = {
+            let (tx, rx) = std::sync::mpsc::channel();
+            process.bound_ports = Some(rx);
+            tx
+        };
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             let mut line = String::new();
+            let mut first_http = Some(first_http);
+            #[cfg(windows)]
+            let mut ports = std::collections::BTreeSet::new();
             while reader.read_line(&mut line).is_ok_and(|len| len > 0) {
-                if let Some(port) = parse_http_port(&line) {
-                    let _ = tx.send(port);
-                    // Continue draining the pipe after startup, without retaining log lines.
-                    let _ = std::io::copy(&mut reader, &mut std::io::sink());
-                    break;
+                if let Some((worker, port)) = bound_wpt_listener(&line) {
+                    #[cfg(windows)]
+                    ports.insert(port);
+                    if worker == "http" {
+                        if let Some(tx) = first_http.take() {
+                            let _ = tx.send(port);
+                        }
+                    }
                 }
                 line.clear();
             }
+            #[cfg(windows)]
+            let _ = bound_ports.send(ports);
         });
         let deadline = Instant::now() + timeout;
         let port = rx
@@ -1223,16 +1280,30 @@ fn get_before(url: &str, deadline: Instant) -> Option<String> {
     None
 }
 
-/// A bound plain-HTTP port from a `wpt serve` log line. Each ordinary HTTP
-/// server is tagged ` http on port N]` (with surrounding spaces, so it does not
-/// match `http-local` / `http-public` / `http2`). Accept only the message WPT
-/// emits after binding the listener. A failed bind includes the same port tag.
-fn parse_http_port(line: &str) -> Option<u16> {
-    let (line, _) = line.split_once("] INFO - Starting http server on http://")?;
-    let tag = " http on port ";
-    let start = line.find(tag)? + tag.len();
-    let rest = &line[start..];
-    rest.trim().parse().ok()
+/// A successfully bound WPT worker. Its process name identifies the protocol;
+/// ordinary HTTP workers supporting TLS after CONNECT can log the HTTPS form.
+fn bound_wpt_listener(line: &str) -> Option<(&str, u16)> {
+    let (name, message) = line.split_once("] INFO - Starting ")?;
+    if !message.contains(" server on ") {
+        return None;
+    }
+    let (name, port) = name.rsplit_once(" on port ")?;
+    let worker = name.split_whitespace().next_back()?;
+    if !matches!(
+        worker,
+        "http"
+            | "https"
+            | "http-local"
+            | "http-public"
+            | "https-local"
+            | "https-public"
+            | "ws"
+            | "wss"
+            | "h2"
+    ) {
+        return None;
+    }
+    Some((worker, port.trim().parse().ok()?))
 }
 
 #[cfg(test)]
@@ -1308,7 +1379,7 @@ child = subprocess.Popen(sys.argv[3:], stdout=subprocess.PIPE, text=True)
 held = None
 seen_secondary = False
 for line in child.stdout:
-    if 'INFO - Starting http server on http://' in line:
+    if '] INFO - Starting ' in line:
         if primary in line and not seen_secondary:
             held = line
             continue
@@ -1379,12 +1450,22 @@ sys.exit(child.wait())
 
     #[test]
     fn parses_the_primary_http_port_only() {
+        let parse_http_port = |line: &str| bound_wpt_listener(line)
+            .and_then(|(worker, port)| (worker == "http").then_some(port));
         // The canonical server line.
         assert_eq!(
             parse_http_port(
                 "[2026-06-02 21:48:27,647 http on port 8000] INFO - Starting http server on http://web-platform.test:8000"
             ),
             Some(8000)
+        );
+        assert_eq!(
+            parse_http_port("[ts http on port 8000] INFO - Starting https server on https://web-platform.test:8000"),
+            Some(8000)
+        );
+        assert_eq!(
+            parse_http_port("[ts https on port 8443] INFO - Starting https server on https://web-platform.test:8443"),
+            None
         );
         // The variant servers must not match (their tag is not ` http on port `).
         assert_eq!(

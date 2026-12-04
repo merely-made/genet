@@ -105,12 +105,15 @@ where
     ) -> Result<Box<dyn DocumentSession<Scene>>, SessionError> {
         let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let navigation = genet_livery::NavigationFragment::parse(&request.address);
-        let options = match &self.options_factory {
+        let mut options = match &self.options_factory {
             Some(factory) => {
                 factory(&navigation.script_visible_url).map_err(SessionError::SpawnFailed)?
             },
             None => genet_scripted::ScriptedDocumentOptions::default(),
         };
+        if request.viewport.0 > 0 && request.viewport.1 > 0 {
+            options.viewport = Some(request.viewport);
+        }
         let doc = match (&request.body, &request.http_response) {
             (Some(body), Some(response)) => {
                 let final_address = genet_livery::NavigationFragment::response_address(

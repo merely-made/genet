@@ -30,22 +30,24 @@ browser-frame fixture exercises recovery and teardown in
 [`tests/web/wheel_units.html`](tests/web/wheel_units.html) measures scroll
 distances from rendered pixels, including a configurable line distance.
 
-## What it is not
+## Host ownership
 
-No tabs, no tiles, no reader lane, no smolweb, no profiles, no settings, no
-persistence, no history, no trust store. Every one of those is a product
-decision, and product decisions live in Mere. Ortet drives the session itself:
-it holds one `LiverySessionEngine`, spawns one `DocumentSession<Scene>` for the
-address it was given, and maps winit events onto the session's own input
-vocabulary. Following a link is spawning a new session for the new address.
+Ordinary native launch drives one document in one window. Ortet holds the
+selected session engine and maps winit events onto the session's input
+vocabulary. Following a link spawns a document session for the new address.
+Mere owns the product's tab interface, tiles, reader, protocol routing,
+profiles, history and settings. WebDriver can retain separate scripted
+browsing contexts behind this one native window.
 
 ## Usage
 
 ```
 ortet --url <address> [options]
+ortet --webdriver <port> --engine bole|vano [options]
 
   --url <address>      A file path, a file:// URL, or an http(s) URL.
   --engine <name>      Session engine: livery (default), bole, or vano.
+  --webdriver <port>   Listen on IPv4 loopback for Classic WebDriver clients.
   --retain-nested-paint Try retained paint for one nested scrollport.
   --retain-root-paint  Try retained root-scroll paint in native Livery.
   --size <WxH>         Window size in physical pixels (default 960x640).
@@ -56,6 +58,31 @@ ortet --url <address> [options]
   --timeout-ms <N>     Receipt completion deadline (default 10000ms).
   --actions <list>     Drive the document once, after its first laid-out frame.
   --help               Print the usage and exit.
+```
+
+### Classic WebDriver
+
+Build with `cargo build -p ortet --features scripted-nova` to drive Bole or Vano.
+A Bole-only build uses `--features scripted`. Launch the native executable with
+`ortet --webdriver 4444 --engine bole` and create a session at
+`http://127.0.0.1:4444/session` using the browser name `genet`. Passing port
+zero selects a free port and prints the address. A native display is required.
+
+The driver navigates real documents, evaluates synchronous and asynchronous
+JavaScript in the selected document's own realm, dispatches keyboard, pointer
+and wheel actions, and returns a PNG of the frame submitted to the native
+window. Each automation tab retains its own document and input state. Script
+timeouts and implicit element lookup waits use the event loop. Top-level
+navigation currently loads synchronously, so a page-load timeout is reported
+when the loader returns. TLS uses the native fetch configuration.
+Unsupported commands return WebDriver errors, including child-frame selection,
+BiDi and input from touch or pen devices.
+
+Exercise this interface with an external client on a native display:
+
+```sh
+python ports/ortet/tests/webdriver.py /path/to/ortet bole
+python ports/ortet/tests/webdriver.py /path/to/ortet vano
 ```
 
 ### `--actions`

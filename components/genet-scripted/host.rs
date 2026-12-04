@@ -12,6 +12,8 @@ use script_runtime_api::{ValidationMessageCatalog, WebGlFactory, WorkerPolicy};
 /// owned by the document's `ScriptResourceBridge`.
 #[derive(Default)]
 pub struct ScriptedDocumentOptions {
+    /// Initial CSS-pixel viewport, installed before the first authored script.
+    pub viewport: Option<(u32, u32)>,
     pub webgl: Option<WebGlFactory>,
     /// Native peer factory installed before parser scripts; each realm owns its peers.
     pub webrtc: Option<std::rc::Rc<dyn script_runtime_api::WebRtcFactory>>,

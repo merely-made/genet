@@ -15,7 +15,7 @@ default = []
 # O5a is opt-in so the default Ortet target keeps the script-free dependency
 # cone. These only select existing genet-documents lanes; O5b scheduling and
 # host integration remain separate work.
-scripted = ["genet-documents/scripted", "genet-presenter/native-webgl", "dep:genet-scripted", "dep:genet-bole", "dep:genet-runtime", "dep:genet-webrtc"]
+scripted = ["dep:webdriver", "dep:serde_json", "dep:uuid", "dep:base64", "genet-documents/scripted", "genet-presenter/native-webgl", "dep:genet-scripted", "dep:genet-bole", "dep:genet-runtime", "dep:genet-webrtc"]
 scripted-nova = ["scripted", "genet-documents/scripted-nova", "dep:genet-vano"]
 # Browser-only real-device lease probe; never exposed in ordinary artifacts.
 browser-frame-fixture = []
@@ -56,6 +56,10 @@ genet-presenter = { workspace = true }
 netrender = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+webdriver = { workspace = true, features = ["server"], optional = true }
+serde_json = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
 accesskit = { workspace = true }
 # Native O5a selection is feature-gated so the default target stays
 # script-free. The shell still defaults to the Livery route.

@@ -20,7 +20,6 @@ use netrender::ExternalTexturePlacement;
 /// A captured frame: the composed texture (kept alive so its view can still be
 /// presented), where it was written, and its digest.
 pub struct Capture {
-    _texture: wgpu::Texture,
     pub view: wgpu::TextureView,
     pub path: PathBuf,
     pub digest: u64,
@@ -33,6 +32,31 @@ pub fn capture(
     height: u32,
     path: &Path,
 ) -> Result<Capture, String> {
+    let (view, frame) = composed_frame(host, source, width, height)?;
+    // A blank frame is a failed receipt, not a receipt of a blank page: the
+    // whole point of the artifact is that something was drawn.
+    if frame.is_blank() {
+        return Err(format!(
+            "receipt captured a blank {width}x{height} frame; nothing was painted"
+        ));
+    }
+    write_png(path, frame.width, frame.height, &frame.rgba)?;
+
+    Ok(Capture {
+        view,
+        path: path.to_owned(),
+        digest: frame.digest(),
+    })
+}
+
+/// The returned view retains the same owned texture that was read back. The
+/// caller submits that view to the window for a capture of the presented frame.
+pub(super) fn composed_frame(
+    host: &SurfaceHost,
+    source: &wgpu::TextureView,
+    width: u32,
+    height: u32,
+) -> Result<(wgpu::TextureView, genet_render_host::RgbaFrame), String> {
     let width = width.max(1);
     let height = height.max(1);
     let texture = host.device().create_texture(&wgpu::TextureDescriptor {
@@ -62,21 +86,7 @@ pub fn capture(
     );
 
     let frame = host.core().read_rgba8_texture(&texture, width, height)?;
-    // A blank frame is a failed receipt, not a receipt of a blank page: the
-    // whole point of the artifact is that something was drawn.
-    if frame.is_blank() {
-        return Err(format!(
-            "receipt captured a blank {width}x{height} frame; nothing was painted"
-        ));
-    }
-    write_png(path, frame.width, frame.height, &frame.rgba)?;
-
-    Ok(Capture {
-        _texture: texture,
-        view,
-        path: path.to_owned(),
-        digest: frame.digest(),
-    })
+    Ok((view, frame))
 }
 
 fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {

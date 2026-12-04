@@ -27,6 +27,7 @@ ortet — the raw Genet host: one window, one document, no chrome.
 usage: ortet --url <address> [options]
 
   --url <address>      A file path, a file:// URL, or an http(s) URL.
+  --webdriver <port>   Serve WebDriver on IPv4 loopback with the selected script engine.
   --engine <name>      Session engine: livery (default), bole, or vano.
   --rtc-bind <IP>     Concrete local RTC address (default 127.0.0.1; host candidates only).
   --retain-nested-paint Try retained paint for one nested scrollport.
@@ -104,6 +105,7 @@ pub struct Config {
     /// URL for anything that named the filesystem, otherwise as given.
     pub address: String,
     pub engine: EngineChoice,
+    pub webdriver: Option<u16>,
     pub rtc_bind: std::net::IpAddr,
     pub size: (u32, u32),
     pub retain_root_paint: bool,
@@ -148,6 +150,7 @@ where
 {
     let mut url = None;
     let mut engine = EngineChoice::default();
+    let mut webdriver = None;
     let mut rtc_bind: std::net::IpAddr = "127.0.0.1".parse().unwrap();
     let mut size = DEFAULT_SIZE;
     let mut retain_root_paint = false;
@@ -173,6 +176,7 @@ where
         match argument.as_str() {
             "--help" | "-h" => return Ok(Invocation::Help),
             "--url" => url = Some(value("--url")?),
+            "--webdriver" => webdriver = Some(value("--webdriver")?.parse::<u16>().map_err(|_| "--webdriver needs a TCP port")?),
             "--engine" => engine = parse_engine(&value("--engine")?)?,
             "--rtc-bind" => {
                 rtc_bind = value("--rtc-bind")?.parse().map_err(|_| "--rtc-bind requires an IP address")?;
@@ -218,13 +222,18 @@ where
         }
     }
 
-    let url = url.ok_or_else(|| "--url is required".to_owned())?;
+    if webdriver.is_some() && engine == EngineChoice::Livery {
+        return Err("--webdriver requires --engine bole or --engine vano".into());
+    }
+    let url = url.or_else(|| webdriver.map(|_| "about:blank".to_owned()))
+        .ok_or_else(|| "--url is required".to_owned())?;
     if expect_heading.is_some() && frames.is_none() && artifact.is_none() {
         return Err("--expect-heading without --frames needs --artifact".to_owned());
     }
     Ok(Invocation::Run(Box::new(Config {
         address: address_from_argument(&url)?,
         engine,
+        webdriver,
         rtc_bind,
         size,
         retain_root_paint,

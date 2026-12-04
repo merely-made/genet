@@ -472,6 +472,9 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         let sheets: Vec<String> = Vec::new();
 
         let mut rt = Runtime::<E>::new().map_err(|e| format!("script runtime init: {e:?}"))?;
+        if let Some((width, height)) = options.viewport {
+            rt.set_viewport_size(width as f32, height as f32);
+        }
         rt.set_worker_policy(options.worker_policy);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(launcher) = options.worker_process_launcher {
@@ -1147,6 +1150,9 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         rt.set_document_encoding(encoding);
         rt.set_html_decode_options(decode_options);
         rt.set_validation_message_catalog(options.validation_message_catalog);
+        if let Some((width, height)) = options.viewport {
+            rt.set_viewport_size(width as f32, height as f32);
+        }
         rt.set_worker_policy(options.worker_policy);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(launcher) = options.worker_process_launcher {
@@ -1176,12 +1182,13 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         // enters the cascade when the parser inserts it, so a script reading
         // computed style mid-parse sees the sheets parsed so far, and nothing
         // has to be resolved from a finished tree first.
+        let (width, height) = rt.host().borrow().viewport_size;
         let cssom = LiveryCssom::install_live(
             &mut rt,
             fetcher.clone(),
             base_url,
             ResourceLimits::default(),
-            Device::screen(800.0, 600.0),
+            Device::screen(width, height),
         );
         let child_cssoms =
             std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
@@ -1334,6 +1341,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     ) -> genet_render::RenderedFrame {
         let (requested_scroll, into_view) = {
             let mut host = self.rt.host().borrow_mut();
+            host.viewport_size = (width as f32, height as f32);
             (host.viewport_scroll, host.scroll_into_view.take())
         };
         if let Some(node) = into_view {
@@ -1971,6 +1979,19 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             .map_err(|error| error.to_string())?;
         self.flush_dom_capture();
         Ok(())
+    }
+
+    /// Evaluate in this document's live realm and return the script's string
+    /// result to an attached host. Jobs and DOM capture follow normal evaluation.
+    pub fn evaluate_to_string(&mut self, source: &str) -> Result<String, String> {
+        let result = self.rt.eval(source)
+            .and_then(|value| self.rt.value_to_string(&value));
+        if result.is_ok() {
+            self.rt.run_microtasks();
+            self.drain_validation_reports();
+        }
+        self.flush_dom_capture();
+        result.map_err(|error| format!("script evaluation: {error:?}"))
     }
 
     pub fn evaluate(&mut self, source: &str) -> Result<(), String> {

@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -132,19 +134,37 @@ def run(args):
 
     upstream_path = output / "upstream-wptreport.json"
     selection = [args.subset] if args.subset else []
+    if (root / urlsplit(args.subset.lstrip("/")).path).is_file():
+        # Upstream selects runnable URLs. A single source can generate multiple
+        # documents, including .window.html variants and .test262.html URLs.
+        selected = output / "upstream-urls.txt"
+        selected.write_text("".join(url + "\n" for url in sorted(kinds)
+                                    if kinds[url] in UPSTREAM_TYPES), encoding="utf-8")
+        selection = ["--include-file", selected]
     driver_args = ["--webdriver-binary", launcher] if launcher else []
+    run_info_args = []
+    if args.upstream_run_info:
+        info_dir = args.upstream_run_info.resolve(strict=True)
+        if not (info_dir / "mozinfo.json").is_file():
+            raise ValueError("--upstream-run-info requires a directory containing mozinfo.json")
+        run_info_args = ["--run-info", info_dir]
     raw_log = ["--log-raw", output / "upstream-events.jsonl"] if args.log_raw else []
     status = None
     upstream = {"results": []}
     if any(kind in UPSTREAM_TYPES for kind in kinds.values()):
         command = [
-            *wpt, "run", "genet", *selection, "--binary", ortet, *driver_args,
+            *wpt, "run", "genet", *selection, "--binary", ortet, *driver_args, *run_info_args,
             "--binary-arg=--engine", f"--binary-arg={args.engine}",
             "--manifest", manifest, "--no-manifest-update", "--no-manifest-download",
             "--log-wptreport", upstream_path, *raw_log,
             "--timeout-multiplier", str(args.timeout_multiplier), "--test-types", *UPSTREAM_TYPES,
         ]
-        status = invoke(command, "upstream.log", check=False)
+        # AAM files do not have their own pytest.ini. Keep pytest discovery
+        # inside this corpus when upstream launches it from a temp directory.
+        pytest_root = shlex.quote("--rootdir=" + root.as_posix())
+        upstream_env = {**os.environ, "PYTEST_ADDOPTS":
+                        (os.environ.get("PYTEST_ADDOPTS", "") + " " + pytest_root).strip()}
+        status = invoke(command, "upstream.log", check=False, env=upstream_env)
         if not upstream_path.is_file():
             raise RuntimeError(f"wptrunner produced no report (exit {status}), see {output / 'upstream.log'}")
         upstream = json.loads(upstream_path.read_bytes())
@@ -179,6 +199,8 @@ def run(args):
         "wpt_revision": WPT_REVISION, "manifest_sha256": corpus_sha, "engine": args.engine,
         "subset": args.subset, "genet_wpt_sha256": genet_hash, "ortet_sha256": ortet_hash,
         "webdriver_launcher_sha256": launcher_hash,
+        "genet_platform": {"system": platform.system(), "machine": platform.machine()},
+        "upstream_run_info": upstream.get("run_info"),
         "genet_testharness_server": "spawned" if args.spawn_server else args.server_base,
         "upstream_timeout_multiplier": args.timeout_multiplier,
         "authored_report": "genet-report.json", "upstream_report": upstream_path.name if status is not None else None,
@@ -204,6 +226,8 @@ if __name__ == "__main__":
                         help="reuse the known full manifest for this WPT revision after checking its hash")
     parser.add_argument("--webdriver-binary", type=Path,
                         help="optional WebDriver launcher, e.g. a transport to the supplied Ortet binary")
+    parser.add_argument("--upstream-run-info", type=Path,
+                        help="directory containing the browser host's mozinfo.json for upstream WPT")
     server = parser.add_mutually_exclusive_group()
     server.add_argument("--server-base", help="external WPT origin on separate ports or another host")
     server.add_argument("--spawn-server", action="store_true", help="let Genet start and release its WPT server")

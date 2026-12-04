@@ -32,7 +32,10 @@ starts its servers, or `--server-base` for a separate origin. For a debug browse
 comparison records this value alongside the results. A separate test machine
 can use `--webdriver-binary` for its transport launcher, with `--ortet` pointing
 to a copy of the native binary under test. The launcher must start that binary
-and provide access to the WPT origins.
+and provide access to the WPT origins. When the browser runs on another
+platform, pass `--upstream-run-info DIRECTORY` with its `mozinfo.json`.
+Upstream uses these values when selecting platform-specific expectations.
+The comparison records both the local Genet platform and upstream's run info.
 
 Each run rebuilds the manifest from the pinned checkout. Supplying
 `--manifest` reuses a full manifest with the recorded digest for this revision.
@@ -50,3 +53,9 @@ in `subtests`. A selection containing only types without an upstream executor
 records a null upstream report and exit status. The comparison exits nonzero
 on an execution error, a Genet failure/error/no-results verdict or a nonzero
 upstream exit. Both reports retain their own scoring rules.
+
+For generated tests the upstream selection uses the manifest's runnable URLs.
+For accessibility mapping, upstream's Python fixtures inspect the operating
+system on the runner machine. Run those tests beside the browser to exercise
+native accessibility APIs. A harness-level `OK` can have zero applicable
+assertions.

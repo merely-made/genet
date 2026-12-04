@@ -88,6 +88,8 @@ pub use form_submission::FormKeyModifiers;
 mod frames;
 mod harness;
 mod messaging;
+mod window_geometry;
+pub use window_geometry::{SharedWindowMetrics, WindowMetrics};
 pub mod parse;
 mod platform;
 mod policy;
@@ -248,6 +250,8 @@ pub struct HostState {
     /// the 800x600 the runtime's media-query evaluator already assumes, so a host
     /// that never sets it is at least self-consistent.
     pub viewport_size: (f32, f32),
+    /// Native outer CSS size and scale. Embedded documents can omit the window.
+    pub window_metrics: Option<SharedWindowMetrics>,
     /// A pending `Element.scrollIntoView()` target, or `None`. The runtime cannot
     /// compute the element's laid-out position (it does not lay out), so it records
     /// the node; after the run the host resolves it (`IncrementalLayout::scroll_to_element`,
@@ -3030,6 +3034,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     // `Math.floor(window.innerWidth / 2)`) get NaN without these.
     engine.set_function::<InnerWidth>("__innerWidth", 0)?;
     engine.set_function::<InnerHeight>("__innerHeight", 0)?;
+    window_geometry::install(engine)?;
     engine.eval(VIEWPORT_BOOTSTRAP)?;
 
     // Event loop and EventTarget are pure-JS bootstraps over the global. Callbacks
@@ -3960,8 +3965,8 @@ impl<E: ScriptEngine> NativeFn<E> for InnerHeight {
     }
 }
 
-/// `window.innerWidth` / `innerHeight` (plus the `outerWidth` / `outerHeight`
-/// aliases and `devicePixelRatio`) over the `__inner*` natives. Numbers cross the
+/// CSSOM View reads the layout viewport, the containing window and its scale.
+/// Embedded surfaces use the viewport for their outer bounds. Numbers cross the
 /// native boundary as strings, like `__scroll*`, so the getters `Number()` them.
 const VIEWPORT_BOOTSTRAP: &str = r#"
 (function() {
@@ -3970,10 +3975,9 @@ const VIEWPORT_BOOTSTRAP: &str = r#"
   }
   def('innerWidth', function() { return Number(__innerWidth()); });
   def('innerHeight', function() { return Number(__innerHeight()); });
-  // No window chrome in an embedded surface: outer == inner.
-  def('outerWidth', function() { return Number(__innerWidth()); });
-  def('outerHeight', function() { return Number(__innerHeight()); });
-  def('devicePixelRatio', function() { return 1; });
+  def('outerWidth', function() { return Number(__outerWidth()); });
+  def('outerHeight', function() { return Number(__outerHeight()); });
+  def('devicePixelRatio', function() { return Number(__devicePixelRatio()); });
 })();
 "#;
 

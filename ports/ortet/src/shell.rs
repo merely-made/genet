@@ -250,6 +250,8 @@ pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
     };
     let presenter = Presenter::new(Arc::new(RenderCore::boot(render_options)?));
     let wake = ScriptWake::new();
+    #[cfg(feature = "scripted")]
+    let window_metrics = script_runtime_api::SharedWindowMetrics::default();
     let engine = make_engine_with_wake(
         config.engine,
         fetcher.clone(),
@@ -258,24 +260,16 @@ pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
         Some(presenter.webgl()),
         #[cfg(feature = "scripted")]
         config.rtc_bind,
+        #[cfg(feature = "scripted")]
+        window_metrics.clone(),
         #[cfg(not(feature = "scripted"))]
         (),
     )?;
-    // Spawn before the window exists so a bad address fails without flashing a
-    // window at anyone.
     #[cfg(not(feature = "scripted"))]
     if config.webdriver.is_some() {
         return Err("this Ortet build does not include scripted WebDriver support".into());
     }
-    #[cfg(feature = "scripted")]
-    let session = if config.webdriver.is_some() {
-        webdriver::Driver::page(engine.as_ref(), config.size, &config.address)
-            .map_err(|error| error.message.into_owned())?
-    } else {
-        spawn(engine.as_ref(), &config.address, config.size)?
-    };
-    #[cfg(not(feature = "scripted"))]
-    let session = spawn(engine.as_ref(), &config.address, config.size)?;
+    let session = initial_session(engine.as_ref(), &config)?;
     let mut event_loop =
         EventLoop::new().map_err(|error| format!("could not create the event loop: {error}"))?;
     let mut app = Ortet::new(
@@ -284,6 +278,8 @@ pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
         session,
         wake,
         presenter,
+        #[cfg(feature = "scripted")]
+        window_metrics,
     );
     #[cfg(feature = "scripted")]
     if let Some(port) = app.config.webdriver {
@@ -304,12 +300,28 @@ pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
     }
 }
 
+fn initial_session(
+    engine: &dyn SessionEngine<Scene>,
+    config: &Config,
+) -> Result<Box<dyn DocumentSession<Scene>>, String> {
+    // Authored scripts can read chrome and scale while parsing. The hidden
+    // native window supplies them before the first scripted document opens.
+    #[cfg(feature = "scripted")]
+    if config.engine != crate::args::EngineChoice::Livery {
+        return spawn(&LiverySessionEngine::new(OrtetFetcher::local_only()), "about:blank", config.size);
+    }
+    spawn(engine, &config.address, config.size)
+}
+
 fn spawn(
     engine: &dyn SessionEngine<Scene>,
     address: &str,
     (width, height): (u32, u32),
 ) -> Result<Box<dyn DocumentSession<Scene>>, String> {
-    let request = SessionSpawnRequest::new(address).with_viewport(width, height);
+    let mut request = SessionSpawnRequest::new(address).with_viewport(width, height);
+    if address == "about:blank" {
+        request = request.with_body("<!doctype html><html><head></head><body></body></html>");
+    }
     engine
         .spawn(&request)
         .map_err(|error| format!("could not open {address}: {error}"))
@@ -331,6 +343,8 @@ fn make_engine(
         None,
         #[cfg(feature = "scripted")]
         std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+        #[cfg(feature = "scripted")]
+        Default::default(),
         #[cfg(not(feature = "scripted"))]
         (),
     )
@@ -354,6 +368,7 @@ fn make_engine_with_wake(
     wake: ScriptWake,
     webgl: Option<WebGlSlot>,
     rtc_bind: std::net::IpAddr,
+    window_metrics: script_runtime_api::SharedWindowMetrics,
 ) -> Result<Box<dyn SessionEngine<Scene>>, String> {
     match choice {
         crate::args::EngineChoice::Livery => Ok(Box::new(LiverySessionEngine::new(fetcher))),
@@ -379,6 +394,7 @@ fn make_engine_with_wake(
                         }).map_err(|e| e.message)?,
                     ));
                     options.worker_process_launcher = launcher.clone();
+                    options.window_metrics = Some(window_metrics.clone());
                     Ok(options)
                 })))
             }
@@ -413,6 +429,7 @@ fn make_engine_with_wake(
                         }).map_err(|e| e.message)?,
                     ));
                     options.worker_process_launcher = launcher.clone();
+                    options.window_metrics = Some(window_metrics.clone());
                     Ok(options)
                 })))
             }
@@ -453,6 +470,10 @@ fn make_engine_with_wake(
 }
 
 struct Ortet {
+    #[cfg(feature = "scripted")]
+    window_metrics: script_runtime_api::SharedWindowMetrics,
+    #[cfg(feature = "scripted")]
+    initial_scripted_page: bool,
     #[cfg(feature = "scripted")]
     webdriver: Option<webdriver::Driver>,
     #[cfg(feature = "scripted")]
@@ -511,6 +532,7 @@ impl Ortet {
         session: Box<dyn DocumentSession<Scene>>,
         wake: ScriptWake,
         presenter: Presenter,
+        #[cfg(feature = "scripted")] window_metrics: script_runtime_api::SharedWindowMetrics,
     ) -> Self {
         let start = Instant::now();
         let receipt_deadline = (config.artifact.is_some() || config.expect_heading.is_some())
@@ -522,6 +544,10 @@ impl Ortet {
         });
         let timing = TimingLog::new(config.warmup_frames);
         let mut host = Self {
+            #[cfg(feature = "scripted")]
+            window_metrics,
+            #[cfg(feature = "scripted")]
+            initial_scripted_page: config.engine != crate::args::EngineChoice::Livery,
             #[cfg(feature = "scripted")]
             webdriver: None,
             #[cfg(feature = "scripted")]
@@ -675,7 +701,23 @@ impl Ortet {
             .map_err(|error| format!("could not write {}: {error}", path.display()))
     }
 
+    #[cfg(feature = "scripted")]
+    fn update_window_metrics(&self, window: &dyn Window) {
+        let scale = window.scale_factor();
+        let outer = window.outer_size().to_logical::<u32>(scale);
+        *self.window_metrics.write().unwrap_or_else(|lock| lock.into_inner()) =
+            Some(script_runtime_api::WindowMetrics {
+                outer_width: outer.width,
+                outer_height: outer.height,
+                device_pixel_ratio: scale,
+            });
+    }
+
     fn resize_surface(&mut self, size: winit::dpi::PhysicalSize<u32>) {
+        #[cfg(feature = "scripted")]
+        if let Some(window) = self.window.as_ref() {
+            self.update_window_metrics(window.as_ref());
+        }
         self.width = size.width.max(1);
         self.height = size.height.max(1);
         self.presenter.resize(self.width, self.height);
@@ -1308,6 +1350,26 @@ impl ApplicationHandler for Ortet {
         self.width = size.width.max(1);
         self.height = size.height.max(1);
         self.scale_factor = window.scale_factor() as f32;
+        #[cfg(feature = "scripted")]
+        self.update_window_metrics(window.as_ref());
+        #[cfg(feature = "scripted")]
+        if std::mem::take(&mut self.initial_scripted_page) {
+            let address = self.config.address.clone();
+            match spawn(self.engine.as_ref(), &address, self.logical_size()) {
+                Ok(page) => {
+                    let outcome = self.session_driver().install(page, address);
+                    self.present_driver_outcome(&outcome);
+                    self.mutations = MutationPlan::resolve(&self.config.mutations, |prefix| {
+                        self.session.element_ids_with_prefix(prefix)
+                    });
+                    self.start = Instant::now();
+                    if self.receipt_deadline.is_some() {
+                        self.receipt_deadline = Some(self.start + self.config.receipt_timeout);
+                    }
+                }
+                Err(error) => { self.failure = Some(error); event_loop.exit(); return; }
+            }
+        }
         eprintln!(
             "ortet: display scale={} physical={}x{} logical={}x{}",
             self.scale_factor,
@@ -1377,6 +1439,7 @@ impl ApplicationHandler for Ortet {
         }
         self.a11y_bridge = Some(bridge);
         self.window = Some(window);
+        self.retitle();
         self.prepare_presenter(event_loop);
         if self.failure.is_some() {
             return;
@@ -1426,12 +1489,8 @@ impl ApplicationHandler for Ortet {
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.scale_factor = scale_factor as f32;
                 if let Some(window) = self.window.as_ref() {
-                    let size = window.surface_size();
-                    self.width = size.width.max(1);
-                    self.height = size.height.max(1);
+                    self.resize_surface(window.surface_size());
                 }
-                self.presenter.resize(self.width, self.height);
-                self.request_redraw();
             },
             WindowEvent::MouseWheel { delta, .. } => {
                 // The shared wheel default action: `genet-winit-host` owns the

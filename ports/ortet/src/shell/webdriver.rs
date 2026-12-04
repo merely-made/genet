@@ -265,13 +265,7 @@ impl Driver {
         (width, height): (u32, u32),
         address: &str,
     ) -> ResultOf<Page> {
-        let mut request = SessionSpawnRequest::new(address).with_viewport(width, height);
-        if address == "about:blank" {
-            request = request.with_body("<!doctype html><html><head></head><body></body></html>");
-        }
-        engine
-            .spawn(&request)
-            .map_err(|e| error(Code::UnknownError, e.to_string()))
+        super::spawn(engine, address, (width, height)).map_err(|e| error(Code::UnknownError, e))
     }
     fn switch(&mut self, app: &mut Ortet, handle: &str) -> ResultOf<()> {
         if self.active != handle {

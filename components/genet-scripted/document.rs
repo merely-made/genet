@@ -472,6 +472,7 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         let sheets: Vec<String> = Vec::new();
 
         let mut rt = Runtime::<E>::new().map_err(|e| format!("script runtime init: {e:?}"))?;
+        rt.host().borrow_mut().window_metrics = options.window_metrics.clone();
         if let Some((width, height)) = options.viewport {
             rt.set_viewport_size(width as f32, height as f32);
         }
@@ -1150,6 +1151,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         rt.set_document_encoding(encoding);
         rt.set_html_decode_options(decode_options);
         rt.set_validation_message_catalog(options.validation_message_catalog);
+        rt.host().borrow_mut().window_metrics = options.window_metrics.clone();
         if let Some((width, height)) = options.viewport {
             rt.set_viewport_size(width as f32, height as f32);
         }
@@ -1194,7 +1196,9 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
         let child_cssom_registry = child_cssoms.clone();
         let child_fetcher = fetcher.clone();
+        let window_metrics = options.window_metrics;
         rt.set_child_host_initializer(move |realm, host| {
+            host.borrow_mut().window_metrics = window_metrics.clone();
             let (url, viewport) = {
                 let host = host.borrow();
                 (

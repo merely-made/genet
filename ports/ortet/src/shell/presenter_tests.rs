@@ -242,6 +242,8 @@ pub(super) fn run_target_probe(engine: &str) {
     );
     let presenter = Presenter::new(core);
     let wake = ScriptWake::new();
+    #[cfg(feature = "scripted")]
+    let window_metrics = script_runtime_api::SharedWindowMetrics::default();
     let engine = make_engine_with_wake(
         config.engine,
         fetch,
@@ -250,17 +252,23 @@ pub(super) fn run_target_probe(engine: &str) {
         Some(presenter.webgl()),
         #[cfg(feature = "scripted")]
         config.rtc_bind,
+        #[cfg(feature = "scripted")]
+        window_metrics.clone(),
         #[cfg(not(feature = "scripted"))]
         (),
     )
     .unwrap();
-    let session = spawn(engine.as_ref(), &config.address, config.size).unwrap();
+    let session = initial_session(engine.as_ref(), &config).unwrap();
     let mut builder = EventLoop::builder();
     #[cfg(target_os = "linux")]
     builder.with_any_thread(true);
     let mut event_loop = builder.build().expect("actual native display session");
     let mut probe = TargetProbe {
-        app: Ortet::new(*config, engine, session, wake, presenter),
+        app: Ortet::new(
+            *config, engine, session, wake, presenter,
+            #[cfg(feature = "scripted")]
+            window_metrics,
+        ),
         deadline: Instant::now() + Duration::from_secs(20),
         resize_requested: false,
         initial_extent: None,

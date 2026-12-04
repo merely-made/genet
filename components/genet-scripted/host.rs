@@ -14,6 +14,8 @@ use script_runtime_api::{ValidationMessageCatalog, WebGlFactory, WorkerPolicy};
 pub struct ScriptedDocumentOptions {
     /// Initial CSS-pixel viewport, installed before the first authored script.
     pub viewport: Option<(u32, u32)>,
+    /// Shared native outer size and scale for this top-level window and its child realms.
+    pub window_metrics: Option<script_runtime_api::SharedWindowMetrics>,
     pub webgl: Option<WebGlFactory>,
     /// Native peer factory installed before parser scripts; each realm owns its peers.
     pub webrtc: Option<std::rc::Rc<dyn script_runtime_api::WebRtcFactory>>,

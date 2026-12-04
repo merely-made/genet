@@ -113,6 +113,7 @@ impl Driver {
                     wake.clone(),
                     Some(app.presenter.webgl()),
                     app.config.rtc_bind,
+                    app.window_metrics.clone(),
                 )
                 .map_err(|e| error(Code::UnknownError, e))?;
                 let mut session = Self::page(engine.as_ref(), app.logical_size(), "about:blank")?;

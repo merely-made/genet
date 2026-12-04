@@ -71,7 +71,7 @@ zero selects a free port and prints the address. A native display is required.
 The driver navigates real documents, evaluates synchronous and asynchronous
 JavaScript in the selected document's own realm, dispatches keyboard, pointer
 and wheel actions, and returns a PNG of the frame submitted to the native
-window. Each automation tab retains its own document and input state. Script
+window. The document reports its CSS viewport, native outer window dimensions and native pixel ratio. Each automation tab retains its own document and input state. Script
 timeouts and implicit element lookup waits use the event loop. Top-level
 navigation currently loads synchronously, so a page-load timeout is reported
 when the loader returns. TLS uses the native fetch configuration.

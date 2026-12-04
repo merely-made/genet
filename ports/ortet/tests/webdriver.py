@@ -22,7 +22,7 @@ import urllib.request
 PAGE = b"""<!doctype html><title>Driver fixture</title>
 <style>*{margin:0}html{background:#123456}body{height:100vh}button{width:96px;height:55px}</style>
 <button id="go">Switch</button><script>
-window.initialViewport=[innerWidth,innerHeight];window.clicks=0;document.querySelector('#go').addEventListener('click',()=>{
+window.initialViewport=[innerWidth,innerHeight,outerWidth,outerHeight,devicePixelRatio];window.clicks=0;document.querySelector('#go').addEventListener('click',()=>{
 window.clicks++;document.body.style.backgroundColor='#f12435'});
 </script>"""
 
@@ -89,6 +89,9 @@ def exercise(client, url):
     assert not client.request("GET", "/status")["ready"]
 
     first = client.command("GET", "/window")
+    initial = client.script("return window.initialViewport")
+    initial_rect = client.command("GET", "/window/rect")
+    assert initial[2:4] == [initial_rect["width"], initial_rect["height"]], (initial, initial_rect)
     client.script("window.beforeSwitch = 91;")
     second = client.command("POST", "/window/new", {"type": "tab"})["handle"]
     client.command("POST", "/window", {"handle": second})
@@ -104,10 +107,13 @@ def exercise(client, url):
     assert client.script("return arguments[0].id", [el]) == "go"
     element_id = el["element-6066-11e4-a52e-4f735466cecf"]
     # WPT sizes the outer window from its measured chrome to obtain a CSS viewport.
-    inner = client.script("return [innerWidth,innerHeight]")
+    geometry = client.script("return [innerWidth, innerHeight, outerWidth, outerHeight, devicePixelRatio]")
+    assert client.script("return window.initialViewport") == geometry
     rect = client.command("GET", "/window/rect")
-    assert client.script("return window.initialViewport") == inner, (inner, rect)
-    target = {"width": 400 + rect["width"] - inner[0], "height": 280 + rect["height"] - inner[1]}
+    assert geometry[2:4] == [rect["width"], rect["height"]], (geometry, rect)
+    print("Native CSS viewport, outer size, device pixel ratio:", geometry, flush=True)
+    chrome = client.script("return [window.outerWidth - window.innerWidth, window.outerHeight - window.innerHeight]")
+    target = {"width": 400 + chrome[0], "height": 280 + chrome[1]}
     applied = client.command("POST", "/window/rect", target)
     assert (applied["width"], applied["height"]) == (target["width"], target["height"]), applied
     assert client.script("return [innerWidth,innerHeight]") == [400,280]
@@ -116,7 +122,7 @@ def exercise(client, url):
     assert client.script("return window.clicks") == 1
     after, after_size = client.pixels()
     assert size == after_size and before != after
-    assert size[0] * 280 == size[1] * 400, size
+    assert size == (round(400 * geometry[4]), round(280 * geometry[4])), (size, geometry)
 
     client.command("POST", "/actions", {"actions": [{"type": "pointer", "id": "mouse",
         "parameters": {"pointerType": "mouse"}, "actions": [
@@ -152,12 +158,13 @@ def main():
     parser.add_argument("engine", choices=["bole", "vano"])
     args = parser.parse_args()
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Document) as server:
+        url = f"http://127.0.0.1:{server.server_port}/"
         threading.Thread(target=server.serve_forever, daemon=True).start()
         with tempfile.TemporaryDirectory() as directory:
             logfile = pathlib.Path(directory) / "ortet.log"
             with logfile.open("wb") as output:
                 child = subprocess.Popen([args.binary.resolve(), "--webdriver", "0", "--engine",
-                    args.engine, "--size", "320x200"], stdout=output, stderr=output)
+                    args.engine, "--size", "320x200", "--url", url], stdout=output, stderr=output)
                 try:
                     deadline = time.monotonic() + 60
                     while time.monotonic() < deadline and child.poll() is None:
@@ -168,7 +175,7 @@ def main():
                         time.sleep(.1)
                     else:
                         raise RuntimeError(logfile.read_text(errors="replace"))
-                    exercise(Client(bind.group(1)), f"http://127.0.0.1:{server.server_port}/")
+                    exercise(Client(bind.group(1)), url)
                 finally:
                     child.terminate()
                     try:

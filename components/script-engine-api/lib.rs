@@ -973,6 +973,12 @@ pub trait CallCx {
     /// Coerce a value to a Rust string (`ToString`).
     fn value_to_string(&mut self, value: &Self::Value) -> Result<String, Self::Error>;
 
+    /// Web IDL DOMString conversion, preserving individual UTF-16 code units.
+    /// Scalar-only script languages use their native string projection.
+    fn value_to_dom_string(&mut self, value: &Self::Value) -> Result<Vec<u16>, Self::Error> {
+        Ok(self.value_to_string(value)?.encode_utf16().collect())
+    }
+
     /// Apply JavaScript ToNumber without a text round trip.
     fn value_to_number(&mut self, value: &Self::Value) -> Result<f64, Self::Error>;
 
@@ -1108,6 +1114,12 @@ pub trait CallCx {
     ///
     /// [`value_to_string`]: CallCx::value_to_string
     fn make_string(&mut self, s: &str) -> Result<Self::Value, Self::Error>;
+
+    /// Return a DOMString to script. JavaScript engines preserve every unit;
+    /// the scalar-only language adapter receives U+FFFD for an unpaired unit.
+    fn make_dom_string(&mut self, units: &[u16]) -> Result<Self::Value, Self::Error> {
+        self.make_string(&String::from_utf16_lossy(units))
+    }
 
     /// The `null` value, distinct from [`undefined`]. A miss returns `null`
     /// (`getElementById`, `getAttribute` on an absent attribute), per the DOM.

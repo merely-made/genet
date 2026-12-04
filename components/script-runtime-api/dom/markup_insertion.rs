@@ -846,12 +846,12 @@ impl<E: ScriptEngine> NativeFn<E> for ParseOuterHtmlFragment {
             return Ok(cx.undefined());
         };
         let source_value = cx.arg(2);
-        let source = cx.value_to_string(&source_value)?;
+        let source = cx.value_to_dom_string(&source_value)?;
         let mode_value = cx.arg(3);
         let mode = cx.value_to_string(&mode_value)?;
         let quirks_mode = document.with_dom(|dom| dom.quirks_mode_of(document.id()));
         let fragment = context.with_host(|host| {
-            let fragment = host.dom.parse_markup_fragment(
+            let fragment = host.dom.parse_dom_fragment(
                 context.id(),
                 &source,
                 quirks_mode,

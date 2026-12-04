@@ -11,7 +11,6 @@ use core_maths::CoreFloat;
 
 use crate::analysis::Boundary;
 use crate::analysis::cluster::Whitespace;
-use crate::data::ClusterData;
 use crate::layout::{
     BreakReason, Layout, LayoutData, LayoutItem, LayoutItemKind, LineData, LineItemData,
     LineMetrics, Run,
@@ -1059,38 +1058,27 @@ impl<'a, B: Brush> BreakLines<'a, B> {
             }
         }
 
+        // Clusters are stored in logical order, including those in RTL runs. Count
+        // the trailing advances before L2 reorders the line, across style runs.
+        line.metrics.trailing_whitespace = self.lines.line_items[line.item_range.clone()]
+            .iter()
+            .rev()
+            .take_while(|item| item.is_text_run())
+            .flat_map(|item| {
+                self.layout.data.clusters[item.cluster_range.clone()]
+                    .iter()
+                    .rev()
+            })
+            .take_while(|cluster| cluster.info.whitespace() != Whitespace::None)
+            .map(|cluster| cluster.advance)
+            .sum();
+
         // Reorder the items within the line (if required). Reordering is required if the line contains
         // a mix of bidi levels (a mix of LTR and RTL text)
         let item_count = line.item_range.end - line.item_range.start;
         if needs_reorder && item_count > 1 {
             reorder_line_items(&mut self.lines.line_items[line.item_range.clone()]);
         }
-
-        // Compute size of line's trailing whitespace. "Trailing" is considered the right edge
-        // for LTR text and the left edge for RTL text.
-        let run = if self.layout.is_rtl() {
-            self.lines.line_items[line.item_range.clone()].first()
-        } else {
-            self.lines.line_items[line.item_range.clone()].last()
-        };
-        line.metrics.trailing_whitespace = run
-            .filter(|item| item.is_text_run() && item.has_trailing_whitespace)
-            .map(|run| {
-                fn whitespace_advance<'c, I: Iterator<Item = &'c ClusterData>>(clusters: I) -> f32 {
-                    clusters
-                        .take_while(|cluster| cluster.info.whitespace() != Whitespace::None)
-                        .map(|cluster| cluster.advance)
-                        .sum()
-                }
-
-                let clusters = &self.layout.data.clusters[run.cluster_range.clone()];
-                if run.is_rtl() {
-                    whitespace_advance(clusters.iter())
-                } else {
-                    whitespace_advance(clusters.iter().rev())
-                }
-            })
-            .unwrap_or(0.0);
 
         if !have_metrics {
             // Line consisting entirely of whitespace?
@@ -1127,7 +1115,6 @@ impl<'a, B: Brush> BreakLines<'a, B> {
                         bidi_level: 0,
                         advance: 0.,
                         is_whitespace: false,
-                        has_trailing_whitespace: false,
                         cluster_range: cluster..cluster,
                         text_range: text..text,
                     });
@@ -1335,7 +1322,6 @@ fn try_commit_line<B: Brush>(
 
                     // These properties are ignored for inline boxes. So we just put a dummy value.
                     is_whitespace: false,
-                    has_trailing_whitespace: false,
                     cluster_range: 0..0,
                     text_range: 0..0,
                 });
@@ -1385,14 +1371,13 @@ fn try_commit_line<B: Brush>(
                     bidi_level: run_data.bidi_level,
                     advance: 0.,
                     is_whitespace: false,
-                    has_trailing_whitespace: false,
                     cluster_range,
                     text_range,
                 });
             },
         }
     }
-    // let end_run_idx = lines.line_items.last().map(|item| item.index).unwrap_or(0);
+    reset_line_end_levels(&layout.data, &mut lines.line_items, start_item_idx);
     let end_item_idx = lines.line_items.len();
 
     // Return false and don't commit line if there were no items to process
@@ -1403,7 +1388,7 @@ fn try_commit_line<B: Brush>(
     // }
 
     // Exclude the trailing space from justification space count.
-    // Only subtract if the line actually ends with a space — with
+    // Only subtract if the line actually ends with a space â€” with
     // WordBreak::BreakAll, regular breaks can land between non-space
     // characters, in which case there is no trailing space to exclude.
     let mut num_spaces = state.num_spaces;
@@ -1449,6 +1434,41 @@ fn try_commit_line<B: Brush>(
     };
 
     true
+}
+
+/// UAX #9 L1 uses the paragraph level for trailing whitespace and isolates on
+/// each broken line. Change line fragments only: the same shaped run can continue
+/// with its original embedding level after the wrap.
+fn reset_line_end_levels<B: Brush>(
+    layout: &LayoutData<B>,
+    items: &mut Vec<LineItemData>,
+    start: usize,
+) {
+    for idx in (start..items.len()).rev() {
+        let item = &mut items[idx];
+        if !item.is_text_run() {
+            break;
+        }
+        let clusters = &layout.clusters[item.cluster_range.clone()];
+        let Some(last_content) = clusters.iter().rposition(|c| !c.info.reset_at_line_end) else {
+            item.bidi_level = layout.base_level;
+            continue;
+        };
+        if last_content + 1 < clusters.len() && item.bidi_level != layout.base_level {
+            let split = item.cluster_range.start + last_content + 1;
+            let byte = layout.clusters[split]
+                .text_range(&layout.runs[item.index])
+                .start;
+            let mut trailing = item.clone();
+            trailing.bidi_level = layout.base_level;
+            trailing.cluster_range.start = split;
+            trailing.text_range.start = byte;
+            item.cluster_range.end = split;
+            item.text_range.end = byte;
+            items.insert(idx + 1, trailing);
+        }
+        break;
+    }
 }
 
 /// Reorder items within line according to the bidi levels of the items

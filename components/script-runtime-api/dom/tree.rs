@@ -58,15 +58,15 @@ pub(crate) struct CreateElement;
 impl<E: ScriptEngine> NativeFn<E> for CreateElement {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let arg = cx.arg(0);
-        let tag = cx.value_to_string(&arg)?;
+        let tag = cx.key_from_value(&arg)?;
         let mode = cx.arg(1);
-        let html = cx.value_to_string(&mode)? != "false";
+        let html = cx.key_from_value(&mode)? != "false";
         let name = if html {
             html_qual(&tag)
         } else {
             attr_qual(&tag)
         };
-        match with_dom::<E, _>(cx, |dom| dom.create_element(name)) {
+        match with_dom::<E, _>(cx, |dom| dom.create_element_key(name)) {
             Some(id) => reflect_pinned::<E>(cx, id.raw() as u64),
             None => Ok(cx.undefined()),
         }
@@ -78,8 +78,8 @@ pub(crate) struct CreateTextNode;
 impl<E: ScriptEngine> NativeFn<E> for CreateTextNode {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let arg = cx.arg(0);
-        let data = cx.value_to_string(&arg)?;
-        match with_dom::<E, _>(cx, |dom| dom.create_text(&data)) {
+        let data = genet_scripted_dom::CharacterData::from_units(cx.value_to_dom_string(&arg)?);
+        match with_dom::<E, _>(cx, |dom| dom.create_text_data(data)) {
             Some(id) => reflect_pinned::<E>(cx, id.raw() as u64),
             None => Ok(cx.undefined()),
         }
@@ -114,24 +114,24 @@ impl<E: ScriptEngine, const BY_QUALIFIED_NAME: bool> NativeFn<E>
         };
         let name_v = cx.arg(1);
         let value_v = cx.arg(2);
-        let name = cx.value_to_string(&name_v)?;
-        let value = cx.value_to_string(&value_v)?;
+        let name = cx.key_from_value(&name_v)?;
+        let value = cx.key_from_value(&value_v)?;
         let namespace = id.with_dom(|dom| {
             let node = id.id();
             let qual = if BY_QUALIFIED_NAME {
-                dom.attribute_qual_name(node, &name)
+                dom.attribute_qual_name_key(node, &name)
                     .unwrap_or_else(|| attr_qual(&name))
             } else {
                 attr_qual(&name)
             };
             let namespace = qual.ns.clone();
-            dom.set_attribute(node, qual, &value);
+            dom.set_attribute_keys(node, qual, &value);
             namespace
         });
         if namespace.is_empty() {
             Ok(cx.make_null())
         } else {
-            cx.make_string(namespace.as_str())
+            cx.key_to_value(namespace.as_str())
         }
     }
 }
@@ -145,8 +145,8 @@ impl<E: ScriptEngine> NativeFn<E> for SetTextContent {
             return Ok(cx.undefined());
         };
         let text_v = cx.arg(1);
-        let text = cx.value_to_string(&text_v)?;
-        id.with_dom(|dom| dom.set_text_content(id.id(), &text));
+        let text = genet_scripted_dom::CharacterData::from_units(cx.value_to_dom_string(&text_v)?);
+        id.with_dom(|dom| dom.set_dom_text_content(id.id(), text));
         Ok(cx.undefined())
     }
 }
@@ -159,34 +159,21 @@ impl<E: ScriptEngine> NativeFn<E> for GetInnerHtml {
         let Some(id) = cx.owned_node(&node)? else {
             return cx.make_string("");
         };
-        let html = id.with_dom(|dom| dom.inner_html(id.id()));
-        cx.make_string(&html)
+        let html = id.with_dom(|dom| dom.inner_html_units(id.id(), false));
+        cx.make_dom_string(&html)
     }
 }
 
-/// `__setInnerHtml(node, html)` parses and replaces the node's child fragment.
-///
-/// Every `<script>` the fragment parse produces is flagged **already started**.
-/// That is not a policy choice: HTML's fragment parsing algorithm runs in a
-/// document with no browsing context, so each script reaches step 10 of
-/// "prepare the script element" (which sets the flag) and returns at step 13
-/// (scripting disabled). It is the whole reason
-/// `div.innerHTML = '<script>...'` does not execute — and, now that a script
-/// *is* re-prepared when it becomes connected, the only reason.
+/// Replace all children with an already parsed fragment from the same document.
 pub(crate) struct SetInnerHtml;
 impl<E: ScriptEngine> NativeFn<E> for SetInnerHtml {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let node = cx.arg(0);
-        let Some(id) = cx.owned_node(&node)? else {
-            return Ok(cx.undefined());
-        };
-        let html_value = cx.arg(1);
-        let html = cx.value_to_string(&html_value)?;
-        id.with_host(|host| {
-            let node = id.id();
-            host.dom.set_inner_html(node, &html);
-            markup_insertion::mark_subtree_scripts_started(host, node);
-        });
+        let fragment = cx.arg(1);
+        if let (Some(node), Some(fragment)) = (cx.owned_node(&node)?, cx.owned_node(&fragment)?) {
+            super::adoption::require_same_owner(cx, &[&node, &fragment])?;
+            node.with_dom(|dom| dom.replace_inner_fragment(node.id(), fragment.id()));
+        }
         Ok(cx.undefined())
     }
 }
@@ -201,8 +188,8 @@ impl<E: ScriptEngine> NativeFn<E> for GetElementById {
             return Ok(cx.undefined());
         };
         let arg = cx.arg(1);
-        let id = cx.value_to_string(&arg)?;
-        match with_dom::<E, _>(cx, |dom| find_by_id(dom, root.id(), &id)).flatten() {
+        let id = cx.key_from_value(&arg)?;
+        match root.with_dom(|dom| find_by_id(dom, root.id(), &id)) {
             Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),
             None => Ok(cx.undefined()),
         }
@@ -218,18 +205,18 @@ impl<E: ScriptEngine> NativeFn<E> for GetAttribute {
             return Ok(cx.make_null());
         };
         let name_v = cx.arg(1);
-        let name = cx.value_to_string(&name_v)?;
+        let name = cx.key_from_value(&name_v)?;
         let value = id.with_dom(|dom| {
             // `getAttribute` matches on the **qualified** name (DOM "get an
             // attribute by name"), which for the common null-namespace case is
             // just the local name.
             let node = id.id();
-            let qual = dom.attribute_qual_name(node, &name)?;
-            dom.attribute(node, &qual.ns, &qual.local)
+            let qual = dom.attribute_qual_name_key(node, &name)?;
+            dom.attribute_key(node, &qual.ns, &qual.local)
                 .map(str::to_string)
         });
         match value {
-            Some(s) => cx.make_string(&s),
+            Some(s) => cx.key_to_value(&s),
             None => Ok(cx.make_null()),
         }
     }
@@ -249,9 +236,9 @@ impl<E: ScriptEngine> NativeFn<E> for QualifiedName {
         let Some(id) = cx.owned_node(&el)? else {
             return Ok(cx.make_null());
         };
-        let name = id.with_dom(|dom| dom.element_name(id.id()).map(qualified_of));
+        let name = id.with_dom(|dom| dom.qualified_node_name_key(id.id()).map(qualified_of));
         match name {
-            Some(s) => cx.make_string(&s),
+            Some(s) => cx.key_to_value(&s),
             None => Ok(cx.make_null()),
         }
     }
@@ -259,27 +246,27 @@ impl<E: ScriptEngine> NativeFn<E> for QualifiedName {
 
 /// `node.textContent`: for a text/comment node its own data; for an element the
 /// concatenation of all descendant text nodes, in document order (per the DOM).
-fn text_content(dom: &ScriptedDom, node: NodeId) -> String {
-    match dom.kind(node) {
-        NodeKind::Attribute => dom.attribute_node_value(node).unwrap_or("").to_owned(),
-        NodeKind::Text | NodeKind::Comment => dom.text(node).unwrap_or("").to_string(),
-        _ => {
-            fn collect(dom: &ScriptedDom, node: NodeId, out: &mut String) {
-                for child in dom.dom_children(node).collect::<Vec<_>>() {
-                    if dom.kind(child) == NodeKind::Text {
-                        out.push_str(dom.text(child).unwrap_or(""));
-                    }
-                    collect(dom, child, out);
-                }
-            }
-            // An element may carry text directly (the `set_text` / `textContent`
-            // setter representation) or via text-node children (parsed / appended);
-            // include both.
-            let mut s = dom.text(node).unwrap_or("").to_string();
-            collect(dom, node, &mut s);
-            s
-        },
+fn text_content(dom: &ScriptedDom, node: NodeId) -> Vec<u16> {
+    if dom.kind(node) == NodeKind::Attribute {
+        return dom.attribute_node_key(node).map_or_else(Vec::new, |s| genet_scripted_dom::fragment_strings::key_units(&s));
     }
+    let mut units = Vec::new();
+    if let Some(data) = dom.character_data(node) {
+        data.append_units_to(&mut units);
+    }
+    fn collect(dom: &ScriptedDom, node: NodeId, units: &mut Vec<u16>) {
+        for child in dom.dom_children(node) {
+            if matches!(dom.kind(child), NodeKind::Text | NodeKind::CdataSection) {
+                if let Some(data) = dom.character_data(child) {
+                    data.append_units_to(units);
+                }
+            } else {
+                collect(dom, child, units);
+            }
+        }
+    }
+    collect(dom, node, &mut units);
+    units
 }
 
 /// `__getTextContent(node)` → the node's text content (empty string if none).
@@ -291,7 +278,7 @@ impl<E: ScriptEngine> NativeFn<E> for GetTextContent {
             return Ok(cx.make_null());
         };
         let text = id.with_dom(|dom| text_content(dom, id.id()));
-        cx.make_string(&text)
+        cx.make_dom_string(&text)
     }
 }
 
@@ -305,7 +292,7 @@ fn collect_matching_elements(
     pending.reverse();
     let mut out = Vec::new();
     while let Some(node) = pending.pop() {
-        if dom.element_name(node).is_some_and(&matches) {
+        if dom.kind(node) == NodeKind::Element && dom.qualified_node_name_key(node).is_some_and(&matches) {
             out.push(node);
         }
         let start = pending.len();
@@ -348,9 +335,9 @@ impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameNs {
             return Ok(cx.undefined());
         };
         let namespace = cx.arg(1);
-        let namespace = cx.value_to_string(&namespace)?;
+        let namespace = cx.key_from_value(&namespace)?;
         let local_name = cx.arg(2);
-        let local_name = cx.value_to_string(&local_name)?;
+        let local_name = cx.key_from_value(&local_name)?;
         let nodes = root.with_dom(|dom| {
             collect_matching_elements(dom, root.id(), |q| {
                 (namespace == "*" || q.ns.as_str() == namespace)
@@ -381,9 +368,9 @@ impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameCount {
             return cx.make_string("0");
         };
         let tag_v = cx.arg(1);
-        let tag = cx.value_to_string(&tag_v)?;
+        let tag = cx.key_from_value(&tag_v)?;
         let mode = cx.arg(2);
-        let html = cx.value_to_string(&mode)? == "true";
+        let html = cx.key_from_value(&mode)? == "true";
         let n = root.with_dom(|dom| collect_by_tag(dom, root.id(), &tag, html).len());
         cx.make_string(&n.to_string())
     }
@@ -399,14 +386,14 @@ impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameItem {
             return Ok(cx.undefined());
         };
         let tag_v = cx.arg(1);
-        let tag = cx.value_to_string(&tag_v)?;
+        let tag = cx.key_from_value(&tag_v)?;
         let i_v = cx.arg(2);
         let i = cx
             .value_to_string(&i_v)?
             .parse::<usize>()
             .unwrap_or(usize::MAX);
         let mode = cx.arg(3);
-        let html = cx.value_to_string(&mode)? == "true";
+        let html = cx.key_from_value(&mode)? == "true";
         match root.with_dom(|dom| {
             collect_by_tag(dom, root.id(), &tag, html).get(i).copied()
         })
@@ -520,8 +507,8 @@ pub(crate) struct CreateComment;
 impl<E: ScriptEngine> NativeFn<E> for CreateComment {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let arg = cx.arg(0);
-        let data = cx.value_to_string(&arg)?;
-        match with_dom::<E, _>(cx, |dom| dom.create_comment(&data)) {
+        let data = genet_scripted_dom::CharacterData::from_units(cx.value_to_dom_string(&arg)?);
+        match with_dom::<E, _>(cx, |dom| dom.create_comment_data(data)) {
             Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),
             None => Ok(cx.undefined()),
         }
@@ -536,8 +523,11 @@ impl<E: ScriptEngine> NativeFn<E> for CreateProcessingInstruction {
         let target_value = cx.arg(0);
         let target = cx.value_to_string(&target_value)?;
         let data_value = cx.arg(1);
-        let data = cx.value_to_string(&data_value)?;
-        match with_dom::<E, _>(cx, |dom| dom.create_processing_instruction(&target, &data)) {
+        let data =
+            genet_scripted_dom::CharacterData::from_units(cx.value_to_dom_string(&data_value)?);
+        match with_dom::<E, _>(cx, |dom| {
+            dom.create_processing_instruction_data(&target, data)
+        }) {
             Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),
             None => Ok(cx.undefined()),
         }
@@ -603,8 +593,8 @@ pub(crate) struct CreateCdataSection;
 impl<E: ScriptEngine> NativeFn<E> for CreateCdataSection {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let arg = cx.arg(0);
-        let data = cx.value_to_string(&arg)?;
-        match with_dom::<E, _>(cx, |dom| dom.create_cdata_section(&data)) {
+        let data = genet_scripted_dom::CharacterData::from_units(cx.value_to_dom_string(&arg)?);
+        match with_dom::<E, _>(cx, |dom| dom.create_cdata_section_data(data)) {
             Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),
             None => Ok(cx.undefined()),
         }
@@ -699,8 +689,8 @@ impl<E: ScriptEngine> NativeFn<E> for GetOuterHtml {
         let Some(id) = cx.owned_node(&node)? else {
             return cx.make_string("");
         };
-        let html = id.with_dom(|dom| dom.outer_html(id.id()));
-        cx.make_string(&html)
+        let html = id.with_dom(|dom| dom.outer_html_units(id.id()));
+        cx.make_dom_string(&html)
     }
 }
 

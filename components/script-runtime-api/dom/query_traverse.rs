@@ -16,13 +16,13 @@ impl<E: ScriptEngine> NativeFn<E> for RemoveAttribute {
             return Ok(cx.undefined());
         };
         let name_v = cx.arg(1);
-        let name = cx.value_to_string(&name_v)?;
+        let name = cx.key_from_value(&name_v)?;
         id.with_dom(|dom| {
             let node = id.id();
             // `removeAttribute` matches on the **qualified** name, so a namespaced
             // attribute is reachable by `prefix:local` too.
-            if let Some(qual) = dom.attribute_qual_name(node, &name) {
-                dom.remove_attribute(node, qual);
+            if let Some(qual) = dom.attribute_qual_name_key(node, &name) {
+                dom.remove_attribute_keys(node, &qual);
             }
         });
         Ok(cx.undefined())
@@ -36,7 +36,7 @@ impl<E: ScriptEngine> NativeFn<E> for Matches {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let el = cx.arg(0);
         let sel_v = cx.arg(1);
-        let sel = cx.value_to_string(&sel_v)?;
+        let sel = String::from_utf16_lossy(&cx.value_to_dom_string(&sel_v)?);
         let selectors = match crate::selector::parse(&sel) {
             Ok(selectors) => selectors,
             Err(error) => return cx.make_string(&format!("syntax:{error}")),
@@ -58,7 +58,7 @@ impl<E: ScriptEngine> NativeFn<E> for QuerySelector {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let scope = cx.arg(0);
         let sel_v = cx.arg(1);
-        let sel = cx.value_to_string(&sel_v)?;
+        let sel = String::from_utf16_lossy(&cx.value_to_dom_string(&sel_v)?);
         let selectors = match crate::selector::parse(&sel) {
             Ok(selectors) => selectors,
             Err(error) => return cx.make_string(&format!("syntax:{error}")),
@@ -83,7 +83,7 @@ impl<E: ScriptEngine> NativeFn<E> for QuerySelectorAll {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let scope = cx.arg(0);
         let sel_v = cx.arg(1);
-        let sel = cx.value_to_string(&sel_v)?;
+        let sel = String::from_utf16_lossy(&cx.value_to_dom_string(&sel_v)?);
         let selectors = match crate::selector::parse(&sel) {
             Ok(selectors) => selectors,
             Err(error) => return cx.make_string(&format!("syntax:{error}")),
@@ -200,21 +200,21 @@ impl<E: ScriptEngine> NativeFn<E> for NodeName {
         let Some(id) = cx.owned_node(&node)? else {
             return cx.make_string("");
         };
-        let name = with_dom::<E, _>(cx, |dom| {
+        let name = id.with_dom(|dom| {
             let n = id.id();
             match dom.kind(n) {
                 NodeKind::Element | NodeKind::Attribute => dom
-                    .qualified_node_name(n)
+                    .qualified_node_name_key(n)
                     .map(qualified_of)
                     .unwrap_or_default(),
                 NodeKind::Text => "#text".to_string(),
                 NodeKind::Comment => "#comment".to_string(),
                 NodeKind::Document => "#document".to_string(),
                 NodeKind::CdataSection => "#cdata-section".to_string(),
-                NodeKind::Doctype => dom.text(n).unwrap_or("html").to_string(),
+                NodeKind::Doctype => dom.character_data(n).map_or_else(|| "html".to_owned(), |v| v.key().into_owned()),
                 // A PI's node name is its target.
                 NodeKind::ProcessingInstruction => dom
-                    .element_name(n)
+                    .qualified_node_name_key(n)
                     .map(|q| q.local.as_str().to_string())
                     .unwrap_or_default(),
                 // A ShadowRoot is a DocumentFragment, and DOM gives it the same
@@ -223,9 +223,8 @@ impl<E: ScriptEngine> NativeFn<E> for NodeName {
                     "#document-fragment".to_string()
                 },
             }
-        })
-        .unwrap_or_default();
-        cx.make_string(&name)
+        });
+        cx.key_to_value(&name)
     }
 }
 
@@ -237,20 +236,19 @@ impl<E: ScriptEngine> NativeFn<E> for NodeValue {
         let Some(id) = cx.owned_node(&node)? else {
             return Ok(cx.make_null());
         };
-        let value = with_dom::<E, _>(cx, |dom| {
+        let value = id.with_dom(|dom| {
             let n = id.id();
             match dom.kind(n) {
-                NodeKind::Attribute => dom.attribute_node_value(n).map(str::to_owned),
+                NodeKind::Attribute => dom.attribute_node_key(n).map(|s|s.into_owned()),
                 NodeKind::Text
                 | NodeKind::Comment
                 | NodeKind::CdataSection
-                | NodeKind::ProcessingInstruction => Some(dom.text(n).unwrap_or("").to_string()),
+                | NodeKind::ProcessingInstruction => dom.character_data(n).map(|s|s.key().into_owned()),
                 _ => None,
             }
-        })
-        .flatten();
+        });
         match value {
-            Some(s) => cx.make_string(&s),
+            Some(s) => cx.key_to_value(&s),
             None => Ok(cx.make_null()),
         }
     }
@@ -332,11 +330,11 @@ impl<E: ScriptEngine> NativeFn<E> for LocalNameOf {
             return Ok(cx.make_null());
         };
         let name = id.with_dom(|dom| {
-            dom.qualified_node_name(id.id())
+            dom.qualified_node_name_key(id.id())
                 .map(|q| q.local.as_str().to_string())
         });
         match name {
-            Some(s) => cx.make_string(&s),
+            Some(s) => cx.key_to_value(&s),
             None => Ok(cx.make_null()),
         }
     }
@@ -351,11 +349,11 @@ impl<E: ScriptEngine> NativeFn<E> for NamespaceUri {
             return Ok(cx.make_null());
         };
         let ns = id.with_dom(|dom| {
-            dom.qualified_node_name(id.id())
+            dom.qualified_node_name_key(id.id())
                 .map(|q| q.ns.as_str().to_string())
         });
         match ns {
-            Some(s) if !s.is_empty() => cx.make_string(&s),
+            Some(s) if !s.is_empty() => cx.key_to_value(&s),
             _ => Ok(cx.make_null()),
         }
     }
@@ -370,11 +368,11 @@ impl<E: ScriptEngine> NativeFn<E> for PrefixOf {
             return Ok(cx.make_null());
         };
         let prefix = id.with_dom(|dom| {
-            dom.qualified_node_name(id.id())
+            dom.qualified_node_name_key(id.id())
                 .and_then(|q| q.prefix.as_ref().map(|p| p.as_str().to_string()))
         });
         match prefix {
-            Some(s) => cx.make_string(&s),
+            Some(s) => cx.key_to_value(&s),
             None => Ok(cx.make_null()),
         }
     }
@@ -388,8 +386,8 @@ impl<E: ScriptEngine> NativeFn<E> for CreateElementNS {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let ns_v = cx.arg(0);
         let qname_v = cx.arg(1);
-        let ns = cx.value_to_string(&ns_v)?;
-        let qname = cx.value_to_string(&qname_v)?;
+        let ns = cx.key_from_value(&ns_v)?;
+        let qname = cx.key_from_value(&qname_v)?;
         let (prefix, local) = match qname.split_once(':') {
             Some((p, l)) => (Some(Prefix::from(p)), l.to_string()),
             None => (None, qname),
@@ -399,7 +397,7 @@ impl<E: ScriptEngine> NativeFn<E> for CreateElementNS {
             Namespace::from(ns.as_str()),
             LocalName::from(local.as_str()),
         );
-        match with_dom::<E, _>(cx, |dom| dom.create_element(qual)) {
+        match with_dom::<E, _>(cx, |dom| dom.create_element_key(qual)) {
             Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),
             None => Ok(cx.undefined()),
         }
@@ -416,12 +414,12 @@ impl<E: ScriptEngine> NativeFn<E> for AttributeNames {
             return cx.make_string("");
         };
         let names = id.with_dom(|dom| {
-            dom.attributes(id.id())
+            dom.attribute_keys(id.id())
                 .map(|a| a.name.local.as_str().to_string())
                 .collect::<Vec<_>>()
                 .join(" ")
         });
-        cx.make_string(&names)
+        cx.key_to_value(&names)
     }
 }
 
@@ -437,10 +435,10 @@ impl<E: ScriptEngine> NativeFn<E> for SetAttributeNS {
         let ns_v = cx.arg(1);
         let qname_v = cx.arg(2);
         let value_v = cx.arg(3);
-        let ns = cx.value_to_string(&ns_v)?;
-        let qname = cx.value_to_string(&qname_v)?;
-        let value = cx.value_to_string(&value_v)?;
-        id.with_dom(|dom| dom.set_attribute(id.id(), ns_attr_qual(&ns, &qname), &value));
+        let ns = cx.key_from_value(&ns_v)?;
+        let qname = cx.key_from_value(&qname_v)?;
+        let value = cx.key_from_value(&value_v)?;
+        id.with_dom(|dom| dom.set_attribute_keys(id.id(), ns_attr_qual(&ns, &qname), &value));
         Ok(cx.undefined())
     }
 }
@@ -455,10 +453,10 @@ impl<E: ScriptEngine> NativeFn<E> for GetAttributeNS {
         };
         let ns_v = cx.arg(1);
         let local_v = cx.arg(2);
-        let ns = cx.value_to_string(&ns_v)?;
-        let local = cx.value_to_string(&local_v)?;
+        let ns = cx.key_from_value(&ns_v)?;
+        let local = cx.key_from_value(&local_v)?;
         let value = id.with_dom(|dom| {
-            dom.attribute(
+            dom.attribute_key(
                 id.id(),
                 &Namespace::from(ns.as_str()),
                 &LocalName::from(local.as_str()),
@@ -466,7 +464,7 @@ impl<E: ScriptEngine> NativeFn<E> for GetAttributeNS {
             .map(str::to_string)
         });
         match value {
-            Some(s) => cx.make_string(&s),
+            Some(s) => cx.key_to_value(&s),
             None => Ok(cx.make_null()),
         }
     }
@@ -482,12 +480,12 @@ impl<E: ScriptEngine> NativeFn<E> for RemoveAttributeNS {
         };
         let ns_v = cx.arg(1);
         let local_v = cx.arg(2);
-        let ns = cx.value_to_string(&ns_v)?;
-        let local = cx.value_to_string(&local_v)?;
+        let ns = cx.key_from_value(&ns_v)?;
+        let local = cx.key_from_value(&local_v)?;
         id.with_dom(|dom| {
-            dom.remove_attribute(
+            dom.remove_attribute_keys(
                 id.id(),
-                QualName::new(
+                &QualName::new(
                     None,
                     Namespace::from(ns.as_str()),
                     LocalName::from(local.as_str()),

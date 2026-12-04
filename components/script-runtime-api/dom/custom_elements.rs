@@ -12,7 +12,7 @@
 //! disconnected or had an attribute changed, at the mutation itself, so every
 //! caller produces the same facts (G5).
 
-use super::mutation_observer::{escape, old_field};
+use super::mutation_observer::{escape_key, old_field};
 use super::*;
 use genet_scripted_dom::{CustomElementState, ReactionCandidate};
 
@@ -50,8 +50,8 @@ pub(super) fn encode(candidates: &[ReactionCandidate], dom: &ScriptedDom) -> Str
             } => format!(
                 "A\t{}\t{}\t{}\t{}\t{}",
                 node.raw(),
-                escape(&name.local),
-                escape(&name.ns),
+                escape_key(&name.local),
+                escape_key(&name.ns),
                 old_field(old_value.as_ref()),
                 old_field(new_value.as_ref()),
             ),

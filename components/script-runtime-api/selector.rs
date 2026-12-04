@@ -28,6 +28,32 @@ impl PseudoClass for ValidityPseudo {
     }
 }
 
+/// DOM selectors compare the original stored identities. CSS supplies scalar
+/// operands after input preprocessing; a lone unit cannot equal U+FFFD.
+pub trait SelectorDom: LayoutDom {
+    fn query_name(&self, id: Self::NodeId) -> Option<&layout_dom_api::QualName>;
+    fn query_attrs(
+        &self,
+        id: Self::NodeId,
+    ) -> impl Iterator<Item = layout_dom_api::AttributeView<'_>>;
+    fn query_attr(&self, id: Self::NodeId, ns: &Namespace, local: &LocalName) -> Option<&str>;
+}
+
+impl SelectorDom for genet_scripted_dom::ScriptedDom {
+    fn query_name(&self, id: Self::NodeId) -> Option<&layout_dom_api::QualName> {
+        self.qualified_node_name_key(id)
+    }
+    fn query_attrs(
+        &self,
+        id: Self::NodeId,
+    ) -> impl Iterator<Item = layout_dom_api::AttributeView<'_>> {
+        self.attribute_keys(id)
+    }
+    fn query_attr(&self, id: Self::NodeId, ns: &Namespace, local: &LocalName) -> Option<&str> {
+        self.attribute_key(id, ns, local)
+    }
+}
+
 pub type Selectors = SelectorList<ValidityPseudo>;
 
 pub fn parse(input: &str) -> Result<Selectors, cadency::ParseError> {
@@ -36,7 +62,7 @@ pub fn parse(input: &str) -> Result<Selectors, cadency::ParseError> {
 
 /// One query uses the receiver as its explicit `:scope` element. A Document
 /// supplies its document element; a fragment has no element scoping root.
-fn scope_element<D: LayoutDom>(dom: &D, scope: D::NodeId) -> Option<D::NodeId> {
+fn scope_element<D: SelectorDom>(dom: &D, scope: D::NodeId) -> Option<D::NodeId> {
     match dom.kind(scope) {
         NodeKind::Element => Some(scope),
         NodeKind::Document => dom.dom_children(scope).find(|&id| dom.element_name(id).is_some()),
@@ -44,14 +70,19 @@ fn scope_element<D: LayoutDom>(dom: &D, scope: D::NodeId) -> Option<D::NodeId> {
     }
 }
 
-pub fn matches<D: LayoutDom>(selectors: &Selectors, dom: &D, node: D::NodeId, html_document: bool) -> bool {
+pub fn matches<D: SelectorDom>(
+    selectors: &Selectors,
+    dom: &D,
+    node: D::NodeId,
+    html_document: bool,
+) -> bool {
     let element = DomElement { dom, id: node, html_document };
     selectors.matches_scoped(&element, None, Some(&element))
 }
 
 /// One preorder traversal and one test per element. The returned IDs describe
 /// static membership; the host materializes canonical reflectors before JS runs.
-pub fn query_all<D: LayoutDom>(
+pub fn query_all<D: SelectorDom>(
     selectors: &Selectors,
     dom: &D,
     scope: D::NodeId,
@@ -74,7 +105,7 @@ pub fn query_all<D: LayoutDom>(
     out
 }
 
-pub fn query_first<D: LayoutDom>(
+pub fn query_first<D: SelectorDom>(
     selectors: &Selectors,
     dom: &D,
     scope: D::NodeId,
@@ -96,19 +127,19 @@ pub fn query_first<D: LayoutDom>(
     None
 }
 
-struct DomElement<'a, D: LayoutDom> {
+struct DomElement<'a, D: SelectorDom> {
     dom: &'a D,
     id: D::NodeId,
     html_document: bool,
 }
 
-impl<D: LayoutDom> Clone for DomElement<'_, D> {
+impl<D: SelectorDom> Clone for DomElement<'_, D> {
     fn clone(&self) -> Self {
         Self { dom: self.dom, id: self.id, html_document: self.html_document }
     }
 }
 
-impl<D: LayoutDom> Element for DomElement<'_, D> {
+impl<D: SelectorDom> Element for DomElement<'_, D> {
     type PseudoClass = ValidityPseudo;
 
     fn is_same(&self, other: &Self) -> bool { self.id == other.id }
@@ -151,19 +182,22 @@ impl<D: LayoutDom> Element for DomElement<'_, D> {
             .is_some_and(|name| name.ns.as_str() == "http://www.w3.org/1999/xhtml")
     }
     fn has_local_name(&self, name: &str) -> bool {
-        self.dom.element_name(self.id).is_some_and(|q| {
+        let key = genet_scripted_dom::fragment_strings::scalar_key(name);
+        self.dom.query_name(self.id).is_some_and(|q| {
             if self.is_html_element_in_html_document() {
-                q.local.as_str().eq_ignore_ascii_case(name)
+                q.local.as_str().eq_ignore_ascii_case(key.as_ref())
             } else {
-                q.local.as_str() == name
+                q.local.as_str() == key.as_ref()
             }
         })
     }
     fn has_namespace(&self, url: &str) -> bool {
-        self.dom.element_name(self.id).is_some_and(|q| q.ns.as_str() == url)
+        self.dom.query_name(self.id).is_some_and(|q| {
+            q.ns.as_str() == genet_scripted_dom::fragment_strings::scalar_key(url).as_ref()
+        })
     }
     fn is_same_type(&self, other: &Self) -> bool {
-        match (self.dom.element_name(self.id), self.dom.element_name(other.id)) {
+        match (self.dom.query_name(self.id), self.dom.query_name(other.id)) {
             (Some(a), Some(b)) => a.ns.as_str() == b.ns.as_str() && if self.is_html_element_in_html_document() {
                 a.local.as_str().eq_ignore_ascii_case(b.local.as_str())
             } else {
@@ -173,12 +207,23 @@ impl<D: LayoutDom> Element for DomElement<'_, D> {
         }
     }
     fn has_id(&self, id: &str, case: CaseSensitivity) -> bool {
-        self.dom.attribute(self.id, &Namespace::from(""), &LocalName::from("id"))
-            .is_some_and(|value| case.eq(value, id))
+        self.dom
+            .query_attr(self.id, &Namespace::from(""), &LocalName::from("id"))
+            .is_some_and(|value| {
+                case.eq(value, &genet_scripted_dom::fragment_strings::scalar_key(id))
+            })
     }
     fn has_class(&self, class: &str, case: CaseSensitivity) -> bool {
-        self.dom.attribute(self.id, &Namespace::from(""), &LocalName::from("class"))
-            .is_some_and(|value| value.split([' ', '\t', '\n', '\r', '\x0c']).any(|token| case.eq(token, class)))
+        self.dom
+            .query_attr(self.id, &Namespace::from(""), &LocalName::from("class"))
+            .is_some_and(|value| {
+                value.split([' ', '\t', '\n', '\r', '\x0c']).any(|token| {
+                    case.eq(
+                        token,
+                        &genet_scripted_dom::fragment_strings::scalar_key(class),
+                    )
+                })
+            })
     }
     fn attr_matches(
         &self,
@@ -186,18 +231,20 @@ impl<D: LayoutDom> Element for DomElement<'_, D> {
         local_name: &str,
         operation: &AttrOperation<'_>,
     ) -> bool {
-        self.dom.attributes(self.id).any(|attr| {
+        let name_key = genet_scripted_dom::fragment_strings::scalar_key(local_name);
+        let local_name = name_key.as_ref();
+        self.dom.query_attrs(self.id).any(|attr| {
             let name = attr.name;
             let namespace_matches = match namespace {
                 NamespaceConstraint::Any => true,
-                NamespaceConstraint::Specific(ns) => name.ns.as_str() == *ns,
+                NamespaceConstraint::Specific(ns) => name.ns.as_str() == genet_scripted_dom::fragment_strings::scalar_key(ns).as_ref(),
             };
             let local_matches = if self.is_html_element_in_html_document() && name.ns.as_str().is_empty() {
                 name.local.as_str().eq_ignore_ascii_case(local_name)
             } else {
                 name.local.as_str() == local_name
             };
-            namespace_matches && local_matches && operation.eval_str(attr.value)
+            namespace_matches && local_matches && attribute_matches_key(operation, attr.value)
         })
     }
     fn matches_pseudo_class(&self, pseudo: &Self::PseudoClass) -> bool {
@@ -213,14 +260,66 @@ impl<D: LayoutDom> Element for DomElement<'_, D> {
     }
 }
 
-fn collect_descendants<D: LayoutDom>(dom: &D, node: D::NodeId, out: &mut Vec<D::NodeId>) {
+fn attribute_matches_key(operation: &AttrOperation<'_>, key: &str) -> bool {
+    use cadency::{AttrOperator, CaseSensitivity};
+    if !key.contains('\u{e000}') {
+        return operation.eval_str(key);
+    }
+    let data = genet_scripted_dom::CharacterData::from_key(key);
+    let Some(units) = data.non_scalar_units() else {
+        return operation.eval_str(data.scalar_text());
+    };
+    let AttrOperation::WithValue {
+        operator,
+        case_sensitivity,
+        value,
+    } = *operation
+    else {
+        return true;
+    };
+    let needle: Vec<_> = value.encode_utf16().collect();
+    let equal = |left: &[u16], right: &[u16]| {
+        left.len() == right.len()
+            && left.iter().zip(right).all(|(&a, &b)| {
+                a == b
+                    || case_sensitivity == CaseSensitivity::AsciiCaseInsensitive
+                        && a <= 0x7f
+                        && b <= 0x7f
+                        && (a as u8).eq_ignore_ascii_case(&(b as u8))
+            })
+    };
+    let prefix = units
+        .get(..needle.len())
+        .is_some_and(|part| equal(part, &needle));
+    match operator {
+        AttrOperator::Equal => equal(units, &needle),
+        AttrOperator::DashMatch => {
+            equal(units, &needle) || prefix && units.get(needle.len()) == Some(&45)
+        },
+        _ if needle.is_empty() => false,
+        AttrOperator::Prefix => prefix,
+        AttrOperator::Suffix => {
+            units.len() >= needle.len() && equal(&units[units.len() - needle.len()..], &needle)
+        },
+        AttrOperator::Substring => units.windows(needle.len()).any(|part| equal(part, &needle)),
+        AttrOperator::Includes => units
+            .split(|c| matches!(c, 9 | 10 | 12 | 13 | 32))
+            .any(|part| equal(part, &needle)),
+    }
+}
+
+fn collect_descendants<D: SelectorDom>(dom: &D, node: D::NodeId, out: &mut Vec<D::NodeId>) {
     for child in dom.dom_children(node) {
         out.push(child);
         collect_descendants(dom, child, out);
     }
 }
 
-fn matches_validity_pseudo<D: LayoutDom>(dom: &D, node: D::NodeId, pseudo: ValidityPseudo) -> bool {
+fn matches_validity_pseudo<D: SelectorDom>(
+    dom: &D,
+    node: D::NodeId,
+    pseudo: ValidityPseudo,
+) -> bool {
     let Some(qname) = dom.element_name(node) else {
         return false;
     };
@@ -304,14 +403,14 @@ fn matches_validity_pseudo<D: LayoutDom>(dom: &D, node: D::NodeId, pseudo: Valid
     }
 }
 
-fn tree_root<D: LayoutDom>(dom: &D, mut node: D::NodeId) -> D::NodeId {
+fn tree_root<D: SelectorDom>(dom: &D, mut node: D::NodeId) -> D::NodeId {
     while let Some(parent) = dom.parent(node) {
         node = parent;
     }
     node
 }
 
-fn associated_with_form<D: LayoutDom>(
+fn associated_with_form<D: SelectorDom>(
     dom: &D,
     control: D::NodeId,
     form: D::NodeId,
@@ -373,6 +472,21 @@ mod tests {
             self.dom.attributes(id)
         }
         fn text(&self, id: NodeId) -> Option<&str> { self.dom.text(id) }
+    }
+
+    impl SelectorDom for CountingDom {
+        fn query_name(&self, id: NodeId) -> Option<&QualName> {
+            self.dom.qualified_node_name_key(id)
+        }
+        fn query_attrs(
+            &self,
+            id: NodeId,
+        ) -> impl Iterator<Item = layout_dom_api::AttributeView<'_>> {
+            self.dom.attribute_keys(id)
+        }
+        fn query_attr(&self, id: NodeId, ns: &Namespace, local: &LocalName) -> Option<&str> {
+            self.dom.attribute_key(id, ns, local)
+        }
     }
 
     #[test]

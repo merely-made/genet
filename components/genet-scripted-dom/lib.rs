@@ -30,7 +30,13 @@ use layout_dom_api::{
 
 mod adoption;
 mod attributes;
+mod character_data;
+pub mod fragment_strings;
 pub use adoption::SubtreeTransferError;
+pub use character_data::CharacterData;
+use fragment_strings::{
+    fragment_key, key_projection, map_name, name_projection, scalar_key, scalar_name_key,
+};
 mod custom_elements;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
 
@@ -210,8 +216,9 @@ struct Node {
     document_encoding: Option<html_encoding::DocumentEncoding>,
     kind: NodeKind,
     name: Option<QualName>,
+    scalar_name: Option<Box<QualName>>,
     attrs: Vec<StoredAttribute>,
-    text: Option<String>,
+    text: Option<CharacterData>,
     parent: Option<NodeId>,
     attribute_owner: Option<NodeId>,
     children: Vec<NodeId>,
@@ -228,12 +235,18 @@ struct Node {
 }
 
 impl Node {
+    fn set_name_key(&mut self, key: QualName) {
+        self.scalar_name = name_projection(&key);
+        self.name = Some(key);
+    }
+
     fn new(kind: NodeKind) -> Self {
         Self {
             document_encoding: (kind == NodeKind::Document)
                 .then(html_encoding::DocumentEncoding::default),
             kind,
             name: None,
+            scalar_name: None,
             attrs: Vec::new(),
             text: None,
             parent: None,
@@ -252,6 +265,7 @@ impl Node {
 struct StoredAttribute {
     name: QualName,
     value: String,
+    projection: Option<Box<(QualName, String)>>,
     // Ordinary layout and markup attributes stay in the compact element list.
     // A NodeId is allocated when script first asks for the Attr itself.
     node: Option<NodeId>,
@@ -259,11 +273,35 @@ struct StoredAttribute {
 
 impl StoredAttribute {
     fn new(name: QualName, value: String) -> Self {
+        Self::from_keys(scalar_name_key(&name), scalar_key(&value).into_owned())
+    }
+
+    fn from_keys(name: QualName, value: String) -> Self {
+        let projected_name = name_projection(&name);
+        let projected_value = key_projection(&value);
+        let projection =
+            if projected_name.is_some() || matches!(projected_value, std::borrow::Cow::Owned(_)) {
+                Some(Box::new((
+                    projected_name.map_or_else(|| name.clone(), |n| *n),
+                    projected_value.into_owned(),
+                )))
+            } else {
+                None
+            };
         Self {
             name,
             value,
             node: None,
+            projection,
         }
+    }
+
+    fn scalar_name(&self) -> &QualName {
+        self.projection.as_ref().map_or(&self.name, |p| &p.0)
+    }
+
+    fn scalar_value(&self) -> &str {
+        self.projection.as_ref().map_or(&self.value, |p| &p.1)
     }
 }
 
@@ -408,7 +446,7 @@ pub enum ObservedMutation {
     /// A `characterData` record for a text or comment node.
     CharacterData {
         target: NodeId,
-        old_value: Option<String>,
+        old_value: Option<CharacterData>,
         ancestors: Vec<NodeId>,
     },
 }
@@ -664,6 +702,16 @@ impl ScriptedDom {
     }
 
     pub fn try_create_element(&mut self, name: QualName) -> Result<NodeId, NodeIdentityError> {
+        self.try_create_element_key(scalar_name_key(&name))
+    }
+
+    /// Allocate an element with a canonical DOMString name.
+    pub fn create_element_key(&mut self, name: QualName) -> NodeId {
+        self.try_create_element_key(name)
+            .expect("scripted-dom node identity allocation failed")
+    }
+
+    fn try_create_element_key(&mut self, name: QualName) -> Result<NodeId, NodeIdentityError> {
         let mut node = Node::new(NodeKind::Element);
         if name.ns == markup5ever::ns!(html) {
             if matches!(name.local.as_ref(), "input" | "textarea") {
@@ -686,13 +734,17 @@ impl ScriptedDom {
                 });
             }
         }
-        node.name = Some(name);
+        node.set_name_key(name);
         self.try_push(node)
     }
 
     pub fn try_create_text(&mut self, data: &str) -> Result<NodeId, NodeIdentityError> {
+        self.try_create_text_data(data.into())
+    }
+
+    fn try_create_text_data(&mut self, data: CharacterData) -> Result<NodeId, NodeIdentityError> {
         let mut node = Node::new(NodeKind::Text);
-        node.text = Some(data.to_owned());
+        node.text = Some(data);
         self.try_push(node)
     }
 
@@ -890,7 +942,7 @@ impl ScriptedDom {
         });
     }
 
-    fn record_character_data(&mut self, target: NodeId, old_value: Option<String>) {
+    fn record_character_data(&mut self, target: NodeId, old_value: Option<CharacterData>) {
         if !self.observing {
             return;
         }
@@ -942,15 +994,52 @@ impl ScriptedDom {
         self.reconcile_radio_associations(&radio_before, &seeds);
     }
 
+    /// Look up a stored attribute by its exact namespace and local-name keys.
+    pub fn attribute_key(&self, id: NodeId, ns: &Namespace, local: &LocalName) -> Option<&str> {
+        self.node(id)
+            .attrs
+            .iter()
+            .find(|a| &a.name.ns == ns && &a.name.local == local)
+            .map(|a| a.value.as_str())
+    }
+
+    /// Walk the canonical names and values used by DOM selectors and serialization.
+    pub fn attribute_keys(&self, id: NodeId) -> impl Iterator<Item = AttributeView<'_>> {
+        self.node(id).attrs.iter().map(|a| AttributeView {
+            name: &a.name,
+            value: &a.value,
+        })
+    }
+
+    /// Exact DOMString backing, before conversion to layout's scalar text.
+    pub fn character_data(&self, node: NodeId) -> Option<&CharacterData> {
+        self.node(node).text.as_ref()
+    }
+
+    fn append_parser_text(&mut self, node: NodeId, text: &str) {
+        let mut value = self.node_mut(node).text.take().unwrap_or_else(|| "".into());
+        let old = self.observing.then(|| value.clone());
+        value.push_str(text);
+        self.node_mut(node).text = Some(value);
+        self.mutations
+            .push(DomMutation::CharacterDataChanged { node });
+        self.record_character_data(node, old);
+        self.form_control_children_changed(node);
+    }
+
     /// Implement the DOM `textContent` setter without leaving parsed text
     /// children behind. Text and comment nodes change their own character data;
     /// container nodes replace their descendants with one new text node (or no
     /// child for the empty string), so every layout consumer observes the same
     /// tree as script. Document and DocumentType setters do nothing.
     pub fn set_text_content(&mut self, node: NodeId, data: &str) {
+        self.set_dom_text_content(node, data.into());
+    }
+
+    pub fn set_dom_text_content(&mut self, node: NodeId, data: CharacterData) {
         let kind = self.node(node).kind;
         if kind == NodeKind::Attribute {
-            self.set_attribute_node_value(node, data);
+            self.set_attribute_node_key(node, &data.key());
             return;
         }
         if matches!(
@@ -960,8 +1049,7 @@ impl ScriptedDom {
                 | NodeKind::CdataSection
                 | NodeKind::ProcessingInstruction
         ) {
-            let old = self.node(node).text.clone();
-            self.node_mut(node).text = Some(data.to_owned());
+            let old = self.node_mut(node).text.replace(data);
             self.mutations
                 .push(DomMutation::CharacterDataChanged { node });
             self.record_character_data(node, old);
@@ -988,8 +1076,8 @@ impl ScriptedDom {
         }
         self.node_mut(node).text = None;
         let mut added = Vec::new();
-        if !data.is_empty() {
-            let text = self.create_text(data);
+        if !data.scalar_text().is_empty() {
+            let text = self.create_text_data(data);
             self.attach_silent(node, text);
             added.push(text);
         }
@@ -1032,10 +1120,19 @@ impl ScriptedDom {
         }
     }
 
+    pub fn create_text_data(&mut self, data: CharacterData) -> NodeId {
+        self.try_create_text_data(data)
+            .expect("scripted-dom node identity allocation failed")
+    }
+
     /// Create a detached `Comment` node carrying `data`.
     pub fn create_comment(&mut self, data: &str) -> NodeId {
+        self.create_comment_data(data.into())
+    }
+
+    pub fn create_comment_data(&mut self, data: CharacterData) -> NodeId {
         let mut node = Node::new(NodeKind::Comment);
-        node.text = Some(data.to_owned());
+        node.text = Some(data);
         self.push(node)
     }
 
@@ -1043,13 +1140,21 @@ impl ScriptedDom {
     /// `name` (it is `nodeName`) and the data in `text`, so the character-data
     /// readers and writers already reach it.
     pub fn create_processing_instruction(&mut self, target: &str, data: &str) -> NodeId {
+        self.create_processing_instruction_data(target, data.into())
+    }
+
+    pub fn create_processing_instruction_data(
+        &mut self,
+        target: &str,
+        data: CharacterData,
+    ) -> NodeId {
         let mut node = Node::new(NodeKind::ProcessingInstruction);
-        node.name = Some(QualName::new(
+        node.set_name_key(QualName::new(
             None,
             Namespace::from(""),
-            LocalName::from(target),
+            LocalName::from(scalar_key(target).as_ref()),
         ));
-        node.text = Some(data.to_owned());
+        node.text = Some(data);
         self.push(node)
     }
 
@@ -1061,8 +1166,12 @@ impl ScriptedDom {
     /// Create a detached `CDATASection` node carrying `data`. Only XML documents
     /// may hold one; the caller enforces that.
     pub fn create_cdata_section(&mut self, data: &str) -> NodeId {
+        self.create_cdata_section_data(data.into())
+    }
+
+    pub fn create_cdata_section_data(&mut self, data: CharacterData) -> NodeId {
         let mut node = Node::new(NodeKind::CdataSection);
-        node.text = Some(data.to_owned());
+        node.text = Some(data);
         self.push(node)
     }
 
@@ -1072,7 +1181,7 @@ impl ScriptedDom {
     /// per-node storage is added for a node kind a document has at most one of.
     pub fn create_doctype(&mut self, name: &str, public_id: &str, system_id: &str) -> NodeId {
         let mut node = Node::new(NodeKind::Doctype);
-        node.text = Some(name.to_owned());
+        node.text = Some(name.into());
         node.attrs.push(StoredAttribute::new(
             QualName::new(
                 None,
@@ -1099,6 +1208,16 @@ impl ScriptedDom {
         self.node(id)
             .attrs
             .iter()
+            .map(StoredAttribute::scalar_name)
+            .find(|name| qualified_name(name) == qname)
+            .cloned()
+    }
+
+    /// Resolve an exact qualified-name key on this element.
+    pub fn attribute_qual_name_key(&self, id: NodeId, qname: &str) -> Option<QualName> {
+        self.node(id)
+            .attrs
+            .iter()
             .find(|entry| qualified_name(&entry.name) == qname)
             .map(|entry| entry.name.clone())
     }
@@ -1106,6 +1225,20 @@ impl ScriptedDom {
     /// Every attribute on `id` as (namespace, prefix, local name), in insertion
     /// order — the shape a `NamedNodeMap` enumerates.
     pub fn attribute_names(&self, id: NodeId) -> Vec<(String, String, String)> {
+        self.attribute_name_keys(id)
+            .into_iter()
+            .map(|(ns, prefix, local)| {
+                (
+                    key_projection(&ns).into_owned(),
+                    key_projection(&prefix).into_owned(),
+                    key_projection(&local).into_owned(),
+                )
+            })
+            .collect()
+    }
+
+    /// Snapshot the ordered canonical names before reentering a script engine.
+    pub fn attribute_name_keys(&self, id: NodeId) -> Vec<(String, String, String)> {
         self.node(id)
             .attrs
             .iter()
@@ -1125,6 +1258,12 @@ impl ScriptedDom {
 
     /// The script-visible name of a named node, including an Attr or PI.
     pub fn qualified_node_name(&self, id: NodeId) -> Option<&QualName> {
+        let node = self.node(id);
+        node.scalar_name.as_deref().or(node.name.as_ref())
+    }
+
+    /// Return the canonical name, including code units outside scalar Unicode.
+    pub fn qualified_node_name_key(&self, id: NodeId) -> Option<&QualName> {
         self.node(id).name.as_ref()
     }
 
@@ -1185,6 +1324,119 @@ impl ScriptedDom {
         quirks_mode: QuirksMode,
         is_html: bool,
         scripting: bool,
+    ) -> Option<NodeId> {
+        self.parse_fragment_input(context, source, quirks_mode, is_html, scripting, false)
+    }
+
+    fn replace_html(&mut self, node: NodeId, html: &str) {
+        // Parse via the static parser (a LayoutDom) and copy the explicitly
+        // wrapped <body> children in. The wrapper keeps metadata elements such
+        // as <style> in the fragment body; parsing a bare string as a complete
+        // document would move leading metadata into the synthesized <head>.
+        let source = format!("<!doctype html><html><body>{html}</body></html>");
+        // Fragment source: `innerHTML` must not realize `<template
+        // shadowrootmode>` into a shadow root (only the document parser and
+        // `setHTMLUnsafe` do).
+        let fragment = StaticDocument::parse_fragment_source(&source);
+        let mut added = Vec::new();
+        if let Some(body) = Self::fragment_body(&fragment) {
+            let body_children: Vec<StaticNodeId> = fragment.dom_children(body).collect();
+            for child in body_children {
+                let copied = self.copy_fragment_node(&fragment, child);
+                added.push(copied);
+            }
+        }
+        self.replace_children_with(node, added);
+    }
+
+    /// Install the children of a freshly parsed fragment as a single mutation.
+    pub fn replace_inner_fragment(&mut self, node: NodeId, fragment: NodeId) {
+        if self.kind(fragment) != NodeKind::DocumentFragment
+            || !matches!(
+                self.kind(node),
+                NodeKind::Element | NodeKind::DocumentFragment | NodeKind::ShadowRoot
+            )
+        {
+            return;
+        }
+        let mut ancestor = Some(node);
+        while let Some(id) = ancestor {
+            if id == fragment {
+                return;
+            }
+            ancestor = self
+                .parent(id)
+                .or_else(|| self.shadow_host_of(id))
+                .or_else(|| self.template_host_of(id));
+        }
+        let added = std::mem::take(&mut self.node_mut(fragment).children);
+        self.replace_children_with(node, added);
+    }
+
+    fn replace_children_with(&mut self, node: NodeId, added: Vec<NodeId>) {
+        // Orphan the current children; the single SubtreeReplaced covers it.
+        let radio_before = self.snapshot_radio_associations(&[node]);
+        let was_connected = self.reaction_recording && self.is_connected(node);
+        let existing = std::mem::take(&mut self.node_mut(node).children);
+        let removed = existing.clone();
+        for child in existing {
+            self.node_mut(child).parent = None;
+            self.structure_epoch += 1;
+            // Keep retained descendants available until pin-aware collection.
+            if was_connected {
+                self.record_disconnected(child);
+            }
+        }
+        for &child in &added {
+            self.attach_silent(node, child);
+        }
+        self.mutations.push(DomMutation::SubtreeReplaced { node });
+        self.record_child_list(node, added.clone(), removed.clone(), None, None);
+        self.reassign_for(node);
+        self.form_control_children_changed(node);
+        let seeds: Vec<_> = std::iter::once(node)
+            .chain(removed.iter().copied())
+            .chain(added.iter().copied())
+            .collect();
+        self.reconcile_radio_associations(&radio_before, &seeds);
+    }
+
+    /// Parse script input in its actual context. XML rejects unpaired units before mutations.
+    pub fn parse_dom_fragment(
+        &mut self,
+        context: NodeId,
+        units: &[u16],
+        quirks_mode: QuirksMode,
+        is_html: bool,
+        scripting: bool,
+    ) -> Option<NodeId> {
+        if !is_html {
+            return self.parse_markup_fragment(
+                context,
+                &String::from_utf16(units).ok()?,
+                quirks_mode,
+                false,
+                scripting,
+            );
+        }
+        self.parse_fragment_input(
+            context,
+            &fragment_strings::fragment_source(units),
+            quirks_mode,
+            true,
+            scripting,
+            true,
+        )
+    }
+
+    fn parse_fragment_input(
+        &mut self,
+        context: NodeId,
+        source: &str,
+        quirks_mode: QuirksMode,
+        is_html: bool,
+        scripting: bool,
+        encoded: bool,
     ) -> Option<NodeId> {
         let context_node = self.node(context);
         let name = context_node
@@ -1248,7 +1500,7 @@ impl ScriptedDom {
         let root = parsed.document_element()?;
         let fragment = self.create_fragment();
         for child in parsed.dom_children(root) {
-            let copied = self.copy_fragment_node(&parsed, child);
+            let copied = self.copy_fragment_node_with(&parsed, child, encoded);
             self.attach_silent(fragment, copied);
         }
         Some(fragment)
@@ -1485,10 +1737,16 @@ impl ScriptedDom {
             estimated_bytes += node.attrs.capacity() * std::mem::size_of::<StoredAttribute>();
             estimated_bytes += node.children.capacity() * std::mem::size_of::<NodeId>();
             estimated_bytes += node.name.as_ref().map_or(0, qual_name_bytes);
-            estimated_bytes += node.text.as_ref().map_or(0, String::capacity);
+            estimated_bytes += node.text.as_ref().map_or(0, CharacterData::heap_bytes);
+            if let Some(name) = &node.scalar_name {
+                estimated_bytes += std::mem::size_of_val(&**name) + qual_name_bytes(name);
+            }
             for entry in &node.attrs {
                 estimated_bytes += qual_name_bytes(&entry.name);
                 estimated_bytes += entry.value.capacity();
+                if let Some(projection) = &entry.projection {
+                    estimated_bytes += std::mem::size_of_val(&**projection) + qual_name_bytes(&projection.0) + projection.1.capacity();
+                }
             }
         }
 
@@ -1526,10 +1784,26 @@ impl ScriptedDom {
     /// Deep-copy a node from a parsed [`StaticDocument`] into this arena (silent),
     /// returning the new id.
     fn copy_fragment_node(&mut self, src: &StaticDocument, sid: StaticNodeId) -> NodeId {
+        self.copy_fragment_node_with(src, sid, false)
+    }
+
+    fn copy_fragment_node_with(
+        &mut self,
+        src: &StaticDocument,
+        sid: StaticNodeId,
+        encoded: bool,
+    ) -> NodeId {
+        let key = |text: &str| {
+            if encoded {
+                fragment_key(text)
+            } else {
+                scalar_key(text).into_owned()
+            }
+        };
         let new = match src.kind(sid) {
             NodeKind::Element => {
                 let mut node = Node::new(NodeKind::Element);
-                node.name = src.element_name(sid).cloned();
+                if let Some(name) = src.element_name(sid) { node.set_name_key(map_name(name, &key)); }
                 if node.name.as_ref().is_some_and(|q| {
                     q.ns == markup5ever::ns!(html)
                         && matches!(q.local.as_str(), "input" | "textarea")
@@ -1552,9 +1826,9 @@ impl ScriptedDom {
                     node.option_state = Some(SelectOptionState { selected: false, dirty: false });
                 }
                 for attr in src.attributes(sid) {
-                    node.attrs.push(StoredAttribute::new(
-                        attr.name.clone(),
-                        attr.value.to_owned(),
+                    node.attrs.push(StoredAttribute::from_keys(
+                        map_name(attr.name, &key),
+                        key(attr.value),
                     ));
                 }
                 if node.option_state.is_some() {
@@ -1567,7 +1841,7 @@ impl ScriptedDom {
             },
             kind @ (NodeKind::Text | NodeKind::Comment | NodeKind::CdataSection) => {
                 let mut node = Node::new(kind);
-                node.text = src.text(sid).map(str::to_owned);
+                node.text = src.text(sid).map(|text| CharacterData::from_key(&key(text)));
                 self.push(node)
             },
             NodeKind::ProcessingInstruction => {
@@ -1585,7 +1859,7 @@ impl ScriptedDom {
         };
         let children: Vec<StaticNodeId> = src.dom_children(sid).collect();
         for child in children {
-            let copied = self.copy_fragment_node(src, child);
+            let copied = self.copy_fragment_node_with(src, child, encoded);
             self.attach_silent(new, copied);
         }
         // A `<template>`'s contents and an element's shadow root are not among
@@ -1596,7 +1870,7 @@ impl ScriptedDom {
         if let Some(contents) = src.template_contents(sid) {
             let dst_contents = self.ensure_template_contents(new);
             for child in src.dom_children(contents).collect::<Vec<_>>() {
-                let copied = self.copy_fragment_node(src, child);
+                let copied = self.copy_fragment_node_with(src, child, encoded);
                 self.attach_silent(dst_contents, copied);
             }
         }
@@ -1604,7 +1878,7 @@ impl ScriptedDom {
             let init = src.shadow_init(sid).unwrap_or_default();
             let dst_root = self.install_shadow_root(new, init, true);
             for child in src.dom_children(root).collect::<Vec<_>>() {
-                let copied = self.copy_fragment_node(src, child);
+                let copied = self.copy_fragment_node_with(src, child, encoded);
                 self.attach_silent(dst_root, copied);
             }
             self.reassign_slots(dst_root);
@@ -1793,7 +2067,7 @@ impl LayoutDom for ScriptedDom {
     fn element_name(&self, id: NodeId) -> Option<&QualName> {
         let node = self.node(id);
         (node.kind != NodeKind::Attribute)
-            .then_some(node.name.as_ref())
+            .then_some(node.scalar_name.as_deref().or(node.name.as_ref()))
             .flatten()
     }
 
@@ -1801,21 +2075,21 @@ impl LayoutDom for ScriptedDom {
         self.node(id)
             .attrs
             .iter()
-            .find(|entry| &entry.name.ns == ns && &entry.name.local == local)
-            .map(|entry| entry.value.as_str())
+            .find(|entry| &entry.scalar_name().ns == ns && &entry.scalar_name().local == local)
+            .map(StoredAttribute::scalar_value)
     }
 
     fn attributes(&self, id: NodeId) -> impl Iterator<Item = AttributeView<'_>> + '_ {
         self.node(id).attrs.iter().map(|entry| AttributeView {
-            name: &entry.name,
-            value: entry.value.as_str(),
+            name: entry.scalar_name(),
+            value: entry.scalar_value(),
         })
     }
 
     fn text(&self, id: NodeId) -> Option<&str> {
         let node = self.node(id);
         (node.kind != NodeKind::Attribute)
-            .then_some(node.text.as_deref())
+            .then_some(node.text.as_ref().map(CharacterData::scalar_text))
             .flatten()
     }
 
@@ -1828,10 +2102,14 @@ impl LayoutDom for ScriptedDom {
             node.attrs
                 .iter()
                 .find(|entry| entry.name.local.as_str() == want)
-                .map_or("", |entry| entry.value.as_str())
+                .map_or("", |entry| entry.scalar_value())
         };
         Some(DoctypeView {
-            name: node.text.as_deref().unwrap_or(""),
+            name: node
+                .text
+                .as_ref()
+                .map(CharacterData::scalar_text)
+                .unwrap_or(""),
             public_id: field(DOCTYPE_PUBLIC_ID),
             system_id: field(DOCTYPE_SYSTEM_ID),
         })
@@ -2137,16 +2415,15 @@ impl LayoutDomMut for ScriptedDom {
     }
 
     fn set_attribute(&mut self, node: NodeId, name: QualName, value: &str) {
-        self.set_attribute_value(node, name, value);
+        self.set_attribute_keys(node, scalar_name_key(&name), &scalar_key(value));
     }
 
     fn remove_attribute(&mut self, node: NodeId, name: QualName) {
-        self.remove_attribute_value(node, &name);
+        self.remove_attribute_keys(node, &scalar_name_key(&name));
     }
 
     fn set_text(&mut self, node: NodeId, data: &str) {
-        let old = self.node(node).text.clone();
-        self.node_mut(node).text = Some(data.to_owned());
+        let old = self.node_mut(node).text.replace(data.into());
         self.mutations
             .push(DomMutation::CharacterDataChanged { node });
         self.record_character_data(node, old);
@@ -2154,46 +2431,7 @@ impl LayoutDomMut for ScriptedDom {
     }
 
     fn set_inner_html(&mut self, node: NodeId, html: &str) {
-        // Orphan the current children; the single SubtreeReplaced covers it.
-        let radio_before = self.snapshot_radio_associations(&[node]);
-        let was_connected = self.reaction_recording && self.is_connected(node);
-        let existing = std::mem::take(&mut self.node_mut(node).children);
-        let removed = existing.clone();
-        for child in existing {
-            self.node_mut(child).parent = None;
-            self.structure_epoch += 1;
-            // Keep retained descendants available until pin-aware collection.
-            if was_connected {
-                self.record_disconnected(child);
-            }
-        }
-        // Parse via the static parser (a LayoutDom) and copy the explicitly
-        // wrapped <body> children in. The wrapper keeps metadata elements such
-        // as <style> in the fragment body; parsing a bare string as a complete
-        // document would move leading metadata into the synthesized <head>.
-        let source = format!("<!doctype html><html><body>{html}</body></html>");
-        // Fragment source: `innerHTML` must not realize `<template
-        // shadowrootmode>` into a shadow root (only the document parser and
-        // `setHTMLUnsafe` do).
-        let fragment = StaticDocument::parse_fragment_source(&source);
-        let mut added = Vec::new();
-        if let Some(body) = Self::fragment_body(&fragment) {
-            let body_children: Vec<StaticNodeId> = fragment.dom_children(body).collect();
-            for child in body_children {
-                let copied = self.copy_fragment_node(&fragment, child);
-                self.attach_silent(node, copied);
-                added.push(copied);
-            }
-        }
-        self.mutations.push(DomMutation::SubtreeReplaced { node });
-        self.record_child_list(node, added.clone(), removed.clone(), None, None);
-        self.reassign_for(node);
-        self.form_control_children_changed(node);
-        let seeds: Vec<_> = std::iter::once(node)
-            .chain(removed.iter().copied())
-            .chain(added.iter().copied())
-            .collect();
-        self.reconcile_radio_associations(&radio_before, &seeds);
+        self.replace_html(node, html);
     }
 
     fn drain_mutations(&mut self, out: &mut Vec<DomMutation<NodeId>>) {
@@ -2387,10 +2625,25 @@ mod tests {
             observed[0],
             ObservedMutation::CharacterData {
                 target: text,
-                old_value: Some("plain".to_owned()),
+                old_value: Some("plain".into()),
                 ancestors: vec![text, host, root],
             }
         );
+    }
+
+    #[test]
+    fn character_data_projects_unpaired_units_only_for_layout() {
+        let mut dom = ScriptedDom::new();
+        let text =
+            dom.create_text_data(CharacterData::from_units(vec![0xd800, b'x' as u16, 0xdc00]));
+        assert_eq!(dom.text(text), Some("\u{fffd}x\u{fffd}"));
+        let mut exact = Vec::new();
+        dom.character_data(text)
+            .unwrap()
+            .append_units_to(&mut exact);
+        assert_eq!(exact, [0xd800, 120, 0xdc00]);
+        dom.set_dom_text_content(text, CharacterData::from_units(vec![0xd800, 0xdc00]));
+        assert_eq!(dom.text(text), Some("\u{10000}"));
     }
 
     #[test]

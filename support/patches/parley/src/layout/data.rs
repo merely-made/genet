@@ -62,13 +62,15 @@ impl ClusterData {
 pub(crate) struct ClusterInfo {
     boundary: Boundary,
     source_char: char,
+    pub(crate) reset_at_line_end: bool,
 }
 
 impl ClusterInfo {
-    pub(crate) fn new(boundary: Boundary, source_char: char) -> Self {
+    pub(crate) fn new(char_info: CharInfo, source_char: char) -> Self {
         Self {
-            boundary,
+            boundary: char_info.boundary,
             source_char,
+            reset_at_line_end: crate::bidi::reset_at_line_end(char_info.bidi_class),
         }
     }
 
@@ -197,8 +199,6 @@ pub(crate) struct LineItemData {
     // TODO: factor this out?
     /// True if the run is composed entirely of whitespace.
     pub(crate) is_whitespace: bool,
-    /// True if the run ends in whitespace.
-    pub(crate) has_trailing_whitespace: bool,
     /// Range of the source text.
     pub(crate) text_range: Range<usize>,
     /// Range of clusters.
@@ -210,44 +210,15 @@ impl LineItemData {
         self.kind == LayoutItemKind::TextRun
     }
 
-    #[inline(always)]
-    pub(crate) fn is_rtl(&self) -> bool {
-        self.bidi_level & 1 != 0
-    }
-
-    /// If the item is a text run
-    ///   - Determine if it consists entirely of whitespace (`is_whitespace` property)
-    ///   - Determine if it has trailing whitespace (`has_trailing_whitespace` property)
+    /// Determine whether a line fragment consists entirely of whitespace.
     pub(crate) fn compute_whitespace_properties<B: Brush>(&mut self, layout_data: &LayoutData<B>) {
         // Skip items which are not text runs
         if self.kind != LayoutItemKind::TextRun {
             return;
         }
 
-        self.is_whitespace = true;
-        if self.is_rtl() {
-            // RTL runs check for "trailing" whitespace at the front.
-            for cluster in layout_data.clusters[self.cluster_range.clone()].iter() {
-                if cluster.info.is_whitespace() {
-                    self.has_trailing_whitespace = true;
-                } else {
-                    self.is_whitespace = false;
-                    break;
-                }
-            }
-        } else {
-            for cluster in layout_data.clusters[self.cluster_range.clone()]
-                .iter()
-                .rev()
-            {
-                if cluster.info.is_whitespace() {
-                    self.has_trailing_whitespace = true;
-                } else {
-                    self.is_whitespace = false;
-                    break;
-                }
-            }
-        }
+        let clusters = &layout_data.clusters[self.cluster_range.clone()];
+        self.is_whitespace = clusters.iter().all(|cluster| cluster.info.is_whitespace());
     }
 }
 
@@ -966,7 +937,7 @@ fn push_cluster(
     };
 
     clusters.push(ClusterData {
-        info: ClusterInfo::new(char_info.0.boundary, cluster_start_char.1),
+        info: ClusterInfo::new(char_info.0, cluster_start_char.1),
         flags: (&cluster_type).into(),
         style_index: char_info.1,
         glyph_len: final_glyph_len,

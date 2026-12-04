@@ -12,14 +12,32 @@ use crate::{Node, NodeId, NodeKind, ScriptedDom, StoredAttribute};
 
 impl ScriptedDom {
     pub fn create_attribute(&mut self, name: QualName, value: &str) -> NodeId {
+        self.create_attribute_keys(crate::scalar_name_key(&name), &crate::scalar_key(value))
+    }
+
+    pub fn create_attribute_keys(&mut self, name: QualName, value: &str) -> NodeId {
         let mut node = Node::new(NodeKind::Attribute);
-        node.name = Some(name);
-        node.text = Some(value.to_owned());
+        node.set_name_key(name);
+        node.text = Some(crate::CharacterData::from_key(value));
         self.push(node)
     }
 
     pub fn attribute_owner(&self, attribute: NodeId) -> Option<NodeId> {
         self.node(attribute).attribute_owner
+    }
+
+    pub fn attribute_node_key(&self, attribute: NodeId) -> Option<std::borrow::Cow<'_, str>> {
+        let node = self.node(attribute);
+        if node.kind != NodeKind::Attribute {
+            return None;
+        }
+        if let Some(owner) = node.attribute_owner {
+            let name = node.name.as_ref()?;
+            return self
+                .attribute_key(owner, &name.ns, &name.local)
+                .map(std::borrow::Cow::Borrowed);
+        }
+        node.text.as_ref().map(crate::CharacterData::key)
     }
 
     pub fn attribute_node_value(&self, attribute: NodeId) -> Option<&str> {
@@ -29,9 +47,9 @@ impl ScriptedDom {
         }
         if let Some(owner) = node.attribute_owner {
             let name = node.name.as_ref()?;
-            return self.attribute(owner, &name.ns, &name.local);
+            return self.attribute_index(owner, &name.ns, &name.local).map(|i| self.node(owner).attrs[i].scalar_value());
         }
-        node.text.as_deref()
+        node.text.as_ref().map(crate::CharacterData::scalar_text)
     }
 
     pub fn materialized_attributes(&self, element: NodeId) -> impl Iterator<Item = NodeId> + '_ {
@@ -47,6 +65,17 @@ impl ScriptedDom {
         namespace: &Namespace,
         local: &LocalName,
     ) -> Option<NodeId> {
+        let ns = Namespace::from(crate::scalar_key(namespace).as_ref());
+        let name = LocalName::from(crate::scalar_key(local).as_ref());
+        self.attribute_node_by_keys(element, &ns, &name)
+    }
+
+    pub fn attribute_node_by_keys(
+        &mut self,
+        element: NodeId,
+        namespace: &Namespace,
+        local: &LocalName,
+    ) -> Option<NodeId> {
         if self.kind(element) != NodeKind::Element {
             return None;
         }
@@ -56,7 +85,7 @@ impl ScriptedDom {
             return entry.node;
         }
         let mut node = Node::new(NodeKind::Attribute);
-        node.name = Some(entry.name.clone());
+        node.set_name_key(entry.name.clone());
         node.attribute_owner = Some(element);
         let id = self.push(node);
         self.node_mut(element).attrs[index].node = Some(id);
@@ -64,11 +93,15 @@ impl ScriptedDom {
     }
 
     pub fn set_attribute_node_value(&mut self, attribute: NodeId, value: &str) {
+        self.set_attribute_node_key(attribute, &crate::scalar_key(value));
+    }
+
+    pub fn set_attribute_node_key(&mut self, attribute: NodeId, value: &str) {
         if let Some(owner) = self.attribute_owner(attribute) {
             let name = self.node(attribute).name.clone().expect("Attr has a name");
-            self.set_attribute_value(owner, name, value);
+            self.set_attribute_keys(owner, name, value);
         } else {
-            self.node_mut(attribute).text = Some(value.to_owned());
+            self.node_mut(attribute).text = Some(crate::CharacterData::from_key(value));
         }
     }
 
@@ -84,13 +117,14 @@ impl ScriptedDom {
         }
         let name = node.name.clone().expect("Attr has a name");
         let index = self.attribute_index(element, &name.ns, &name.local);
-        let old_attr = self.attribute_node(element, &name.ns, &name.local);
-        let value = self.node_mut(attribute).text.take().unwrap_or_default();
-        let entry = StoredAttribute {
-            name: name.clone(),
-            value: value.clone(),
-            node: Some(attribute),
-        };
+        let old_attr = self.attribute_node_by_keys(element, &name.ns, &name.local);
+        let value = self
+            .node_mut(attribute)
+            .text
+            .take()
+            .map_or_else(String::new, |v| v.key().into_owned());
+        let mut entry = StoredAttribute::from_keys(name.clone(), value.clone());
+        entry.node = Some(attribute);
         self.change_attribute(element, name, Some(value), |dom| {
             dom.node_mut(attribute).attribute_owner = Some(element);
             dom.structure_epoch += 1;
@@ -106,21 +140,23 @@ impl ScriptedDom {
         old_attr
     }
 
-    pub(super) fn set_attribute_value(&mut self, element: NodeId, name: QualName, value: &str) {
+    pub fn set_attribute_keys(&mut self, element: NodeId, name: QualName, value: &str) {
         let index = self.attribute_index(element, &name.ns, &name.local);
         let name = index.map_or(name, |i| self.node(element).attrs[i].name.clone());
         self.change_attribute(element, name.clone(), Some(value.to_owned()), |dom| {
             let attrs = &mut dom.node_mut(element).attrs;
             if let Some(index) = index {
-                Some(std::mem::replace(&mut attrs[index].value, value.to_owned()))
+                let mut replaced = StoredAttribute::from_keys(name, value.to_owned());
+                replaced.node = attrs[index].node;
+                Some(std::mem::replace(&mut attrs[index], replaced).value)
             } else {
-                attrs.push(StoredAttribute::new(name, value.to_owned()));
+                attrs.push(StoredAttribute::from_keys(name, value.to_owned()));
                 None
             }
         });
     }
 
-    pub(super) fn remove_attribute_value(&mut self, element: NodeId, name: &QualName) {
+    pub fn remove_attribute_keys(&mut self, element: NodeId, name: &QualName) {
         let Some(index) = self.attribute_index(element, &name.ns, &name.local) else {
             return;
         };
@@ -142,7 +178,7 @@ impl ScriptedDom {
         if let Some(id) = entry.node {
             let node = self.node_mut(id);
             node.attribute_owner = None;
-            node.text = Some(entry.value.clone());
+            node.text = Some(crate::CharacterData::from_key(&entry.value));
             self.structure_epoch += 1;
         }
         entry.value
@@ -164,8 +200,8 @@ impl ScriptedDom {
             .flatten();
         self.mutations.push(DomMutation::AttributeChanged {
             node: element,
-            name: name.clone(),
-            old_value: old_value.clone(),
+            name: crate::name_projection(&name).map_or_else(|| name.clone(), |n| *n),
+            old_value: old_value.as_deref().map(|s| crate::key_projection(s).into_owned()),
         });
         self.record_attribute_reaction(element, &name, old_value.clone(), value);
         self.record_attribute(element, name.clone(), old_value);

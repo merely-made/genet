@@ -147,19 +147,8 @@ impl BidiResolver {
                 //self.levels[i] = 0xFF;
             }
         }
-        for i in (0..len).rev() {
-            let t = self.initial_types[i];
-            if is_removed_by_x9(t) {
-                continue;
-            } else if t == BidiClass::WhiteSpace
-                || is_isolate_initiator(t)
-                || t == BidiClass::PopDirectionalIsolate
-            {
-                //self.levels[i] = self.base_level;
-            } else {
-                break;
-            }
-        }
+        // L1 at a soft wrap depends on where the line breaker places the edge.
+        // The line breaker resets those clusters immediately before L2 reordering.
     }
 
     fn default_level(types: &[BidiClass]) -> u8 {
@@ -739,7 +728,7 @@ const BIDI_MASK: u32 = EXPLICIT_MASK
     | mask(BidiClass::RightToLeft)
     | mask(BidiClass::ArabicLetter)
     | mask(BidiClass::ArabicNumber);
-const _RESET_MASK: u32 =
+const RESET_MASK: u32 =
     ISOLATE_MASK | mask(BidiClass::PopDirectionalIsolate) | mask(BidiClass::WhiteSpace);
 
 fn is_isolate_initiator(ty: BidiClass) -> bool {
@@ -750,8 +739,8 @@ pub(crate) fn is_removed_by_x9(ty: BidiClass) -> bool {
     mask(ty) & REMOVED_BY_X9_MASK != 0
 }
 
-pub(crate) fn _is_reset(ty: BidiClass) -> bool {
-    mask(ty) & _RESET_MASK != 0
+pub(crate) fn reset_at_line_end(ty: BidiClass) -> bool {
+    mask(ty) & (RESET_MASK | REMOVED_BY_X9_MASK) != 0
 }
 
 fn find_limit(types: &[BidiClass], offset: usize, ty: BidiClass) -> usize {

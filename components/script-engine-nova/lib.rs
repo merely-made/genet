@@ -644,6 +644,26 @@ mod native {
             }
         }
 
+        fn value_to_dom_string(&mut self, value: &Self::Value) -> Result<Vec<u16>, Self::Error> {
+            let value = value.get(self.agent, self.gc.nogc()).unbind();
+            let string = value
+                .to_string(self.agent, self.gc.reborrow())
+                .map_err(|_| "toString threw".to_owned())?;
+            Ok(string.as_wtf8(self.agent).to_ill_formed_utf16().collect())
+        }
+
+        fn make_dom_string(&mut self, units: &[u16]) -> Result<Self::Value, Self::Error> {
+            let js = JsString::from_wtf8_buf(
+                self.agent,
+                wtf8::Wtf8Buf::from_ill_formed_utf16(units),
+                self.gc.nogc(),
+            );
+            Ok(NovaValue::new(
+                Global::new(self.agent, Value::from(js).unbind()),
+                &self.release,
+            ))
+        }
+
         fn value_to_number(&mut self, value: &Self::Value) -> Result<f64, Self::Error> {
             let v = value.get(self.agent, self.gc.nogc()).unbind();
             v.to_real(self.agent, self.gc.reborrow())

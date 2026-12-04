@@ -258,8 +258,7 @@ impl<A: DomAccess> ScriptedTreeSink<A> {
             NodeOrText::AppendText(text) => self.access.with(|dom| {
                 if let Some(last) = dom.dom_children(parent).last() {
                     if dom.kind(last) == NodeKind::Text {
-                        let merged = format!("{}{text}", dom.text(last).unwrap_or_default());
-                        dom.set_text(last, &merged);
+                        dom.append_parser_text(last, &text);
                         return;
                     }
                 }
@@ -391,8 +390,7 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
                 if let Some(pos) = kids.iter().position(|&c| c == sibling) {
                     if pos > 0 && dom.kind(kids[pos - 1]) == NodeKind::Text {
                         let previous = kids[pos - 1];
-                        let merged = format!("{}{text}", dom.text(previous).unwrap_or_default());
-                        dom.set_text(previous, &merged);
+                        dom.append_parser_text(previous, &text);
                         return;
                     }
                 }

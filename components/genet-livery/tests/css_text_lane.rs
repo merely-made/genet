@@ -473,6 +473,38 @@ fn text_align_start_and_end_follow_direction() {
     );
 }
 
+/// Soft-wrapped Latin words in an RTL paragraph keep their ink at the
+/// physical left for text-align:end, including lines ending in a space.
+#[test]
+fn wrapped_rtl_end_matches_physical_left() {
+    let words = "AA AA AA AA AA AA AA";
+    let rendered = Rendered::new(&format!(
+        "<div style='font:20px/24px sans-serif;width:100px;direction:rtl;text-align:end;color:#f00'>{words}</div>\
+         <div style='font:20px/24px sans-serif;width:100px;text-align:left;color:#00f'>{words}</div>\
+         <div style='font:20px sans-serif;color:#0f0'>A</div>"
+    ));
+    let letter = rendered.glyphs(ColorF::new(0.0, 1.0, 0.0, 1.0))[0].0;
+    let line_origins = |color| {
+        let ink: Vec<_> = rendered
+            .glyphs(color)
+            .into_iter()
+            .filter(|(id, _, _)| *id == letter)
+            .collect();
+        distinct_line_ys(&ink)
+            .into_iter()
+            .map(|line| {
+                ink.iter()
+                    .filter(|(_, _, y)| (*y - line).abs() < 0.5)
+                    .map(|(_, x, _)| *x)
+                    .fold(f32::MAX, f32::min)
+            })
+            .collect::<Vec<_>>()
+    };
+    let left = line_origins(BLUE);
+    assert!(left.len() >= 3, "fixture wraps onto three lines: {left:?}");
+    assert_eq!(line_origins(RED), left);
+}
+
 /// `css/css-text/text-align/text-align-last-simple`,
 /// `text-align-*-last-*`, `text-align-justifyall-*`: the last line of a
 /// block and the line before a forced break take `text-align-last`;

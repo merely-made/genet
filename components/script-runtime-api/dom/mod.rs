@@ -65,6 +65,18 @@ pub(crate) mod canvas_2d;
 mod form_controls;
 
 /// The XHTML namespace — HTML elements live here; `tagName` upper-cases only in it.
+trait DomKeyCx: CallCx {
+    fn key_from_value(&mut self, value: &Self::Value) -> Result<String, Self::Error> {
+        Ok(genet_scripted_dom::fragment_strings::units_key(
+            &self.value_to_dom_string(value)?,
+        ))
+    }
+    fn key_to_value(&mut self, key: &str) -> Result<Self::Value, Self::Error> {
+        self.make_dom_string(&genet_scripted_dom::fragment_strings::key_units(key))
+    }
+}
+impl<T: CallCx> DomKeyCx for T {}
+
 const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
 
 /// A node's qualified name (`prefix:local`, or just `local`), case preserved.
@@ -224,7 +236,8 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<CopyDocumentEncoding>("__copyDocumentEncoding", 2)?;
     engine.set_function::<GetOuterHtml>("__getOuterHtml", 1)?;
     engine.set_function::<ParseDocument>("__parseDocument", 2)?;
-    engine.set_function::<AttributeRecords>("__attributeRecords", 1)?;
+    engine.set_function::<AttributeRecords<false>>("__attributeRecords", 2)?;
+    engine.set_function::<AttributeRecords<true>>("__hasAttributes", 1)?;
     engine.set_function::<AttributeNode>("__attributeNode", 3)?;
     engine.set_function::<MaterializedAttributes>("__materializedAttributes", 2)?;
     engine.set_function::<CreateAttribute>("__createAttribute", 5)?;
@@ -1318,7 +1331,7 @@ pub(crate) fn reflect_pinned<E: ScriptEngine>(cx: &mut E::CallCx<'_>, raw: u64) 
 /// primary one.
 fn find_by_id(dom: &ScriptedDom, root: NodeId, target: &str) -> Option<NodeId> {
     fn walk(dom: &ScriptedDom, node: NodeId, target: &str) -> Option<NodeId> {
-        if dom.attribute(node, &Namespace::from(""), &LocalName::from("id")) == Some(target) {
+        if dom.attribute_key(node, &Namespace::from(""), &LocalName::from("id")) == Some(target) {
             return Some(node);
         }
         for child in dom.dom_children(node).collect::<Vec<_>>() {

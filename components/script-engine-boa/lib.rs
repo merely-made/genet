@@ -814,6 +814,14 @@ impl CallCx for BoaCallCx<'_> {
         Ok(value.to_string(self.ctx)?.to_std_string_escaped())
     }
 
+    fn value_to_dom_string(&mut self, value: &JsValue) -> Result<Vec<u16>, JsError> {
+        Ok(value.to_string(self.ctx)?.iter().collect())
+    }
+
+    fn make_dom_string(&mut self, units: &[u16]) -> Result<JsValue, JsError> {
+        Ok(JsString::from(units).into())
+    }
+
     fn value_to_number(&mut self, value: &JsValue) -> Result<f64, JsError> {
         value.to_number(self.ctx)
     }

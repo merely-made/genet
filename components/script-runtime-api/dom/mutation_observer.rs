@@ -12,19 +12,40 @@
 //! and the target's ancestor chain at mutation time).
 
 use super::*;
-use genet_scripted_dom::ObservedMutation;
+use genet_scripted_dom::{CharacterData, ObservedMutation};
 
 /// Escape a field for the tab/newline-delimited record protocol. Same shape as
 /// the inline-style protocol next door: text values may contain either.
-pub(super) fn escape(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for c in value.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            _ => out.push(c),
+pub(super) fn escape_key(key: &str) -> String {
+    escape_units(genet_scripted_dom::fragment_strings::key_units(key))
+}
+
+fn escape_char(c: char, out: &mut String) {
+    match c {
+        '\\' => out.push_str("\\\\"),
+        '\n' => out.push_str("\\n"),
+        '\r' => out.push_str("\\r"),
+        '\t' => out.push_str("\\t"),
+        _ => out.push(c),
+    }
+}
+
+fn old_character_data(value: Option<&CharacterData>) -> String {
+    let Some(value) = value else {
+        return "0\t".to_owned();
+    };
+    let mut units = Vec::new();
+    value.append_units_to(&mut units);
+    format!("1\t{}", escape_units(units))
+}
+
+fn escape_units(units: Vec<u16>) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for decoded in char::decode_utf16(units) {
+        match decoded {
+            Ok(c) => escape_char(c, &mut out),
+            Err(unpaired) => write!(out, "\\u{:04X}", unpaired.unpaired_surrogate()).unwrap(),
         }
     }
     out
@@ -47,7 +68,7 @@ fn id_or_blank(id: Option<NodeId>, dom: &ScriptedDom) -> String {
 
 pub(super) fn old_field(old: Option<&String>) -> String {
     match old {
-        Some(value) => format!("1\t{}", escape(value)),
+        Some(value) => format!("1\t{}", escape_key(value)),
         None => "0\t".to_owned(),
     }
 }
@@ -94,8 +115,8 @@ pub(super) fn encode(records: &[ObservedMutation], dom: &ScriptedDom) -> String 
                 format!(
                     "A\t{}\t{}\t{}\t{}\t{}",
                     target.raw(),
-                    escape(&name.local),
-                    escape(&name.ns),
+                    escape_key(&name.local),
+                    escape_key(&name.ns),
                     old_field(old_value.as_ref()),
                     ids(ancestors, dom),
                 )
@@ -111,7 +132,7 @@ pub(super) fn encode(records: &[ObservedMutation], dom: &ScriptedDom) -> String 
                 format!(
                     "D\t{}\t{}\t{}",
                     target.raw(),
-                    old_field(old_value.as_ref()),
+                    old_character_data(old_value.as_ref()),
                     ids(ancestors, dom),
                 )
             },

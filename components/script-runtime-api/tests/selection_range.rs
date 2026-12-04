@@ -11,6 +11,10 @@ use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{Runtime, SelectionHandler};
 
+#[path = "selection_range/dom_strings.rs"]
+mod dom_strings;
+use dom_strings::{character_data_units_and_ranges, script_fragment_code_units};
+
 fn read<E: ScriptEngine>(rt: &mut Runtime<E>, expr: &str) -> String {
     let v = rt.eval(expr).expect("eval");
     rt.value_to_string(&v).expect("stringify")
@@ -572,6 +576,8 @@ macro_rules! both_engines {
 }
 
 both_engines! {
+    script_fragment_code_units => (script_fragment_on_bole, script_fragment_on_vano),
+    character_data_units_and_ranges => (character_data_units_on_bole, character_data_units_on_vano),
     normalize_transfers_live_boundaries => (normalize_live_boundaries_on_boa, normalize_live_boundaries_on_nova),
     range_interfaces => (range_interfaces_on_boa, range_interfaces_on_nova),
     processing_instruction => (processing_instruction_on_boa, processing_instruction_on_nova),

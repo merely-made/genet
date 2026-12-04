@@ -15,11 +15,45 @@
 
 use std::io;
 
-use html5ever::serialize::{SerializeOpts, serialize as html5ever_serialize};
+use html5ever::serialize::{HtmlSerializer, SerializeOpts};
 use layout_dom_api::NodeKind;
-use markup5ever::serialize::{Serialize, Serializer, TraversalScope};
+use markup5ever::serialize::{Serializer, TraversalScope};
 
-use crate::{NodeId, ScriptedDom};
+use crate::{CharacterData, NodeId, ScriptedDom};
+
+/// Ordinary HTML escaping commutes with the DOMString key encoding: the
+/// marker and payload are private-use scalars. Decode only after html5ever
+/// has serialized names, attributes, character data and element delimiters.
+struct HtmlOutput {
+    html: HtmlSerializer<Vec<u8>>,
+}
+
+impl HtmlOutput {
+    fn character_data(
+        &mut self,
+        value: Option<&CharacterData>,
+        write: impl FnOnce(&mut HtmlSerializer<Vec<u8>>, &str) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let key = value.map(CharacterData::key);
+        write(&mut self.html, key.as_deref().unwrap_or(""))
+    }
+
+    fn key(self) -> String {
+        String::from_utf8(self.html.writer).expect("html5ever emits UTF-8")
+    }
+
+    fn scalar_text(self) -> String {
+        let key = self.key();
+        if !key.contains('\u{e000}') {
+            return key;
+        }
+        crate::fragment_strings::key_projection(&key).into_owned()
+    }
+
+    fn units(self) -> Vec<u16> {
+        crate::fragment_strings::key_units(&self.key())
+    }
+}
 
 /// A `(ScriptedDom, NodeId)` pair html5ever's serializer can walk.
 struct SerializableNode<'a> {
@@ -42,7 +76,7 @@ impl SerializableNode<'_> {
 
     /// Serialize every child as its own included node (shared by element bodies,
     /// the document/fragment roots, and `ChildrenOnly`).
-    fn serialize_children<S: Serializer>(&self, serializer: &mut S) -> io::Result<()> {
+    fn serialize_children(&self, serializer: &mut HtmlOutput) -> io::Result<()> {
         for &child in &self.dom.node(self.id).children {
             self.child(child)
                 .serialize(serializer, TraversalScope::IncludeNode)?;
@@ -53,7 +87,7 @@ impl SerializableNode<'_> {
     /// Emit `<template shadowrootmode=...>` plus the shadow tree's children, in
     /// front of the host's own light-DOM children — where the parser expects to
     /// find it, so the output round-trips through the declarative pass.
-    fn serialize_shadow_root<S: Serializer>(&self, serializer: &mut S) -> io::Result<()> {
+    fn serialize_shadow_root(&self, serializer: &mut HtmlOutput) -> io::Result<()> {
         if !self.include_shadow {
             return Ok(());
         }
@@ -87,19 +121,19 @@ impl SerializableNode<'_> {
             attrs.push((attr("shadowrootclonable"), String::new()));
         }
         attrs.push((attr("shadowrootserializable"), String::new()));
-        serializer.start_elem(
+        serializer.html.start_elem(
             name.clone(),
             attrs.iter().map(|(name, value)| (name, value.as_str())),
         )?;
         self.child(root).serialize_children(serializer)?;
-        serializer.end_elem(name)
+        serializer.html.end_elem(name)
     }
 }
 
-impl Serialize for SerializableNode<'_> {
-    fn serialize<S: Serializer>(
+impl SerializableNode<'_> {
+    fn serialize(
         &self,
-        serializer: &mut S,
+        serializer: &mut HtmlOutput,
         traversal_scope: TraversalScope,
     ) -> io::Result<()> {
         let node = self.dom.node(self.id);
@@ -107,7 +141,7 @@ impl Serialize for SerializableNode<'_> {
             TraversalScope::IncludeNode => match node.kind {
                 NodeKind::Element => match &node.name {
                     Some(name) => {
-                        serializer.start_elem(
+                        serializer.html.start_elem(
                             name.clone(),
                             node.attrs
                                 .iter()
@@ -115,32 +149,37 @@ impl Serialize for SerializableNode<'_> {
                         )?;
                         self.serialize_shadow_root(serializer)?;
                         self.serialize_children(serializer)?;
-                        serializer.end_elem(name.clone())?;
+                        serializer.html.end_elem(name.clone())?;
                     },
                     // A nameless "element" is malformed; emit its children rather
                     // than a bare tag.
                     None => self.serialize_children(serializer)?,
                 },
                 NodeKind::Text => {
-                    if let Some(text) = &node.text {
-                        serializer.write_text(text)?;
-                    }
+                    serializer.character_data(node.text.as_ref(), |html, value| {
+                        html.write_text(value)
+                    })?;
                 },
                 NodeKind::Comment => {
-                    if let Some(text) = &node.text {
-                        serializer.write_comment(text)?;
-                    }
+                    serializer.character_data(node.text.as_ref(), |html, value| {
+                        html.write_comment(value)
+                    })?;
                 },
                 NodeKind::Doctype => {
-                    serializer.write_doctype(node.text.as_deref().unwrap_or("html"))?;
+                    serializer.html.write_doctype(
+                        node.text
+                            .as_ref()
+                            .map(crate::CharacterData::key)
+                            .as_deref().unwrap_or("html"),
+                    )?;
                 },
                 NodeKind::Attribute => {},
                 // HTML has no CDATA sections; serializing an XML subtree as HTML
                 // emits the character data, which is what the round trip means.
                 NodeKind::CdataSection => {
-                    if let Some(text) = &node.text {
-                        serializer.write_text(text)?;
-                    }
+                    serializer.character_data(node.text.as_ref(), |html, value| {
+                        html.write_text(value)
+                    })?;
                 },
                 // A shadow root serializes as its children, like any other
                 // fragment. Whether a host's shadow tree is reached at all is
@@ -151,8 +190,9 @@ impl Serialize for SerializableNode<'_> {
                 },
                 NodeKind::ProcessingInstruction => {
                     let target = node.name.as_ref().map_or("", |n| n.local.as_str());
-                    serializer
-                        .write_processing_instruction(target, node.text.as_deref().unwrap_or(""))?;
+                    serializer.character_data(node.text.as_ref(), |html, value| {
+                        html.write_processing_instruction(target, value)
+                    })?;
                 },
             },
             // Children-only is `innerHTML` / `getHTML`, and HTML's fragment
@@ -174,12 +214,14 @@ impl ScriptedDom {
     /// Routes through html5ever's serializer, so void elements, attribute/text
     /// escaping, and raw-text elements are handled by the engine, not here.
     pub fn outer_html(&self, node: NodeId) -> String {
-        self.serialize_scope(node, TraversalScope::IncludeNode)
+        self.serialize_scope_with(node, TraversalScope::IncludeNode, false)
+            .scalar_text()
     }
 
     /// Serialize only `node`'s children (`innerHTML`).
     pub fn inner_html(&self, node: NodeId) -> String {
-        self.serialize_scope(node, TraversalScope::ChildrenOnly(None))
+        self.serialize_scope_with(node, TraversalScope::ChildrenOnly(None), false)
+            .scalar_text()
     }
 
     /// `innerHTML` plus every **serializable** shadow root under `node`, each
@@ -187,15 +229,24 @@ impl ScriptedDom {
     /// `getHTML({serializableShadowRoots: true})`.
     pub fn inner_html_with_shadow_roots(&self, node: NodeId) -> String {
         self.serialize_scope_with(node, TraversalScope::ChildrenOnly(None), true)
+            .scalar_text()
     }
 
     /// `outerHTML` including serializable shadow roots.
     pub fn outer_html_with_shadow_roots(&self, node: NodeId) -> String {
         self.serialize_scope_with(node, TraversalScope::IncludeNode, true)
+            .scalar_text()
     }
 
-    fn serialize_scope(&self, node: NodeId, traversal_scope: TraversalScope) -> String {
-        self.serialize_scope_with(node, traversal_scope, false)
+    /// Script-visible HTML serialization of the children, preserving character data.
+    pub fn inner_html_units(&self, node: NodeId, include_shadow: bool) -> Vec<u16> {
+        self.serialize_scope_with(node, TraversalScope::ChildrenOnly(None), include_shadow)
+            .units()
+    }
+
+    pub fn outer_html_units(&self, node: NodeId) -> Vec<u16> {
+        self.serialize_scope_with(node, TraversalScope::IncludeNode, false)
+            .units()
     }
 
     fn serialize_scope_with(
@@ -203,24 +254,22 @@ impl ScriptedDom {
         node: NodeId,
         traversal_scope: TraversalScope,
         include_shadow: bool,
-    ) -> String {
-        let mut buf = Vec::new();
+    ) -> HtmlOutput {
         let opts = SerializeOpts {
-            traversal_scope,
+            traversal_scope: traversal_scope.clone(),
             ..SerializeOpts::default()
         };
-        // Writing to an in-memory Vec is infallible; html5ever emits UTF-8.
-        html5ever_serialize(
-            &mut buf,
-            &SerializableNode {
-                dom: self,
-                id: node,
-                include_shadow,
-            },
-            opts,
-        )
+        let mut output = HtmlOutput {
+            html: HtmlSerializer::new(Vec::new(), opts),
+        };
+        SerializableNode {
+            dom: self,
+            id: node,
+            include_shadow,
+        }
+        .serialize(&mut output, traversal_scope)
         .expect("serializing the scripted DOM to a Vec is infallible");
-        String::from_utf8(buf).expect("html5ever emits valid UTF-8")
+        output
     }
 }
 

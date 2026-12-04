@@ -315,15 +315,8 @@ impl<E: ScriptEngine> NativeFn<E> for GetHtmlWithShadow {
         };
         let include_v = cx.arg(1);
         let include = cx.value_to_string(&include_v)? == "1";
-        let html = raw.with_dom(|dom| {
-            let id = raw.id();
-            if include {
-                dom.inner_html_with_shadow_roots(id)
-            } else {
-                dom.inner_html(id)
-            }
-        });
-        cx.make_string(&html)
+        let html = raw.with_dom(|dom| dom.inner_html_units(raw.id(), include));
+        cx.make_dom_string(&html)
     }
 }
 

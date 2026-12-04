@@ -218,6 +218,12 @@
       throw new DOMException("The string '" + name + "' is not a valid name.", "InvalidCharacterError");
     }
   }
+  // DOM's valid element local name admits arbitrary non-ASCII code units.
+  function validateElementName(name) {
+    if (!/^(?:[A-Za-z][^\0\t\n\f\r \/>]*|[:_\u0080-\uFFFF][A-Za-z0-9.:_\-\u0080-\uFFFF]*)$/.test(name)) {
+      throw new DOMException("The string '" + name + "' is not a valid element name.", "InvalidCharacterError");
+    }
+  }
   function validateAttributeName(name) {
     if (!name || /[\0\t\n\f\r \/=>]/.test(name)) {
       throw new DOMException("The string '" + name + "' is not a valid attribute name.", "InvalidCharacterError");
@@ -237,12 +243,11 @@
   function validateNS(ns, qname, attribute) {
     var colon = qname.indexOf(':');
     var prefix = colon === -1 ? null : qname.slice(0, colon);
-    if (attribute) {
-      if (prefix !== null && (!prefix || /[\0\t\n\f\r \/>]/.test(prefix))) {
-        throw new DOMException("The prefix '" + prefix + "' is not valid.", "InvalidCharacterError");
-      }
-      validateAttributeName(qname.slice(colon + 1));
-    } else validateQName(qname);
+    if (prefix !== null && (!prefix || /[\0\t\n\f\r \/>]/.test(prefix))) {
+      throw new DOMException("The prefix '" + prefix + "' is not valid.", "InvalidCharacterError");
+    }
+    if (attribute) validateAttributeName(qname.slice(colon + 1));
+    else validateElementName(qname.slice(colon + 1));
     if (prefix !== null && ns === null) {
       throw new DOMException("A prefix requires a namespace.", "NamespaceError");
     }
@@ -1495,7 +1500,7 @@
     }
   };
   Element.prototype.hasAttribute = function(name) { return __getAttribute(this.__ref, attributeName(this, String(name))) !== null; };
-  Element.prototype.hasAttributes = function() { return __attributeRecords(this.__ref) !== ''; };
+  Element.prototype.hasAttributes = function() { return __hasAttributes(this.__ref) !== ''; };
   Element.prototype.getAttributeNames = function() {
     return attributeRecords(this).map(function(r) { return r.qname; });
   };
@@ -2385,20 +2390,11 @@
   // -- Attr and NamedNodeMap -------------------------------------------------
   // Native Attr nodes use an owner link outside the DOM tree.
   function attributeRecords(el) {
-    var raw = __attributeRecords(privateGet(formRefs, el));
-    if (!raw) return [];
-    var parts = JSON.parse(raw);
     var out = [];
-    for (var i = 0; i < parts.length; i++) {
-      var f = parts[i];
-      var prefix = f[1] || null;
-      out.push({
-        ns: f[0] || null,
-        prefix: prefix,
-        local: f[2],
-        qname: prefix ? prefix + ':' + f[2] : f[2]
-      });
-    }
+    __attributeRecords(privateGet(formRefs, el), function(ns, prefix, local) {
+      out.push({ ns: ns || null, prefix: prefix || null, local: local,
+        qname: prefix ? prefix + ':' + local : local });
+    });
     return out;
   }
   function Attr() { throw new TypeError('Illegal constructor'); }
@@ -3097,7 +3093,7 @@
     enumerable: true
   });
   Document.prototype.createElement = function(tag, options) {
-    tag = String(tag); validateName(tag);
+    tag = String(tag); validateElementName(tag);
     // Only an HTML document folds the name, and only over ASCII: an XML document
     // keeps the case it was given.
     var metadata = privateGet(documentMetadata, this);
@@ -4242,6 +4238,11 @@
       var c = v.charAt(i);
       if (c !== '\\') { out += c; continue; }
       var n = v.charAt(++i);
+      if (n === 'u') {
+        out += String.fromCharCode(parseInt(v.slice(i + 1, i + 5), 16));
+        i += 4;
+        continue;
+      }
       out += n === 'n' ? '\n' : n === 'r' ? '\r' : n === 't' ? '\t' : n === '\\' ? '\\' : n;
     }
     return out;
@@ -4626,9 +4627,15 @@
   }
   function moSetInnerHtml(n, h) {
     var node = wrapNode(n);
+    var context = node.nodeType === 11 ? hostIncludingParent(node) || node : node;
+    var doc = ownerDocumentOf(context);
+    var mode = isHtmlDocument(doc) ? (documentPlatformFor(doc) ? 'html-scripting' : 'html') : 'xml';
+    var fragment = wrapNode(__parseOuterHtmlFragment(context.__ref, doc.__ref, h, mode));
+    if (!fragment) throw new DOMException('The markup is not well-formed XML.', 'SyntaxError');
+    setOwnerDocumentSnapshot(snapshotMovedNodes(fragment), ownerDocumentOf(node));
     if (responseDocumentState.hasParsed) rememberResponseOwner(node);
     rangeWillReplaceAll(node); discardFrameSubtree(node, false);
-    __setInnerHtml(n, h); moAfterMutation(n);
+    __setInnerHtml(n, fragment.__ref); moAfterMutation(n);
     syncFrameSubtree(wrapNode(n)); refreshFramesAfterRemoval();
   }
 
@@ -7820,7 +7827,7 @@
       },
       set: function(html) {
         var fragment = this.content;
-        if (fragment) __setInnerHtml(fragment.__ref, String(html));
+        if (fragment) moSetInnerHtml(fragment.__ref, String(html));
       }
     });
   }

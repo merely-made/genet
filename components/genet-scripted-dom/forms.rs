@@ -64,7 +64,7 @@ impl ScriptedDom {
                                 entry.name.ns == markup5ever::ns!()
                                     && entry.name.local.as_str() == local
                             })
-                            .map(|entry| entry.value.as_str())
+                            .map(|entry| entry.scalar_value())
                     };
                     if let Some(key) = attr("name").or_else(|| attr("id")) {
                         let value = match name.local.as_ref() {

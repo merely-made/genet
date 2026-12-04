@@ -634,17 +634,17 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
     let mut gpu_disagreements = 0;
     let mut executor_disagreements = 0;
     for test in tests {
+        if test.kind != Kind::Reftest {
+            skipped += 1;
+            actuals.push(ActualRecord::with_reason(test, "skip", "non-reftest"));
+            continue;
+        }
         let Ok(bytes) = fs::read(&test.path) else {
             errored += 1;
             actuals.push(ActualRecord::with_reason(test, "error", "read-failed"));
             continue;
         };
         let test_html = String::from_utf8_lossy(&bytes).into_owned();
-        if test.kind != Kind::Reftest {
-            skipped += 1;
-            actuals.push(ActualRecord::with_reason(test, "skip", "non-reftest"));
-            continue;
-        }
         let (outcome, diagnostics) = match compare_test(
             test,
             &test_html,

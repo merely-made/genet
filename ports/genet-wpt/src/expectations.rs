@@ -291,7 +291,7 @@ pub(crate) fn finish_expectations(args: &Args, command: &str, actuals: &[ActualR
         let provenance = if args.walk_discovery {
             None
         } else {
-            let manifest = manifest_path(&args.tests_root);
+            let manifest = manifest_path(args);
             let manifest_sha256 = match conformance::sha256_file(&manifest) {
                 Ok(digest) => digest,
                 Err(error) => {

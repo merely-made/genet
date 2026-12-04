@@ -6,8 +6,11 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use process_wrap::std::{ChildWrapper, CommandWrap};
 
 use script_runtime_api::{
     FetchHandler, FetchOutcome, FetchRequest, WebSocketHandler, WebSocketRequest,
@@ -255,9 +258,13 @@ fn next_key() -> u64 {
 /// `None` on parse / network error or non-2xx. Used for `<script src>` and
 /// readiness probes; the caller blocks on the reply.
 pub fn http_get(url: &str) -> Option<String> {
+    request_get(url)?.recv().ok().flatten()
+}
+
+fn request_get(url: &str) -> Option<std::sync::mpsc::Receiver<Option<String>>> {
     let (tx, rx) = std::sync::mpsc::channel();
     worker_jobs().send(Job::Get(url.to_owned(), tx)).ok()?;
-    rx.recv().ok().flatten()
+    Some(rx)
 }
 
 #[derive(Clone, Debug)]
@@ -1061,93 +1068,171 @@ impl ServerCtx {
     }
 }
 
-/// A spawned `wpt serve` child; killed (whole tree) on drop.
+/// Own the entire server tree from the moment the launcher is created, including
+/// during startup. WPT starts a separate child for each protocol listener.
+struct ServerProcess(Option<Box<dyn ChildWrapper>>);
+
+impl Drop for ServerProcess {
+    fn drop(&mut self) {
+        let Some(mut child) = self.0.take() else {
+            return;
+        };
+        if let Err(error) = child.start_kill() {
+            eprintln!("wpt serve: terminating the server tree: {error}");
+        }
+        // Keep ownership with the reaper if an OS wait outlasts the caller's
+        // deadline. Normal teardown waits for completion before ports are reused.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        #[cfg(unix)]
+        let pgid = nix::unistd::Pid::from_raw(child.id() as i32);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = child.wait().map(|_| ());
+            // waitpid only reaps direct children. A grandchild can briefly keep
+            // listening after its launcher has exited and SIGKILL was delivered.
+            #[cfg(unix)]
+            let result = result.and_then(|()| wait_for_server_group(pgid, deadline));
+            let _ = tx.send(result);
+        });
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(Ok(())) => {},
+            Ok(Err(error)) => eprintln!("wpt serve: waiting for shutdown: {error}"),
+            Err(error) => {
+                eprintln!("wpt serve: shutdown did not complete in five seconds: {error}")
+            },
+        }
+    }
+}
+
+#[cfg(unix)]
+fn wait_for_server_group(pgid: nix::unistd::Pid, deadline: Instant) -> std::io::Result<()> {
+    loop {
+        match nix::sys::signal::killpg(pgid, None) {
+            Err(nix::errno::Errno::ESRCH) => return Ok(()),
+            Err(error) => return Err(error.into()),
+            Ok(()) if Instant::now() >= deadline => {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            },
+            Ok(()) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+}
+
 pub struct ServerHandle {
-    child: Child,
+    _process: ServerProcess,
     pub origin: String,
 }
 
 impl ServerHandle {
-    fn spawn(tests_root: &Path) -> Result<Self, String> {
-        let mut child = Command::new("python")
-            .arg("wpt")
-            .arg("serve")
-            .current_dir(tests_root)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("spawning `python wpt serve`: {e}"))?;
-
-        // Read stdout until the canonical plain-http server announces its port,
-        // then drain the rest off-thread so the pipe never backs up.
-        let stdout = child.stdout.take().ok_or("no stdout from wpt serve")?;
-        let mut reader = BufReader::new(stdout);
-        let mut port = None;
-        let mut line = String::new();
-        loop {
-            line.clear();
-            match reader.read_line(&mut line) {
-                Ok(0) => break, // EOF: server exited before binding
-                Ok(_) => {
-                    if let Some(p) = parse_http_port(&line) {
-                        port = Some(p);
-                        break;
-                    }
-                },
-                Err(_) => break,
-            }
+    fn command(tests_root: &Path) -> Command {
+        let venv = std::env::var_os("GENET_WPT_VENV").map(std::path::PathBuf::from);
+        let mut cmd = match &venv {
+            Some(path) => {
+                let python = if cfg!(windows) {
+                    "Scripts/python.exe"
+                } else {
+                    "bin/python"
+                };
+                Command::new(path.join(python))
+            },
+            None => Command::new("python"),
+        };
+        cmd.arg("-u").arg("wpt");
+        if let Some(path) = venv {
+            cmd.arg("--venv").arg(path);
         }
+        cmd.arg("serve").current_dir(tests_root);
+        cmd
+    }
+
+    fn spawn(tests_root: &Path) -> Result<Self, String> {
+        Self::start(Self::command(tests_root), Duration::from_secs(60))
+    }
+
+    fn start(mut cmd: Command, timeout: Duration) -> Result<Self, String> {
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped());
+        let mut cmd = CommandWrap::from(cmd);
+        #[cfg(unix)]
+        cmd.wrap(process_wrap::std::ProcessGroup::leader());
+        #[cfg(windows)]
+        cmd.wrap(process_wrap::std::JobObject)
+            .wrap(process_wrap::std::KillOnDrop);
+        let child = cmd
+            .spawn()
+            .map_err(|e| format!("starting wpt serve: {e}"))?;
+        let mut process = ServerProcess(Some(child));
+        let child = process.0.as_mut().expect("newly spawned server");
+        let stdout = child.stdout().take().ok_or("no stdout from wpt serve")?;
+        let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let mut sink = String::new();
-            while reader.read_line(&mut sink).map(|n| n > 0).unwrap_or(false) {
-                sink.clear();
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|len| len > 0) {
+                if let Some(port) = parse_http_port(&line) {
+                    let _ = tx.send(port);
+                    // Continue draining the pipe after startup, without retaining log lines.
+                    let _ = std::io::copy(&mut reader, &mut std::io::sink());
+                    break;
+                }
+                line.clear();
             }
         });
-
-        let port = port.ok_or("could not read the wpt serve http port from its output")?;
+        let deadline = Instant::now() + timeout;
+        let port = rx
+            .recv_timeout(timeout)
+            .map_err(|e| format!("waiting for wpt serve HTTP announcement: {e}"))?;
+        // Both HTTP workers log independently. Ask the first live listener for
+        // the actual ports.http[0] through WPT's own response substitutions.
+        let mut config_url =
+            url::Url::parse(&format!("http://web-platform.test:{port}/common/echo.py"))
+                .expect("WPT listener URL");
+        config_url
+            .query_pairs_mut()
+            .append_pair("content", "{{ports[http][0]}}")
+            .append_pair("pipe", "sub");
+        let config = get_before(config_url.as_str(), deadline).ok_or_else(|| {
+            format!("WPT did not serve its HTTP port configuration at {config_url}")
+        })?;
+        let port: u16 = config
+            .trim()
+            .parse()
+            .map_err(|_| format!("WPT returned an invalid primary HTTP port: {config:?}"))?;
         let origin = format!("http://web-platform.test:{port}");
+        get_before(&format!("{origin}/common/blank.html"), deadline).ok_or_else(|| {
+            format!("WPT primary origin {origin} did not become ready within {timeout:?}")
+        })?;
+        Ok(Self {
+            _process: process,
+            origin,
+        })
+    }
+}
 
-        // Readiness: poll until the server answers (it logs the port before the
-        // listener is fully up).
-        for _ in 0..50 {
-            if http_get(&format!("{origin}/common/blank.html")).is_some() {
-                return Ok(Self { child, origin });
+fn get_before(url: &str, deadline: Instant) -> Option<String> {
+    while Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if let Some(reply) = request_get(url) {
+            if let Ok(Some(body)) = reply.recv_timeout(remaining) {
+                return Some(body);
             }
-            std::thread::sleep(std::time::Duration::from_millis(200));
         }
-        let _ = child.kill();
-        Err(format!("wpt serve bound {origin} but never answered"))
+        std::thread::sleep(
+            Duration::from_millis(100).min(deadline.saturating_duration_since(Instant::now())),
+        );
     }
+    None
 }
 
-impl Drop for ServerHandle {
-    fn drop(&mut self) {
-        // Kill the whole process tree: wpt serve forks per-protocol workers that
-        // a bare child.kill() would orphan.
-        #[cfg(windows)]
-        {
-            let _ = Command::new("taskkill")
-                .args(["/T", "/F", "/PID", &self.child.id().to_string()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .output();
-        }
-        #[cfg(not(windows))]
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// The primary plain-http port from a `wpt serve` log line. The canonical
+/// A bound plain-HTTP port from a `wpt serve` log line. Each ordinary HTTP
 /// server is tagged ` http on port N]` (with surrounding spaces, so it does not
-/// match `http-local` / `http-public` / `http2`); the first such line is
-/// `ports.http[0]`, the origin tests fetch from.
+/// match `http-local` / `http-public` / `http2`). Accept only the message WPT
+/// emits after binding the listener. A failed bind includes the same port tag.
 fn parse_http_port(line: &str) -> Option<u16> {
+    let (line, _) = line.split_once("] INFO - Starting http server on http://")?;
     let tag = " http on port ";
     let start = line.find(tag)? + tag.len();
     let rest = &line[start..];
-    let end = rest.find(']')?;
-    rest[..end].trim().parse().ok()
+    rest.trim().parse().ok()
 }
 
 #[cfg(test)]
@@ -1178,6 +1263,121 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a configured WPT checkout, Python environment and unused test ports"]
+    fn owned_wpt_server_releases_its_ports_on_success_and_failed_startup() {
+        use std::io::Read;
+        use std::net::TcpListener;
+
+        let root = std::env::var_os("GENET_WPT_SERVER_TEST_ROOT").expect("WPT test root");
+        let config =
+            std::env::var_os("GENET_WPT_SERVER_TEST_CONFIG").expect("private WPT port config");
+        let root = Path::new(&root);
+        let config_json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
+        let ports = |scheme: &str| -> Vec<u16> {
+            config_json["ports"][scheme]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|value| u16::try_from(value.as_u64().expect("fixed private port")).unwrap())
+                .collect()
+        };
+        let http = ports("http");
+        let listeners: Vec<_> = http
+            .iter()
+            .copied()
+            .chain(ports("https"))
+            .map(|port| std::net::SocketAddr::from(([127, 0, 0, 1], port)))
+            .collect();
+        for reverse_logs in [true, false] {
+            let mut command = ServerHandle::command(root);
+            command.arg("--config").arg(&config);
+            if reverse_logs {
+                // Use the real WPT workers, but release the alternate port's
+                // announcement first even when the primary wins their race.
+                let mut relay = Command::new(command.get_program());
+                relay
+                    .current_dir(root)
+                    .arg("-u")
+                    .arg("-c")
+                    .arg(
+                        r#"
+import subprocess, sys
+primary, secondary = [f' http on port {p}]' for p in sys.argv[1:3]]
+child = subprocess.Popen(sys.argv[3:], stdout=subprocess.PIPE, text=True)
+held = None
+seen_secondary = False
+for line in child.stdout:
+    if 'INFO - Starting http server on http://' in line:
+        if primary in line and not seen_secondary:
+            held = line
+            continue
+        if secondary in line:
+            seen_secondary = True
+    print(line, end='', flush=True)
+    if seen_secondary and held:
+        print(held, end='', flush=True)
+        held = None
+sys.exit(child.wait())
+"#,
+                    )
+                    .arg(http[0].to_string())
+                    .arg(http[1].to_string())
+                    .arg(command.get_program())
+                    .args(command.get_args());
+                command = relay;
+            }
+            let handle = ServerHandle::start(command, Duration::from_secs(60)).unwrap();
+            let observed = url::Url::parse(&handle.origin).unwrap().port().unwrap();
+            assert_eq!(observed, http[0], "WPT configured primary HTTP origin");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            for addr in &listeners {
+                while std::net::TcpStream::connect_timeout(addr, Duration::from_millis(100))
+                    .is_err()
+                {
+                    assert!(Instant::now() < deadline, "WPT never bound {addr}");
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            drop(handle);
+            for addr in &listeners {
+                assert!(
+                    std::net::TcpStream::connect_timeout(addr, Duration::from_millis(100)).is_err(),
+                    "WPT left {addr} open"
+                );
+            }
+        }
+
+        // The launcher exits before announcing HTTP, leaving its child holding
+        // an open port and the stdout pipe. Check that the child really bound a
+        // port, the startup deadline elapsed, and the same port is now reusable.
+        let witness = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let child_script = "import socket,sys,time; s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(); w=socket.create_connection(('127.0.0.1',int(sys.argv[1]))); w.sendall(str(s.getsockname()[1]).encode()); w.close(); time.sleep(60)";
+        let python = ServerHandle::command(root).get_program().to_owned();
+        let mut launcher = Command::new(python);
+        launcher
+            .arg("-c")
+            .arg("import subprocess,sys; subprocess.Popen([sys.executable,'-c',*sys.argv[1:]])")
+            .arg(child_script)
+            .arg(witness.local_addr().unwrap().port().to_string());
+        let start = Instant::now();
+        let error = ServerHandle::start(launcher, Duration::from_secs(5))
+            .err()
+            .expect("missing announcement");
+        assert!(error.contains("HTTP announcement"), "{error}");
+        assert!(start.elapsed() < Duration::from_secs(12));
+        witness.set_nonblocking(true).unwrap();
+        let mut socket = witness.accept().expect("grandchild opened its port").0;
+        socket
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        let mut text = String::new();
+        socket.read_to_string(&mut text).unwrap();
+        let port: u16 = text.parse().unwrap();
+        TcpListener::bind(("127.0.0.1", port)).expect("orphaned listener was released");
+    }
+
+    #[test]
     fn parses_the_primary_http_port_only() {
         // The canonical server line.
         assert_eq!(
@@ -1197,7 +1397,11 @@ mod tests {
         );
         assert_eq!(parse_http_port("[ts h2 on port 9000] INFO - ..."), None);
         assert_eq!(parse_http_port("[ts ws on port 62280] INFO - ..."), None);
-        // Noise lines.
+        // The process name also appears in failure messages from a conflicting server.
+        assert_eq!(
+            parse_http_port("[ts http on port 8000] CRITICAL - Socket error on port 8000"),
+            None
+        );
         assert_eq!(parse_http_port("INFO:root:Status of subprocess ..."), None);
     }
 

@@ -107,6 +107,8 @@ pub(crate) fn testharness(tests: &[TestCase], args: &Args) {
         counts[4],
         tests.len(),
     );
+    #[cfg(feature = "netfetch")]
+    drop(server);
     finish_expectations(args, "testharness", &actuals);
 }
 
@@ -770,6 +772,7 @@ addEventListener('load',function(){for(var i=0;i<complete.length;i++)complete[i]
             command: "testharness".into(),
             subset: String::new(),
             tests_root: env!("CARGO_MANIFEST_DIR").into(),
+            manifest: None,
             verbose: false,
             engine,
             renderer: ReftestRenderer::Livery,

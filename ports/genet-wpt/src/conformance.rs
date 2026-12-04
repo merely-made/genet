@@ -100,6 +100,12 @@ pub struct ManifestSummary {
     pub manual: usize,
     pub visual: usize,
     pub wdspec: usize,
+    #[serde(default)]
+    pub aamtest: usize,
+    #[serde(default)]
+    pub test262: usize,
+    #[serde(default)]
+    pub conformancechecker: usize,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -242,11 +248,7 @@ pub fn build_report(
         }
     }
 
-    let unsupported_manifest_tests = manifest.print_reftest
-        + manifest.crashtest
-        + manifest.manual
-        + manifest.visual
-        + manifest.wdspec;
+    let unsupported_manifest_tests = manifest.total - manifest.testharness - manifest.reftest;
     let inputs_pinned = testharness_loaded.inputs_pinned && reftest_loaded.inputs_pinned;
     Ok(ConformanceReport {
         version: REPORT_VERSION,
@@ -300,6 +302,9 @@ fn summarize_manifest(tests: &[ManifestTest]) -> ManifestSummary {
             TestKind::Manual => summary.manual += 1,
             TestKind::Visual => summary.visual += 1,
             TestKind::Wdspec => summary.wdspec += 1,
+            TestKind::Aamtest => summary.aamtest += 1,
+            TestKind::Test262 => summary.test262 += 1,
+            TestKind::ConformanceChecker => summary.conformancechecker += 1,
         }
     }
     summary

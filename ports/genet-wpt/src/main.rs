@@ -93,6 +93,9 @@ impl Kind {
             manifest::TestKind::Crashtest => Kind::Crashtest,
             manifest::TestKind::Manual
             | manifest::TestKind::Visual
+            | manifest::TestKind::Aamtest
+            | manifest::TestKind::Test262
+            | manifest::TestKind::ConformanceChecker
             | manifest::TestKind::Wdspec => Kind::Manual,
         }
     }
@@ -597,8 +600,15 @@ fn real_main() {
         std::process::exit(2);
     }
 
-    let mut tests = discover_tests(&args);
+    let (mut tests, matched_manifest_entries) = discover_tests(&args);
     if tests.is_empty() {
+        if matched_manifest_entries
+            && args.write_expectations.is_some()
+            && matches!(args.command.as_str(), "reftest" | "testharness")
+        {
+            finish_expectations(&args, &args.command, &[]);
+            return;
+        }
         eprintln!(
             "no runnable tests found for '{}' under {}",
             if args.subset.is_empty() {
@@ -656,7 +666,7 @@ fn conformance_cmd(args: &Args) {
         );
         std::process::exit(2);
     }
-    let path = manifest_path(&args.tests_root);
+    let path = manifest_path(args);
     let manifest_sha256 = match conformance::sha256_file(&path) {
         Ok(digest) => digest,
         Err(error) => {
@@ -731,14 +741,17 @@ fn conformance_cmd(args: &Args) {
     }
 }
 
-fn manifest_path(tests_root: &str) -> PathBuf {
-    Path::new(tests_root)
+fn manifest_path(args: &Args) -> PathBuf {
+    if let Some(manifest) = &args.manifest {
+        return manifest.clone();
+    }
+    Path::new(&args.tests_root)
         .parent()
         .map(|p| p.join("meta/MANIFEST.json"))
         .unwrap_or_else(|| PathBuf::from("MANIFEST.json"))
 }
 
-fn discover_tests(args: &Args) -> Vec<TestCase> {
+fn discover_tests(args: &Args) -> (Vec<TestCase>, bool) {
     let tests_root = Path::new(&args.tests_root);
     if args.walk_discovery {
         let root = tests_root.join(&args.subset);
@@ -748,13 +761,14 @@ fn discover_tests(args: &Args) -> Vec<TestCase> {
         }
         let mut paths = Vec::new();
         collect(&root, &mut paths);
-        return paths
+        let tests = paths
             .into_iter()
             .map(|path| TestCase::from_walk(path, &args.tests_root))
             .collect();
+        return (tests, false);
     }
 
-    let path = manifest_path(&args.tests_root);
+    let path = manifest_path(args);
     let manifest = match manifest::Manifest::load(&path) {
         Ok(m) => m,
         Err(e) => {
@@ -765,11 +779,13 @@ fn discover_tests(args: &Args) -> Vec<TestCase> {
             std::process::exit(1);
         },
     };
-    manifest
-        .tests_under(&args.subset)
+    let matches = manifest.tests_under(&args.subset);
+    let matched_manifest_entries = !matches.is_empty();
+    let tests = matches
         .into_iter()
         .filter_map(|test| TestCase::from_manifest(test, tests_root))
-        .collect()
+        .collect();
+    (tests, matched_manifest_entries)
 }
 
 /// Enumerate tests under a subset from MANIFEST.json (harness-exactness H1), for
@@ -778,7 +794,7 @@ fn discover_tests(args: &Args) -> Vec<TestCase> {
 /// shadow-realm variants are counted but excluded from the runnable total; dedicated
 /// workers are hostable and count as runnable.
 fn manifest_list(args: &Args) {
-    let manifest_path = manifest_path(&args.tests_root);
+    let manifest_path = manifest_path(args);
     let manifest = match manifest::Manifest::load(&manifest_path) {
         Ok(m) => m,
         Err(e) => {

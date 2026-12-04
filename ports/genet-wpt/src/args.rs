@@ -13,6 +13,7 @@ pub(crate) struct Args {
     pub(crate) command: String,
     pub(crate) subset: String,
     pub(crate) tests_root: String,
+    pub(crate) manifest: Option<PathBuf>,
     pub(crate) verbose: bool,
     pub(crate) engine: harness::Engine,
     pub(crate) renderer: ReftestRenderer,
@@ -90,6 +91,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
     let mut command = None;
     let mut subset = None;
     let mut tests_root = DEFAULT_TESTS_ROOT.to_string();
+    let mut manifest = None;
     let mut verbose = false;
     let mut engine = harness::Engine::default();
     let mut renderer = ReftestRenderer::Livery;
@@ -120,6 +122,9 @@ pub(crate) fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
+            "--manifest" => {
+                manifest = Some(PathBuf::from(it.next().ok_or("--manifest needs a path")?));
+            },
             "--tests-root" => {
                 tests_root = it.next().ok_or("--tests-root needs a value")?;
             },
@@ -246,6 +251,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
         command: command.ok_or(usage())?,
         subset: subset.unwrap_or_default(),
         tests_root,
+        manifest,
         verbose,
         engine,
         renderer,
@@ -292,6 +298,7 @@ Usage:
     genet-wpt test262     <subset>   run test262 on Boa + Nova, diff = Nova's worklist
 
 Options:
+    --manifest <path>    use this WPT manifest for discovery and result provenance
     --tests-root <dir>   tests root (default: tests/wpt/tests)
     --timeout <secs>     per-test worker timeout (default: 30) for `test262` and
                          for the `testharness` worker subprocesses

@@ -38,9 +38,25 @@ pub enum TestKind {
     Manual,
     Visual,
     Wdspec,
+    Aamtest,
+    Test262,
+    ConformanceChecker,
 }
 
 impl TestKind {
+    const BUCKETS: [(Self, &'static str); 10] = [
+        (Self::Testharness, "testharness"),
+        (Self::Reftest, "reftest"),
+        (Self::PrintReftest, "print-reftest"),
+        (Self::Crashtest, "crashtest"),
+        (Self::Visual, "visual"),
+        (Self::Wdspec, "wdspec"),
+        (Self::Manual, "manual"),
+        (Self::Aamtest, "aamtest"),
+        (Self::Test262, "test262"),
+        (Self::ConformanceChecker, "conformancechecker"),
+    ];
+
     /// Whether this kind carries reftest references (`[url, refs, extras]` leaf).
     fn is_reftest(self) -> bool {
         matches!(self, TestKind::Reftest | TestKind::PrintReftest)
@@ -56,6 +72,9 @@ impl TestKind {
             TestKind::Manual => "manual",
             TestKind::Visual => "visual",
             TestKind::Wdspec => "wdspec",
+            TestKind::Aamtest => "aamtest",
+            TestKind::Test262 => "test262",
+            TestKind::ConformanceChecker => "conformancechecker",
         }
     }
 }
@@ -166,15 +185,7 @@ impl Manifest {
     }
 
     fn validate(&self) -> std::io::Result<()> {
-        for (kind, key) in [
-            (TestKind::Testharness, "testharness"),
-            (TestKind::Reftest, "reftest"),
-            (TestKind::PrintReftest, "print-reftest"),
-            (TestKind::Crashtest, "crashtest"),
-            (TestKind::Visual, "visual"),
-            (TestKind::Wdspec, "wdspec"),
-            (TestKind::Manual, "manual"),
-        ] {
+        for (kind, key) in TestKind::BUCKETS {
             if let Some(tree) = self.items.get(key) {
                 self.validate_node(tree, kind, &mut String::new())?;
             }
@@ -298,15 +309,7 @@ impl Manifest {
     /// skip them.
     pub fn tests(&self) -> Vec<ManifestTest> {
         let mut out = Vec::new();
-        for (kind, key) in [
-            (TestKind::Testharness, "testharness"),
-            (TestKind::Reftest, "reftest"),
-            (TestKind::PrintReftest, "print-reftest"),
-            (TestKind::Crashtest, "crashtest"),
-            (TestKind::Visual, "visual"),
-            (TestKind::Wdspec, "wdspec"),
-            (TestKind::Manual, "manual"),
-        ] {
+        for (kind, key) in TestKind::BUCKETS {
             if let Some(tree) = self.items.get(key) {
                 self.walk(tree, kind, &mut String::new(), &mut out);
             }
@@ -322,22 +325,25 @@ impl Manifest {
         if subset.is_empty() {
             return self.tests();
         }
-        let want = subset.trim_start_matches('/');
+        let (path_query, fragment) = subset.split_once('#').unwrap_or((subset, ""));
+        let (path, query) = path_query.split_once('?').unwrap_or((path_query, ""));
+        let prefixed = format!("{}{path}", self.url_base.trim_start_matches('/'));
+        let in_scope = |candidate: &str| {
+            let candidate = candidate.trim_start_matches('/');
+            candidate
+                .strip_prefix(&prefixed)
+                .or_else(|| candidate.strip_prefix(path))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
         self.tests()
             .into_iter()
             .filter(|t| {
-                let matches = |candidate: &str| {
-                    let candidate = candidate.trim_start_matches('/');
-                    candidate
-                        .strip_prefix(&format!(
-                            "{}{}",
-                            self.url_base.trim_start_matches('/'),
-                            want
-                        ))
-                        .or_else(|| candidate.strip_prefix(want))
-                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-                };
-                matches(&t.url) || matches(&t.source_path)
+                let (path_query, test_fragment) = t.url.split_once('#').unwrap_or((&t.url, ""));
+                let (test_path, test_query) =
+                    path_query.split_once('?').unwrap_or((path_query, ""));
+                (in_scope(test_path) || in_scope(&t.source_path))
+                    && (query.is_empty() || query == test_query)
+                    && (fragment.is_empty() || fragment == test_fragment)
             })
             .collect()
     }
@@ -509,6 +515,24 @@ fn same_url(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_and_generated_url_select_the_authored_variants() {
+        let manifest = Manifest {
+            url_base: "/".into(),
+            items: serde_json::json!({"testharness": {"sample.window.js": ["sha",
+                ["sample.window.html?1-1", {}], ["sample.window.html?2-2#ref", {}]
+            ]}}),
+        };
+        assert_eq!(manifest.tests_under("sample.window.html").len(), 2);
+        for selector in ["sample.window.js?1-1", "sample.window.html?1-1"] {
+            let tests = manifest.tests_under(selector);
+            assert_eq!(tests.len(), 1);
+            assert_eq!(tests[0].url, "sample.window.html?1-1");
+        }
+        assert_eq!(manifest.tests_under("sample.window.js#ref").len(), 1);
+        assert!(manifest.tests_under("sample.window.js?1-1#ref").is_empty());
+    }
 
     fn fixture() -> Manifest {
         // A tiny hand-built manifest exercising: a directory, a plain testharness

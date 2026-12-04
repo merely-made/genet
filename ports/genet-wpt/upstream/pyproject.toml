@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wptrunner-genet"
+version = "0.1.0"
+requires-python = ">=3.10"
+description = "Run upstream web-platform-tests against the Ortet host"
+
+[project.entry-points."wptrunner.products"]
+genet = "wptrunner_genet:get_product"
+
+[tool.setuptools]
+py-modules = ["wptrunner_genet"]

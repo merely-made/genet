@@ -1,8 +1,8 @@
 # Live document authoring
 
-**Status (2026-12-05): proposed for review.** The host and editor changes below
-are unimplemented. This plan does not select an authoring file format, script
-engine, or component runtime.
+**Status (2026-12-05): source authority ruled; host and editor design proposed.**
+Open and save the original source formats. Implementation, format-adapter
+qualification, script engine selection, and component admission remain open.
 
 ## Outcome
 
@@ -20,6 +20,18 @@ transaction requests to the document owner. Ortet can exercise the Genet
 contract without becoming the production editor. Knot's document effects,
 source custody, and grants stay with their owner. This plan does not assign
 work to another repository.
+
+## Decisions
+
+- **live-authoring D1. Source files (Mark, 2026-12-05):** “yeah, source files. i
+  want to be able to edit the running document and have save write back to the
+  actual djot/html/css and scripts without rewriting the parts i didn't touch.”
+  Outcome: *new*. Djot, HTML, CSS, and script files are the authored originals.
+  A live edit patches those originals in their existing formats. A saved
+  document model or DOM serialization cannot replace them. Bytes outside the
+  confirmed edit ranges stay identical, including spelling, formatting, BOM and
+  line endings where present. A tree or index may be derived for editing.
+  Links: area Authoring · summary Existing source files are authoritative and visual edits preserve untouched bytes.
 
 ## Findings (2026-12-05)
 
@@ -50,6 +62,15 @@ work to another repository.
   an element or the write that should enter source history. Taproot's
   [authored-key metadata](../components/taproot/lookup.rs#L18) can carry an
   address supplied by its owner; it does not allocate authoring identity.
+- [`ScriptedTreeSink::create_element`](../components/genet-scripted-dom/parser.rs#L298)
+  receives parsed names and attributes, without original token ranges or quote
+  spelling. [HTML decoding](../components/genet-scripted-dom/html_encoding.rs#L51)
+  returns decoded text and the chosen encoding, not a source-byte map. Livery
+  [removes CSS comments before parsing](../components/livery/src/stylesheet.rs#L490)
+  and [can report a winning declaration's source URL](../components/livery/src/cascade.rs#L1675),
+  but a URL does not identify an occurrence or a writable byte range. The
+  editor needs source provenance supplied before normalization. Do not recover
+  it by matching tag names, computed values, or the serialized DOM.
 - The [Knot evaluation record](archive_docs/2026-09-02/2026-06-12_knot_evaluation_export_plan.md#boundary-ruling)
   keeps `BlockEvaluator` thin and evaluation output derived. Inker moved to
   Mere; this is architectural precedent, not a dependency on the historical
@@ -70,6 +91,34 @@ work to another repository.
 | [Makepad](https://github.com/makepad/makepad) | Apply source updates against a running view. Retain state owned by compatible objects instead of restarting their whole session. | Hot application of source is distinct from deciding which owner can write the original document. Genet needs both for visual editing and Save. |
 | [Wasm Component Model and WIT](https://component-model.bytecodealliance.org/design/wit.html) | A typed import/export contract for a compiled component. It can describe event payloads, result variants, a checked host resource, and an explicit snapshot or migration operation. | Wasm runs code; WIT describes the boundary. Neither supplies source provenance, handler lookup, undo, state migration, or the authority to use an import. WIT is a possible adapter contract, not the authoring schema or a prerequisite for Python or Lil. |
 
+## What the markup changes
+
+Source-preserving editing is a property of the adapter, not of the syntax.
+All admitted formats keep their own original bytes. A read/render adapter
+alone is insufficient: an editor adapter must map a rendered operation back
+to source and be able to validate the resulting parse. The choice of syntax
+mainly affects which object roles and durable keys can be expressed inline.
+
+| Original source | What it can put in the document itself | What Genet would need to account for |
+| --- | --- | --- |
+| [CommonMark](https://spec.commonmark.org/0.31.2/) / [GFM](https://github.github.com/gfm/) | Headings, lists, block quotes, links and code fences; standard GFM extensions add tables, task-list items, strikethrough and extended autolinks. | Neither grammar has general inline/block attributes or a generic named container for grouping several prose blocks. Raw HTML is available in the grammar, but raw HTML blocks are not arbitrary Markdown containers and host rendering policies vary. Ordinary prose/list edits still round-trip. Persistent named scopes would need explicit metadata, a declared extension, or a suitable HTML region. A generated heading slug is not a durable key. |
+| [Djot](https://github.com/jgm/djot/blob/main/doc/syntax.md) | Inline and block attributes, IDs/classes, spans and fenced divs containing markup. Also includes footnotes, tables, definition lists, math and additional inline styles. An authored ID can name a region independently of its heading text. | It is a different dialect, not a drop-in CommonMark superset. Plain Markdown tooling will not interpret all of these constructs. Attributes can carry references to behavior, but they do not define execution or grant authority. |
+| [Pandoc Markdown](https://pandoc.org/MANUAL.html#divs-and-spans) / [MyST](https://mystmd.org/guide/syntax-overview) | Pandoc has attributed fenced divs and spans; MyST has named block directives with arguments/options and inline roles. These can express comparable object or component boundaries. | The author must select the dialect and extension set. Syntax that looks like Djot or CommonMark is not a guarantee of the same parse. Directive and filter output has provenance, not an automatic inverse edit. |
+| [AsciiDoc](https://docs.asciidoctor.org/asciidoc/latest/blocks/) | Blocks can carry attributes and may contain other blocks; includes and substitutions can generate a document from several sources. | Resolve an edit to the included original or the substitution definition. A view expanded from several originals is not itself an editable original. |
+| HTML/CSS | Full element, form and component structure, names and attributes, real cascade and stylesheet ownership. | Longer prose source, but direct authority for HTML-native surfaces. Generated nodes, shared CSS rules, and parser repairs still require provenance. |
+| [MDX](https://mdxjs.com/docs/what-is-mdx/) / [Typst](https://typst.app/docs/reference/syntax/) | MDX can embed JSX components and expressions; Typst can construct rich documents via markup and code. | MDX couples those expressions to the JS toolchain. Typst has its own layout and code semantics. Both are useful comparisons for produced content; neither is a neutral interchange format for editable HTML. |
+
+[Jotdown's Djot events](https://docs.rs/jotdown/latest/jotdown/struct.Parser.html#method.into_offset_iter)
+and [pulldown-cmark's Markdown events](https://docs.rs/pulldown-cmark/latest/pulldown_cmark/struct.Parser.html#method.into_offset_iter)
+offer source offsets. They are inputs to a provenance map, not a writeback
+solution. For example, a Jotdown event may span a line with a blockquote prefix;
+its enclosing byte range is not necessarily the range that an inline edit can
+replace. Publish an adapter's editable operations rather than promise that every
+rendered byte has an inverse. Opening a different dialect is explicit; Save is
+not conversion to that dialect. Even ordinary spelling can mean something
+different: a single asterisk pair gives strong emphasis in Djot and ordinary
+emphasis in CommonMark. Readable source is not necessarily portable source.
+
 ## Proposed contracts
 
 The following names describe responsibilities, not new crate names or a frozen API.
@@ -81,6 +130,80 @@ The following names describe responsibilities, not new crate names or a frozen A
 | Binding | Authored scope/key, action kind, source artifact and entry point, required host capabilities. A prepared handler token additionally carries an installed generation. Display the real resolution path: directly owned, inherited, or host default. |
 | State | Source is markup, styles, scripts, definitions, and authored defaults; durable values are typed, schema-versioned data with an explicit owner; live state includes the execution heap, derived output, focus, selection and layout. Writes say which store they address. Retention across a patch is distinct from persistence across a reopen. |
 | Edit | Source operations plus expected revision, with the resulting source map, diagnostics, and one undo unit. Saved-value changes are separately journaled by their owner. A source transaction cannot claim to undo network, file, or app effects already performed by a handler. |
+
+### Source-preserving writeback (D1)
+
+Keep raw file bytes in the source owner's working buffers. Each file has an
+owner-issued key, a current working revision and the last acknowledged durable
+revision. Each source address carries the file key, the working revision, an
+authored object key, and the exact lexical pieces that supply the editable
+property. A piece describes its grammatical role and an original-byte range.
+Decoded text, DOM UTF-16 offsets, visual selections, and byte ranges are
+different coordinates, joined by an explicit mapping. Do not let a decoder's
+replacement character become a silent edit to malformed source.
+
+Carry provenance from the parser through lowering, rather than matching the
+finished trees. A source token may feed several live instances, and a live
+node may have distinct markup, style, and behavior owners. Associate ranges
+with the parser operation that actually consumed them; parser recovery may
+create or relocate nodes without introducing a new writable origin.
+
+The inspector issues a typed intention such as set text, set attribute,
+replace declaration value, replace handler body, insert or move a block. An
+adapter resolves it to one or more byte splices against the working revision.
+Each splice carries a range, expected old bytes, and replacement bytes; ranges
+must be in bounds, aligned to the encoding and grammar, and nonoverlapping.
+Coalesce or order insertions at the same location before validation. Preview
+the actual diff, including any necessary delimiter or indentation changes.
+Assemble the candidate by copying original slices unchanged between the
+splices. A no-op produces zero writes. An explicit source-editor operation may
+replace a larger selected region; the visual editor does not silently escalate
+its scope to a whole block, rule, or file when a narrower edit fails.
+
+- **HTML:** carry authored token provenance through tree building. For an
+  existing attribute, replace its value in the context of its original quoting
+  and escaping, or visibly widen the patch if quoting has to change. A parser-
+  inserted element is not a source token, and one rendered text run can draw
+  from several pieces or entities. A move must resolve to authored siblings
+  or an explicitly selected source container, not just adjacent layout boxes.
+- **Djot/Markdown:** patch the native text, attribute, list marker, directive,
+  or block boundaries in the declared dialect. A shared link definition is a
+  different edit from changing one link use. Preserve nesting, continuation
+  prefixes, and fence spelling; if a replacement would close its fence, show
+  both delimiter changes or refuse the inline operation. Generated output
+  offers the original block, template, or authorized data value as its target.
+- **CSS:** point at the winning or explicitly selected authored declaration,
+  including file or inline host, rule, nesting, and duplicate occurrence.
+  Editing a shared rule shows that scope; making a local override is a
+  different operation. A computed value from inheritance, a shorthand, or
+  `var()` is not a writable declaration. Offer its real sources or an
+  explicit override. Keep untouched comments, escapes, and priority tokens.
+- **Scripts:** direct source edits and handler-body replacements go to the
+  authored script file or embedded region, with mapping from the host script
+  context. Recompile for preview; never derive source from a callable or its
+  bytecode. An embedded HTML script replacement must not end its host raw-text
+  region early. Source may be edited as text even where its adapter cannot
+  identify a safe semantic subrange.
+
+Reparse the candidate with the real format parser and check that the intended
+property changed on the intended object. Report effects beyond that scope,
+such as a shared rule change or reparenting after a structural edit. The source
+diff is the write boundary even when many projected nodes change. Mark a
+successful preview as applied but unsaved. Keep invalid source drafts visible
+with diagnostics and the last good preview; do not label them applied.
+
+Save freezes a working revision, checks the owner's expected durable revision,
+and commits that snapshot through the owner. A conflict reports the changed
+source and retains local edits; reapplying an edit must resolve its authored
+target and regenerate its patch against the newly observed version.
+For local files, stage replacement bytes on the same volume and use the
+owner's durable replacement protocol with conflict detection and recovery.
+An atomic rename is not a compare-and-swap against arbitrary external writers;
+state exactly what the receiving owner can guarantee, and do not claim that
+watcher notifications serialize external saves. Acknowledge files by revision:
+edits made while a save is in flight stay dirty, unchanged files are untouched,
+and a failed file stays dirty even if another owner acknowledged its own file.
+Undo after a save creates a new working revision and needs a new save.
 
 ### Prepare and apply
 
@@ -148,6 +271,14 @@ assurance boundary from the audited worker process.
   Editing a shared definition updates its mounted instances without exchanging
   per-instance values; source save/reopen and undo/redo preserve identities and
   unrelated source. Concurrent source edits conflict instead of being overwritten.
+- Verify byte equality outside confirmed splices for real Djot, HTML, CSS and
+  script files, including comments, quote choices, entities, mixed line
+  endings, BOMs and legacy encodings. Reopen with the normal parser and verify
+  the intended semantic change. Check a repeated save produces no write,
+  stale-byte/target mismatch, unsupported encoding, overlapping edits,
+  an unmappable generated node, and an edit arriving during an in-flight save.
+  For any qualified Markdown dialect, check nested blocks, shared reference
+  definitions and embedded regions without changing dialect on save.
 
 ### Runtime-neutral interactive document host
 
@@ -175,25 +306,19 @@ assurance boundary from the audited worker process.
   block cannot acquire write authority through either path. Genet qualification
   is separate from a receiving editor's product integration.
 
-## Open design question
+## Open design questions
 
-Which source has final say when a visual edit is saved?
-
-- **Source files (Recommended).** HTML/Djot, CSS, and scripts remain the authored
-  originals. Stable keys and source-aware patches allow text and visual tools to
-  edit the same originals; edits that cannot be mapped back refuse or return to
-  the owning template. This commits to preserving untouched source tokens.
-- **Structured document.** A versioned object-and-block tree is the authored
-  original. Visual changes are direct and source views use its grammar; general
-  HTML/CSS import/export is a projection and need not round-trip hand formatting.
-
-This choice fixes save and undo semantics. It does not select a runtime or
-change the planned document host boundary. Runtime selection and native Wasm
-component admission remain open, including whether an existing host can supply
-that adapter.
+- Whether to support persistent named behavior scopes in strict CommonMark/GFM
+  through separate metadata, or to offer them only where the declared source
+  dialect or an authored HTML region can express them. Finding or editing
+  ordinary Markdown text does not need that decision.
+- Which runtime supplies native component admission and whether it is an
+  existing host capability. D1 does not pick a guest language or require WIT.
 
 ## Progress
 
 - 2026-12-05: drafted from the current Genet source, the architecture audit,
   and the HyperCard, Decker, Djot, Makepad and WIT comparisons. No implementation
   or new runtime qualification performed.
+- 2026-12-05: recorded D1, specified source byte splices and save/reopen
+  invariants, and compared what different markup dialects can express.

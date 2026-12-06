@@ -4,8 +4,9 @@
 Source-backed owners patch their files. Structured owners save their tree. Implementation, adapter
 qualification, script engine selection, and component admission remain open.
 A second pass the same day checked every citation against the tree, recorded
-what the plan had missed, and added lanes. D3 and D4 followed. Three forks in
-[Open design questions](#open-design-questions) gate the lanes marked there.
+what the plan had missed, and added lanes. D3 to D8 followed. Every lane's
+gating fork is ruled; four lanes return to Mark at a named checkpoint, listed
+in [Open design questions](#open-design-questions).
 
 ## Outcome
 
@@ -59,6 +60,36 @@ work to another repository.
   and Python are weighed through the contract those two share, in
   [Script contracts](#script-contracts).
   Links: area Authoring · summary Didgeridoo and Wasm qualify the non-JavaScript binding.
+
+- **live-authoring D5. Own html5ever patch fork (Mark, 2026-12-05):** asked
+  where HTML byte ranges come from, Mark chose “Own patch fork”. Outcome:
+  *new*. A patch-only fork of html5ever 0.40 under `mark-ik` reports each
+  token's primary-stream start and end and each attribute's name and value
+  ranges. Tokenization is unchanged. The live parse and D3's script-free
+  parse share the token extent as their join.
+  Links: area Authoring · draws on live-authoring D1 · draws on live-authoring D3 · summary A patch-only html5ever fork supplies HTML byte ranges.
+
+- **live-authoring D6. Adapters with their parsers (Mark, 2026-12-05):** asked
+  where the source adapters and the splice code live, Mark chose “With their
+  parsers”. Outcome: *new*. Genet owns the HTML, CSS and script adapters.
+  Inker's `nematic` and `illume` own Djot, Markdown and the smolweb adapters.
+  The splice crate and the adapter trait sit in Genet's `components/shared`.
+  Knot consumes both. Djot work is an Inker dependency of this plan.
+  Links: area Authoring · draws on live-authoring D1 · summary Each source adapter lives with the parser it tracks.
+
+- **live-authoring D7. Command contract, field reserved (Mark, 2026-12-05):**
+  asked which contract authored handlers use, Mark chose “Command, contract
+  field reserved”. Outcome: *new*. Didgeridoo, Wasm, Lil and Python handlers
+  run on Command: synchronous, budgeted, fresh state per call, every write a
+  host-applied command. JavaScript keeps Embed. The `Binding` record carries
+  a `contract` field so an owner-granted Embed handler can be added later.
+  Links: area Authoring · draws on live-authoring D4 · summary Non-JavaScript handlers return commands the host applies.
+
+- **live-authoring D8. Say Didgeridoo (Mark, 2026-12-05):** “Update the name
+  to the fork's, though. Saying piccolo is misleading.” Outcome: *refines*
+  D4. This plan names the engine Didgeridoo. How far the name goes into crate
+  and package names is in Open design questions.
+  Links: area Authoring · amends live-authoring D4 · summary The Lua engine is called Didgeridoo.
 
 ## Findings (2026-12-05)
 
@@ -117,7 +148,7 @@ Each line was read in the tree on this date.
   0.40.1's `TokenSink::process_token(token, line_number)` passes a line number
   and nothing finer; `TreeSink` receives `set_current_line`. Carrying
   provenance "from the parser through lowering" therefore means changing or
-  replacing the tokenizer. See open question Q1.
+  replacing the tokenizer. Ruled as D5.
 - **Genet has no Djot parser; Inker has two.** `ENGINE_NEMATIC_KNOT_DJOT` in
   [engine ids](../components/shared/document-session-api/src/engine_ids.rs#L65)
   is a name only. The lightweight formats are parsed in Inker:
@@ -131,17 +162,38 @@ Each line was read in the tree on this date.
   (`document-session-api`, `layout-dom-api`, `genet-scripted-dom`). Nematic's
   Djot output is an Inker document laid out on `document-canvas`; it is not a
   Genet DOM. D1 names Djot first and this plan assigns no work outside Genet.
-  See Q3. (The first writing of this line searched Mere, Knot and Graphshell
+  Ruled as D6. (The first writing of this line searched Mere, Knot and Graphshell
   and missed Inker.)
 - **html5ever conforms; positions are outside the standard.** The WHATWG
   tokenizer defines tokens and never asks an implementation to keep where
-  they came from, so a conforming parser may drop that. A haiku web read on
-  this date reported html5ever issue 734 ("Byte-accurate source positions in
-  TreeSink") and pull request 745 ("feat: add byte tracking to html5ever"),
-  both apparently open, and `html5gum` 0.9.2 (MIT), a tokenizer that states
-  it passes html5lib's tokenizer tests, has `Span` types, and offers an
-  experimental `tree-builder` feature that feeds html5ever. None of that was
-  read first-hand; Q1 names what must be checked.
+  they came from, so a conforming parser may drop that.
+- **Upstream byte tracking is stalled and too coarse** (read through `gh`,
+  2026-12-05). html5ever issue 734 and pull request 745 are open. 745 adds
+  `set_current_byte(offset)` behind a `source-positions` feature: one offset
+  per token, the token's start, with no end and nothing per attribute. It
+  counts bytes consumed from `BufferQueue` and leaves callers to correct for
+  `push_front`, so script-written input is counted unless the caller
+  retreats. It is 648 added lines over 20 files, bundles an unrelated
+  `xhtml-self-closing` feature, conflicts with `main`, and carries a
+  maintainer's changes-requested review ("looks pretty invasive") from
+  2026-06-30; the maintainer's last word, 2026-09-23, was an intention to
+  look again. It does not supply D1's attribute-value ranges even if merged.
+- **`html5gum` has the spans and lacks the tree-builder path** (same read).
+  0.9.2, MIT, pushed 2026-12-01. `Span<usize>` is a byte range over its
+  reader's input. A custom callback receives separate spans for tag start,
+  attribute name, attribute value, text, comment and doctype; its default
+  emitter merges an attribute's name and value into one span. Its
+  `tree-builder` feature targets html5ever 0.29 where Genet uses 0.40,
+  discards every span, passes a constant line number, leaves script
+  suspension as a `TODO`, and reaches `todo!()` on escaped script data. Using
+  it under a scripted document means writing our own bridge to html5ever
+  0.40's tree builder, including the pause for `document.write`.
+- **Token extent is the join D3 needs.** D3 keeps a script-free parse beside
+  the live tree with each parsed node tied to the live node it produced. If
+  the live parse and the script-free parse run the same tokenizer and both
+  report a primary-stream byte extent per token, the extent joins them. A
+  second tokenizer used only for the script-free parse leaves the live side
+  without that key.
 - **Two more script contracts exist beside the engine seam.** Inker's
   `BlockEvaluator` (`inker/crates/inker/inker/src/document/evaluate.rs`)
   evaluates a fence to output under an operation budget. Inker's
@@ -179,11 +231,12 @@ Each line was read in the tree on this date.
   [`ContentReport`](../components/genet-render/src/inspect.rs#L5) Mere's
   content pane and Pelt's inspect tile read. `client_rects(node)` backs
   script geometry in [the scripted lane](../components/genet-scripted/livery.rs#L2418).
-- **A non-JavaScript engine is already behind the script seam.** Didgeridoo,
-  our piccolo fork (`merely-made/didgeridoo`, imported under the package name
-  `piccolo`), backs [`script-engine-piccolo`](../components/script-engine-piccolo/lib.rs#L5),
-  which implements `script_engine_api` for Lua with host functions, node
-  reflectors and a host-promise bridge. Neither Lil nor Python has an engine
+- **A non-JavaScript engine is already behind the script seam.** Didgeridoo
+  (`merely-made/didgeridoo`) is our Lua engine. Its
+  [engine backend](../components/script-engine-piccolo/lib.rs#L5) implements
+  `script_engine_api` with host functions, node reflectors and a host-promise
+  bridge. The backend's crate and the fork's package still carry the upstream
+  name; see the open question on how far the rename goes. Neither Lil nor Python has an engine
   in the tree.
 - **wasmi is built with core-Wasm features only** (`std`, `stable`,
   `validate`, `auto-dispatch`, `simd`, `memory64` in
@@ -497,14 +550,16 @@ holds while it runs, and that is what decides which languages fit.
 | --- | --- | --- | --- | --- |
 | Evaluate | Inker's `BlockEvaluator`; `script-didge`'s `LuaEvaluator` | Source text and an operation budget | Output to render | Never |
 | Command | `script-didge`'s command lane over `hest::batch` | The offered command set and a context | A batch of `(id, argument bytes)` | After return, by the host, which rechecks authority |
-| Embed | `script_engine_api::ScriptEngine`: Bole, Vano, Didgeridoo through `script-engine-piccolo` | Live reflectors, synchronous host calls, realms, promises | Anything | During the call, by the guest |
+| Embed | `script_engine_api::ScriptEngine`: Bole, Vano, and Didgeridoo's engine backend | Live reflectors, synchronous host calls, realms, promises | Anything | During the call, by the guest |
 
 Embed is the web's contract and JavaScript needs it. It is also why handler
 replacement, staging and retention are hard: the guest holds live objects
 and a heap between calls. Command has none of those problems, and D4's two
 engines both reach it with code that exists.
 
-Proposed for authored handlers (illustrative, awaits Q5):
+For authored handlers outside JavaScript (D7; shapes illustrative). The
+`Binding` record carries a `contract` field, so an owner-granted Embed
+handler can be added later without changing records:
 
 ```rust
 struct HandlerCall<'a> {
@@ -668,7 +723,7 @@ and return at any choice with more than one defensible answer.
 
 | Lane | Model | Touches | Needs | Done when |
 | --- | --- | --- | --- | --- |
-| A1 Splice code | haiku | new crate, home per Q3 | Q3 | The `Patch` invariants above hold under property tests, including BOM, mixed line endings, multi-byte boundaries, same-offset insertions and stale `expect`; a no-op patch reports zero writes. No Genet dependency. |
+| A1 Splice code (D6) | haiku | new crate in `components/shared` | none | The `Patch` invariants above hold under property tests, including BOM, mixed line endings, multi-byte boundaries, same-offset insertions and stale `expect`; a no-op patch reports zero writes. No Genet dependency. |
 | A2 CSS source ranges | sonnet | `livery`: new module beside `stylesheet.rs`, `css_comments.rs` | none | Every rule and declaration records original-byte ranges for prelude, name, value and priority, mapped through the comment edits. Over the 588 WPT `.css` files and Livery's fixtures the ranges are sorted, disjoint and in bounds, and each value slice reparses to the stored declaration. Livery's suite keeps its count with zero new failures. |
 | A3 Cascade explanation | sonnet | `livery/src/cascade.rs` callers, `genet-livery` query module | A2 | `MatchedDeclaration` carries sheet key and declaration occurrence. A query returns, for a node and property, the ordered candidates, the winner and each loser's reason. Tests cover origin, layer, specificity, order, `!important`, inheritance, a shorthand and `var()`. Computed values unchanged. |
 | A4 Dispatch trace | sonnet | `genet-events`: new module | none | A wrapping `Invoker` records order, `(Owner, token)`, phase, target, cancel and stop for each listener, links a nested dispatch to the invocation that started it, and records the activation default. Tests cover capture and bubble order, `once`, removal during dispatch, cancel and a nested cancel. Existing dispatch tests unchanged. |
@@ -677,43 +732,39 @@ and return at any choice with more than one defensible answer.
 | A7 Authoring reads | sonnet | `document-session-api`: new module; lane impls | none | A capability reached from `DocumentSession` returns the node under a point as a `HostTarget::Node` id, a node's margin, border, padding and content quads after transforms, and the DOM text position under a point. Returns to Mark with the trait shape before it lands. |
 | A8 File owner for Ortet | haiku | `ports/ortet`: new module | none | A local-file owner issues file keys and revisions, stages on the same volume, refuses a save whose expected revision is stale, acknowledges per file, and writes nothing for an unchanged file. Tests cover a stale revision, a failed write beside a successful one and an edit made during a save. |
 | A9 Mutation cost at authoring sizes | haiku | none (measurement) | none | Ortet `--mutate --timing-json` at 500, 2,000 and 10,000 elements for one attribute, one text and one child mutation, on both scripted engines. One Findings line with the work per mutating frame at each size. |
-| B1 HTML token ranges | sonnet | per Q1 | Q1 | Every start tag, end tag, attribute name, attribute value, text run, character reference, comment and raw-text body the tokenizer consumes from the primary byte stream has a `Piece`. `document.write` input and parser-inserted elements have none. Over the 73,135 WPT `.html` files pieces tile each file and decode to the stored values. The WPT parsing directories show zero `pass -> anything else`. |
+| B1 HTML token ranges (D5) | sonnet | patch-only html5ever fork under `mark-ik`; `genet-scripted-dom`: new module | base commit returns to Mark first | Every start tag, end tag, attribute name, attribute value, text run, character reference, comment and raw-text body the tokenizer consumes from the primary byte stream has a `Piece`. `document.write` input and parser-inserted elements have none. Over the 73,135 WPT `.html` files pieces tile each file and decode to the stored values. The WPT parsing directories show zero `pass -> anything else`. |
 | B2 HTML text map | sonnet | `genet-scripted-dom`: new module | A5, B1 | A DOM text byte offset maps to a source byte and back across character references and newline normalization. One rendered run built from several pieces resolves each caret position to one piece. |
 | B3 Reconcile (D3) | opus | `genet-scripted`: new modules | A1, B1 | The four steps under "Source changes against a tree scripts have changed", with tests for a script-removed node, a script-moved node, a reordered keyed list that keeps per-instance form values, and a typed intention whose prediction disagrees with the reparse. |
 | B4 Listener rebind and binding map | opus | `script-runtime-api/events.rs`, `genet-events` | A4 | An owner-issued binding key maps to `(Owner, token)` per mount and handler generation. Rebinding swaps the callable in place on Bole and Vano. A completion scheduled by the old generation does not reach the new one. An old trace cannot open the new definition. |
-| B5 Handler call types | sonnet | new shared crate | Q5 | `HandlerCall`, `Verdict`, `HandlerReturn` and `DocumentRead` with a test double host. Nested-dispatch ordering is specified by tests: a command that raises a canceled nested action stops the commands after it. |
-| B6 Didgeridoo handlers (D4) | sonnet | home per Q5: `script-didge` or a Genet adapter | B5, A4 | The draft-editor case runs with `clear` and `protect` in Lua. The trace equals the JavaScript version's from A4. A handler that exceeds fuel, string or heap limits returns no batch. |
+| B5 Handler call types (D7) | sonnet | new crate in `components/shared` | batch type returns to Mark first | The `contract` field on `Binding`; `HandlerCall`, `Verdict`, `HandlerReturn` and `DocumentRead` with a test double host. Nested-dispatch ordering is specified by tests: a command that raises a canceled nested action stops the commands after it. |
+| B6 Didgeridoo handlers (D4, D7) | sonnet | home returns to Mark first; see open questions | B5, A4 | The draft-editor case runs with `clear` and `protect` in Lua. The trace equals the JavaScript version's from A4. A handler that exceeds fuel, string or heap limits returns no batch. |
 | B7 Wasm handlers (D4) | sonnet | `genet-wasm`: new module | B5, A4 | The same case as a core-Wasm guest on wasmi, with one export and the read imports. Same trace. A trap, an unoffered command and a stale handle each return no batch. |
 | B8 Guides in Ortet | sonnet | `ports/ortet` | A7 | Ortet paints the selected node's box model and the caret from A7's reads in the document's frame. Screenshot under a CSS transform. |
-| B9 Djot adapter | per Q3 | per Q3 | Q3, A1 | Stated once Q3 names its owner. |
+| B9 Djot adapter (D6) | set by Inker | `inker/crates/nematic` (`illume`, `nematic`), under Inker's own plan | A1, the Djot path below | Outside this repository. Named here as a dependency: Djot pieces from `illume`'s ranges satisfy the piece invariants, and the splice crate is taken from Genet. |
 
 ## Open design questions
 
-Q2 and Q4 were answered as D3 and D4. Three forks gate lanes.
+Q1 to Q5 were answered as D3 to D7. What each ruling left open returns to
+Mark at the lane checkpoint named with it.
 
-- **Q1. Where HTML byte ranges come from.** html5ever conforms and passes a
-  line number only. Options: carry upstream pull request 745 as a patch-only
-  fork until it merges; put `html5gum` in front of html5ever's tree builder
-  through its `tree-builder` feature; write an owned tokenizer to the WHATWG
-  states. Before choosing, read first-hand: whether 745 is open, what it
-  exposes and for which html5ever version; and whether `html5gum`'s spans
-  are byte offsets, split attribute names from values, survive its tree
-  builder path, and target html5ever 0.40. Gates B1, B2, B3.
-- **Q3. Where the source adapters and the splice code live.** An adapter has
-  to share the parser that produced the rendered nodes, so the choice follows
-  the parsers: Genet for HTML, CSS and scripts in HTML; Inker's `nematic` and
-  `illume` for Djot, Markdown and the smolweb formats, which is the existing
-  collection of format parsers and already keeps Djot ranges. The splice code
-  and the adapter trait need a home all three can depend on; Genet's
-  `components/shared`, beside `document-session-api`, already is one. Open
-  beside that: Nematic's Djot lowers to an Inker document, so authoring a
-  Djot note against a live Genet document needs a named Djot-to-DOM path
-  with provenance. Gates A1, B9.
-- **Q5. Whether authored handlers default to the Command contract.** With
-  Embed kept for web content. Gates B5, and through it B6 and B7.
-
-Also open:
-
+- **The Djot path into a live Genet document.** Nematic lowers Djot to an
+  Inker document laid out on `document-canvas`. Authoring a Djot note against
+  a live Genet document needs a named Djot-to-DOM lowering that carries
+  `illume`'s ranges. Gates B9.
+- **Where a handler's batch type comes from.** The Command lane's `Batch` is
+  `hest::batch` in Graphshell, and Genet has no Graphshell dependency. B5
+  returns with the choice between taking `hest` and a batch type of Genet's
+  that `hest` converts to.
+- **Where the Didgeridoo handler adapter lives.** The sandbox, limits and
+  command lane are in Inker's `script-didge`, and Genet cannot depend on
+  Inker. B6 returns with its home before writing code.
+- **The html5ever fork's base commit.** B1 returns with a proposed base
+  (0.40.1 is what Genet resolves today) before the fork is cut.
+- **How far the Didgeridoo name goes** (D8). This plan now says Didgeridoo.
+  The Genet crate is still `components/script-engine-piccolo` (named in 3
+  manifests and 6 documents, 156 `piccolo` mentions over 23 files, no
+  manifest outside Genet names it), and the fork's own package is still
+  `piccolo` 0.3.3, imported under that name by Genet, Inker and Knot.
 - Whether authoring reads and writes join `DocumentSession` or sit on a
   separate capability trait it hands out. A7 returns with a shape.
 - Declared handler state for script re-evaluation, which no engine in the
@@ -742,3 +793,8 @@ Also open:
   Corrected the Djot finding to name Inker's `nematic` and `illume`. Compared
   the three script contracts in the stack and proposed a handler call on the
   Command contract. Lanes now number eighteen; Q1, Q3 and Q5 are open.
+- 2026-12-05: read html5ever pull request 745 and `html5gum` first-hand and
+  recorded both. Recorded D5 (own html5ever patch fork), D6 (adapters with
+  their parsers), D7 (Command contract, field reserved) and D8 (say
+  Didgeridoo). Lanes updated; remaining checkpoints listed under open
+  questions.

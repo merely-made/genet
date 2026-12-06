@@ -13,10 +13,9 @@ name = "genet_cue"
 path = "src/lib.rs"
 
 [dependencies]
-# Cue's control and presenter contracts. Git until a wgpu-cue release
-# with webcue 0.2 is on crates.io.
-webcue = { version = ">=0.2.0,<0.3.0", git = "https://github.com/merely-made/wgpu-cue.git", branch = "main" }
-wgpu-cue = { version = ">=0.1.4,<0.2.0", git = "https://github.com/merely-made/wgpu-cue.git", branch = "main" }
+# Cue's control and presenter contracts.
+webcue = ">=0.2.1,<0.3.0"
+wgpu-cue = ">=0.2.0,<0.3.0"
 document-session-api = { workspace = true }
 genet-documents = { workspace = true, default-features = false, features = ["livery"] }
 genet-presenter = { workspace = true }

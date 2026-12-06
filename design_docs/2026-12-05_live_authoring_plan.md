@@ -1,7 +1,7 @@
 # Live document authoring
 
-**Status (2026-12-05): source authority ruled; host and editor design proposed.**
-Open and save the original source formats. Implementation, format-adapter
+**Status (2026-12-05): the document owner chooses what Save writes; host and editor design proposed.**
+Source-backed owners patch their files. Structured owners save their tree. Implementation, adapter
 qualification, script engine selection, and component admission remain open.
 
 ## Outcome
@@ -26,12 +26,18 @@ work to another repository.
 - **live-authoring D1. Source files (Mark, 2026-12-05):** “yeah, source files. i
   want to be able to edit the running document and have save write back to the
   actual djot/html/css and scripts without rewriting the parts i didn't touch.”
-  Outcome: *new*. Djot, HTML, CSS, and script files are the authored originals.
+  Outcome: *new*. For source-backed apps, Djot, HTML, CSS, and script files are the authored originals.
   A live edit patches those originals in their existing formats. A saved
   document model or DOM serialization cannot replace them. Bytes outside the
   confirmed edit ranges stay identical, including spelling, formatting, BOM and
   line endings where present. A tree or index may be derived for editing.
-  Links: area Authoring · summary Existing source files are authoritative and visual edits preserve untouched bytes.
+  Links: area Authoring · summary Source-backed apps preserve untouched source bytes.
+
+- **live-authoring D2. Owner-defined Save (Mark, 2026-12-05):** “let’s make Save the document owner’s call. source-backed apps patch their files, structured docs save their tree.”
+  Outcome: *refines* D1. The owner identifies the authoritative representation
+  when opening the document. Edit, undo and Save address that representation
+  even when a different language runs the handler or a different view displays it.
+  Links: area Authoring · amends live-authoring D1 · summary Each owner saves its authoritative files or tree.
 
 ## Findings (2026-12-05)
 
@@ -94,7 +100,7 @@ work to another repository.
 ## What the markup changes
 
 Source-preserving editing is a property of the adapter, not of the syntax.
-All admitted formats keep their own original bytes. A read/render adapter
+All source-backed formats keep their own original bytes. A read/render adapter
 alone is insufficient: an editor adapter must map a rendered operation back
 to source and be able to validate the resulting parse. The choice of syntax
 mainly affects which object roles and durable keys can be expressed inline.
@@ -127,9 +133,53 @@ The following names describe responsibilities, not new crate names or a frozen A
 | --- | --- |
 | Authored object | Owner-supplied document/object key, authored scope, and location in a specific source revision. A location may describe a block, markup/token range, style declaration, or component definition. A range is revision-scoped; an object key is not. |
 | Live mapping | Mount generation and Genet `NodeId` mapped to an authored key plus instance key where needed. Generated output maps to a producer and source block/template with an optional stable item key. The authoring surface never guesses a source address from a selector, visible label, or DOM child index. Ambiguous or external output can be inspected without offering a misleading write. |
-| Binding | Authored scope/key, action kind, source artifact and entry point, required host capabilities. A prepared handler token additionally carries an installed generation. Display the real resolution path: directly owned, inherited, or host default. |
+| Binding | Owner-issued binding key, authored scope, action kind, registration site, handler definition and required host capabilities. The installed callback maps back to that binding for its mount and handler generation. |
 | State | Source is markup, styles, scripts, definitions, and authored defaults; durable values are typed, schema-versioned data with an explicit owner; live state includes the execution heap, derived output, focus, selection and layout. Writes say which store they address. Retention across a patch is distinct from persistence across a reopen. |
-| Edit | Source operations plus expected revision, with the resulting source map, diagnostics, and one undo unit. Saved-value changes are separately journaled by their owner. A source transaction cannot claim to undo network, file, or app effects already performed by a handler. |
+| Edit | File patches or tree operations against an expected revision, with updated mappings, diagnostics, and one undo unit. Saved-value changes are separately journaled by their owner. Undo covers the authored change; external effects already performed by a handler keep their own history. |
+
+### From a selected object to the handler definition
+
+Resolve the live selection through its mount, node and instance key to the
+authored object. For the selected action, show the applicable bindings. For an
+observed dispatch, record which bindings actually ran, in order, including
+delegation to another scope, cancellation and the host default. Link nested
+dispatches to the invocation that started them. A binding listed for inspection
+is not evidence that its callback ran.
+
+At installation the adapter associates the mount, callback owner, token and
+handler generation with the authored binding and resolved entry point. If the
+same callable is registered twice, the listener registration identifies which
+binding fired. Capture that identity during invocation so later edits cannot
+change the meaning of a recorded trace.
+
+Each binding has two owner-resolved addresses. **Edit binding** opens the
+registration or authored action slot. **Edit handler** opens the definition
+of the callable that was installed. Each address includes its owner, artifact
+and revision, plus a file span or a stable tree object and field. The two
+addresses can coincide for inline code, or point to different artifacts for
+an imported function. A shared definition identifies its affected bindings
+and instances. Re-resolve against the current revision before editing.
+Generated callbacks can lead back to an identified factory or template,
+labelled as such. A host default, compiled export without a source map, or
+ambiguous origin remains inspectable with the reason editing is unavailable.
+
+In the Python draft editor, selecting **Clear draft** opens the button's markup.
+For its click, **Edit binding** opens the registration on the button and
+**Edit handler** opens `clear`. If `clear` dispatches `beforeclear` and the
+document listener cancels it, that nested event points to `protect` and its
+own registration. A Lil handler inherited from an enclosing authored scope
+opens the definition in that scope. The live registry's
+[owner and callback token](../components/genet-events/registry.rs#L35)
+identify the invocation; the proposed binding map supplies its editable origin.
+
+### Save for a structured owner (D2)
+
+Apply edits to the owner's versioned object-and-block tree using stable keys
+and fields. Save submits a snapshot of that working tree with the expected
+durable revision. Reopen from the acknowledged tree; HTML or Djot exports
+are derived views. A revision conflict or failed write leaves the edits dirty.
+An acknowledgement for an older snapshot leaves later edits pending. App data
+with a separate owner follows that owner's save protocol.
 
 ### Source-preserving writeback (D1)
 
@@ -215,8 +265,8 @@ at a document turn boundary: publish the mapping, live tree changes, and handler
 table as one revision, then retire replaced handlers. A revision mismatch refuses
 or returns a conflict to the source owner; it must not bind the edit to a newly
 reparsed node at the old offset. Undo, redo, and source-file updates use the same
-path as visual edits. Save commits authored source and separately owned durable
-values through their owners, never a dump of the live DOM or guest heap. Each
+path as visual edits. Save commits the authored files or tree through the
+document owner. Durable values are committed through their own owners. Each
 owner acknowledges the revision it committed. A refused or failed write stays
 dirty; the UI does not imply atomicity across independent owners.
 
@@ -261,6 +311,14 @@ assurance boundary from the audited worker process.
 ## Feature targets and done-conditions
 
 ### Source mapping and live editing
+
+- Exercise Save and reopen through both owners. For files, check the intended
+  splices and untouched bytes. For a structured tree, check stable object keys
+  and changed fields after reopening, including a save racing a later edit.
+- Inspect the protected and unprotected draft actions. In both cases the click
+  resolves to `clear`; only the protected case records cancellation by `protect`.
+  Verify separate registration and definition targets, an inherited definition,
+  and a replaced handler whose old trace cannot open an unrelated definition.
 
 - From rendered HTML and block-produced output, the inspector resolves the exact
   authoring owner and displays the relevant source, style origin, and behavior.
@@ -322,3 +380,5 @@ assurance boundary from the audited worker process.
   or new runtime qualification performed.
 - 2026-12-05: recorded D1, specified source byte splices and save/reopen
   invariants, and compared what different markup dialects can express.
+- 2026-12-05: recorded D2 and specified how the inspector resolves a running
+  handler to its registration and editable definition.

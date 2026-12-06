@@ -1,6 +1,6 @@
 # genet Documentation Index
 
-- [Live document authoring](2026-12-05_live_authoring_plan.md) records source files as authoritative and proposes byte-preserving live edits, source mappings by format, and a VM-independent document host.
+- [Live document authoring](2026-12-05_live_authoring_plan.md) records owner-defined Save for source files and structured trees, and proposes mappings from live objects and invoked handlers to their editable definitions.
 - [Engineering audit repairs](2026-12-03_engineering_audit_repairs_plan.md) records the presentation, WPT, DOM and Ortet decisions and their acceptance conditions.
 - [Multicolumn continuation](2026-12-02_multicolumn_continuation_plan.md) records block and paragraph continuations, nested contexts, and vertical columns.
 - [Multicolumn column rules](2026-12-02_multicolumn_rule_plan.md) tracks live column placement and the groove-rule WPT.

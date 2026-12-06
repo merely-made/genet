@@ -11,7 +11,10 @@ handler contract lives host side in `mere:script`, a handler keeps no state
 between calls, and authored app frames are documents this plan edits. The
 handler lanes now land in Graphshell and Inker. A fourth pass the same day
 recorded a review against the tree: several lanes rested on things the code
-does not do, and their corrections are marked. Checkpoints that return to
+does not do, and their corrections are marked. D13 to D16 followed:
+reconcile writes inside the engine, the script-free session gains event
+dispatch, a nested action is a gated command, and a frame parses into
+Cambium's own tree. Checkpoints that return to
 Mark are listed in [Open design questions](#open-design-questions).
 
 ## Outcome
@@ -128,6 +131,39 @@ work to another repository.
   edited through this plan's splices, reconcile path and handlers unchanged.
   See [Frames as documents](#frames-as-documents-d12).
   Links: area Authoring · draws on live-authoring D1 · draws on live-authoring D3 · summary An authored app frame is a document this plan edits.
+
+- **live-authoring D13. Reconcile applies inside the engine (Mark,
+  2026-12-06):** asked what D3's reconcile applies its changes through,
+  given that `HostMutationOp` cannot move a node or return new ids, Mark
+  chose “Inside the engine”. Outcome: *refines* D3. Reconcile runs against
+  the DOM through `LayoutDomMut`, behind one session capability that takes a
+  source revision. `HostMutationOp` stays the vocabulary of handlers and
+  mods and grows only by what they need.
+  Links: area Authoring · amends live-authoring D3 · summary Reconcile writes through the DOM's own mutation interface, not HostMutationOp.
+
+- **live-authoring D14. The Livery session gains event dispatch (Mark,
+  2026-12-06):** asked which session runs a document whose only behaviour
+  is authored handlers, Mark chose “Livery gains event dispatch”. Outcome:
+  *new*. `genet-events` is wired into the script-free session. Authored
+  handlers run there. A page with JavaScript does not get them until the
+  scripted session takes host mutations, which this ruling does not ask for.
+  Links: area Authoring · draws on live-authoring D10 · summary Authored handlers run on the script-free session, which gains dispatch.
+
+- **live-authoring D15. A gate in the batch (Mark, 2026-12-06):** asked how
+  a Command handler raises a nested action, Mark chose “A gate in the
+  batch”. Outcome: *refines* D7. A batch can hold a command that raises an
+  action, followed by commands that apply only if it was not canceled. The
+  host runs the nested dispatch while applying, as a child of that batch in
+  the trace. A handler is still called once and cannot re-enter dispatch.
+  Links: area Authoring · amends live-authoring D7 · summary A nested action is a gated command the host raises while applying the batch.
+
+- **live-authoring D16. A frame parses into Cambium's own tree (Mark,
+  2026-12-06):** asked how Cambium hosts an authored frame, Mark chose “Into
+  Cambium's own tree”. Outcome: *refines* D12. A frame file is parsed into
+  the `ScriptedDom` Cambium already drives, and Meristem output mounts into
+  its regions. Source ranges and reconcile therefore work at the
+  `ScriptedDom` level, which D13 gives.
+  Links: area Authoring · amends live-authoring D12 · draws on live-authoring D13 · summary A frame is parsed into the tree Cambium drives; there is no embedded session.
 
 ## Findings (2026-12-05)
 
@@ -705,9 +741,8 @@ produced. To apply a candidate revision:
    neither the parser's nor reconcile's, tells a parsed node whose live node
    a script has since removed or reparented. An operation on such a node is
    reported as not applied, with that reason. The source change stands
-   either way. Which surface the operations go through is an open question:
-   `HostMutationOp` cannot move a node or report the nodes it makes (fourth
-   pass).
+   either way. The operations are applied through `LayoutDomMut` (D13),
+   which can move a node and returns the ids of the nodes it makes.
 4. A typed intention is the same path with the diff predicted in advance. The
    predicted operations must equal the diff of the reparse, or the edit is
    refused.
@@ -799,10 +834,14 @@ struct HandlerReturn { verdict: Verdict, commands: Batch }
 - A handler with a fresh state per call has no heap to retain. Rebinding it
   is replacing a compiled chunk or module, and the third row of the
   replacement table does not arise for it.
-- Nested dispatch (`clear` raising `beforeclear`) is a command the host runs
-  as its own traced dispatch before the remaining commands. The guest reads
-  the nested verdict only by being called again. This ordering is the part
-  to test first.
+- Nested dispatch (D15): `clear` returns a batch holding a command that
+  raises `beforeclear`, followed by the commands that wipe the draft, which
+  apply only if `beforeclear` was not canceled. The host runs the nested
+  dispatch while applying, as a child of that batch in the trace. The
+  handler is called once. Illustrative:
+  `enum Command { Mutate(HostMutation), Raise { action, payload, then: Vec<Command> } }`.
+  A trace is the same as the JavaScript version's when its events, their
+  order, targets and verdicts match; where the nested span hangs differs.
 
 How each engine reaches it:
 
@@ -827,11 +866,14 @@ version `mere:script` takes, returns to Mark in Graphshell.
 
 Genet's part under D10 is three seams and no handler types:
 
-- **Dispatch.** A host registers a callback for a binding key. `genet-events`
-  calls it synchronously during dispatch with the action name, the target as
-  a `HostTarget::Node` id and the payload bytes, and takes back proceed or
-  cancel. The callback cannot re-enter dispatch; a nested action is the
-  host's to raise after it returns.
+- **Dispatch.** A host registers a callback for a binding key. `genet-events`,
+  wired into the script-free session (D14), calls it synchronously during
+  dispatch with the action name, the target as a `HostTarget::Node` id and
+  the payload bytes, and takes back proceed or cancel. The callback cannot
+  re-enter dispatch; a nested action is a gated command the host raises
+  while applying the batch (D15). The scripted session's existing `foreign`
+  invoker is the same seam for a page with JavaScript, unused until that
+  session takes host mutations.
 - **Trace.** A4's record of each invocation, which is what makes a
   Didgeridoo run and a Wasm run comparable with the JavaScript one.
 - **Reads and writes.** A7's reads, and `apply_host_mutations` for the batch
@@ -864,7 +906,7 @@ while the application runs, by the same path as any other document here.
 | --- | --- | --- |
 | Frame source and its edits | This plan: splices (D1), reconcile (D3) | Lanes A1 to B3 |
 | Regions the application fills | Slots in declarative shadow roots (`shadowrootmode`), which the parser builds with no JavaScript | Exists; the component model plan's P2 is the JavaScript upgrade path and is not needed |
-| Content inside a region | Cambium, which lowers Meristem view structure into Genet's DOM and custom-leaf seams (`graphshell/design_docs/cambium_docs/technical_architecture/2026-09-03_cambium_architecture.md`) | Cambium drives a `ScriptedDom` directly and hosts no document session; hosting an authored frame is new |
+| Content inside a region | Cambium, which lowers Meristem view structure into Genet's DOM and custom-leaf seams (`graphshell/design_docs/cambium_docs/technical_architecture/2026-09-03_cambium_architecture.md`) | Cambium drives a `ScriptedDom` directly; the frame file is parsed into that tree (D16), which is new |
 | Theme | Tabard seeds and modes as custom properties (`--tabard-font-*` today) | Tabard holds no layouts |
 | Behaviour | Authored handlers on the Command contract (D7, D10, D11) | Needs application actions beside document mutations |
 
@@ -879,11 +921,11 @@ Invariants:
   `app-core` already emits, and never through Cambium's own types.
 
 What Cambium must host, each a dependency in Graphshell and not a Genet
-lane: loading a frame file, as a document session or into its own `ScriptedDom`
-(an open question below), under an owner that
-issues file keys and revisions; mounting Meristem view output into named
-regions; routing a frame handler's actions; and exposing the frame to A7's
-authoring reads.
+lane: parsing a frame file into the `ScriptedDom` it drives (D16), under an
+owner that issues file keys and revisions; mounting Meristem view output
+into named regions; calling reconcile's core on that tree when the file
+changes; routing input to a frame handler and its actions back to the
+application; and exposing the frame to authoring reads.
 
 ## Feature targets and done-conditions
 
@@ -1016,23 +1058,25 @@ and return at any choice with more than one defensible answer.
 | A7 Authoring reads | sonnet | `document-session-api`: new module; lane impls | none | A capability reached from `DocumentSession` returns the node under a point as a `HostTarget::Node` id, a node's margin, border, padding and content quads after transforms, and the DOM text position under a point. Returns to Mark with the trait shape before it lands. |
 | A8 File owner for Ortet | haiku | `ports/ortet`: new module | none | A local-file owner issues file keys and revisions, stages on the same volume, refuses a save whose expected revision is stale, acknowledges per file, and writes nothing for an unchanged file. Tests cover a stale revision, a failed write beside a successful one and an edit made during a save. |
 | A9 Mutation cost at authoring sizes | haiku | none (measurement) | none | Ortet `--mutate --timing-json` at 500, 2,000 and 10,000 elements for one attribute, one text and one child mutation, on the Livery session, the only one that takes host mutations today. One Findings line with the work per mutating frame at each size. |
+| A10 Engine writes on a scripted page (D13) | opus | `genet-scripted`: new module | none | A write the engine makes for reconcile on a page with JavaScript queues mutation-observer records, runs custom-element reactions, re-evaluates a changed `<style>`, and leaves dirty form-control state alone when a default attribute changes. One test for each on Bole and on Vano. |
 | B1 HTML token ranges (D5) | sonnet | patch-only html5ever fork under `mark-ik`; `genet-scripted-dom`: new module | A5; base commit returns to Mark first | Every start tag, end tag, attribute name, attribute value, text run, character reference, comment and raw-text body the tokenizer consumes from the primary byte stream has a `Piece`. `document.write` input and parser-inserted elements have none. Over the 73,135 WPT `.html` files pieces tile each file and decode to the tokenizer's values; a piece whose tree value differs carries the reason. The WPT parsing directories show zero `pass -> anything else`. |
 | B2 HTML text map | sonnet | `genet-scripted-dom`: new module | A5, B1 | A DOM text byte offset maps to a source byte and back across character references and newline normalization. One rendered run built from several pieces resolves each caret position to one piece. |
-| B3 Reconcile (D3) | opus | `genet-scripted`: new modules | A1, B1; the apply surface returns to Mark first | The four steps under "Source changes against a tree scripts have changed", with tests for a script-removed node, a script-moved node, a reordered keyed list that keeps per-instance form values, and a typed intention whose prediction disagrees with the reparse. |
+| B3 Reconcile (D3, D13) | opus | `genet-scripted-dom`: new modules for the core over `LayoutDomMut`; one capability method in `document-session-api`; session wiring | A1, B1; A10 for a scripted page | The four steps under "Source changes against a tree scripts have changed", applied through `LayoutDomMut` with a per-node script-change mark. The core takes a `ScriptedDom` and needs no session, so Cambium can call it. Tests cover a script-removed node, a script-moved node, a reordered keyed list that keeps per-instance form values through a move, and a typed intention whose prediction disagrees with the reparse. |
 | B4 Listener rebind and binding map | opus | `script-runtime-api/events.rs` and the listener bootstrap in `lib.rs`, `genet-events` | A4; the completion condition returns to Mark first | An owner-issued binding key maps to `(Owner, token)` per mount and handler generation. Rebinding swaps the callable in place on Bole and Vano. A completion scheduled by the old generation does not reach the new one. An old trace cannot open the new definition. |
-| B5 Host handler seam (D10) | sonnet | `ScriptInvoker`'s existing `foreign` invoker in `script-runtime-api/events.rs`; `genet-events` | A4, B4; how a handler raises a nested action returns to Mark first | A host registers a callback for a binding key. Dispatch calls it synchronously with the action name, the target as a node id and the payload bytes, and applies its proceed or cancel. A callback that re-enters dispatch is refused. Shown with a test double host; A4's trace records the call. No handler types are defined in Genet. |
-| B6 Widened handler world (D10) | set by Graphshell | `graphshell/host/crates/script/wit/world.wit` and `document-host`, under Graphshell's own plan | widen or new world, and the `mere:script` version, return to Mark there first | Outside this repository. The world carries a target node, a binding key, a verdict, the expected revision, and every `HostMutationOp` case with `HostNewNode`'s three node kinds. |
-| B7 Didgeridoo handlers (D4, D10, D11) | set by Graphshell and Inker | `command-packs`, `script-didge` | B5, B6 | Outside this repository. The draft-editor case runs with `clear` and `protect` in Lua in a host above Genet. The trace equals the JavaScript version's from A4. A handler that exceeds fuel, string or heap limits returns no batch. |
-| B8 Wasm handlers (D9, D11) | set by Graphshell | `document-host` | B5, B6 | Outside this repository. The same case as a `document-core` component on Wasmtime, with an instance per call or a reset between calls. Same trace. A trap, an unoffered command and a stale handle each return no batch. |
+| B5 Event dispatch on the Livery session (D10, D14) | opus | `genet-documents`: new module beside `engines/livery.rs`; `genet-events` | A4; the binding map from B4 | The script-free session dispatches click, input, `beforeinput`, change and submit through `genet-events` with capture and bubble. A host registers a callback for a binding key and gets the action name, target node id and payload, and returns proceed or cancel. A canceled checkbox click restores, and a canceled `beforeinput` leaves the text. A callback that re-enters dispatch is refused. A4's trace records each call. Existing Livery interaction tests keep their results. No handler types are defined in Genet. |
+| B6 Widened handler world (D10) | set by Graphshell | `graphshell/host/crates/script/wit/world.wit` and `document-host`, under Graphshell's own plan | widen or new world, and the `mere:script` version, return to Mark there first | Outside this repository. The world carries a target node, a binding key, a verdict, the expected revision, every `HostMutationOp` case with `HostNewNode`'s three node kinds, and D15's command that raises an action and gates the commands after it. |
+| B7 Didgeridoo handlers (D4, D10, D11) | set by Graphshell and Inker | `command-packs`, `script-didge` | B5, B6 | Outside this repository. The draft-editor case runs with `clear` and `protect` in Lua on a Livery session in a host above Genet. The trace has the same events, order, targets and verdicts as the JavaScript version's from A4 (D15). A handler that exceeds fuel, string or heap limits returns no batch. |
+| B8 Wasm handlers (D9, D11, D15) | set by Graphshell | `document-host` | B5, B6 | Outside this repository. The same case as a `document-core` component on Wasmtime, with an instance per call or a reset between calls. Same trace. A trap, an unoffered command and a stale handle each return no batch. |
 | B9 Guides in Ortet | sonnet | `ports/ortet` | A7 | Ortet paints the selected node's box model and the caret from A7's reads in the document's frame. Screenshot under a CSS transform. |
 | B10 Djot adapter (D6) | set by Inker | `inker/crates/nematic` (`illume`, `nematic`), under Inker's own plan | A1, the Djot path below | Outside this repository. Named here as a dependency: Djot pieces from `illume`'s ranges satisfy the piece invariants, and the splice crate is taken from Genet. |
-| B11 Frame hosting (D12) | set by Graphshell | Cambium, under Graphshell's own plan | B5; how Cambium hosts a frame returns to Mark first | Outside this repository. Cambium opens a frame file as a document session under an owner that issues file keys and revisions, mounts Meristem view output into named regions, and routes a frame handler's actions. A frame's CSS is replaced while the application runs and its regions keep their content. |
+| B11 Frame hosting (D12, D16) | set by Graphshell | Cambium, under Graphshell's own plan | B3's core, B5; how Cambium routes input to a frame handler returns to Mark there first | Outside this repository. Cambium parses a frame file into the `ScriptedDom` it drives under an owner that issues file keys and revisions, mounts Meristem view output into named regions, and routes a frame handler's actions. A frame's CSS is replaced while the application runs and its regions keep their content. |
 
 ## Open design questions
 
-Q1 to Q5 were answered as D3 to D7, and the 2026-12-06 round answered four
-more as D9 to D12: the Wasm runtime, the contract's home, handler state and
-frames. What each ruling left open returns to Mark at the checkpoint named
+Q1 to Q5 were answered as D3 to D7. Two rounds on 2026-12-06 answered
+eight more: D9 to D12 (the Wasm runtime, the contract's home, handler
+state, frames) and D13 to D16 (the apply surface, the session for
+handlers, nested actions, frame hosting). What each ruling left open returns to Mark at the checkpoint named
 with it.
 
 - **The Djot path into a live Genet document.** Nematic lowers Djot to an
@@ -1053,25 +1097,15 @@ with it.
   mutation. It is either a command of its own (rule, property, value) or it
   goes through the source as a patch. A6 gives a host whole-sheet replace
   only.
-- **Which session a frame with no JavaScript runs on.** Checked in the
-  fourth pass: neither has both halves. The Livery session applies host
-  mutations and has no event path. The scripted session dispatches, has the
-  `foreign` hook, and refuses host mutations. One of them gains the other
-  half.
-- **What reconcile applies through.** `HostMutationOp` cannot move a node,
-  insert a subtree or return new node ids; `LayoutDomMut` on `ScriptedDom`
-  can. Either reconcile runs inside the engine against the DOM, behind one
-  session capability, or `HostMutationOp` grows to carry all three. The
-  scripted session needs its observer, reaction, style and form work either
-  way. Gates B3.
-- **How a Command handler raises a nested action.** `clear` must raise
-  `beforeclear` and wipe the draft only if it was not canceled, with no
-  state between calls and no re-entry. Gates B5 and B6, and decides what
-  "the same trace as JavaScript" can mean.
-- **How Cambium hosts a frame.** Cambium has no document session. Either a
-  frame is parsed into Cambium's own `ScriptedDom`, and this plan's pieces
-  and reconcile work at that level, or a frame is a document session Cambium
-  embeds. Gates B11.
+- **Authored handlers on a page with JavaScript.** D14 puts handlers on the
+  script-free session. The scripted session has the `foreign` hook and
+  refuses host mutations, so an authored handler cannot run beside page
+  JavaScript until someone asks for that.
+- **How Cambium routes input to a frame handler.** Cambium drives a
+  `ScriptedDom` directly and not a Livery session, so D14's wiring does not
+  reach a frame by itself. Cambium's own input path was not read for this
+  plan. Whether it calls `genet-events` on its tree or maps its own messages
+  to actions returns to Mark in Graphshell with B11.
 - **Identity for an unkeyed element across a reopen.** Nothing in a plain
   file's bytes names it. The save and reopen conditions hold for keyed
   objects only until this is ruled.
@@ -1159,3 +1193,8 @@ with it.
   capture journal as D3's script-change record and as an undo source,
   corrected the frames section on Cambium and on slots, and opened eight
   questions.
+- 2026-12-06: recorded D13 (reconcile applies inside the engine), D14 (the
+  Livery session gains event dispatch), D15 (a gate in the batch) and D16
+  (a frame parses into Cambium's own tree). B3 and B5 recut, A10 added for
+  engine writes on a scripted page, B6 to B8 and B11 updated. Four of the
+  fourth pass's eight questions remain open, and two new ones were added.

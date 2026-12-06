@@ -4,7 +4,7 @@
 Source-backed owners patch their files. Structured owners save their tree. Implementation, adapter
 qualification, script engine selection, and component admission remain open.
 A second pass the same day checked every citation against the tree, recorded
-what the plan had missed, and added lanes. Four forks in
+what the plan had missed, and added lanes. D3 and D4 followed. Three forks in
 [Open design questions](#open-design-questions) gate the lanes marked there.
 
 ## Outcome
@@ -41,6 +41,24 @@ work to another repository.
   when opening the document. Edit, undo and Save address that representation
   even when a different language runs the handler or a different view displays it.
   Links: area Authoring · amends live-authoring D1 · summary Each owner saves its authoritative files or tree.
+
+- **live-authoring D3. Reconcile only (Mark, 2026-12-05):** asked which apply
+  path the plan commits to once a script has changed the live tree, Mark chose
+  “Reconcile only”. Outcome: *new*. Every source change reaches the live tree
+  by diffing a script-free parse of the old revision against one of the new
+  and translating the diff through a parsed-to-live map. Visual edits, typed
+  source edits, undo, external file changes and conflict rebase share it.
+  Links: area Authoring · draws on live-authoring D1 · summary One reconcile path applies every source change.
+
+- **live-authoring D4. Didgeridoo and Wasm (Mark, 2026-12-05):** “point of
+  order: didgeridoo is our piccolo fork and we should use and say that. i am
+  also interested in wasm just as a point of principle. i think those two and
+  then considering the other two and what sort of clean contract(s) can be
+  drawn between all these scripting engines”. Outcome: *new*. The
+  non-JavaScript binding is qualified on Didgeridoo and on a Wasm guest. Lil
+  and Python are weighed through the contract those two share, in
+  [Script contracts](#script-contracts).
+  Links: area Authoring · summary Didgeridoo and Wasm qualify the non-JavaScript binding.
 
 ## Findings (2026-12-05)
 
@@ -100,15 +118,38 @@ Each line was read in the tree on this date.
   and nothing finer; `TreeSink` receives `set_current_line`. Carrying
   provenance "from the parser through lowering" therefore means changing or
   replacing the tokenizer. See open question Q1.
-- **Genet has no Djot parser.** `jotdown` is a dependency of `knot-editor`
-  (`crates/knot-editor`, `crates/knot-sync`) and Cambium's `scenomise`.
-  `ENGINE_NEMATIC_KNOT_DJOT` in
+- **Genet has no Djot parser; Inker has two.** `ENGINE_NEMATIC_KNOT_DJOT` in
   [engine ids](../components/shared/document-session-api/src/engine_ids.rs#L65)
-  is a name only. Knot already splices exact Djot source slices at block
-  boundaries from Jotdown spans in
-  `knot-editor/crates/knot-sync/src/knot/djot_merge.rs`. D1 names Djot first
-  and this plan assigns no work outside Genet, so the Djot adapter has no
-  home here. See Q3.
+  is a name only. The lightweight formats are parsed in Inker:
+  `inker/crates/nematic/nematic` lowers Djot, Markdown, gemtext and the rest
+  of the smolweb to Inker `Block`s (`src/knot/djot.rs`), and
+  `inker/crates/nematic/illume` already builds range-carrying Djot blocks and
+  trees from Jotdown's offset events (`src/blocks.rs`, `src/tree.rs`). Knot
+  takes `illume` from Inker and splices exact Djot source slices at block
+  boundaries in `knot-editor/crates/knot-sync/src/knot/djot_merge.rs`. Inker
+  and Knot both already depend on Genet's shared crates
+  (`document-session-api`, `layout-dom-api`, `genet-scripted-dom`). Nematic's
+  Djot output is an Inker document laid out on `document-canvas`; it is not a
+  Genet DOM. D1 names Djot first and this plan assigns no work outside Genet.
+  See Q3. (The first writing of this line searched Mere, Knot and Graphshell
+  and missed Inker.)
+- **html5ever conforms; positions are outside the standard.** The WHATWG
+  tokenizer defines tokens and never asks an implementation to keep where
+  they came from, so a conforming parser may drop that. A haiku web read on
+  this date reported html5ever issue 734 ("Byte-accurate source positions in
+  TreeSink") and pull request 745 ("feat: add byte tracking to html5ever"),
+  both apparently open, and `html5gum` 0.9.2 (MIT), a tokenizer that states
+  it passes html5lib's tokenizer tests, has `Span` types, and offers an
+  experimental `tree-builder` feature that feeds html5ever. None of that was
+  read first-hand; Q1 names what must be checked.
+- **Two more script contracts exist beside the engine seam.** Inker's
+  `BlockEvaluator` (`inker/crates/inker/inker/src/document/evaluate.rs`)
+  evaluates a fence to output under an operation budget. Inker's
+  `script-didge` implements it on Didgeridoo and adds a command lane
+  (`crates/script/didge/src/command.rs`): a script calls `command(id, bytes)`
+  against a set the host offered and the result is a `hest::batch::Batch`
+  (`graphshell/crates/hest`), "data, never execution or permission". Each
+  call runs in a fresh Lua state under fuel, string and heap limits.
 - **Livery records no source positions.** [`parse_rule_list`](../components/livery/src/stylesheet.rs#L1555)
   walks a byte cursor over the comment-stripped copy, so offsets exist at
   parse time and are dropped. [`css_comments`](../components/livery/src/css_comments.rs#L12)
@@ -138,11 +179,12 @@ Each line was read in the tree on this date.
   [`ContentReport`](../components/genet-render/src/inspect.rs#L5) Mere's
   content pane and Pelt's inspect tile read. `client_rects(node)` backs
   script geometry in [the scripted lane](../components/genet-scripted/livery.rs#L2418).
-- **A non-JavaScript engine is already behind the script seam.**
-  [`script-engine-piccolo`](../components/script-engine-piccolo/lib.rs#L5)
-  implements `script_engine_api` for Lua with host functions, node
+- **A non-JavaScript engine is already behind the script seam.** Didgeridoo,
+  our piccolo fork (`merely-made/didgeridoo`, imported under the package name
+  `piccolo`), backs [`script-engine-piccolo`](../components/script-engine-piccolo/lib.rs#L5),
+  which implements `script_engine_api` for Lua with host functions, node
   reflectors and a host-promise bridge. Neither Lil nor Python has an engine
-  in the tree. See Q4.
+  in the tree.
 - **wasmi is built with core-Wasm features only** (`std`, `stable`,
   `validate`, `auto-dispatch`, `simd`, `memory64` in
   [`genet-wasm`](../components/genet-wasm/Cargo.toml#L11)). Whether wasmi can
@@ -377,7 +419,7 @@ handler generation that scheduled it, so removal, replacement, undo and close
 cannot accidentally apply it to a new handler. An unrelated source edit does not
 invalidate pending work on unchanged bindings.
 
-### Source changes against a tree scripts have changed (proposed, awaits Q2)
+### Source changes against a tree scripts have changed (D3)
 
 The sections above assume the live tree is what the parser built. Once a
 script has run, it is not: nodes have been added, moved and removed, and a
@@ -386,7 +428,7 @@ directly. The plan needs one stated mechanism for this, because visual edits,
 typed source edits, undo, an external file change and a conflict rebase all
 arrive at it.
 
-Proposed: keep the script-free parse of the current working revision beside
+Keep the script-free parse of the current working revision beside
 the live tree, each parsed node holding its pieces and the live `NodeId` it
 produced. To apply a candidate revision:
 
@@ -445,6 +487,64 @@ authority. A component links only approved imports and gets only the handles
 the owner grants. A runtime budget controls scheduling; it is not evidence of
 process confinement. The native main document's containment remains a separate
 assurance boundary from the audited worker process.
+
+### Script contracts
+
+Three contracts already exist in the stack. They differ in what the guest
+holds while it runs, and that is what decides which languages fit.
+
+| Contract | Exists as | Guest holds | Guest returns | Writes happen |
+| --- | --- | --- | --- | --- |
+| Evaluate | Inker's `BlockEvaluator`; `script-didge`'s `LuaEvaluator` | Source text and an operation budget | Output to render | Never |
+| Command | `script-didge`'s command lane over `hest::batch` | The offered command set and a context | A batch of `(id, argument bytes)` | After return, by the host, which rechecks authority |
+| Embed | `script_engine_api::ScriptEngine`: Bole, Vano, Didgeridoo through `script-engine-piccolo` | Live reflectors, synchronous host calls, realms, promises | Anything | During the call, by the guest |
+
+Embed is the web's contract and JavaScript needs it. It is also why handler
+replacement, staging and retention are hard: the guest holds live objects
+and a heap between calls. Command has none of those problems, and D4's two
+engines both reach it with code that exists.
+
+Proposed for authored handlers (illustrative, awaits Q5):
+
+```rust
+struct HandlerCall<'a> {
+    binding: BindingKey,        // owner-issued, from the Binding record
+    action: &'a str,            // "click", "beforeclear"
+    target: TargetHandle,       // opaque, valid for this call only
+    payload: &'a [u8],          // host-owned schema, as hest's argument bytes
+    read: &'a dyn DocumentRead, // text, attribute, form value, geometry of granted handles
+}
+enum Verdict { Proceed, Cancel, Delegate(ScopeKey) }
+struct HandlerReturn { verdict: Verdict, commands: Batch }
+```
+
+- The call is synchronous and budgeted and cannot suspend, which is the
+  rule under Dispatch and host access. Later work is a new call.
+- Reads are synchronous host operations on handles the owner granted. Every
+  write is a command applied by the host at the turn boundary, so each one
+  is in the trace and in the undo unit without the guest's help.
+- Preparation "without live writes or external effects" becomes: run the
+  handler and do not apply its batch.
+- A handler with a fresh state per call has no heap to retain. Rebinding it
+  is replacing a compiled chunk or module, and the third row of the
+  replacement table does not arise for it.
+- Nested dispatch (`clear` raising `beforeclear`) is a command the host runs
+  as its own traced dispatch before the remaining commands. The guest reads
+  the nested verdict only by being called again. This ordering is the part
+  to test first.
+
+How each engine reaches it:
+
+| Engine | Path | New code |
+| --- | --- | --- |
+| Didgeridoo | `script-didge`'s command lane, plus read functions and a returned verdict | Small; the sandbox, limits and batch exist |
+| Wasm on wasmi | One export taking the call as bytes, read operations as imports, the batch as returned bytes. Core Wasm is enough; WIT can describe the same shapes later without changing them | The host half; `genet-wasm` holds the store and handle tables |
+| Lil | An interpreter with `eval`, a few host functions and a list return | A new interpreter, with no DOM surface to build |
+| Python | The same three needs | A new engine dependency, with its licence and one-version review |
+| JavaScript | Embed for web content. An authored JavaScript handler may also be called through Command | None for Embed |
+
+A language that can evaluate, call a few host functions and return a list
+fits Command. Only a language that must hold live objects needs Embed.
 
 ## Feature targets and done-conditions
 
@@ -514,7 +614,7 @@ stands on.
   [`Invoker`](../components/genet-events/dispatch.rs#L58). A wrapping
   invoker records every listener run, in order, with its `(Owner, token)`,
   phase, target, and whether it canceled or stopped propagation, then
-  forwards. Bole, Vano and Piccolo get the same trace. This is the "which
+  forwards. Bole, Vano and Didgeridoo get the same trace. This is the "which
   bindings actually ran" record, and it costs nothing when not installed.
 - **An exact answer to "why this value".** The cascade already sorts
   `MatchedDeclaration`s. Given a sheet key and declaration occurrence on each,
@@ -579,30 +679,38 @@ and return at any choice with more than one defensible answer.
 | A9 Mutation cost at authoring sizes | haiku | none (measurement) | none | Ortet `--mutate --timing-json` at 500, 2,000 and 10,000 elements for one attribute, one text and one child mutation, on both scripted engines. One Findings line with the work per mutating frame at each size. |
 | B1 HTML token ranges | sonnet | per Q1 | Q1 | Every start tag, end tag, attribute name, attribute value, text run, character reference, comment and raw-text body the tokenizer consumes from the primary byte stream has a `Piece`. `document.write` input and parser-inserted elements have none. Over the 73,135 WPT `.html` files pieces tile each file and decode to the stored values. The WPT parsing directories show zero `pass -> anything else`. |
 | B2 HTML text map | sonnet | `genet-scripted-dom`: new module | A5, B1 | A DOM text byte offset maps to a source byte and back across character references and newline normalization. One rendered run built from several pieces resolves each caret position to one piece. |
-| B3 Reconcile | opus | `genet-scripted`: new modules | Q2, A1, B1 | The four steps under "Source changes against a tree scripts have changed", with tests for a script-removed node, a script-moved node, a reordered keyed list that keeps per-instance form values, and a typed intention whose prediction disagrees with the reparse. |
+| B3 Reconcile (D3) | opus | `genet-scripted`: new modules | A1, B1 | The four steps under "Source changes against a tree scripts have changed", with tests for a script-removed node, a script-moved node, a reordered keyed list that keeps per-instance form values, and a typed intention whose prediction disagrees with the reparse. |
 | B4 Listener rebind and binding map | opus | `script-runtime-api/events.rs`, `genet-events` | A4 | An owner-issued binding key maps to `(Owner, token)` per mount and handler generation. Rebinding swaps the callable in place on Bole and Vano. A completion scheduled by the old generation does not reach the new one. An old trace cannot open the new definition. |
-| B5 Second-language binding | sonnet | `script-engine-piccolo` or per Q4 | Q4, B4 | The draft-editor case runs with `clear` and `protect` in the chosen language, giving the same trace as the JavaScript version from A4. |
-| B6 Guides in Ortet | sonnet | `ports/ortet` | A7 | Ortet paints the selected node's box model and the caret from A7's reads in the document's frame. Screenshot under a CSS transform. |
-| B7 Djot adapter | per Q3 | per Q3 | Q3, A1 | Stated once Q3 names its owner. |
+| B5 Handler call types | sonnet | new shared crate | Q5 | `HandlerCall`, `Verdict`, `HandlerReturn` and `DocumentRead` with a test double host. Nested-dispatch ordering is specified by tests: a command that raises a canceled nested action stops the commands after it. |
+| B6 Didgeridoo handlers (D4) | sonnet | home per Q5: `script-didge` or a Genet adapter | B5, A4 | The draft-editor case runs with `clear` and `protect` in Lua. The trace equals the JavaScript version's from A4. A handler that exceeds fuel, string or heap limits returns no batch. |
+| B7 Wasm handlers (D4) | sonnet | `genet-wasm`: new module | B5, A4 | The same case as a core-Wasm guest on wasmi, with one export and the read imports. Same trace. A trap, an unoffered command and a stale handle each return no batch. |
+| B8 Guides in Ortet | sonnet | `ports/ortet` | A7 | Ortet paints the selected node's box model and the caret from A7's reads in the document's frame. Screenshot under a CSS transform. |
+| B9 Djot adapter | per Q3 | per Q3 | Q3, A1 | Stated once Q3 names its owner. |
 
 ## Open design questions
 
-Four forks gate the lanes above.
+Q2 and Q4 were answered as D3 and D4. Three forks gate lanes.
 
-- **Q1. Where HTML byte ranges come from.** html5ever passes a line number
-  only. Options: a patch-only fork of html5ever that adds the primary
-  stream's byte offsets to each token; a second lexer aligned to html5ever's
-  token order; an owned tokenizer written to the WHATWG states. Gates B1, B2,
-  B3.
-- **Q2. One apply path or several.** Whether the reconcile described above is
-  the single path for every source change, or typed intentions write a splice
-  and a `HostMutation` side by side while free-text source edits remount.
-  Gates B3.
-- **Q3. Who owns the Djot adapter and the splice code.** Genet has no Djot
-  parser and Knot already splices Djot source by Jotdown spans. Gates A1, B7.
-- **Q4. Which language qualifies the non-JavaScript binding.** Piccolo is in
-  the tree; Lil and Python each need a new engine; a core-Wasm guest could
-  ride wasmi. Gates B5.
+- **Q1. Where HTML byte ranges come from.** html5ever conforms and passes a
+  line number only. Options: carry upstream pull request 745 as a patch-only
+  fork until it merges; put `html5gum` in front of html5ever's tree builder
+  through its `tree-builder` feature; write an owned tokenizer to the WHATWG
+  states. Before choosing, read first-hand: whether 745 is open, what it
+  exposes and for which html5ever version; and whether `html5gum`'s spans
+  are byte offsets, split attribute names from values, survive its tree
+  builder path, and target html5ever 0.40. Gates B1, B2, B3.
+- **Q3. Where the source adapters and the splice code live.** An adapter has
+  to share the parser that produced the rendered nodes, so the choice follows
+  the parsers: Genet for HTML, CSS and scripts in HTML; Inker's `nematic` and
+  `illume` for Djot, Markdown and the smolweb formats, which is the existing
+  collection of format parsers and already keeps Djot ranges. The splice code
+  and the adapter trait need a home all three can depend on; Genet's
+  `components/shared`, beside `document-session-api`, already is one. Open
+  beside that: Nematic's Djot lowers to an Inker document, so authoring a
+  Djot note against a live Genet document needs a named Djot-to-DOM path
+  with provenance. Gates A1, B9.
+- **Q5. Whether authored handlers default to the Command contract.** With
+  Embed kept for web content. Gates B5, and through it B6 and B7.
 
 Also open:
 
@@ -630,3 +738,7 @@ Also open:
   nine findings the first pass missed, added illustrative source types and
   their invariants, proposed a reconcile path for script-changed trees, listed
   what owning the stack allows, and cut sixteen lanes. Q1 to Q4 opened.
+- 2026-12-05: recorded D3 (reconcile only) and D4 (Didgeridoo and Wasm).
+  Corrected the Djot finding to name Inker's `nematic` and `illume`. Compared
+  the three script contracts in the stack and proposed a handler call on the
+  Command contract. Lanes now number eighteen; Q1, Q3 and Q5 are open.

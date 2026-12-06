@@ -1,6 +1,6 @@
 # genet Documentation Index
 
-- [Live document authoring](2026-12-05_live_authoring_plan.md) records owner-defined Save for source files and structured trees, and proposes mappings from live objects and invoked handlers to their editable definitions. A second pass records what the tree already supplies, cuts sixteen lanes, and leaves four forks (Q1 to Q4) open.
+- [Live document authoring](2026-12-05_live_authoring_plan.md) records owner-defined Save for source files and structured trees, and proposes mappings from live objects and invoked handlers to their editable definitions. A second pass records what the tree already supplies and cuts eighteen lanes. D3 rules one reconcile path for every source change; D4 qualifies the non-JavaScript binding on Didgeridoo and Wasm. Q1 (HTML byte ranges), Q3 (adapter homes) and Q5 (handler contract) are open.
 - [Engineering audit repairs](2026-12-03_engineering_audit_repairs_plan.md) records the presentation, WPT, DOM and Ortet decisions and their acceptance conditions.
 - [Multicolumn continuation](2026-12-02_multicolumn_continuation_plan.md) records block and paragraph continuations, nested contexts, and vertical columns.
 - [Multicolumn column rules](2026-12-02_multicolumn_rule_plan.md) tracks live column placement and the groove-rule WPT.

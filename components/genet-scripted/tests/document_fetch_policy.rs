@@ -125,7 +125,7 @@ fn product_document_policy<E: ScriptEngine>() {
 fn product_document_policy_boa() {
     product_document_policy::<script_engine_boa::BoaEngine>();
 }
-#[cfg(feature = "scripted-nova")]
+#[cfg(genet_vano)]
 #[test]
 fn product_document_policy_vano() {
     product_document_policy::<script_engine_nova::NovaEngine>();
@@ -185,7 +185,7 @@ fn post_insertion_iframe_policy_boa() {
     post_insertion_iframe_policy::<script_engine_boa::BoaEngine>();
 }
 
-#[cfg(feature = "scripted-nova")]
+#[cfg(genet_vano)]
 #[test]
 fn post_insertion_iframe_policy_vano() {
     post_insertion_iframe_policy::<script_engine_nova::NovaEngine>();

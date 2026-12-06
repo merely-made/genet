@@ -1058,7 +1058,7 @@ mod tests {
     fn boa_product_bridge_redirect_identity() {
         product_bridge_redirect_identity::<script_engine_boa::BoaEngine>();
     }
-    #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+    #[cfg(all(target_pointer_width = "64", genet_vano))]
     #[test]
     fn nova_product_bridge_redirect_identity() {
         product_bridge_redirect_identity::<script_engine_nova::NovaEngine>();
@@ -1160,7 +1160,7 @@ mod tests {
     fn boa_product_bridge_metadata_retains_document() {
         product_bridge_metadata_retains_document::<script_engine_boa::BoaEngine>();
     }
-    #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+    #[cfg(all(target_pointer_width = "64", genet_vano))]
     #[test]
     fn nova_product_bridge_metadata_retains_document() {
         product_bridge_metadata_retains_document::<script_engine_nova::NovaEngine>();

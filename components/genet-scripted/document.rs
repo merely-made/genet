@@ -9,7 +9,7 @@
 //! parses HTML into a live [`ScriptedDom`], runs its `<script>`s — inline *and*
 //! external `<script src>` (fetched through the same [`ResourceFetcher`] the page
 //! loaded over, in document order) — through [`script_runtime_api::Runtime`] on a
-//! chosen JS engine (Boa by default, Nova behind `scripted-nova`). This type is
+//! chosen JS engine (the host picks genet-bole or genet-vano). This type is
 //! deliberately headless: no layout, no paint, no viewport. It runs script,
 //! mutates the DOM, and exposes render-free extraction ([`ScriptedDocument::extract`]) —
 //! GPU-free and testable here. A host that needs to paint the mutated DOM uses
@@ -2228,9 +2228,9 @@ fn collect_livery_links(
 }
 
 /// Which JS engine the scripted profile runs on. Boa is pure Rust (all targets, the
-/// default conformance oracle); Nova is 64-bit-target-only and gated behind the
-/// `scripted-nova` feature, so the default build links a single engine (Boa + Nova +
-/// wgpu together exceed the Windows image-size link limit). Selected at the call site,
+/// default conformance oracle); Nova is 64-bit-target-only. The host links the
+/// engine crate it selects (genet-bole or genet-vano); this crate depends on neither
+/// (bole + vano + wgpu together exceed the Windows image-size link limit). Selected at the call site,
 /// exactly as genet-wpt's `--engine` picks the monomorphization.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ScriptedEngine {
@@ -2569,7 +2569,7 @@ mod tests {
         canvas_2d_repaints_and_keeps_readback_in_sync::<BoaEngine>();
     }
 
-    #[cfg(all(feature = "livery", feature = "scripted-nova", target_pointer_width = "64"))]
+    #[cfg(all(feature = "livery", genet_vano, target_pointer_width = "64"))]
     #[test]
     fn canvas_2d_repaints_on_nova() {
         canvas_2d_repaints_and_keeps_readback_in_sync::<script_engine_nova::NovaEngine>();
@@ -3590,7 +3590,7 @@ mod tests {
         extract_sees_post_js_dom::<BoaEngine>();
     }
 
-    #[cfg(feature = "scripted-nova")]
+    #[cfg(genet_vano)]
     mod nova {
         use super::*;
         use script_engine_nova::NovaEngine;
@@ -3744,7 +3744,7 @@ mod tests {
         }
 
         #[test]
-        #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+        #[cfg(all(target_pointer_width = "64", genet_vano))]
         fn scripted_frame_paints_groove_shading_on_nova() {
             scripted_frame_paints_groove_shading::<script_engine_nova::NovaEngine>();
         }
@@ -3911,7 +3911,7 @@ mod tests {
             adopted_node_capture_replays_to_the_same_live_node::<BoaEngine>();
         }
         #[test]
-        #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+        #[cfg(all(target_pointer_width = "64", genet_vano))]
         fn adopted_node_capture_replays_to_the_same_live_node_on_nova() {
             adopted_node_capture_replays_to_the_same_live_node::<script_engine_nova::NovaEngine>();
         }
@@ -3921,7 +3921,7 @@ mod tests {
             child_realm_mutations_render::<BoaEngine>();
         }
         #[test]
-        #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+        #[cfg(all(target_pointer_width = "64", genet_vano))]
         fn child_realm_mutations_render_on_nova() {
             child_realm_mutations_render::<script_engine_nova::NovaEngine>();
         }
@@ -4451,7 +4451,7 @@ mod tests {
         fn validation_feedback_follows_adoption_and_clears_after_teardown_on_boa() {
             validation_feedback_follows_adoption_and_clears_after_teardown::<BoaEngine>();
         }
-        #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+        #[cfg(all(target_pointer_width = "64", genet_vano))]
         #[test]
         fn validation_feedback_follows_adoption_and_clears_after_teardown_on_vano() {
             validation_feedback_follows_adoption_and_clears_after_teardown::<
@@ -4486,22 +4486,22 @@ mod tests {
         fn validation_catalog_is_installed_before_scripts_and_shared_with_children_on_boa() {
             validation_catalog_is_installed_before_scripts_and_shared_with_children::<BoaEngine>();
         }
-        #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+        #[cfg(all(target_pointer_width = "64", genet_vano))]
         #[test]
         fn native_validation_notice_is_painted_and_dismissible_on_nova() {
             native_validation_notice_is_painted_and_dismissible::<script_engine_nova::NovaEngine>();
         }
-        #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+        #[cfg(all(target_pointer_width = "64", genet_vano))]
         #[test]
         fn canceled_and_ineligible_reports_do_not_remain_on_nova() {
             canceled_and_ineligible_reports_do_not_remain::<script_engine_nova::NovaEngine>();
         }
-        #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+        #[cfg(all(target_pointer_width = "64", genet_vano))]
         #[test]
         fn child_frame_timer_report_keeps_its_realm_on_nova() {
             child_frame_timer_report_keeps_its_realm::<script_engine_nova::NovaEngine>();
         }
-        #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+        #[cfg(all(target_pointer_width = "64", genet_vano))]
         #[test]
         fn validation_catalog_is_installed_before_scripts_and_shared_with_children_on_nova() {
             validation_catalog_is_installed_before_scripts_and_shared_with_children::<
@@ -4541,7 +4541,7 @@ mod tests {
             prevent_default_blocks_anchor_nav::<BoaEngine>();
         }
 
-        #[cfg(feature = "scripted-nova")]
+        #[cfg(genet_vano)]
         mod nova {
             use super::*;
             use script_engine_nova::NovaEngine;
@@ -4822,7 +4822,7 @@ mod phase_c_document_encoding_fixtures {
     fn phase_c_document_encoding_headless_configured_fallback_boa() {
         headless_configured_fallback::<script_engine_boa::BoaEngine>();
     }
-    #[cfg(all(feature = "scripted-nova", target_pointer_width = "64"))]
+    #[cfg(all(genet_vano, target_pointer_width = "64"))]
     #[test]
     fn phase_c_document_encoding_headless_configured_fallback_nova() {
         headless_configured_fallback::<script_engine_nova::NovaEngine>();
@@ -4840,19 +4840,19 @@ mod phase_c_document_encoding_fixtures {
     fn phase_c_document_encoding_livery_initial_boa() {
         livery_initial::<script_engine_boa::BoaEngine>();
     }
-    #[cfg(all(feature = "scripted-nova", target_pointer_width = "64"))]
+    #[cfg(all(genet_vano, target_pointer_width = "64"))]
     #[test]
     fn phase_c_document_encoding_headless_initial_nova() {
         headless_initial::<script_engine_nova::NovaEngine>();
     }
-    #[cfg(all(feature = "scripted-nova", target_pointer_width = "64"))]
+    #[cfg(all(genet_vano, target_pointer_width = "64"))]
     #[test]
     fn phase_c_document_encoding_headless_euckr_nova() {
         headless_euckr::<script_engine_nova::NovaEngine>();
     }
     #[cfg(all(
         feature = "livery",
-        feature = "scripted-nova",
+        genet_vano,
         target_pointer_width = "64"
     ))]
     #[test]

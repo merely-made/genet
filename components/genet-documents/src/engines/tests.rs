@@ -137,7 +137,7 @@ fn prefetched_http_document_policy_boa() {
     prefetched_http_document_policy::<script_engine_boa::BoaEngine>();
 }
 
-#[cfg(feature = "scripted-nova")]
+#[cfg(genet_vano)]
 #[test]
 fn prefetched_http_document_policy_vano() {
     prefetched_http_document_policy::<script_engine_nova::NovaEngine>();
@@ -3465,7 +3465,7 @@ fn scripted_generated_names_follow_retained_styles_on_boa() {
     check_scripted_generated_names::<script_engine_boa::BoaEngine>();
 }
 
-#[cfg(feature = "scripted-nova")]
+#[cfg(genet_vano)]
 #[test]
 fn scripted_generated_names_follow_retained_styles_on_vano() {
     check_scripted_generated_names::<script_engine_nova::NovaEngine>();
@@ -3583,7 +3583,7 @@ fn scripted_validation_notice_and_alert_on_boa() {
     check_scripted_validation_alert::<script_engine_boa::BoaEngine>();
 }
 
-#[cfg(feature = "scripted-nova")]
+#[cfg(genet_vano)]
 #[test]
 fn scripted_validation_notice_and_alert_on_vano() {
     check_scripted_validation_alert::<script_engine_nova::NovaEngine>();
@@ -3634,7 +3634,7 @@ fn scripted_child_validation_alert_on_boa() {
     check_scripted_child_validation_alert::<script_engine_boa::BoaEngine>();
 }
 
-#[cfg(feature = "scripted-nova")]
+#[cfg(genet_vano)]
 #[test]
 fn scripted_child_validation_alert_on_vano() {
     check_scripted_child_validation_alert::<script_engine_nova::NovaEngine>();
@@ -4363,7 +4363,7 @@ fn t5_scripted_redirected_subresource_base<E:script_engine_api::ScriptEngine+'st
 #[test]
 fn boa_phase_c_t5_scripted_redirected_subresource_base() {t5_scripted_redirected_subresource_base::<script_engine_boa::BoaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_redirected_subresource_base() {t5_scripted_redirected_subresource_base::<script_engine_nova::NovaEngine>();}
 
@@ -4429,65 +4429,65 @@ fn boa_i1_shared_native_scripted_input_fixture() {t5_shared_native_scripted_inpu
 #[test]
 fn boa_i1_input_mutation_and_cancel() {t5_scripted_input_mutation_and_cancel::<script_engine_boa::BoaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_focused_enter_first_submitter() {t5_scripted_focused_enter_first_submitter::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_focused_enter_disabled_default() {t5_scripted_focused_enter_disabled_default::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_focused_enter_blocker_decision() {t5_scripted_focused_enter_blocker_decision::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_enter_modifiers_exact() {t5_scripted_enter_modifiers_exact::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_key_release_and_no_repeat_fabrication() {t5_scripted_key_release_and_no_repeat_fabrication::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_key_cancel_suppresses_default() {t5_scripted_key_cancel_suppresses_default::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_click_cancel_and_order() {t5_scripted_click_cancel_and_order::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_private_click_tamper_and_error() {t5_scripted_private_click_tamper_and_error::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_image_position() {t5_scripted_image_position::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_top_form_named_child_post() {t5_scripted_top_form_named_child_post::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_child_target_removed_before_task() {t5_scripted_child_target_removed_before_task::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_existing_target_and_missing_decline() {t5_scripted_existing_target_and_missing_decline::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_focus_blur_detach_revalidation() {t5_scripted_focus_blur_detach_revalidation::<script_engine_nova::NovaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_textarea_live_edit() {t5_scripted_textarea_live_edit::<script_engine_nova::NovaEngine>();}
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_i1_shared_native_scripted_input_fixture() {t5_shared_native_scripted_input_fixture::<script_engine_nova::NovaEngine>();}
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_i1_input_mutation_and_cancel() {t5_scripted_input_mutation_and_cancel::<script_engine_nova::NovaEngine>();}
 
@@ -4495,7 +4495,7 @@ fn nova_i1_input_mutation_and_cancel() {t5_scripted_input_mutation_and_cancel::<
 #[test]
 fn boa_phase_c_t5_scripted_initial_redirect_current_address() {t5_scripted_initial_redirect_current_address::<script_engine_boa::BoaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_initial_redirect_current_address() {t5_scripted_initial_redirect_current_address::<script_engine_nova::NovaEngine>();}
 
@@ -4503,7 +4503,7 @@ fn nova_phase_c_t5_scripted_initial_redirect_current_address() {t5_scripted_init
 #[test]
 fn boa_phase_c_t5_scripted_top_form_current_address_clip_links() {t5_scripted_top_form_current_address_clip_links::<script_engine_boa::BoaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_top_form_current_address_clip_links() {t5_scripted_top_form_current_address_clip_links::<script_engine_nova::NovaEngine>();}
 
@@ -4511,7 +4511,7 @@ fn nova_phase_c_t5_scripted_top_form_current_address_clip_links() {t5_scripted_t
 #[test]
 fn boa_phase_c_t5_scripted_form_fragment_current_address() {t5_scripted_form_fragment_current_address::<script_engine_boa::BoaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_form_fragment_current_address() {t5_scripted_form_fragment_current_address::<script_engine_nova::NovaEngine>();}
 
@@ -4519,7 +4519,7 @@ fn nova_phase_c_t5_scripted_form_fragment_current_address() {t5_scripted_form_fr
 #[test]
 fn boa_phase_c_t5_scripted_about_visible_address_not_fallback() {t5_scripted_about_visible_address_not_fallback::<script_engine_boa::BoaEngine>();}
 
-#[cfg(all(feature="scripted-nova",target_pointer_width="64"))]
+#[cfg(all(genet_vano,target_pointer_width="64"))]
 #[test]
 fn nova_phase_c_t5_scripted_about_visible_address_not_fallback() {t5_scripted_about_visible_address_not_fallback::<script_engine_nova::NovaEngine>();}
 

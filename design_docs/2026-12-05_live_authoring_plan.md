@@ -1,12 +1,13 @@
 # Live document authoring
 
-**Status (2026-12-05): the document owner chooses what Save writes; host and editor design proposed.**
+**Status (2026-12-06): the document owner chooses what Save writes; host and editor design proposed.**
 Source-backed owners patch their files. Structured owners save their tree. Implementation, adapter
 qualification, script engine selection, and component admission remain open.
-A second pass the same day checked every citation against the tree, recorded
-what the plan had missed, and added lanes. D3 to D8 followed. Every lane's
-gating fork is ruled; four lanes return to Mark at a named checkpoint, listed
-in [Open design questions](#open-design-questions).
+A second pass on 2026-12-05 checked every citation against the tree, recorded
+what the plan had missed, and added lanes. D3 to D8 followed. A third pass on
+2026-12-06 found Graphshell's `mere:script` worlds and its Wasmtime host for
+them, and rewrote two checkpoints around them. Five lanes return to Mark at a
+named checkpoint, listed in [Open design questions](#open-design-questions).
 
 ## Outcome
 
@@ -241,11 +242,67 @@ Each line was read in the tree on this date.
 - **wasmi is built with core-Wasm features only** (`std`, `stable`,
   `validate`, `auto-dispatch`, `simd`, `memory64` in
   [`genet-wasm`](../components/genet-wasm/Cargo.toml#L11)). Whether wasmi can
-  host a Component Model guest was not checked.
+  host a Component Model guest was not checked here; the third pass below
+  found it already ruled.
 - **Nine of the ten Genet files a lane would touch hold line-ceiling
   exceptions** (3,717 lines in `genet-scripted/livery.rs`, 4,862 in
   `genet-scripted/document.rs`, 1,816 in `session_engine.rs`). New code goes
   in new modules; a lane does not grow an excepted file.
+
+### Third pass (2026-12-06): Graphshell's script worlds
+
+Read at Graphshell `185c00cf`. The second pass looked for script contracts
+in Inker and `hest` and missed Graphshell's script host.
+
+- **The contracts already exist as Component Model worlds.**
+  `graphshell/host/crates/script/wit/world.wit` (package `mere:script@0.1.0`,
+  723 lines) defines `app-core` (L227), `document-core` (L242), `block-guest`
+  (L390), `parser-guest` (L441), `viewer-guest` (L483), `authority-guest`,
+  `causal-authority-guest`, `projection-provider`, `settings-provider` and
+  `app-settings`. A world lists what the guest is handed (imports) and what
+  it answers (exports); an interface a world does not import is unreachable.
+  `graphshell/crates/graphshell-endpoint/wit/world.wit` is a byte-identical
+  copy, published to dependants' build scripts through `links` metadata.
+- **`document-core` is the Command contract for documents.** The guest
+  imports `log`, `caps`, `net` and `document-host.inspect(query)`, which
+  returns a copied snapshot of the whole document or one subtree. It exports
+  `activate`, `handle-event(event) -> result<apply-batch, turn-error>` and
+  `deactivate`. `apply-batch` (L107) is an expected revision and a list of
+  mutations, applied atomically. `turn-error` (L112) is a revision conflict,
+  an unknown node or a refusal. `node-id` is a `u64` whose comment matches it
+  to Genet's `NodeId`.
+- **A host for it runs on Genet's DOM today.**
+  `graphshell/host/crates/script/document-host` (3,015 lines) owns a Wasmtime
+  51 engine and one store per script, with a memory cap, an epoch deadline
+  and a per-turn fetch budget (`src/script.rs`). `src/dom_view.rs` projects a
+  live `ScriptedDom` into view nodes and applies mutations through
+  `LayoutDomMut`, checking `is_live` first. Graphshell depends on
+  `genet-scripted-dom`. Nothing in Genet names `mere:script`.
+- **D3's parsed-to-live map has a working precedent.**
+  `document-host/src/page.rs` runs a mod on a copy of the page: `inner_html`
+  reparsed into a fresh `ScriptedDom`. `PageLink` (L61) maps copy nodes to
+  page nodes by a parallel walk and refuses when kind, tag, text or child
+  count differ. Each turn is translated into `HostMutation`s applied through
+  a `PageSurface` (L33). A turn is refused when the page's mutation count
+  moved by anything but the mod's own replays (L102). D3 needs more than
+  this: it must keep working after a script has changed the page, which this
+  path refuses.
+- **wasmi is closed for guests.** `graphshell:guest-runtime D13` (Mark,
+  2026-11-23, "Close it (Recommended)"): no Canonical ABI layer is built for
+  wasmi, guests stay components on Wasmtime, and wasmi remains only the
+  backend of Genet's `WebAssembly` object, which needs core modules. D12
+  keeps the browser's own engine as the web route, with Wasmtime on Pulley as
+  a working second. The plan is
+  `graphshell/design_docs/graphshell_docs/implementation_strategy/2026-11-21_guest_runtime_plan.md`.
+- **`document-core` is narrower than D7's handler call.** Its mutations
+  (L98) are `set-text`, `remove`, `insert-before` and `append-child` of a
+  `{kind, text}` block. It has no attribute operation, where
+  `HostMutationOp` has `SetAttribute` and `RemoveAttribute`. Its `event`
+  (L78) is two strings, `kind` and `payload`, with no target node and no
+  binding key. It returns no verdict, so a handler cannot cancel or
+  delegate. The guest may hold state between `activate` and `deactivate`,
+  where D7 asks for fresh state per call. It has one thing D7's sketch
+  lacked: the expected revision on the batch.
 
 ## What each precedent contributes
 
@@ -549,7 +606,7 @@ holds while it runs, and that is what decides which languages fit.
 | Contract | Exists as | Guest holds | Guest returns | Writes happen |
 | --- | --- | --- | --- | --- |
 | Evaluate | Inker's `BlockEvaluator`; `script-didge`'s `LuaEvaluator` | Source text and an operation budget | Output to render | Never |
-| Command | `script-didge`'s command lane over `hest::batch` | The offered command set and a context | A batch of `(id, argument bytes)` | After return, by the host, which rechecks authority |
+| Command | `script-didge`'s command lane over `hest::batch`; Graphshell's `document-core` world, hosted on Wasmtime by `document-host` (third pass) | The offered command set and a context | A batch of `(id, argument bytes)`, or of id-targeted mutations at an expected revision | After return, by the host, which rechecks authority |
 | Embed | `script_engine_api::ScriptEngine`: Bole, Vano, and Didgeridoo's engine backend | Live reflectors, synchronous host calls, realms, promises | Anything | During the call, by the guest |
 
 Embed is the web's contract and JavaScript needs it. It is also why handler
@@ -593,13 +650,19 @@ How each engine reaches it:
 | Engine | Path | New code |
 | --- | --- | --- |
 | Didgeridoo | `script-didge`'s command lane, plus read functions and a returned verdict | Small; the sandbox, limits and batch exist |
-| Wasm on wasmi | One export taking the call as bytes, read operations as imports, the batch as returned bytes. Core Wasm is enough; WIT can describe the same shapes later without changing them | The host half; `genet-wasm` holds the store and handle tables |
+| Wasm | Two candidates; B7 returns to Mark with the choice. A `document-core` component on Wasmtime through Graphshell's `document-host`, with the world widened by what D7 adds. Or, as first written here, a core module on wasmi with one export taking the call as bytes, which `graphshell:guest-runtime D13` closed for guests | For the component: the world's additions and their host half. For the core module: all of the host half; `genet-wasm` holds the store and handle tables |
 | Lil | An interpreter with `eval`, a few host functions and a list return | A new interpreter, with no DOM surface to build |
 | Python | The same three needs | A new engine dependency, with its licence and one-version review |
 | JavaScript | Embed for web content. An authored JavaScript handler may also be called through Command | None for Embed |
 
 A language that can evaluate, call a few host functions and return a list
 fits Command. Only a language that must hold live objects needs Embed.
+
+Against `document-core` as it stands, D7's handler call adds five things: a
+target node and a binding key on the event, a verdict on the return,
+attribute mutations, a `contract` field on the binding, and fresh state per
+call as a host policy. `document-core` adds one thing to the sketch above:
+`HandlerReturn` should carry the revision its batch expects.
 
 ## Feature targets and done-conditions
 
@@ -736,9 +799,9 @@ and return at any choice with more than one defensible answer.
 | B2 HTML text map | sonnet | `genet-scripted-dom`: new module | A5, B1 | A DOM text byte offset maps to a source byte and back across character references and newline normalization. One rendered run built from several pieces resolves each caret position to one piece. |
 | B3 Reconcile (D3) | opus | `genet-scripted`: new modules | A1, B1 | The four steps under "Source changes against a tree scripts have changed", with tests for a script-removed node, a script-moved node, a reordered keyed list that keeps per-instance form values, and a typed intention whose prediction disagrees with the reparse. |
 | B4 Listener rebind and binding map | opus | `script-runtime-api/events.rs`, `genet-events` | A4 | An owner-issued binding key maps to `(Owner, token)` per mount and handler generation. Rebinding swaps the callable in place on Bole and Vano. A completion scheduled by the old generation does not reach the new one. An old trace cannot open the new definition. |
-| B5 Handler call types (D7) | sonnet | new crate in `components/shared` | batch type returns to Mark first | The `contract` field on `Binding`; `HandlerCall`, `Verdict`, `HandlerReturn` and `DocumentRead` with a test double host. Nested-dispatch ordering is specified by tests: a command that raises a canceled nested action stops the commands after it. |
+| B5 Handler call types (D7) | sonnet | set by the checkpoint: a new crate in `components/shared`, or Graphshell's `mere:script` world | batch type and its home return to Mark first, with `document-core`'s `apply-batch` as the leading candidate | The `contract` field on `Binding`; `HandlerCall`, `Verdict`, `HandlerReturn` (with its expected revision) and `DocumentRead` with a test double host. Nested-dispatch ordering is specified by tests: a command that raises a canceled nested action stops the commands after it. |
 | B6 Didgeridoo handlers (D4, D7) | sonnet | home returns to Mark first; see open questions | B5, A4 | The draft-editor case runs with `clear` and `protect` in Lua. The trace equals the JavaScript version's from A4. A handler that exceeds fuel, string or heap limits returns no batch. |
-| B7 Wasm handlers (D4) | sonnet | `genet-wasm`: new module | B5, A4 | The same case as a core-Wasm guest on wasmi, with one export and the read imports. Same trace. A trap, an unoffered command and a stale handle each return no batch. |
+| B7 Wasm handlers (D4) | sonnet | set by the checkpoint: Graphshell's `document-host`, or `genet-wasm` | B5, A4; runtime and repository return to Mark first | The same case as a Wasm guest. Same trace. A trap, an unoffered command and a stale handle each return no batch. |
 | B8 Guides in Ortet | sonnet | `ports/ortet` | A7 | Ortet paints the selected node's box model and the caret from A7's reads in the document's frame. Screenshot under a CSS transform. |
 | B9 Djot adapter (D6) | set by Inker | `inker/crates/nematic` (`illume`, `nematic`), under Inker's own plan | A1, the Djot path below | Outside this repository. Named here as a dependency: Djot pieces from `illume`'s ranges satisfy the piece invariants, and the splice crate is taken from Genet. |
 
@@ -751,10 +814,22 @@ Mark at the lane checkpoint named with it.
   Inker document laid out on `document-canvas`. Authoring a Djot note against
   a live Genet document needs a named Djot-to-DOM lowering that carries
   `illume`'s ranges. Gates B9.
-- **Where a handler's batch type comes from.** The Command lane's `Batch` is
-  `hest::batch` in Graphshell, and Genet has no Graphshell dependency. B5
-  returns with the choice between taking `hest` and a batch type of Genet's
-  that `hest` converts to.
+- **Where a handler's batch type comes from.** Three candidates, and Genet
+  has no Graphshell dependency. `document-core`'s `apply-batch`, widened by
+  the five additions under Script contracts: already document-shaped,
+  revision-checked and hosted. `hest::batch`: `(id, argument bytes)`, what
+  `script-didge` returns today. A batch type of Genet's that both convert
+  to. B5 returns with the choice.
+- **Which runtime runs a Wasm handler, and in which repository.** A
+  `document-core` component on Wasmtime in Graphshell's `document-host`,
+  where Genet supplies the DOM and the lane's code lands in Graphshell. Or a
+  core module on wasmi in `genet-wasm`, which this plan first proposed and
+  which `graphshell:guest-runtime D13` closed for guests. B7 returns before
+  writing code.
+- **Where `mere:script` lives.** The world file is in Graphshell, twice.
+  If Genet's handler types are to be the world's types, either the file
+  moves somewhere Genet can read it or Graphshell stays the only place that
+  knows both sides. Raised by B5's first candidate.
 - **Where the Didgeridoo handler adapter lives.** The sandbox, limits and
   command lane are in Inker's `script-didge`, and Genet cannot depend on
   Inker. B6 returns with its home before writing code.
@@ -775,6 +850,8 @@ Mark at the lane checkpoint named with it.
   ordinary Markdown text does not need that decision.
 - Which runtime supplies native component admission and whether it is an
   existing host capability. D1 does not pick a guest language or require WIT.
+  The third pass found one existing answer: Graphshell's `document-host`
+  admits `document-core` components on Wasmtime under its mod loader.
 
 ## Progress
 
@@ -798,3 +875,8 @@ Mark at the lane checkpoint named with it.
   their parsers), D7 (Command contract, field reserved) and D8 (say
   Didgeridoo). Lanes updated; remaining checkpoints listed under open
   questions.
+- 2026-12-06: third pass (Mark: "Yes, record it"). Recorded Graphshell's
+  `mere:script` worlds, its Wasmtime `document-host` over Genet's DOM, the
+  copy-to-page map in its `page.rs`, and guest-runtime D13 closing wasmi for
+  guests. `document-core` is now the leading candidate for B5's batch type;
+  B7's runtime and repository became a checkpoint. No ruling changed.

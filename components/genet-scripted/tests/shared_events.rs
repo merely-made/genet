@@ -85,7 +85,7 @@ macro_rules! both_engines {
             fn boa() {
                 super::$name::<script_engine_boa::BoaEngine>();
             }
-            #[cfg(feature = "scripted-nova")]
+            #[cfg(genet_vano)]
             #[test]
             fn nova() {
                 super::$name::<script_engine_nova::NovaEngine>();

@@ -138,7 +138,7 @@ fn input_image_dimensions_follow_content_box_on_boa() {
     input_image_dimensions_follow_content_box::<script_engine_boa::BoaEngine>();
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "scripted-nova"))]
+#[cfg(all(not(target_arch = "wasm32"), genet_vano))]
 #[test]
 fn input_image_dimensions_follow_content_box_on_nova() {
     input_image_dimensions_follow_content_box::<script_engine_nova::NovaEngine>();
@@ -236,7 +236,7 @@ macro_rules! both_engines {
             fn boa() {
                 super::$name::<script_engine_boa::BoaEngine>();
             }
-            #[cfg(feature = "scripted-nova")]
+            #[cfg(genet_vano)]
             #[test]
             fn nova() {
                 super::$name::<script_engine_nova::NovaEngine>();

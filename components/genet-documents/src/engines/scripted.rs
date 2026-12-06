@@ -40,7 +40,7 @@ pub(crate) fn scripted_scroll_key(key: SessionScrollKey) -> genet_scripted::Scro
 /// Session engine for the scripted lane, generic over the JS engine `E` (the
 /// per-engine monomorphization genet-scripted already uses: the host
 /// registers `ScriptedSessionEngine::<BoaEngine, _>` under `genet.scripted`
-/// and, on 64-bit targets with the `scripted-nova` feature,
+/// and, on 64-bit targets where the host links genet-vano,
 /// `ScriptedSessionEngine::<NovaEngine, _>` under `genet.scripted.nova`).
 /// Holds the shell's fetcher for external `<script src>` resolution.
 #[cfg(feature = "scripted")]
@@ -701,13 +701,13 @@ mod animation_frame_pending_tests {
         host_lifecycle_controls_scripted_session::<script_engine_boa::BoaEngine>();
     }
 
-    #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+    #[cfg(all(target_pointer_width = "64", genet_vano))]
     #[test]
     fn raf_only_session_wakes_on_nova() {
         raf_only_session_wakes::<script_engine_nova::NovaEngine>();
     }
 
-    #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+    #[cfg(all(target_pointer_width = "64", genet_vano))]
     #[test]
     fn host_lifecycle_controls_scripted_session_on_nova() {
         host_lifecycle_controls_scripted_session::<script_engine_nova::NovaEngine>();
@@ -746,7 +746,7 @@ mod webassembly_tests {
         page_script_calls_wasm::<script_engine_boa::BoaEngine>();
     }
 
-    #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+    #[cfg(all(target_pointer_width = "64", genet_vano))]
     #[test]
     fn page_script_calls_wasm_on_nova() {
         page_script_calls_wasm::<script_engine_nova::NovaEngine>();
@@ -825,7 +825,7 @@ mod webassembly_tests {
         streaming_cases::<script_engine_boa::BoaEngine>();
     }
 
-    #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+    #[cfg(all(target_pointer_width = "64", genet_vano))]
     #[test]
     fn streaming_on_nova() {
         streaming_cases::<script_engine_nova::NovaEngine>();
@@ -858,7 +858,7 @@ mod webassembly_tests {
         iframe_realm_has_wasm::<script_engine_boa::BoaEngine>();
     }
 
-    #[cfg(all(target_pointer_width = "64", feature = "scripted-nova"))]
+    #[cfg(all(target_pointer_width = "64", genet_vano))]
     #[test]
     fn iframe_realm_has_wasm_on_nova() {
         iframe_realm_has_wasm::<script_engine_nova::NovaEngine>();

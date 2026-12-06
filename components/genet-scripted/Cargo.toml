@@ -8,7 +8,6 @@ version.workspace = true
 authors.workspace = true
 license.workspace = true
 edition.workspace = true
-publish.workspace = true
 
 rust-version = "1.97.1"
 repository.workspace = true
@@ -23,42 +22,35 @@ default = ["livery", "image-decode"]
 # Forwards genet-livery's image decoding to the Livery crates `livery` enables;
 # see genet-livery's `image-decode` feature.
 image-decode = ["genet-livery?/image-decode", "genet-render?/image-decode"]
-# Optional local conformance fixtures that exercise the same document tests on
-# Nova. The default suite keeps Boa as the baseline worker-compatible backend.
-# Gates the `dep:script-engine-nova` below too, so a Boa-only consumer never
-# compiles nova_vm at all (it was previously always-on on 64-bit targets
-# regardless of this feature -- an unconditional dependency the `#[cfg(feature =
-# "scripted-nova")]` test gate never actually covered).
-scripted-nova = ["dep:genet-vano"]
 # Owned CSSOM, layout, and paint bridge for scripted/fullweb hosts.
 livery = ["dep:genet-livery", "dep:genet-render", "dep:livery", "dep:paint_list_api", "dep:paint_list_render", "dep:netrender"]
 
 [dependencies]
-genet-scripted-dom = { path = "../genet-scripted-dom" }
+genet-scripted-dom = { version = ">=0.2.0", path = "../genet-scripted-dom" }
 genet-document-resources = { workspace = true }
 genet-host-api = { workspace = true }
-layout-dom-api = { path = "../shared/layout-dom", features = ["capture"] }
-genet-livery = { path = "../genet-livery", optional = true, default-features = false, features = ["scripted-dom"] }
-genet-render = { path = "../genet-render", optional = true, default-features = false, features = ["livery", "accesskit"] }
+layout-dom-api = { version = ">=0.2.0", path = "../shared/layout-dom", features = ["capture"] }
+genet-livery = { version = ">=0.1.0", path = "../genet-livery", optional = true, default-features = false, features = ["scripted-dom"] }
+genet-render = { version = ">=0.2.0", path = "../genet-render", optional = true, default-features = false, features = ["livery", "accesskit"] }
 # The style engine itself, for `livery::media::MediaQueryList`: genet-livery
 # re-exports `Device` but not the query parser `matchMedia` needs.
-livery = { path = "../livery", optional = true }
+livery = { version = ">=0.1.0", path = "../livery", optional = true }
 paint_list_api = { workspace = true, optional = true }
 paint_list_render = { workspace = true, optional = true }
-genet-static-dom = { path = "../genet-static-dom" }
-fleece = { path = "../fleece" }
-genet-runtime = { path = "../script-runtime-api" }
-genet-events = { path = "../genet-events" }
+genet-static-dom = { version = ">=0.2.0", path = "../genet-static-dom" }
+fleece = { version = ">=0.5.0", path = "../fleece" }
+genet-runtime = { version = ">=0.1.0", path = "../script-runtime-api" }
+genet-events = { version = ">=0.1.0", path = "../genet-events" }
 netrender = { workspace = true, optional = true }
 encoding_rs = { workspace = true }
 postcard = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 # Subresource Integrity for `<script integrity>`: the routine fetch shares.
-genet-sri = { path = "../genet-sri" }
+genet-sri = { version = ">=0.1.0", path = "../genet-sri" }
 url = { workspace = true }
 engine_observables_api = { workspace = true }
 # Engine-neutral scripting contract (the native-callback + host-data surface).
-script-engine-api = { path = "../script-engine-api" }
+script-engine-api = { version = ">=0.2.0", path = "../script-engine-api" }
 
 [dev-dependencies]
 # Boa backs the in-crate tests only. A host picks one engine crate itself:
@@ -68,10 +60,10 @@ genet-bole = { path = "../script-engine-boa", features = ["wasm"] }
 sha2 = { workspace = true }
 base64 = { workspace = true }
 
-[target.'cfg(target_pointer_width = "64")'.dependencies]
-# Nova backend on all 64-bit targets, including wasm64. Optional, gated by
-# `scripted-nova` (see [features]).
-genet-vano = { path = "../script-engine-nova", optional = true }
+[target.'cfg(all(genet_vano, target_pointer_width = "64"))'.dev-dependencies]
+# genet-vano test rows, compiled only under `--cfg genet_vano` so an
+# ordinary test run never builds vano.
+genet-vano = { path = "../script-engine-nova" }
 
 [lints]
 workspace = true

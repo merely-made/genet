@@ -3,6 +3,9 @@
 **Status (2026-12-05): the document owner chooses what Save writes; host and editor design proposed.**
 Source-backed owners patch their files. Structured owners save their tree. Implementation, adapter
 qualification, script engine selection, and component admission remain open.
+A second pass the same day checked every citation against the tree, recorded
+what the plan had missed, and added lanes. Four forks in
+[Open design questions](#open-design-questions) gate the lanes marked there.
 
 ## Outcome
 
@@ -87,6 +90,67 @@ work to another repository.
   It does not provide native Component Model admission or an authoring API.
   The Genet plan named [component model](2026-10-20_component_model_plan.md)
   concerns HTML custom elements, a different use of the term.
+
+### Second pass (2026-12-05)
+
+Each line was read in the tree on this date.
+
+- **HTML byte ranges cannot come from the dependency as it stands.** html5ever
+  0.40.1's `TokenSink::process_token(token, line_number)` passes a line number
+  and nothing finer; `TreeSink` receives `set_current_line`. Carrying
+  provenance "from the parser through lowering" therefore means changing or
+  replacing the tokenizer. See open question Q1.
+- **Genet has no Djot parser.** `jotdown` is a dependency of `knot-editor`
+  (`crates/knot-editor`, `crates/knot-sync`) and Cambium's `scenomise`.
+  `ENGINE_NEMATIC_KNOT_DJOT` in
+  [engine ids](../components/shared/document-session-api/src/engine_ids.rs#L65)
+  is a name only. Knot already splices exact Djot source slices at block
+  boundaries from Jotdown spans in
+  `knot-editor/crates/knot-sync/src/knot/djot_merge.rs`. D1 names Djot first
+  and this plan assigns no work outside Genet, so the Djot adapter has no
+  home here. See Q3.
+- **Livery records no source positions.** [`parse_rule_list`](../components/livery/src/stylesheet.rs#L1555)
+  walks a byte cursor over the comment-stripped copy, so offsets exist at
+  parse time and are dropped. [`css_comments`](../components/livery/src/css_comments.rs#L12)
+  already builds the list of removed ranges, which is the stripped-to-original
+  offset map. [`StyleRule`](../components/livery/src/stylesheet.rs#L746) keeps
+  `selector_text` and `declaration_text`. [`MatchedDeclaration`](../components/livery/src/cascade.rs#L1509)
+  carries origin, layer, specificity, `source_order` and `source_url`, with no
+  sheet key or declaration occurrence. The `source_url` there exists to
+  resolve a winning image URL against its sheet's base; it is narrower than
+  the first pass implied.
+- **A live patch path already exists and is expensive.**
+  [`apply_host_mutations`](../components/shared/document-session-api/src/session_engine.rs#L1206)
+  takes `HostTarget::Node(u64)` or an id with set/remove attribute, set text,
+  append, insert and remove operations, and Ortet drives it with `--mutate`
+  and `--timing-json`. The [3D transforms plan](2026-09-12_css_3d_transforms_and_first_frame_plan.md)
+  measured any host mutation as a full-document geometry rebuild: 6.01 s of
+  work per mutating frame at 50,000 elements after its lane F. No number
+  exists for authoring-sized documents. There is no host seam to replace a
+  stylesheet's text or to rebind a listener.
+- **Half of the visual-to-source text mapping exists.**
+  [`text_position_at_point`](../components/genet-livery/src/layout/query.rs#L766)
+  returns a node and a byte offset in its DOM text, and
+  [`caret_rect`](../components/genet-livery/src/layout/query.rs#L755) goes
+  back. The missing leg is DOM-text byte to source byte across character
+  references, newline normalization and the document encoding.
+- **An inspector substrate exists.** `DocumentSession::inspect` returns the
+  [`ContentReport`](../components/genet-render/src/inspect.rs#L5) Mere's
+  content pane and Pelt's inspect tile read. `client_rects(node)` backs
+  script geometry in [the scripted lane](../components/genet-scripted/livery.rs#L2418).
+- **A non-JavaScript engine is already behind the script seam.**
+  [`script-engine-piccolo`](../components/script-engine-piccolo/lib.rs#L5)
+  implements `script_engine_api` for Lua with host functions, node
+  reflectors and a host-promise bridge. Neither Lil nor Python has an engine
+  in the tree. See Q4.
+- **wasmi is built with core-Wasm features only** (`std`, `stable`,
+  `validate`, `auto-dispatch`, `simd`, `memory64` in
+  [`genet-wasm`](../components/genet-wasm/Cargo.toml#L11)). Whether wasmi can
+  host a Component Model guest was not checked.
+- **Nine of the ten Genet files a lane would touch hold line-ceiling
+  exceptions** (3,717 lines in `genet-scripted/livery.rs`, 4,862 in
+  `genet-scripted/document.rs`, 1,816 in `session_engine.rs`). New code goes
+  in new modules; a lane does not grow an excepted file.
 
 ## What each precedent contributes
 
@@ -192,6 +256,40 @@ Decoded text, DOM UTF-16 offsets, visual selections, and byte ranges are
 different coordinates, joined by an explicit mapping. Do not let a decoder's
 replacement character become a silent edit to malformed source.
 
+The shapes below are illustrative, not compile-ready.
+
+```rust
+struct SourceFileKey(u64);   // issued by the owner, stable across revisions
+struct SourceRevision(u64);  // one file's working revision
+struct AuthoredKey(Box<str>); // owner-supplied, outlives every revision
+
+enum PieceRole {
+    HtmlTagName, HtmlAttrName, HtmlAttrValue { quote: Quote }, HtmlText,
+    HtmlCharRef, HtmlComment, HtmlRawText,
+    CssPrelude, CssDeclName, CssDeclValue, CssPriority,
+    ScriptBody, DjotBlock, DjotInline, DjotAttr,
+}
+/// A run of original bytes, before decoding, with its grammatical role.
+struct Piece { file: SourceFileKey, bytes: Range<usize>, role: PieceRole }
+
+struct SourceAddress { revision: SourceRevision, object: AuthoredKey, pieces: Vec<Piece> }
+
+struct Splice { bytes: Range<usize>, expect: Box<[u8]>, replace: Box<[u8]> }
+struct Patch { file: SourceFileKey, base: SourceRevision, splices: Vec<Splice> }
+```
+
+Invariants an adapter and the splice code are tested against:
+
+- Pieces of one file are sorted and disjoint, and pieces plus the gaps between
+  them cover `0..len` exactly.
+- Decoding a piece's bytes by its role gives the value the parser stored for it.
+- A patch's splices are sorted, disjoint and inside the file, each `expect`
+  equals the bytes at its range in `base`, and the result is the original
+  slices between splices with each `replace` in place.
+- A patch whose every `replace` equals its `expect` writes nothing.
+- A piece outside every splice keeps its identity in the next revision, with
+  its range shifted by the length changes before it.
+
 Carry provenance from the parser through lowering, rather than matching the
 finished trees. A source token may feed several live instances, and a live
 node may have distinct markup, style, and behavior owners. Associate ranges
@@ -279,6 +377,46 @@ handler generation that scheduled it, so removal, replacement, undo and close
 cannot accidentally apply it to a new handler. An unrelated source edit does not
 invalidate pending work on unchanged bindings.
 
+### Source changes against a tree scripts have changed (proposed, awaits Q2)
+
+The sections above assume the live tree is what the parser built. Once a
+script has run, it is not: nodes have been added, moved and removed, and a
+reparse of the candidate source cannot be compared with the live tree
+directly. The plan needs one stated mechanism for this, because visual edits,
+typed source edits, undo, an external file change and a conflict rebase all
+arrive at it.
+
+Proposed: keep the script-free parse of the current working revision beside
+the live tree, each parsed node holding its pieces and the live `NodeId` it
+produced. To apply a candidate revision:
+
+1. Parse the candidate with scripts off into a scratch arena.
+2. Diff the two parses. Match by authored key, then by piece identity carried
+   across the splices, then by position among same-named siblings. The output
+   is a list of tree operations over parsed nodes.
+3. Translate each operation through the parsed-to-live map into
+   `HostMutation`s. The [mutation capture](../components/genet-scripted/capture.rs#L5)
+   stream marks a parsed node whose live node a script has since removed or
+   reparented. An operation on such a node is reported as not applied, with
+   that reason. The source change stands either way.
+4. A typed intention is the same path with the diff predicted in advance. The
+   predicted operations must equal the diff of the reparse, or the edit is
+   refused.
+
+Cost: a second tree per source-backed document. A changed script body is
+never re-run by this path. Replacing behavior has three sizes, and the plan's
+retention language should name which one it means each time:
+
+| Size | What is replaced | What survives |
+| --- | --- | --- |
+| Markup or style patch | Nodes, attributes, declarations | Everything the DOM and the script heap hold |
+| Listener rebind | The callable behind one `(Owner, token)` | The heap, other listeners, pending work on unchanged bindings |
+| Script re-evaluation | A whole script or module | Only state the handler declared, migrated or reset under the owner's policy |
+
+"Retain state by compatible object, instance, and field identity" above
+describes the third size only. No engine in the tree has declared handler
+state, so that row has no implementation path yet.
+
 ### Dispatch and host access
 
 Use normal `DocumentSession` input and hit targets. Authoring selection consumes
@@ -364,8 +502,114 @@ assurance boundary from the audited worker process.
   block cannot acquire write authority through either path. Genet qualification
   is separate from a receiving editor's product integration.
 
+## What owning the stack allows
+
+A browser's devtools reach the engine through a remote protocol and a
+separate overlay. Here the tokenizer boundary, cascade, selector matching,
+layout, event dispatch and paint are library calls in one process on one
+device. Each line below names a use the plan should claim and the code it
+stands on.
+
+- **Dispatch traces without touching an engine.** `dispatch` takes any
+  [`Invoker`](../components/genet-events/dispatch.rs#L58). A wrapping
+  invoker records every listener run, in order, with its `(Owner, token)`,
+  phase, target, and whether it canceled or stopped propagation, then
+  forwards. Bole, Vano and Piccolo get the same trace. This is the "which
+  bindings actually ran" record, and it costs nothing when not installed.
+- **An exact answer to "why this value".** The cascade already sorts
+  `MatchedDeclaration`s. Given a sheet key and declaration occurrence on each,
+  a query returns the winner and every loser for a property with the reason
+  it lost (origin, layer, specificity, order), each with its source pieces.
+  Editing "the winning declaration" and offering "its real sources" for a
+  `var()` or shorthand both read from that one list.
+- **Effects of an edit before it is applied.** Layout is a function call, so
+  a candidate revision can be laid out off screen and its fragment tree
+  compared with the current one. "Report effects beyond that scope" becomes
+  a list of nodes whose boxes moved or resized, computed rather than guessed.
+- **Guides in the document's own frame.** Box model outlines, flex and grid
+  lines, the caret and drop targets come from the same fragment tree the
+  frame was painted from and are drawn in the same pass on the shared wgpu
+  device. They cannot lag the document by a frame or disagree with it under
+  a transform. The last good mount and a candidate can be painted side by
+  side as two textures.
+- **Undo and recorded sessions from the capture journal.**
+  [`CapturedNodeId`](../components/genet-scripted-dom/lib.rs#L107) journals
+  already replay onto an arena or refuse. The same journal gives the live
+  tree's half of an undo unit, and a recorded authoring session is a test
+  fixture.
+- **One authored destination for pointer, keyboard and assistive
+  technology.** Taproot's `authored_key` and `opaque_address` let a host
+  lookup return the owner's address for a role-and-name match, so selecting
+  by accessible name and clicking resolve to the same authored object, and
+  a probe can drive authoring without coordinates.
+- **Runtime neutrality tested today.** Three engines sit behind
+  `script_engine_api`. A binding installed from Lua and from JavaScript
+  against the same authored object exercises the claim with code in the tree.
+- **A corpus for byte preservation.** `Code/crates/wpt` holds 73,135 `.html`
+  and 588 `.css` files. For each: pieces tile the file, every piece decodes
+  to what the parser stored, and a no-op patch returns identical bytes. That
+  is a mechanical gate over real, hostile source.
+
+## Lanes
+
+Each lane is sized for one subagent with a mechanical done-condition. The
+model column is the cheapest tier expected to finish it; lanes marked opus
+carry design judgment and are not for a cheaper agent. Lanes that share a
+crate run one after another. At most three run at once, each in
+`Code/worktrees/genet-<lane>` with target `C:\t\cargo-targets\genet-<lane>`,
+and nothing reaches `main` before its gates pass in that checkout.
+
+Every brief carries: D1 and D2 quoted; its done-condition from the table;
+the current source and licence policy from `LICENSES.md`, with no downloads;
+the 600-line ceiling and the rule that excepted files do not grow; `cargo
+check` before tests, no `--locked`, at most three cargo builds; no new
+design docs; a screenshot through Ortet when the change is visible; and stop
+and return at any choice with more than one defensible answer.
+
+| Lane | Model | Touches | Needs | Done when |
+| --- | --- | --- | --- | --- |
+| A1 Splice code | haiku | new crate, home per Q3 | Q3 | The `Patch` invariants above hold under property tests, including BOM, mixed line endings, multi-byte boundaries, same-offset insertions and stale `expect`; a no-op patch reports zero writes. No Genet dependency. |
+| A2 CSS source ranges | sonnet | `livery`: new module beside `stylesheet.rs`, `css_comments.rs` | none | Every rule and declaration records original-byte ranges for prelude, name, value and priority, mapped through the comment edits. Over the 588 WPT `.css` files and Livery's fixtures the ranges are sorted, disjoint and in bounds, and each value slice reparses to the stored declaration. Livery's suite keeps its count with zero new failures. |
+| A3 Cascade explanation | sonnet | `livery/src/cascade.rs` callers, `genet-livery` query module | A2 | `MatchedDeclaration` carries sheet key and declaration occurrence. A query returns, for a node and property, the ordered candidates, the winner and each loser's reason. Tests cover origin, layer, specificity, order, `!important`, inheritance, a shorthand and `var()`. Computed values unchanged. |
+| A4 Dispatch trace | sonnet | `genet-events`: new module | none | A wrapping `Invoker` records order, `(Owner, token)`, phase, target, cancel and stop for each listener, links a nested dispatch to the invocation that started it, and records the activation default. Tests cover capture and bubble order, `once`, removal during dispatch, cancel and a nested cancel. Existing dispatch tests unchanged. |
+| A5 Encoding byte map | sonnet | `genet-scripted-dom`: new module beside `html_encoding.rs` | none | Decoding also yields a decoded-offset to original-byte map. UTF-8 without errors is the identity map. A malformed sequence maps to its original bytes and is marked not editable. Replacement text encodes back in the document's encoding or the edit is refused. Covered for UTF-8 with BOM, UTF-16 LE and BE, windows-1252 and Shift_JIS. |
+| A6 Stylesheet replace | sonnet | `genet-scripted`, `genet-documents`: new modules; one capability method | A2 | A host replaces one author sheet's text by sheet key on a live session. Focus, form values, scroll and timers survive. An invalid sheet leaves the last good one applied and returns diagnostics. Shown on both scripted engines and the script-free Livery session. |
+| A7 Authoring reads | sonnet | `document-session-api`: new module; lane impls | none | A capability reached from `DocumentSession` returns the node under a point as a `HostTarget::Node` id, a node's margin, border, padding and content quads after transforms, and the DOM text position under a point. Returns to Mark with the trait shape before it lands. |
+| A8 File owner for Ortet | haiku | `ports/ortet`: new module | none | A local-file owner issues file keys and revisions, stages on the same volume, refuses a save whose expected revision is stale, acknowledges per file, and writes nothing for an unchanged file. Tests cover a stale revision, a failed write beside a successful one and an edit made during a save. |
+| A9 Mutation cost at authoring sizes | haiku | none (measurement) | none | Ortet `--mutate --timing-json` at 500, 2,000 and 10,000 elements for one attribute, one text and one child mutation, on both scripted engines. One Findings line with the work per mutating frame at each size. |
+| B1 HTML token ranges | sonnet | per Q1 | Q1 | Every start tag, end tag, attribute name, attribute value, text run, character reference, comment and raw-text body the tokenizer consumes from the primary byte stream has a `Piece`. `document.write` input and parser-inserted elements have none. Over the 73,135 WPT `.html` files pieces tile each file and decode to the stored values. The WPT parsing directories show zero `pass -> anything else`. |
+| B2 HTML text map | sonnet | `genet-scripted-dom`: new module | A5, B1 | A DOM text byte offset maps to a source byte and back across character references and newline normalization. One rendered run built from several pieces resolves each caret position to one piece. |
+| B3 Reconcile | opus | `genet-scripted`: new modules | Q2, A1, B1 | The four steps under "Source changes against a tree scripts have changed", with tests for a script-removed node, a script-moved node, a reordered keyed list that keeps per-instance form values, and a typed intention whose prediction disagrees with the reparse. |
+| B4 Listener rebind and binding map | opus | `script-runtime-api/events.rs`, `genet-events` | A4 | An owner-issued binding key maps to `(Owner, token)` per mount and handler generation. Rebinding swaps the callable in place on Bole and Vano. A completion scheduled by the old generation does not reach the new one. An old trace cannot open the new definition. |
+| B5 Second-language binding | sonnet | `script-engine-piccolo` or per Q4 | Q4, B4 | The draft-editor case runs with `clear` and `protect` in the chosen language, giving the same trace as the JavaScript version from A4. |
+| B6 Guides in Ortet | sonnet | `ports/ortet` | A7 | Ortet paints the selected node's box model and the caret from A7's reads in the document's frame. Screenshot under a CSS transform. |
+| B7 Djot adapter | per Q3 | per Q3 | Q3, A1 | Stated once Q3 names its owner. |
+
 ## Open design questions
 
+Four forks gate the lanes above.
+
+- **Q1. Where HTML byte ranges come from.** html5ever passes a line number
+  only. Options: a patch-only fork of html5ever that adds the primary
+  stream's byte offsets to each token; a second lexer aligned to html5ever's
+  token order; an owned tokenizer written to the WHATWG states. Gates B1, B2,
+  B3.
+- **Q2. One apply path or several.** Whether the reconcile described above is
+  the single path for every source change, or typed intentions write a splice
+  and a `HostMutation` side by side while free-text source edits remount.
+  Gates B3.
+- **Q3. Who owns the Djot adapter and the splice code.** Genet has no Djot
+  parser and Knot already splices Djot source by Jotdown spans. Gates A1, B7.
+- **Q4. Which language qualifies the non-JavaScript binding.** Piccolo is in
+  the tree; Lil and Python each need a new engine; a core-Wasm guest could
+  ride wasmi. Gates B5.
+
+Also open:
+
+- Whether authoring reads and writes join `DocumentSession` or sit on a
+  separate capability trait it hands out. A7 returns with a shape.
+- Declared handler state for script re-evaluation, which no engine in the
+  tree has.
 - Whether to support persistent named behavior scopes in strict CommonMark/GFM
   through separate metadata, or to offer them only where the declared source
   dialect or an authored HTML region can express them. Finding or editing
@@ -382,3 +626,7 @@ assurance boundary from the audited worker process.
   invariants, and compared what different markup dialects can express.
 - 2026-12-05: recorded D2 and specified how the inspector resolves a running
   handler to its registration and editable definition.
+- 2026-12-05: second pass. Checked the citations against the tree, recorded
+  nine findings the first pass missed, added illustrative source types and
+  their invariants, proposed a reconcile path for script-changed trees, listed
+  what owning the stack allows, and cut sixteen lanes. Q1 to Q4 opened.

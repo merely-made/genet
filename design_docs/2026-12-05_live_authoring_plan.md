@@ -9,7 +9,9 @@ what the plan had missed, and added lanes. D3 to D8 followed. A third pass on
 them. D9 to D12 followed: Wasm handlers are components on Wasmtime, the
 handler contract lives host side in `mere:script`, a handler keeps no state
 between calls, and authored app frames are documents this plan edits. The
-handler lanes now land in Graphshell and Inker. Checkpoints that return to
+handler lanes now land in Graphshell and Inker. A fourth pass the same day
+recorded a review against the tree: several lanes rested on things the code
+does not do, and their corrections are marked. Checkpoints that return to
 Mark are listed in [Open design questions](#open-design-questions).
 
 ## Outcome
@@ -248,7 +250,8 @@ Each line was read in the tree on this date.
   sheet key or declaration occurrence. The `source_url` there exists to
   resolve a winning image URL against its sheet's base; it is narrower than
   the first pass implied.
-- **A live patch path already exists and is expensive.**
+- **A live patch path already exists on the script-free session and is
+  expensive.**
   [`apply_host_mutations`](../components/shared/document-session-api/src/session_engine.rs#L1206)
   takes `HostTarget::Node(u64)` or an id with set/remove attribute, set text,
   append, insert and remove operations, and Ortet drives it with `--mutate`
@@ -338,6 +341,119 @@ in Inker and `hest` and missed Graphshell's script host.
   delegate. The guest may hold state between `activate` and `deactivate`,
   where D7 asks for fresh state per call. It has one thing D7's sketch
   lacked: the expected revision on the batch.
+
+### Fourth pass (2026-12-06): a review against the tree
+
+Mark supplied a review of this plan made against Genet, Graphshell and
+Inker. Each claim below was re-checked in the code before it was recorded,
+and all of them held. Corrections are marked on the lanes; the choices they
+open are in Open design questions.
+
+- **Host mutations work on the script-free session only.**
+  `apply_host_mutations` is implemented by `LiveryDocumentSession`
+  ([livery.rs](../components/genet-documents/src/engines/livery.rs#L2433))
+  and nowhere else. The scripted session takes the trait default,
+  `SessionError::Unsupported`
+  ([session_engine.rs](../components/shared/document-session-api/src/session_engine.rs#L1206)),
+  which Ortet reports as `mutation_unsupported`. Turnstone's live
+  `PageSurface` says so in code: "a page binding is made only on a Livery
+  session" (`turnstone/src/mod_projects/page.rs`). The second pass's "a live
+  patch path already exists" and the third pass's precedent for D3's map are
+  both true only of pages with no script. Wiring it into the scripted session
+  is engine work: a host write bypasses the `[CEReactions]` wrappers, so it
+  must queue mutation-observer records, run custom-element reactions,
+  re-evaluate a changed `<style>`, and tell a default-attribute edit from
+  dirty form state.
+- **`HostMutationOp` cannot move a node, insert a subtree or report what it
+  made.** Every insertion mints a node. There is no reparent of an existing
+  `NodeId`, though `ScriptedDom::move_before` exists
+  ([lib.rs](../components/genet-scripted-dom/lib.rs#L2325)) and records one
+  `DomMutation::Moved`. `HostNewNode::Element` is a tag, a class and text.
+  `HostMutationReport` returns three counts and no new node ids, and targets
+  resolve against the tree as it was before the batch. A reordered keyed
+  list that keeps form values (B3) and a region carried when it moves (D12)
+  both need a move.
+- **`capture.rs` is not the record D3's third step named.** It is a file
+  writer gated on `GENET_DOM_CAPTURE_DIR`, absent in a normal run.
+  `ScriptedDom`'s in-memory mutation list is drained at the end of each
+  painted frame ([livery.rs](../components/genet-scripted/livery.rs#L905)),
+  and the parser's own insertions go through the same stream as a script's.
+  `DomMutation::CharacterDataChanged` carries the node and no old text. D3
+  needs a record of its own: a mark per arena node, set by any mutation that
+  is neither the parser's nor reconcile's. The capture journal cannot invert
+  a change, so it is not an undo source. Under D3, undo is a reconcile to the
+  previous source revision.
+- **html5ever never sees file bytes.** `decode_html_document`
+  ([html_encoding.rs](../components/genet-scripted-dom/html_encoding.rs#L56))
+  strips the BOM and decodes to an owned `String` before `push_source`
+  ([parser.rs](../components/genet-scripted-dom/parser.rs#L617)) feeds the
+  tokenizer, and `split_after_tags` cuts that string further when custom
+  elements are active. Token offsets are in decoded UTF-8, so B1 needs A5's
+  map.
+- **A token's bytes do not always decode to what the tree stores.** The tree
+  builder drops a duplicate attribute, strips the first newline of `pre`,
+  `textarea` and `listing`, merges foster-parented text across a table row
+  into one node (`append_parser_text`,
+  [parser.rs](../components/genet-scripted-dom/parser.rs#L393)), adjusts
+  foreign attribute names, and merges attributes from a stray `html` or
+  `body` tag (`add_attrs_if_missing`, L453). Input preprocessing folds
+  carriage returns into line feeds and the tokenizer turns NUL into U+FFFD.
+  One DOM text node can hold pieces that are not adjacent in the file.
+- **The token-extent join can be lost partway through a file.** A script
+  that writes an unclosed tag or `<!--` through `document.write`, or that
+  defines an element with `disabledFeatures: ['shadow']`, leaves the live
+  parser in a different state from the script-free parse for the rest of the
+  primary stream. From that token on the two parses do not share extents.
+- **CSS ranges are harder than A2 and A3 assumed.** A removed comment is
+  sometimes replaced by `/**/`
+  ([css_comments.rs](../components/livery/src/css_comments.rs#L24)), so the
+  map is not deletions only, and a comment can sit inside a value. A
+  shorthand expands at parse into several declarations, and custom
+  properties are kept in a separate list
+  ([cascade.rs](../components/livery/src/cascade.rs#L1389)), so a stored
+  declaration has no one-to-one authored occurrence. Inline `style` never
+  reaches `Stylesheet`. No rule parser reads `@layer`: every rule is
+  `CascadeLayer::Unlayered`
+  ([stylesheet.rs](../components/livery/src/stylesheet.rs#L1660)).
+- **Rust never holds a JavaScript listener.** Listener functions live in
+  realm-private WeakMaps keyed by wrapper and id
+  ([lib.rs](../components/script-runtime-api/lib.rs#L3351)), and the `__ev`
+  hooks are deleted from the global at bootstrap. `genet-events` holds
+  `(Owner::SCRIPT, token)`. Rebinding needs a new native-to-script hook and a
+  rule for what `removeEventListener(oldFn)` does afterwards. Nothing ties a
+  timer or a promise reaction to the listener that scheduled it, so B4's
+  completion condition cannot be met in the crates it names.
+- **No session has both halves a JavaScript-free handler needs.**
+  `genet-documents` does not depend on `genet-events`, and
+  `LiveryDocumentSession` handles clicks and forms itself: it applies host
+  mutations and cannot dispatch. The scripted session dispatches and cannot
+  apply them. Its `ScriptInvoker` already carries
+  `foreign: Option<Rc<RefCell<Box<dyn Invoker>>>>`
+  ([events.rs](../components/script-runtime-api/events.rs#L240)), called for
+  listeners that are not `Owner::SCRIPT` in the same capture and bubble
+  walk, with a re-entrant call skipped by `try_borrow_mut`. B5 builds on
+  that hook.
+- **The draft-editor case does not run on Command as specified.** In
+  JavaScript, `clear` dispatches `beforeclear` in the middle of its own call
+  and branches on the result. A Command handler cannot re-enter dispatch,
+  the world has no command that raises an action or gates the commands
+  after it, and a nested dispatch run after the handler returns gives a
+  sequential trace where JavaScript's is nested. B5's recut also dropped
+  `Verdict::Delegate`, which has no meaning in a capture and bubble walk.
+- **Cambium does not host document sessions.** `cambium-rootstock` depends
+  on `genet-scripted-dom`, `genet-livery`, `sprigging` and `meristem` and
+  drives a `ScriptedDom` directly; it does not depend on `genet-documents`.
+  Component model P2 is the JavaScript `customElements.define` upgrade path,
+  which a frame without JavaScript never uses. Slots already project
+  through declarative shadow roots (`shadowrootmode`,
+  [parser.rs](../components/genet-scripted-dom/parser.rs#L511)).
+- **An unkeyed element has no identity across a reopen.** Taproot's
+  `authored_key` reads `data-key`, `data-tabkey` or `id`
+  ([lookup.rs](../components/taproot/lookup.rs#L120)). An element with none
+  of them has nothing in the file's bytes that outlives close and reopen.
+- **Six more touched files are over the line ceiling:** `stylesheet.rs`
+  1,934, `cascade.rs` 1,894, `parser.rs` 1,012, `html_encoding.rs` 883,
+  `genet-documents/src/engines/livery.rs` 3,180 and `scripted.rs` 866.
 
 ## What each precedent contributes
 
@@ -469,7 +585,10 @@ Invariants an adapter and the splice code are tested against:
 
 - Pieces of one file are sorted and disjoint, and pieces plus the gaps between
   them cover `0..len` exactly.
-- Decoding a piece's bytes by its role gives the value the parser stored for it.
+- Decoding a piece's bytes by its role gives the value the tokenizer produced
+  for it. Where the tree stores something else (a dropped duplicate
+  attribute, a stripped leading newline, merged foster-parented text, an
+  adjusted foreign name), the piece says so and names the reason.
 - A patch's splices are sorted, disjoint and inside the file, each `expect`
   equals the bytes at its range in `base`, and the result is the original
   slices between splices with each `replace` in place.
@@ -582,10 +701,13 @@ produced. To apply a candidate revision:
    across the splices, then by position among same-named siblings. The output
    is a list of tree operations over parsed nodes.
 3. Translate each operation through the parsed-to-live map into
-   `HostMutation`s. The [mutation capture](../components/genet-scripted/capture.rs#L5)
-   stream marks a parsed node whose live node a script has since removed or
-   reparented. An operation on such a node is reported as not applied, with
-   that reason. The source change stands either way.
+   live-tree operations. A mark per arena node, set by any mutation that is
+   neither the parser's nor reconcile's, tells a parsed node whose live node
+   a script has since removed or reparented. An operation on such a node is
+   reported as not applied, with that reason. The source change stands
+   either way. Which surface the operations go through is an open question:
+   `HostMutationOp` cannot move a node or report the nodes it makes (fourth
+   pass).
 4. A typed intention is the same path with the diff predicted in advance. The
    predicted operations must equal the diff of the reparse, or the edit is
    refused.
@@ -741,8 +863,8 @@ while the application runs, by the same path as any other document here.
 | Part | Supplied by | State today |
 | --- | --- | --- |
 | Frame source and its edits | This plan: splices (D1), reconcile (D3) | Lanes A1 to B3 |
-| Regions the application fills | Custom elements with slots, under Genet's [component model plan](2026-10-20_component_model_plan.md) | P1 reactions landed; P2 definition and upgrade open |
-| Content inside a region | Cambium, which lowers Meristem view structure into Genet's DOM and custom-leaf seams (`graphshell/design_docs/cambium_docs/technical_architecture/2026-09-03_cambium_architecture.md`) | Hosting an authored document as a frame is new |
+| Regions the application fills | Slots in declarative shadow roots (`shadowrootmode`), which the parser builds with no JavaScript | Exists; the component model plan's P2 is the JavaScript upgrade path and is not needed |
+| Content inside a region | Cambium, which lowers Meristem view structure into Genet's DOM and custom-leaf seams (`graphshell/design_docs/cambium_docs/technical_architecture/2026-09-03_cambium_architecture.md`) | Cambium drives a `ScriptedDom` directly and hosts no document session; hosting an authored frame is new |
 | Theme | Tabard seeds and modes as custom properties (`--tabard-font-*` today) | Tabard holds no layouts |
 | Behaviour | Authored handlers on the Command contract (D7, D10, D11) | Needs application actions beside document mutations |
 
@@ -757,7 +879,8 @@ Invariants:
   `app-core` already emits, and never through Cambium's own types.
 
 What Cambium must host, each a dependency in Graphshell and not a Genet
-lane: opening a document session from a frame file under an owner that
+lane: loading a frame file, as a document session or into its own `ScriptedDom`
+(an open question below), under an owner that
 issues file keys and revisions; mounting Meristem view output into named
 regions; routing a frame handler's actions; and exposing the frame to A7's
 authoring reads.
@@ -848,11 +971,11 @@ stands on.
   device. They cannot lag the document by a frame or disagree with it under
   a transform. The last good mount and a candidate can be painted side by
   side as two textures.
-- **Undo and recorded sessions from the capture journal.**
+- **Recorded sessions from the capture journal.**
   [`CapturedNodeId`](../components/genet-scripted-dom/lib.rs#L107) journals
-  already replay onto an arena or refuse. The same journal gives the live
-  tree's half of an undo unit, and a recorded authoring session is a test
-  fixture.
+  already replay onto an arena or refuse, so a recorded authoring session is
+  a test fixture. The journal is forward-only and is not an undo source.
+  Under D3, undo is a reconcile to the previous source revision.
 - **One authored destination for pointer, keyboard and assistive
   technology.** Taproot's `authored_key` and `opaque_address` let a host
   lookup return the owner's address for a role-and-name match, so selecting
@@ -885,25 +1008,25 @@ and return at any choice with more than one defensible answer.
 | Lane | Model | Touches | Needs | Done when |
 | --- | --- | --- | --- | --- |
 | A1 Splice code (D6) | haiku | new crate in `components/shared` | none | The `Patch` invariants above hold under property tests, including BOM, mixed line endings, multi-byte boundaries, same-offset insertions and stale `expect`; a no-op patch reports zero writes. No Genet dependency. |
-| A2 CSS source ranges | sonnet | `livery`: new module beside `stylesheet.rs`, `css_comments.rs` | none | Every rule and declaration records original-byte ranges for prelude, name, value and priority, mapped through the comment edits. Over the 588 WPT `.css` files and Livery's fixtures the ranges are sorted, disjoint and in bounds, and each value slice reparses to the stored declaration. Livery's suite keeps its count with zero new failures. |
-| A3 Cascade explanation | sonnet | `livery/src/cascade.rs` callers, `genet-livery` query module | A2 | `MatchedDeclaration` carries sheet key and declaration occurrence. A query returns, for a node and property, the ordered candidates, the winner and each loser's reason. Tests cover origin, layer, specificity, order, `!important`, inheritance, a shorthand and `var()`. Computed values unchanged. |
+| A2 CSS source ranges | sonnet | `livery`: new module beside `stylesheet.rs`, `css_comments.rs` | none | Every rule and declaration records original-byte ranges for prelude, name, value and priority, mapped through the comment edits. Over the 588 WPT `.css` files and Livery's fixtures the ranges are sorted, disjoint and in bounds, and each value slice reparses to the stored declaration. Livery's suite keeps its count with zero new failures. The comment map covers `/**/` replacements and comments inside a value. A shorthand keeps one authored range for the declarations it expands to, and custom properties are covered. Inline `style` is outside this lane. |
+| A3 Cascade explanation | sonnet | `livery/src/cascade.rs` callers, `genet-livery` query module | A2 | `MatchedDeclaration` carries sheet key and declaration occurrence. A query returns, for a node and property, the ordered candidates, the winner and each loser's reason. Tests cover origin, specificity, order, `!important`, inheritance, a shorthand and `var()`. Computed values unchanged. Layers wait on `@layer` parsing, which no rule parser has. A shorthand's candidates point at its one authored occurrence. |
 | A4 Dispatch trace | sonnet | `genet-events`: new module | none | A wrapping `Invoker` records order, `(Owner, token)`, phase, target, cancel and stop for each listener, links a nested dispatch to the invocation that started it, and records the activation default. Tests cover capture and bubble order, `once`, removal during dispatch, cancel and a nested cancel. Existing dispatch tests unchanged. |
 | A5 Encoding byte map | sonnet | `genet-scripted-dom`: new module beside `html_encoding.rs` | none | Decoding also yields a decoded-offset to original-byte map. UTF-8 without errors is the identity map. A malformed sequence maps to its original bytes and is marked not editable. Replacement text encodes back in the document's encoding or the edit is refused. Covered for UTF-8 with BOM, UTF-16 LE and BE, windows-1252 and Shift_JIS. |
 | A6 Stylesheet replace | sonnet | `genet-scripted`, `genet-documents`: new modules; one capability method | A2 | A host replaces one author sheet's text by sheet key on a live session. Focus, form values, scroll and timers survive. An invalid sheet leaves the last good one applied and returns diagnostics. Shown on both scripted engines and the script-free Livery session. |
 | A7 Authoring reads | sonnet | `document-session-api`: new module; lane impls | none | A capability reached from `DocumentSession` returns the node under a point as a `HostTarget::Node` id, a node's margin, border, padding and content quads after transforms, and the DOM text position under a point. Returns to Mark with the trait shape before it lands. |
 | A8 File owner for Ortet | haiku | `ports/ortet`: new module | none | A local-file owner issues file keys and revisions, stages on the same volume, refuses a save whose expected revision is stale, acknowledges per file, and writes nothing for an unchanged file. Tests cover a stale revision, a failed write beside a successful one and an edit made during a save. |
-| A9 Mutation cost at authoring sizes | haiku | none (measurement) | none | Ortet `--mutate --timing-json` at 500, 2,000 and 10,000 elements for one attribute, one text and one child mutation, on both scripted engines. One Findings line with the work per mutating frame at each size. |
-| B1 HTML token ranges (D5) | sonnet | patch-only html5ever fork under `mark-ik`; `genet-scripted-dom`: new module | base commit returns to Mark first | Every start tag, end tag, attribute name, attribute value, text run, character reference, comment and raw-text body the tokenizer consumes from the primary byte stream has a `Piece`. `document.write` input and parser-inserted elements have none. Over the 73,135 WPT `.html` files pieces tile each file and decode to the stored values. The WPT parsing directories show zero `pass -> anything else`. |
+| A9 Mutation cost at authoring sizes | haiku | none (measurement) | none | Ortet `--mutate --timing-json` at 500, 2,000 and 10,000 elements for one attribute, one text and one child mutation, on the Livery session, the only one that takes host mutations today. One Findings line with the work per mutating frame at each size. |
+| B1 HTML token ranges (D5) | sonnet | patch-only html5ever fork under `mark-ik`; `genet-scripted-dom`: new module | A5; base commit returns to Mark first | Every start tag, end tag, attribute name, attribute value, text run, character reference, comment and raw-text body the tokenizer consumes from the primary byte stream has a `Piece`. `document.write` input and parser-inserted elements have none. Over the 73,135 WPT `.html` files pieces tile each file and decode to the tokenizer's values; a piece whose tree value differs carries the reason. The WPT parsing directories show zero `pass -> anything else`. |
 | B2 HTML text map | sonnet | `genet-scripted-dom`: new module | A5, B1 | A DOM text byte offset maps to a source byte and back across character references and newline normalization. One rendered run built from several pieces resolves each caret position to one piece. |
-| B3 Reconcile (D3) | opus | `genet-scripted`: new modules | A1, B1 | The four steps under "Source changes against a tree scripts have changed", with tests for a script-removed node, a script-moved node, a reordered keyed list that keeps per-instance form values, and a typed intention whose prediction disagrees with the reparse. |
-| B4 Listener rebind and binding map | opus | `script-runtime-api/events.rs`, `genet-events` | A4 | An owner-issued binding key maps to `(Owner, token)` per mount and handler generation. Rebinding swaps the callable in place on Bole and Vano. A completion scheduled by the old generation does not reach the new one. An old trace cannot open the new definition. |
-| B5 Host handler seam (D10) | sonnet | `genet-events`: new module | A4, B4 | A host registers a callback for a binding key. Dispatch calls it synchronously with the action name, the target as a node id and the payload bytes, and applies its proceed or cancel. A callback that re-enters dispatch is refused. Shown with a test double host; A4's trace records the call. No handler types are defined in Genet. |
+| B3 Reconcile (D3) | opus | `genet-scripted`: new modules | A1, B1; the apply surface returns to Mark first | The four steps under "Source changes against a tree scripts have changed", with tests for a script-removed node, a script-moved node, a reordered keyed list that keeps per-instance form values, and a typed intention whose prediction disagrees with the reparse. |
+| B4 Listener rebind and binding map | opus | `script-runtime-api/events.rs` and the listener bootstrap in `lib.rs`, `genet-events` | A4; the completion condition returns to Mark first | An owner-issued binding key maps to `(Owner, token)` per mount and handler generation. Rebinding swaps the callable in place on Bole and Vano. A completion scheduled by the old generation does not reach the new one. An old trace cannot open the new definition. |
+| B5 Host handler seam (D10) | sonnet | `ScriptInvoker`'s existing `foreign` invoker in `script-runtime-api/events.rs`; `genet-events` | A4, B4; how a handler raises a nested action returns to Mark first | A host registers a callback for a binding key. Dispatch calls it synchronously with the action name, the target as a node id and the payload bytes, and applies its proceed or cancel. A callback that re-enters dispatch is refused. Shown with a test double host; A4's trace records the call. No handler types are defined in Genet. |
 | B6 Widened handler world (D10) | set by Graphshell | `graphshell/host/crates/script/wit/world.wit` and `document-host`, under Graphshell's own plan | widen or new world, and the `mere:script` version, return to Mark there first | Outside this repository. The world carries a target node, a binding key, a verdict, the expected revision, and every `HostMutationOp` case with `HostNewNode`'s three node kinds. |
 | B7 Didgeridoo handlers (D4, D10, D11) | set by Graphshell and Inker | `command-packs`, `script-didge` | B5, B6 | Outside this repository. The draft-editor case runs with `clear` and `protect` in Lua in a host above Genet. The trace equals the JavaScript version's from A4. A handler that exceeds fuel, string or heap limits returns no batch. |
 | B8 Wasm handlers (D9, D11) | set by Graphshell | `document-host` | B5, B6 | Outside this repository. The same case as a `document-core` component on Wasmtime, with an instance per call or a reset between calls. Same trace. A trap, an unoffered command and a stale handle each return no batch. |
 | B9 Guides in Ortet | sonnet | `ports/ortet` | A7 | Ortet paints the selected node's box model and the caret from A7's reads in the document's frame. Screenshot under a CSS transform. |
 | B10 Djot adapter (D6) | set by Inker | `inker/crates/nematic` (`illume`, `nematic`), under Inker's own plan | A1, the Djot path below | Outside this repository. Named here as a dependency: Djot pieces from `illume`'s ranges satisfy the piece invariants, and the splice crate is taken from Genet. |
-| B11 Frame hosting (D12) | set by Graphshell | Cambium, under Graphshell's own plan | Genet's component model P2; B5 | Outside this repository. Cambium opens a frame file as a document session under an owner that issues file keys and revisions, mounts Meristem view output into named regions, and routes a frame handler's actions. A frame's CSS is replaced while the application runs and its regions keep their content. |
+| B11 Frame hosting (D12) | set by Graphshell | Cambium, under Graphshell's own plan | B5; how Cambium hosts a frame returns to Mark first | Outside this repository. Cambium opens a frame file as a document session under an owner that issues file keys and revisions, mounts Meristem view output into named regions, and routes a frame handler's actions. A frame's CSS is replaced while the application runs and its regions keep their content. |
 
 ## Open design questions
 
@@ -930,11 +1053,35 @@ with it.
   mutation. It is either a command of its own (rule, property, value) or it
   goes through the source as a patch. A6 gives a host whole-sheet replace
   only.
-- **Which session a frame with no JavaScript runs on.** A frame whose only
-  behaviour is authored handlers needs event dispatch without a JavaScript
-  engine. Whether the script-free Livery session dispatches to B5's seam, or
-  such a frame runs on the scripted lane with no engine loaded, was not
-  checked.
+- **Which session a frame with no JavaScript runs on.** Checked in the
+  fourth pass: neither has both halves. The Livery session applies host
+  mutations and has no event path. The scripted session dispatches, has the
+  `foreign` hook, and refuses host mutations. One of them gains the other
+  half.
+- **What reconcile applies through.** `HostMutationOp` cannot move a node,
+  insert a subtree or return new node ids; `LayoutDomMut` on `ScriptedDom`
+  can. Either reconcile runs inside the engine against the DOM, behind one
+  session capability, or `HostMutationOp` grows to carry all three. The
+  scripted session needs its observer, reaction, style and form work either
+  way. Gates B3.
+- **How a Command handler raises a nested action.** `clear` must raise
+  `beforeclear` and wipe the draft only if it was not canceled, with no
+  state between calls and no re-entry. Gates B5 and B6, and decides what
+  "the same trace as JavaScript" can mean.
+- **How Cambium hosts a frame.** Cambium has no document session. Either a
+  frame is parsed into Cambium's own `ScriptedDom`, and this plan's pieces
+  and reconcile work at that level, or a frame is a document session Cambium
+  embeds. Gates B11.
+- **Identity for an unkeyed element across a reopen.** Nothing in a plain
+  file's bytes names it. The save and reopen conditions hold for keyed
+  objects only until this is ruled.
+- **What B4's completion condition should be.** Nothing ties a timer or a
+  promise reaction to the listener that scheduled it.
+- **What happens after the token join is lost.** Proposed: pieces after the
+  first token where the live and script-free parses diverge are marked
+  unmapped, and their objects are edited through the source only.
+- **Whether `Verdict::Delegate` stays.** B5 returns proceed or cancel, and
+  a capture and bubble walk has no delegate step.
 - **What a frame handler is handed.** A frame handler needs document
   mutations and application actions. Whether that is `document-core` plus
   `app-core`'s `actions`, or a world of its own, returns with B6.
@@ -1006,3 +1153,9 @@ with it.
   Folded in a side session's points Mark pasted: the world's mutation list
   trails `HostMutationOp`, a live batch and a source patch are different
   returns, and a one-runtime path exists for Genet's `WebAssembly` object.
+- 2026-12-06: fourth pass. Mark supplied a review made against the tree;
+  every claim was re-checked in the code and held. Recorded thirteen
+  findings, corrected A2, A3, A9, B1, B3, B4, B5 and B11, withdrew the
+  capture journal as D3's script-change record and as an undo source,
+  corrected the frames section on Cambium and on slots, and opened eight
+  questions.

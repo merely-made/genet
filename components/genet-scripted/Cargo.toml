@@ -26,31 +26,31 @@ image-decode = ["genet-livery?/image-decode", "genet-render?/image-decode"]
 livery = ["dep:genet-livery", "dep:genet-render", "dep:livery", "dep:paint_list_api", "dep:paint_list_render", "dep:netrender"]
 
 [dependencies]
-genet-scripted-dom = { version = ">=0.2.0", path = "../genet-scripted-dom" }
+genet-scripted-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-scripted-dom" }
 genet-document-resources = { workspace = true }
 genet-host-api = { workspace = true }
-layout-dom-api = { version = ">=0.2.0", path = "../shared/layout-dom", features = ["capture"] }
-genet-livery = { version = ">=0.1.0", path = "../genet-livery", optional = true, default-features = false, features = ["scripted-dom"] }
-genet-render = { version = ">=0.2.0", path = "../genet-render", optional = true, default-features = false, features = ["livery", "accesskit"] }
+layout-dom-api = { version = ">=0.3.0,<0.4.0", path = "../shared/layout-dom", features = ["capture"] }
+genet-livery = { version = ">=0.2.0,<0.3.0", path = "../genet-livery", optional = true, default-features = false, features = ["scripted-dom"] }
+genet-render = { version = ">=0.3.0,<0.4.0", path = "../genet-render", optional = true, default-features = false, features = ["livery", "accesskit"] }
 # The style engine itself, for `livery::media::MediaQueryList`: genet-livery
 # re-exports `Device` but not the query parser `matchMedia` needs.
-livery = { version = ">=0.1.0", path = "../livery", optional = true }
+livery = { version = ">=0.2.0,<0.3.0", path = "../livery", optional = true }
 paint_list_api = { workspace = true, optional = true }
 paint_list_render = { workspace = true, optional = true }
-genet-static-dom = { version = ">=0.2.0", path = "../genet-static-dom" }
-fleece = { version = ">=0.5.0", path = "../fleece" }
-genet-runtime = { version = ">=0.1.0", path = "../script-runtime-api" }
-genet-events = { version = ">=0.1.0", path = "../genet-events" }
+genet-static-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-static-dom" }
+fleece = { version = ">=0.5.0,<0.6.0", path = "../fleece" }
+genet-runtime = { version = ">=0.2.0,<0.3.0", path = "../script-runtime-api" }
+genet-events = { version = ">=0.1.0,<0.2.0", path = "../genet-events" }
 netrender = { workspace = true, optional = true }
 encoding_rs = { workspace = true }
 postcard = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 # Subresource Integrity for `<script integrity>`: the routine fetch shares.
-genet-sri = { version = ">=0.1.0", path = "../genet-sri" }
+genet-sri = { version = ">=0.1.0,<0.2.0", path = "../genet-sri" }
 url = { workspace = true }
 engine_observables_api = { workspace = true }
 # Engine-neutral scripting contract (the native-callback + host-data surface).
-script-engine-api = { version = ">=0.2.0", path = "../script-engine-api" }
+script-engine-api = { version = ">=0.3.0,<0.4.0", path = "../script-engine-api" }
 
 [dev-dependencies]
 # Boa backs the in-crate tests only. A host picks one engine crate itself:

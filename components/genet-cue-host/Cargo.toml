@@ -14,8 +14,8 @@ path = "src/lib.rs"
 
 [dependencies]
 # Cue's control and presenter contracts.
-webcue = ">=0.2.1,<0.3.0"
-wgpu-cue = ">=0.2.0,<0.3.0"
+webcue = ">=0.3.0,<0.4.0"
+wgpu-cue = ">=0.3.0,<0.4.0"
 document-session-api = { workspace = true }
 genet-documents = { workspace = true, default-features = false, features = ["livery"] }
 genet-presenter = { workspace = true }

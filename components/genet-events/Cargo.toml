@@ -12,8 +12,8 @@ name = "genet_events"
 path = "lib.rs"
 
 [dependencies]
-genet-scripted-dom = { version = ">=0.2.0", path = "../genet-scripted-dom" }
-layout-dom-api = { version = ">=0.2.0", path = "../shared/layout-dom" }
+genet-scripted-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-scripted-dom" }
+layout-dom-api = { version = ">=0.3.0,<0.4.0", path = "../shared/layout-dom" }
 
 [lints]
 workspace = true

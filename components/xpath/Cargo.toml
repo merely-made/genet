@@ -1,6 +1,6 @@
 [package]
 name = "genet-xpath"
-version.workspace = true
+version = "0.2.1"
 authors.workspace = true
 license.workspace = true
 edition.workspace = true

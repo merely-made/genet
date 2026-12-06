@@ -29,6 +29,7 @@ members = [
     "components/genet-text",
     # The content lanes as session engines (2026-07-10 session-engines plan):
     # static/scripted/smolweb retained documents, promoted out of pelt.
+    "components/genet-cue-host",
     "components/genet-documents",
     "components/genet-host-api",
     "components/genet-render-host",
@@ -448,6 +449,7 @@ codegen-units = 1
 # host and toolkit share one set of DOM and observable types during Genet work.
 # (Pelt was the original reason; it left for mere on 2026-09-03 and the Cambium
 # members it consumed are still here.)
+document-session-api = { path = "components/shared/document-session-api" }
 engine-observables-api = { path = "components/shared/engine-observables-api" }
 genet-paint-types = { path = "components/shared/paint-types" }
 genet-scripted-dom = { path = "components/genet-scripted-dom" }

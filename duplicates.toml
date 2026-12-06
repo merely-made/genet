@@ -234,6 +234,14 @@ holders = [
 ]
 
 [[duplicate]]
+crate = "read-fonts"
+copies = ["0.46.0 from crates.io", "0.47.0 from crates.io"]
+holders = [
+  { holds = "0.46.0", holder = "harfrust 0.15.0", class = "drops it", newer = "0.16.2" },
+  { holds = "0.46.0", holder = "skrifa 0.49.0", class = "goes with it" },
+]
+
+[[duplicate]]
 crate = "redox_syscall"
 copies = ["0.5.18 from crates.io", "0.9.5 from crates.io"]
 holders = [
@@ -256,6 +264,14 @@ copies = ["0.10.7 from crates.io", "0.11.0 from crates.io"]
 holders = [
   { holds = "0.10.7", holder = "headers 0.4.2", class = "latest" },
   { holds = "0.10.7", holder = "rtc-crypto 0.21.1", class = "family" },
+]
+
+[[duplicate]]
+crate = "skrifa"
+copies = ["0.49.0 from crates.io", "0.50.0 from crates.io"]
+holders = [
+  { holds = "0.49.0", holder = "genet-parley 0.11.1", class = "family" },
+  { holds = "0.49.0", holder = "netrender 0.3.0", class = "family" },
 ]
 
 [[duplicate]]
@@ -351,7 +367,7 @@ holders = [
   { holds = "0.61.2", holder = "arboard 3.7.0", class = "latest" },
   { holds = "0.61.2", holder = "async-io 2.6.0", class = "latest" },
   { holds = "0.61.2", holder = "errno 0.3.15", class = "latest" },
-  { holds = "0.61.2", holder = "genet-runtime 0.1.0", class = "family" },
+  { holds = "0.61.2", holder = "genet-runtime 0.2.0", class = "family" },
   { holds = "0.61.2", holder = "gio-sys 0.22.11", class = "latest" },
   { holds = "0.61.2", holder = "ipconfig 0.3.4", class = "latest" },
   { holds = "0.61.2", holder = "mio 1.2.5", class = "latest" },

@@ -171,34 +171,8 @@ static TRANSPORT: OnceLock<std::sync::Arc<dyn netfetcher::Transport>> = OnceLock
 /// WPT test CA read from `ca_pem` (`<tests root>/tools/certs/cacert.pem`).
 /// Certificates are verified as usual; nothing outside the runner sees this CA.
 pub fn trust_wpt_ca(ca_pem: &Path) -> Result<(), String> {
-    use rustls::pki_types::CertificateDer;
-    use rustls::pki_types::pem::PemObject;
-
-    let mut roots = rustls::RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
-    let certs = CertificateDer::pem_file_iter(ca_pem)
-        .map_err(|e| format!("reading {}: {e}", ca_pem.display()))?;
-    let mut added = 0usize;
-    for cert in certs {
-        let cert = cert.map_err(|e| format!("parsing {}: {e}", ca_pem.display()))?;
-        roots
-            .add(cert)
-            .map_err(|e| format!("trusting {}: {e}", ca_pem.display()))?;
-        added += 1;
-    }
-    if added == 0 {
-        return Err(format!("no certificate in {}", ca_pem.display()));
-    }
-    let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .map_err(|e| format!("TLS configuration: {e}"))?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
     // Retrying canceled requests matches the default transport's pool.
-    let engine = netfetcher::wire::hyper::HttpTransport::new(tls, true);
+    let engine = netfetcher::wire::hyper::HttpTransport::webpki_with_extra_roots(ca_pem, true)?;
     let transport: std::sync::Arc<dyn netfetcher::Transport> =
         std::sync::Arc::new(netfetcher::WireTransport::new(std::sync::Arc::new(engine)));
     TRANSPORT

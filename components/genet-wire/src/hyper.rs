@@ -162,6 +162,41 @@ impl HttpTransport {
             .build();
         Ok(Self::from_connector(connector, retry_canceled_requests))
     }
+    /// Mozilla roots plus every certificate in `ca_pem`, for a host that must
+    /// reach a test server signed by its own CA (WPT's `tools/certs/cacert.pem`).
+    /// Certificates are still verified; the extra roots live only in this pool.
+    pub fn webpki_with_extra_roots(
+        ca_pem: &std::path::Path,
+        retry_canceled_requests: bool,
+    ) -> Result<Self, String> {
+        use rustls::pki_types::CertificateDer;
+        use rustls::pki_types::pem::PemObject;
+
+        let mut roots = rustls::RootCertStore {
+            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+        };
+        let certs = CertificateDer::pem_file_iter(ca_pem)
+            .map_err(|e| format!("reading {}: {e}", ca_pem.display()))?;
+        let mut added = 0usize;
+        for cert in certs {
+            let cert = cert.map_err(|e| format!("parsing {}: {e}", ca_pem.display()))?;
+            roots
+                .add(cert)
+                .map_err(|e| format!("trusting {}: {e}", ca_pem.display()))?;
+            added += 1;
+        }
+        if added == 0 {
+            return Err(format!("no certificate in {}", ca_pem.display()));
+        }
+        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("TLS configuration: {e}"))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        Ok(Self::new(tls, retry_canceled_requests))
+    }
     fn from_connector(connector: HttpsConnector<HttpConnector>, retry: bool) -> Self {
         Self {
             client: Client::builder(TokioExecutor::new())

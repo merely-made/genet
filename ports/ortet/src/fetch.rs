@@ -72,6 +72,17 @@ impl OrtetFetcher {
             remote: Some(Arc::new(RemoteFetcher::with_policy(policy)?)),
         })
     }
+
+    /// Local schemes plus http(s), with the certificates in `ca_pem` trusted
+    /// alongside the usual roots. This is for test servers that sign with
+    /// their own CA, such as WPT's; ordinary browsing does not use it.
+    pub fn with_network_trusting(ca_pem: &std::path::Path) -> Result<Self, String> {
+        let mut remote = RemoteFetcher::with_policy(ResourceFetchPolicy::default())?;
+        remote.trust_extra_roots(ca_pem)?;
+        Ok(Self {
+            remote: Some(Arc::new(remote)),
+        })
+    }
 }
 
 impl ResourceFetcher for OrtetFetcher {
@@ -158,6 +169,18 @@ pub enum NativeFetchFailure {
 }
 
 impl RemoteFetcher {
+    /// Send every request through a pool that also trusts `ca_pem`.
+    fn trust_extra_roots(&mut self, ca_pem: &std::path::Path) -> Result<(), String> {
+        let engine = netfetcher::wire::hyper::HttpTransport::webpki_with_extra_roots(ca_pem, true)?;
+        let transport: Arc<dyn netfetcher::Transport> =
+            Arc::new(netfetcher::WireTransport::new(Arc::new(engine)));
+        let context = Arc::get_mut(&mut self.context)
+            .ok_or("the fetch context is already shared")?;
+        let base = std::mem::replace(context, netfetcher::FetchContext::permissive());
+        *context = base.with_transport(transport);
+        Ok(())
+    }
+
     pub fn new() -> Result<Self, String> {
         Self::with_policy(ResourceFetchPolicy::default())
     }

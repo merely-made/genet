@@ -8,7 +8,7 @@ repository = "https://github.com/merely-made/genet"
 description = "Host-selected one-hop HTTP and raw WebSocket wire engines"
 [features]
 default = ["http", "h3", "websocket"]
-http = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:hyper-rustls", "dep:rustls", "dep:http-body-util", "dep:tower-service"]
+http = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:hyper-rustls", "dep:rustls", "dep:webpki-roots", "dep:http-body-util", "dep:tower-service"]
 h3 = ["http", "dep:quinn", "dep:h3", "dep:h3-quinn", "dep:webpki-roots"]
 websocket = ["dep:tokio", "dep:tokio-tungstenite", "dep:rustls", "dep:webpki-roots"]
 [dependencies]

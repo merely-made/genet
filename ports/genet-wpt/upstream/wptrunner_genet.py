@@ -48,6 +48,11 @@ def check_args(**kwargs):
 def browser_kwargs(logger, test_type, run_info_data, config, subsuite, **kwargs):
     args = [*kwargs.get("webdriver_args", []), *kwargs.get("binary_args", []),
             *subsuite.config.get("binary_args", [])]
+    # wptserve signs its https origins with the corpus's own CA. Ortet trusts
+    # it for this run only, alongside its usual roots.
+    ca_cert_path = config.ssl_config.get("ca_cert_path")
+    if ca_cert_path:
+        args += ["--trust-ca", ca_cert_path]
     return {
         "binary": kwargs["binary"],
         "webdriver_binary": kwargs.get("webdriver_binary") or kwargs["binary"],

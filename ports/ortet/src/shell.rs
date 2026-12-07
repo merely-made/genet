@@ -73,9 +73,23 @@ pub fn native_webgl_recovery_fixture(engine: &str) {
 
 #[cfg(feature = "scripted")]
 fn worker_helper(backend: script_runtime_api::WorkerBackend) -> Option<script_runtime_api::WorkerProcessLauncher> {
-    let executable = std::env::var_os("GENET_WORKER_HELPER")?;
-    let executable = std::path::PathBuf::from(executable);
-    executable.is_absolute().then(|| script_runtime_api::WorkerProcessLauncher::new(executable, backend))
+    // `GENET_WORKER_HELPER` when it names an absolute path, else the helper
+    // installed beside this executable, as genet-wpt resolves it.
+    let executable = std::env::var_os("GENET_WORKER_HELPER")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            let sibling = std::env::current_exe()
+                .ok()?
+                .parent()?
+                .join(format!("genet-worker-process{}", std::env::consts::EXE_SUFFIX));
+            sibling.is_file().then_some(sibling)
+        })?;
+    let mut launcher = script_runtime_api::WorkerProcessLauncher::new(executable, backend);
+    // A worker running a testharness file sends a few messages per subtest;
+    // the default queue of 32 kills workers with more than a dozen subtests.
+    launcher.max_queued_messages = 1024;
+    Some(launcher)
 }
 
 /// The actual session-transition owner, borrowed by window and headless hosts.

@@ -43,7 +43,10 @@ fn run() -> Result<(), String> {
     // Both lanes, always: a local page may name a remote stylesheet or image,
     // and the scheme split — not the address ortet was started with — is what
     // decides where each request goes.
-    let fetcher = OrtetFetcher::with_network()?;
+    let fetcher = match &config.trust_ca {
+        Some(ca_pem) => OrtetFetcher::with_network_trusting(ca_pem)?,
+        None => OrtetFetcher::with_network()?,
+    };
 
     println!("ortet: address {}", config.address);
     let outcome = shell::run(config, fetcher)?;

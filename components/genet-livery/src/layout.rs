@@ -1507,11 +1507,7 @@ fn anonymous_block_style<Id>(boxes: &GeneratedBoxTree<Id>, box_id: BoxId) -> Blo
 where
     Id: Copy + Eq + Hash,
 {
-    let flow = boxes[box_id].flow;
-    let containing_flow = boxes[box_id]
-        .parent()
-        .map_or(flow, |parent| boxes[parent].flow);
-    BlockStyle::anonymous(flow, containing_flow)
+    BlockStyle::anonymous(boxes[box_id].flow, boxes.containing_flow(box_id))
 }
 
 /// Styles for a generated principal box; its text child shares the origin

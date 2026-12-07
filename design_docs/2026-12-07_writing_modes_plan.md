@@ -223,3 +223,25 @@ before/after in this plan.
 ## Progress
 
 - 2026-12-07. Assessment and baseline; plan cut.
+- 2026-12-07. Principal writing mode landed on the branch (`948c255c4b6`
+  and the review follow-up): the box tree carries `initial_flow`, read by
+  root boxes, the synthetic ICB and ICB-relative positioned boxes; a
+  scroll-batch splice that would move it is refused. Nested float state is
+  gated to horizontal flows until W1 gives the line breaker a vertical
+  consumer. `text-orientation` and `text-combine-upright` are computed
+  values with no consumers yet. Writing-modes map 435 to 436, no
+  pass-to-fail; `css-contain`, `css-position` and `CSS2/floats` unchanged.
+  The principal flow alone moves little because nearly every vertical
+  family also needs W1 (for example `block-flow-direction-vrl-002`, whose
+  horizontally measured text becomes the vertical box's block size).
+- 2026-12-07. Review of that diff (Fable): fixed `text-combine-upright`
+  inheritance (inherited, per spec), `digits` shortest serialization, the
+  scroll-batch staleness, the HTML namespace check and anonymous parentless
+  boxes; added `principal_flow` tests. Open from the review, carried into
+  W2: document scroll extent (`genet-livery/src/document/scrolling.rs`)
+  still assumes overflow grows right and down, so a `vertical-rl` or `rtl`
+  principal flow cannot scroll to its start; containment induced by
+  `container-type` or `content-visibility` does not yet block body
+  propagation (nor the canvas background's); and whether the root
+  element's own used writing mode should follow `body` needs a spec check
+  against the `wm-propagation-body` references.

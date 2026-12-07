@@ -25,6 +25,7 @@ pub(in crate::layout) struct PreviousStructure {
     box_count: usize,
     leaving: Vec<BoxId>,
     fragments: Vec<FragmentId>,
+    initial_flow: FlowAxes,
 }
 
 impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
@@ -63,6 +64,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             box_count: previous.len(),
             leaving,
             fragments: removed,
+            initial_flow: previous.initial_flow(),
         })
     }
 }
@@ -83,6 +85,11 @@ impl PreviousStructure {
         D::NodeId: Copy + Eq + Hash,
     {
         let parent_box = self.parent;
+        // An inserted or removed `body` can move the principal writing mode,
+        // which reformats from the root rather than splicing.
+        if crate::principal_flow::principal_flow(dom, styles) != self.initial_flow {
+            return None;
+        }
         if boxes.principal_box(batch.parent?) != Some(parent_box)
             || !boxes[parent_box]
                 .children()

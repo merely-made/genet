@@ -975,7 +975,7 @@ source = "css_writing_modes_4"
 [[property]]
 name = "text-combine-upright"
 value_type = "text-combine-upright"
-inherited = false
+inherited = true
 initial = "none"
 grammar = "none | all | [ digits <integer [2,4]>? ]"
 seed_values = ["none", "all", "digits 2"]

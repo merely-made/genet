@@ -27,11 +27,13 @@ pub(crate) fn document_element<D: LayoutDom>(dom: &D) -> Option<D::NodeId> {
     elements.next().is_none().then_some(root)
 }
 
-/// The first `body` element child of an `html` root.
+const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
+
+/// The first HTML `body` element child of an HTML `html` root.
 pub(crate) fn html_body<D: LayoutDom>(dom: &D, root: D::NodeId) -> Option<D::NodeId> {
     let is_named = |id: D::NodeId, name: &str| {
         dom.element_name(id)
-            .is_some_and(|qual| qual.local.as_str().eq_ignore_ascii_case(name))
+            .is_some_and(|qual| qual.ns.as_str() == HTML_NAMESPACE && qual.local.as_str() == name)
     };
     if !is_named(root, "html") {
         return None;
@@ -56,4 +58,71 @@ where
         .and_then(|body| styles.get(body))
         .filter(|body| !root_style.contain.is_active() && !body.contain.is_active());
     crate::box_tree::flow_axes(body_style.unwrap_or(root_style))
+}
+
+#[cfg(test)]
+mod tests {
+    use buckram::{Direction, WritingMode};
+    use genet_static_dom::StaticDocument;
+
+    use super::*;
+    use crate::{Device, InteractionStates, StyleSet, resolve_styles};
+
+    fn flow_of(html: &str, css: &str) -> FlowAxes {
+        let dom = StaticDocument::parse(html);
+        let styles = resolve_styles(
+            &dom,
+            &StyleSet::cambium(&[css]),
+            &Device::screen(800.0, 600.0),
+            &InteractionStates::default(),
+        );
+        principal_flow(&dom, &styles)
+    }
+
+    const PAGE: &str = "<html><body><p>text</p></body></html>";
+
+    #[test]
+    fn body_writing_mode_and_direction_win_over_the_root() {
+        assert_eq!(
+            flow_of(
+                PAGE,
+                "html { writing-mode: vertical-lr; } body { writing-mode: vertical-rl; direction: rtl; }"
+            ),
+            FlowAxes::new(WritingMode::VerticalRl, Direction::Rtl)
+        );
+        assert_eq!(
+            flow_of(
+                PAGE,
+                "html { writing-mode: vertical-lr; } body { writing-mode: horizontal-tb; }"
+            ),
+            FlowAxes::HORIZONTAL_LTR
+        );
+    }
+
+    #[test]
+    fn root_writing_mode_reaches_the_body_by_inheritance() {
+        assert_eq!(
+            flow_of(PAGE, "html { writing-mode: sideways-lr; }"),
+            FlowAxes::new(WritingMode::SidewaysLr, Direction::Ltr)
+        );
+    }
+
+    #[test]
+    fn containment_on_html_or_body_stops_body_propagation() {
+        for contained in ["html", "body"] {
+            let css = format!(
+                "html {{ writing-mode: vertical-lr; }} body {{ writing-mode: vertical-rl; }}                  {contained} {{ contain: layout; }}"
+            );
+            assert_eq!(
+                flow_of(PAGE, &css),
+                FlowAxes::new(WritingMode::VerticalLr, Direction::Ltr),
+                "contain on {contained}"
+            );
+        }
+    }
+
+    #[test]
+    fn default_is_horizontal_ltr() {
+        assert_eq!(flow_of(PAGE, ""), FlowAxes::HORIZONTAL_LTR);
+    }
 }

@@ -56,6 +56,8 @@ impl fmt::Display for TextCombineUpright {
         match self {
             Self::None => formatter.write_str("none"),
             Self::All => formatter.write_str("all"),
+            // Shortest serialization: 2 is the default count.
+            Self::Digits(2) => formatter.write_str("digits"),
             Self::Digits(count) => write!(formatter, "digits {count}"),
         }
     }
@@ -75,6 +77,7 @@ mod tests {
         assert!("digits 1".parse::<TextCombineUpright>().is_err());
         assert!("all 2".parse::<TextCombineUpright>().is_err());
         assert_eq!(TextCombineUpright::Digits(3).to_string(), "digits 3");
+        assert_eq!(TextCombineUpright::Digits(2).to_string(), "digits");
     }
 
     #[test]

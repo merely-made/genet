@@ -20,6 +20,7 @@ mod grid;
 mod layout;
 mod transforms;
 mod typography;
+mod writing;
 
 // Every value type keeps its `values::` path: the families are an internal
 // arrangement, not a new public surface.
@@ -32,3 +33,4 @@ pub use grid::*;
 pub use layout::*;
 pub use transforms::*;
 pub use typography::*;
+pub use writing::*;

@@ -48,7 +48,7 @@ pub use property::{
     TextDecorationLine, TextIndent, TextJustify, TextTransform, TextTransformCase, TextWrapMode,
     TimingFunction, Transform, TransformFunction, TransformOrigin, TransformStyle,
     TransitionProperty, Translate, VerticalAlign, Visibility, WhiteSpaceCollapse, Widows,
-    WordBreak, WritingMode, ZIndex,
+    WordBreak, WritingMode, ZIndex, TextCombineUpright, TextOrientation,
 };
 pub use transform_matrix::{Matrix2D, Matrix3D};
 
@@ -192,6 +192,8 @@ unchanged_viewport_resolution!(
     WhiteSpaceCollapse,
     WordBreak,
     WritingMode,
+    TextCombineUpright,
+    TextOrientation,
     Widows,
 );
 
@@ -687,6 +689,8 @@ discrete_interpolation!(
     WhiteSpaceCollapse,
     WordBreak,
     WritingMode,
+    TextCombineUpright,
+    TextOrientation,
     Widows,
     ZIndex,
 );

@@ -963,6 +963,26 @@ animation = "discrete"
 source = "css_writing_modes_4"
 
 [[property]]
+name = "text-orientation"
+value_type = "text-orientation"
+inherited = true
+initial = "mixed"
+grammar = "mixed | upright | sideways"
+seed_values = ["mixed", "upright", "sideways"]
+animation = "discrete"
+source = "css_writing_modes_4"
+
+[[property]]
+name = "text-combine-upright"
+value_type = "text-combine-upright"
+inherited = false
+initial = "none"
+grammar = "none | all | [ digits <integer [2,4]>? ]"
+seed_values = ["none", "all", "digits 2"]
+animation = "discrete"
+source = "css_writing_modes_4"
+
+[[property]]
 name = "display"
 value_type = "display"
 inherited = false

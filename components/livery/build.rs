@@ -292,6 +292,8 @@ fn value_type_path(value_type: &str) -> &'static str {
         "vertical-align" => "crate::values::VerticalAlign",
         "white-space-collapse" => "crate::values::WhiteSpaceCollapse",
         "writing-mode" => "crate::values::WritingMode",
+        "text-orientation" => "crate::values::TextOrientation",
+        "text-combine-upright" => "crate::values::TextCombineUpright",
         "z-index" => "crate::values::ZIndex",
         _ => panic!("unsupported value_type {value_type}"),
     }
@@ -437,6 +439,8 @@ fn initial_expression(property: &Property) -> &'static str {
         ("vertical-align", "baseline") => "crate::values::VerticalAlign::Baseline",
         ("white-space-collapse", "collapse") => "crate::values::WhiteSpaceCollapse::Collapse",
         ("writing-mode", "horizontal-tb") => "crate::values::WritingMode::HorizontalTb",
+        ("text-orientation", "mixed") => "crate::values::TextOrientation::Mixed",
+        ("text-combine-upright", "none") => "crate::values::TextCombineUpright::None",
         ("z-index", "auto") => "crate::values::ZIndex::Auto",
         _ => panic!(
             "unsupported initial value {} for {} ({})",

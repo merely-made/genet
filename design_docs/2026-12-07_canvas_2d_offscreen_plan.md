@@ -1,6 +1,6 @@
 # Canvas 2D and OffscreenCanvas
 
-**Status 2026-12-07** Rulings R1 to R7 recorded. The plan was reviewed against the code and revised; four forks the review opened (F1 to F4, below) wait on Mark. No code yet.
+**Status 2026-12-07** Rulings R1 to R11 recorded. No code yet.
 
 The 2026-12-06 census (Genet `afb0f59e54e`, vendored WPT) found 3,699 files under `html/canvas`: 252 pass, 2,930 fail, 34 error and 483 skip. Bole and Vano fail identically, so the whole gap is on the host side. Per-file results are in `Code/testing/genet/canvas-lane/canvas_files_vano.tsv`. The raster research behind the rulings is in `Code/testing/genet/canvas-lane/2026-12-07_canvas_raster_research.md`.
 
@@ -10,16 +10,16 @@ The 2026-12-06 census (Genet `afb0f59e54e`, vendored WPT) found 3,699 files unde
 - **R2. GPU renderer.** netrender's sparse-strips GPU renderer (`netrender-gpu`). Classic vello does not rasterize canvases.
 - **R3. Raster lives in netrender.** netrender's sparse sessions gain persistent targets and the full Porter-Duff and blend set, so other consumers get them too. Genet keeps the canvas spec semantics and lowers them to netrender.
 - **R4. Device loss.** A GPU-backed canvas follows the spec: fire `contextlost`; unless it is cancelled, reset the context and fire `contextrestored` on the replacement core. A CPU-backed canvas never loses content.
-- **R5. Destructive composite ops on GPU.** The first destructive op (`copy`, `source-in`, `destination-in`, `source-out`, `destination-atop`, and `clear` in effect) demotes that canvas to the CPU.
+- **R5. Destructive composite ops on GPU.** Superseded by R10.
 - **R6. Worker frames.** Committed OffscreenCanvas frames cross the worker wire as binary frames, not JSON or base64.
 - **R7. Crate and bindings.** A new engine-agnostic crate, `genet-canvas2d`, used by window and worker realms. Script records drawing into a batched numeric command buffer that Rust decodes at flush points. Canvas JS lives in its own bootstrap file shared by window and worker, not in `dom/bootstrap.js`.
 
-## Open forks (from the 2026-12-07 review)
+## Rulings from the review (Mark, 2026-12-07)
 
-- **F1. Where the CPU surface lives.** netrender's `wgpu` and classic `vello` dependencies are not optional (`netrender/netrender/Cargo.toml:55,57`), and `without-classic-vello` is a compile error off wasm. Options: a new wgpu-free crate in the netrender repo for the surface vocabulary and the CPU surface; or make wgpu and classic vello optional features of netrender.
-- **F2. Canvas text and fonts.** `genet-text` depends only on `unicode-segmentation`; parley and the font collection live in `genet-livery`. Options: extract a shared font and shaping crate that Livery, canvas and the worker process all use; or route canvas text through `genet-livery`.
-- **F3. R5 revision.** The GPU renderer implements destructive blends on isolated layers (`netrender-gpu-0.4.0/src/schedule/mod.rs:498-525`); only the non-isolated `Scene::set_blend_mode` asserts (`scene.rs:851-856`). Masks are the real gap (`scene.rs:751`). As written, R5 demotes on the first `clearRect`. Options: lower destructive ops as isolated layers and demote only for masks and filters the GPU lacks; or keep R5 and exempt `clearRect`.
-- **F4. Where GPU canvases rasterize.** Raster from the script thread either bypasses checked admission or takes the synchronous completion wait with its five-second deadline (`components/genet-render-host/DEVICE_RECOVERY.md`). Options: script only records, and the render host rasterizes GPU canvas batches when it pulls the frame, under checked admission; or the script thread rasterizes and waits.
+- **R8 (F1). netrender features.** `wgpu` and classic vello become optional, default-on features of netrender: `wgpu` (default) and `classic-vello` (default, requires `wgpu`). The sparse CPU renderer and the scene types build with neither. Scene types take peniko and kurbo directly instead of through `vello::`, and the two `netrender_device` types they use (`GradientKind`, `SurfaceKey`) move to a module that does not need wgpu. The subtractive `without-classic-vello` feature is removed. The CPU `SparseSurface` lives in netrender proper. Cargo unifies features across a workspace build, so the worker-process check is per package (`cargo tree -p genet-worker-process`), and the worker binary is built on its own.
+- **R9 (F2). Fonts.** A new crate, `genet-fonts`, owns the font collection: system fonts plus per-scope (document or worker) registered web fonts and `FontFace` objects. It also owns single-run shaping and metrics on parley. Livery takes its `FontContext` from it instead of owning one (`genet-livery/src/text/shaping.rs`), and Livery's host-supplied font ledger (`document/resources.rs`) moves into it. Canvas text and the worker process link `genet-fonts` without Livery or wgpu.
+- **R10 (F3, replaces R5).** Destructive composite ops lower as isolated layers on the GPU surface, which the sparse GPU scheduler implements. A canvas demotes to the CPU only for masks and for filters the GPU surface lacks. `clearRect` never demotes.
+- **R11 (F4).** Script only records. The render host rasterizes GPU canvas batches when it pulls the frame, under checked admission. Script-thread readback of a GPU canvas is a demotion, the only synchronous GPU wait script can cause.
 
 ## Done-conditions
 
@@ -40,7 +40,7 @@ The 2026-12-06 census (Genet `afb0f59e54e`, vendored WPT) found 3,699 files unde
 | Unit | Owns | Depends on |
 |---|---|---|
 | netrender `vello_backends::surface` (new) | Persistent sparse targets, compositing onto existing pixels, readback and upload | netrender-cpu, netrender-gpu, wgpu |
-| `components/genet-canvas2d` (new) | Canvas spec state, paths, command decoding, lowering to netrender surface batches, text metrics, pixel conversion, backend policy | netrender (surface only), kurbo, peniko, livery colour/font parsing, genet-text |
+| `components/genet-canvas2d` (new) | Canvas spec state, paths, command decoding, lowering to netrender surface batches, text metrics, pixel conversion, backend policy | netrender (`default-features = false`, `vello-cpu`), kurbo, peniko, livery colour/font parsing, genet-fonts |
 | `genet-render-host` `canvas2d` (beside `webgl.rs`) | GPU canvas surfaces on the shared device, external texture keys, recovery subscription | genet-canvas2d, netrender |
 | `script-runtime-api/canvas/` (new; replaces `dom/canvas_2d.rs`) | Natives, canvas registry in `HostState`, OffscreenCanvas transfer, worker frame commit | genet-canvas2d, script-engine-api |
 | `script-runtime-api/canvas/canvas2d.js` | WebIDL surface, argument conversion, sync exceptions, command buffer | the natives |
@@ -125,7 +125,7 @@ impl SparseSurface {
 
 - Source-over draws onto the existing target (`TargetInit::SrcOver`). A batch that contains any other op swaps once per batch, not once per op: the previous content becomes one backdrop image paint (`ImageSource::Pixmap(Arc<Pixmap>)` on the CPU, `front` bound through `TextureBindings` on the GPU) at the bottom of a fresh scene, the batch's ops become layers above it, and the result replaces the target (`scratch` on the CPU, `back` on the GPU). The backdrop blit is nearest-sampled at identity, and a test holds it bit-exact.
 - `HybridSession::render` hardcodes a clearing target (`netrender/src/vello_backends/sessions.rs:580`), so `GpuSurface` drives the sparse GPU renderer directly. Surface dimensions are `u16` throughout the sparse renderers; larger canvases are refused at creation.
-- `GpuSurface` returns `SurfaceError::Unsupported(op)` for destructive modes and masks. Genet answers that by demoting the canvas (R5).
+- `GpuSurface` returns `SurfaceError::Unsupported(op)` for masks and for filters it lacks. Genet answers that by demoting the canvas (R10). Destructive modes lower as isolated layers.
 - Only `GpuSurface::read` waits on the GPU, and it is called only for a demotion.
 
 ### Backend policy (`genet-canvas2d::policy`)
@@ -179,7 +179,7 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
 - `ImageData` (constructor overloads, `colorSpace`, `pixelFormat`), `ImageBitmap` with `createImageBitmap` (every source type, options, crop) and `ImageBitmapRenderingContext`.
 - `DOMMatrix`, `DOMMatrixReadOnly`, `DOMPoint` and `DOMRect` (geometry-1). Genet has none of these yet. They live in `script-runtime-api/geometry/`, not under canvas, because CSS and SVG use them too.
 - `Path2D`, `CanvasGradient`, `CanvasPattern`, `TextMetrics` and `CanvasFilter`.
-- `FontFace` is the CSS Font Loading surface. Canvas text tests need only a loaded `FontFace` to resolve through `genet-text`. The full Font Loading API belongs to text and font work, and this plan names it as a dependency.
+- `FontFace` is the CSS Font Loading surface. Canvas text tests need only a loaded `FontFace` to resolve through `genet-fonts`. The full Font Loading API belongs to text and font work, and this plan names it as a dependency.
 
 ## Findings
 
@@ -193,3 +193,4 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
 
 - 2026-12-07. Census triage, raster research and rulings R1 to R7. Branch `canvas-2d` in Genet.
 - 2026-12-07. Plan reviewed against the code. Fixed: resource snapshots, immediate setters with a JS mirror, per-command admission, shadow compositing order, single-threaded CPU filters, one swap per batch, separate paint transform, clip table truncation, stroke under the inverse transform, retained canvas items, worker framing and latest-wins frames. Opened F1 to F4.
+- 2026-12-07. F1 to F4 ruled as R8 to R11.

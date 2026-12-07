@@ -18,7 +18,10 @@ Cambium's own tree. A fifth pass researched the open questions, and D17 to
 D24 followed on 2026-12-07: the html5ever fork's base and wiring, ranges
 after a lost token join, what a rebind commits to, where authoring reads
 live, identity for unkeyed elements, the verdict's cases, handlers beside
-page JavaScript, and style from a handler. Checkpoints that return to
+page JavaScript, and style from a handler. D25 to D28 the same day: a
+handler returns no source patch, a rebound slot answers to old and new
+functions, the engine directories keep their names, and two questions
+closed as answered. Checkpoints that return to
 Mark are listed in [Open design questions](#open-design-questions).
 
 ## Outcome
@@ -234,6 +237,39 @@ work to another repository.
   that exist. A stylesheet change is a source edit through the owner (A6).
   `HostMutationOp` does not grow for style.
   Links: area Authoring · draws on live-authoring D7 · summary Handlers change style through classes and the style attribute only.
+
+- **live-authoring D25. A handler returns no source patch (Mark,
+  2026-12-07):** asked whether an authored handler may also return a source
+  patch, Mark chose “No, live state only”. Outcome: *applies* D11. A
+  handler's writes change the live tree and are marked as script changes
+  under D3. Durable edits come from the editor through the owner. What a
+  handler wrote is lost on close unless the owner's Save keeps it (D2).
+  Links: area Authoring · draws on live-authoring D11 · draws on live-authoring D2 · summary A handler's writes are live state; only the editor makes source edits.
+
+- **live-authoring D26. After a rebind, old and new functions both match
+  (Mark, 2026-12-07):** asked which function `removeEventListener` matches
+  and `addEventListener` treats as a duplicate once a slot has been rebound,
+  Mark chose “Old and new both match”. Outcome: *refines* D19. A rebound
+  slot remembers every function it has been bound to, held weakly. Removing
+  any of them removes the listener, and adding any of them again is a
+  duplicate.
+  Links: area Authoring · amends live-authoring D19 · summary A rebound listener slot answers to every function it has held.
+
+- **live-authoring D27. The engine directories keep their names (Mark,
+  2026-12-07):** asked what happens to `components/script-engine-boa`,
+  `-nova` and `-piccolo`, whose packages are `genet-bole`, `genet-vano` and
+  `genet-didge`, Mark chose “Leave all three”. Outcome: *refines* D8. A
+  directory names the upstream engine it adapts. Packages and prose use
+  Bole, Vano and Didgeridoo.
+  Links: area Authoring · amends live-authoring D8 · summary Engine directories keep upstream names; packages and prose use ours.
+
+- **live-authoring D28. Two questions closed as answered (Mark,
+  2026-12-07):** asked whether to close the questions on declared handler
+  state and on native component admission, Mark chose “Close both”. Outcome:
+  *applies* D9, D10 and D11. Native components are admitted by Graphshell's
+  `document-host` on Wasmtime. Declared state for re-evaluated page
+  JavaScript is outside this plan.
+  Links: area Authoring · draws on live-authoring D9 · draws on live-authoring D10 · draws on live-authoring D11 · summary Component admission is Graphshell's Wasmtime host; declared JavaScript state is out of scope.
 
 ## Findings (2026-12-05)
 
@@ -936,6 +972,8 @@ struct HandlerReturn { verdict: Verdict, commands: Batch }
   is a `Raise`.
 - No command changes style (D24). A handler toggles a class or sets the
   `style` attribute through `Mutate`.
+- A handler returns no source patch (D25). Its batch is live state, marked
+  as a script change under D3.
 - A handler with a fresh state per call has no heap to retain. Rebinding it
   is replacing a compiled chunk or module, and the third row of the
   replacement table does not arise for it.
@@ -1170,7 +1208,7 @@ and return at any choice with more than one defensible answer.
 | B1 HTML token ranges (D5, D17, D18) | sonnet | patch-only html5ever fork under `mark-ik`, cut at the 0.40.1 release commit and named by branch in Genet's manifests; `genet-scripted-dom`: new module | A5 | Every start tag, end tag, attribute name, attribute value, text run, character reference, comment and raw-text body the tokenizer consumes from the primary byte stream has a `Piece`. `document.write` input and parser-inserted elements have none. Over the 73,135 WPT `.html` files pieces tile each file and decode to the tokenizer's values; a piece whose tree value differs carries the reason. After the first token whose extents differ between the live and script-free parses, pieces carry no range and name the reason; a test writes an unclosed tag through `document.write`. The WPT parsing directories show zero `pass -> anything else`. |
 | B2 HTML text map | sonnet | `genet-scripted-dom`: new module | A5, B1 | A DOM text byte offset maps to a source byte and back across character references and newline normalization. One rendered run built from several pieces resolves each caret position to one piece. |
 | B3 Reconcile (D3, D13) | opus | `genet-scripted-dom`: new modules for the core over `LayoutDomMut`; one capability method in `document-session-api`; session wiring | A1, B1; A10 for a scripted page | The four steps under "Source changes against a tree scripts have changed", applied through `LayoutDomMut` with a per-node script-change mark. The core takes a `ScriptedDom` and needs no session, so Cambium can call it. Tests cover a script-removed node, a script-moved node, a reordered keyed list that keeps per-instance form values through a move, and a typed intention whose prediction disagrees with the reparse. |
-| B4 Listener rebind and binding map (D19) | opus | `script-runtime-api/events.rs` and the listener bootstrap in `lib.rs`, `genet-events` | A4; what `removeEventListener` with the old function does returns to Mark first | An owner-issued binding key maps to `(Owner, token)` per mount and handler generation. Rebinding swaps the callable in place on Bole and Vano. The next dispatch calls the new function, and A4's trace records the generation of each call. A timer the old function scheduled runs its old closure. An old trace cannot open the new definition. |
+| B4 Listener rebind and binding map (D19, D26) | opus | `script-runtime-api/events.rs` and the listener bootstrap in `lib.rs`, `genet-events` | A4 | An owner-issued binding key maps to `(Owner, token)` per mount and handler generation. Rebinding swaps the callable in place on Bole and Vano. The next dispatch calls the new function, and A4's trace records the generation of each call. A timer the old function scheduled runs its old closure. After a rebind, `removeEventListener` with the old or the new function removes the listener and `addEventListener` with either is a duplicate; a function that has been collected leaves no entry. An old trace cannot open the new definition. |
 | B5 Event dispatch on the Livery session (D10, D14) | opus | `genet-documents`: new module beside `engines/livery.rs`; `genet-events` | A4; the binding map from B4 | The script-free session dispatches click, input, `beforeinput`, change and submit through `genet-events` with capture and bubble. A host registers a callback for a binding key and gets the action name, target node id and payload, and returns proceed or cancel. A canceled checkbox click restores, and a canceled `beforeinput` leaves the text. A callback that re-enters dispatch is refused. A4's trace records each call. Existing Livery interaction tests keep their results. No handler types are defined in Genet. |
 | B6 Widened handler world (D10) | set by Graphshell | `graphshell/host/crates/script/wit/world.wit` and `document-host`, under Graphshell's own plan | widen or new world, and the `mere:script` version, return to Mark there first | Outside this repository. The world carries a target node, a binding key, a proceed-or-cancel verdict (D22), the expected revision, every `HostMutationOp` case with `HostNewNode`'s three node kinds, and D15's command that raises an action and gates the commands after it. It has no style command (D24). |
 | B7 Didgeridoo handlers (D4, D10, D11) | set by Graphshell and Inker | `command-packs`, `script-didge` | B5, B6 | Outside this repository. The draft-editor case runs with `clear` and `protect` in Lua on a Livery session in a host above Genet. The trace has the same events, order, targets and verdicts as the JavaScript version's from A4 (D15). A handler that exceeds fuel, string or heap limits returns no batch. |
@@ -1186,7 +1224,8 @@ Q1 to Q5 were answered as D3 to D7. Two rounds on 2026-12-06 answered
 eight more: D9 to D12 (the Wasm runtime, the contract's home, handler
 state, frames) and D13 to D16 (the apply surface, the session for
 handlers, nested actions, frame hosting). A round on 2026-12-07 answered
-eight more as D17 to D24. What each ruling left open returns to Mark at
+eight more as D17 to D24, and a second round closed four as D25 to D28.
+What each ruling left open returns to Mark at
 the checkpoint named with it.
 
 - **The Djot path into a live Genet document.** Nematic lowers Djot to an
@@ -1197,21 +1236,12 @@ the checkpoint named with it.
   contracts widen `document-core` or become a new world beside it, and what
   version `mere:script` takes. B6 returns to Mark in Graphshell. The world
   file's two identical copies there are Graphshell's to reconcile.
-- **Whether an authored handler may return a source patch.** A mutation
-  batch is gone on reload. A durable edit is a `Patch` at a base revision,
-  addressed by `AuthoredKey`. D11 puts a handler's memory in the document,
-  and D2 leaves what Save writes to the owner, so the question is whether a
-  handler's own writes are ever source edits or always live state the
-  owner's Save may or may not keep.
 - **How Cambium routes input to a frame handler.** Cambium drives a
   `ScriptedDom` directly and not a Livery session, so D14's wiring does not
   reach a frame by itself. The fifth pass found Cambium already dispatches
   through `genet-events`, so a frame handler is one more owner in its
   registry. What remains is Graphshell's: who registers that owner and how a
   handler's actions reach the application. Returns with B11.
-- **What `removeEventListener` with the old function does after a rebind.**
-  The slot was registered with the old function and now calls the new one.
-  Page code may hold either. Gates B4.
 - **What a frame handler is handed.** A frame handler needs document
   mutations and application actions. Whether that is `document-core` plus
   `app-core`'s `actions`, or a world of its own, returns with B6.
@@ -1225,21 +1255,15 @@ the checkpoint named with it.
   which lists exceptions, GC types and threads as blocked on wasmi. Raised
   in a side session on 2026-12-06 with timings from
   `graphshell:guest-runtime` Findings 23; not sized or checked here.
-- **How far the Didgeridoo name goes** (D8). This plan now says Didgeridoo.
-  The Genet crate is still `components/script-engine-piccolo` (named in 3
-  manifests and 6 documents, 156 `piccolo` mentions over 23 files, no
-  manifest outside Genet names it), and the fork's own package is still
-  `piccolo` 0.3.3, imported under that name by Genet, Inker and Knot.
-- Declared handler state for script re-evaluation, which no engine in the
-  tree has. Under D11 this concerns page JavaScript only.
+- **Whether the Lua fork's package stays `piccolo`.** D27 settles the
+  directories. The fork (`Code/crates/piccolo`, remote
+  `merely-made/didgeridoo`) still publishes package `piccolo` 0.3.3, the
+  name crates.io's own `piccolo` has, and Genet, Inker and Knot import it
+  under that name. Renaming it touches all three.
 - Whether to support persistent named behavior scopes in strict CommonMark/GFM
   through separate metadata, or to offer them only where the declared source
   dialect or an authored HTML region can express them. Finding or editing
   ordinary Markdown text does not need that decision.
-- Which runtime supplies native component admission and whether it is an
-  existing host capability. D1 does not pick a guest language or require WIT.
-  The third pass found one existing answer: Graphshell's `document-host`
-  admits `document-core` components on Wasmtime under its mod loader.
 
 ## Progress
 
@@ -1297,3 +1321,7 @@ the checkpoint named with it.
   their checkpoints, B12 was added for handlers beside page JavaScript, and
   the handler sketch lost its delegate case. Eight questions closed and one
   opened (`removeEventListener` after a rebind).
+- 2026-12-07: recorded D25 to D28. B4 lost its last checkpoint. Four
+  questions closed and the Didgeridoo one narrowed to the fork's package
+  name. Eight remain open, six of them for Graphshell, Inker or another
+  Genet plan to rule.

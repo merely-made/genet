@@ -1,6 +1,6 @@
 # Canvas 2D and OffscreenCanvas
 
-**Status 2026-12-07** Rulings recorded. No code yet.
+**Status 2026-12-07** Rulings R1 to R7 recorded. The plan was reviewed against the code and revised; four forks the review opened (F1 to F4, below) wait on Mark. No code yet.
 
 The 2026-12-06 census (Genet `afb0f59e54e`, vendored WPT) found 3,699 files under `html/canvas`: 252 pass, 2,930 fail, 34 error and 483 skip. Bole and Vano fail identically, so the whole gap is on the host side. Per-file results are in `Code/testing/genet/canvas-lane/canvas_files_vano.tsv`. The raster research behind the rulings is in `Code/testing/genet/canvas-lane/2026-12-07_canvas_raster_research.md`.
 
@@ -14,14 +14,24 @@ The 2026-12-06 census (Genet `afb0f59e54e`, vendored WPT) found 3,699 files unde
 - **R6. Worker frames.** Committed OffscreenCanvas frames cross the worker wire as binary frames, not JSON or base64.
 - **R7. Crate and bindings.** A new engine-agnostic crate, `genet-canvas2d`, used by window and worker realms. Script records drawing into a batched numeric command buffer that Rust decodes at flush points. Canvas JS lives in its own bootstrap file shared by window and worker, not in `dom/bootstrap.js`.
 
+## Open forks (from the 2026-12-07 review)
+
+- **F1. Where the CPU surface lives.** netrender's `wgpu` and classic `vello` dependencies are not optional (`netrender/netrender/Cargo.toml:55,57`), and `without-classic-vello` is a compile error off wasm. Options: a new wgpu-free crate in the netrender repo for the surface vocabulary and the CPU surface; or make wgpu and classic vello optional features of netrender.
+- **F2. Canvas text and fonts.** `genet-text` depends only on `unicode-segmentation`; parley and the font collection live in `genet-livery`. Options: extract a shared font and shaping crate that Livery, canvas and the worker process all use; or route canvas text through `genet-livery`.
+- **F3. R5 revision.** The GPU renderer implements destructive blends on isolated layers (`netrender-gpu-0.4.0/src/schedule/mod.rs:498-525`); only the non-isolated `Scene::set_blend_mode` asserts (`scene.rs:851-856`). Masks are the real gap (`scene.rs:751`). As written, R5 demotes on the first `clearRect`. Options: lower destructive ops as isolated layers and demote only for masks and filters the GPU lacks; or keep R5 and exempt `clearRect`.
+- **F4. Where GPU canvases rasterize.** Raster from the script thread either bypasses checked admission or takes the synchronous completion wait with its five-second deadline (`components/genet-render-host/DEVICE_RECOVERY.md`). Options: script only records, and the render host rasterizes GPU canvas batches when it pulls the frame, under checked admission; or the script thread rasterizes and waits.
+
 ## Done-conditions
 
-- None of the census failure kinds caused by missing surface remain under `html/canvas` on either engine: "Not a callable object", undeclared `OffscreenCanvas`, `ImageData`, `DOMPoint`/`DOMMatrix`, `Path2D`, `createImageBitmap`, `FontFace` or `CanvasFilter`. Every file still failing is listed in Findings with its cause.
+- None of the census failure kinds caused by missing surface remain under `html/canvas` on either engine: "Not a callable object", undeclared `OffscreenCanvas`, `ImageData`, `DOMPoint`/`DOMMatrix`, `Path2D`, `createImageBitmap`, `FontFace` or `CanvasFilter`.
+- A fresh `html/canvas` census is recorded against the 2026-12-06 baseline (252 files, 254 of 5,280 subtests) with zero files regressed. Every file still failing is listed in Findings by cause: missing filter primitive, text and font, pixel tolerance, harness, or spec bug.
 - `html/canvas` results are identical on Vano and Bole, and worker files run with `genet-worker-process` built.
-- With the policy forced to GPU, the canvas subset runs on the sparse GPU renderer and its pixel differences from the CPU run are recorded. Any edge-antialiasing gap is fixed on the GPU side, not hidden by sending tests to the CPU.
+- With the policy forced to GPU, the canvas subset runs on the sparse GPU renderer. Files that pass on CPU and fail on GPU are listed with the maximum per-channel difference. Edge-antialiasing gaps are fixed on the GPU side, not hidden by sending tests to the CPU.
 - A forced device loss with a GPU canvas live fires `contextlost` and `contextrestored` under R4, and a CPU canvas on the same page keeps its pixels.
-- A diagnostic counter asserts that no synchronous GPU wait happens outside a demotion readback.
-- A draw to one canvas invalidates only that canvas's paint item; the global `canvas_2d_generation` counter (`genet-scripted/livery.rs:857`) is gone.
+- A diagnostic counter asserts that no synchronous GPU wait happens on the script thread except a demotion readback.
+- A diagnostic counter asserts that a draw to one canvas causes zero layout work and re-emits no paint item but that canvas's. The global `canvas_2d_generation` counter (`genet-scripted/livery.rs:857`) is gone.
+- Unit tests show: a nearest-sampled identity blit of a premultiplied backdrop is bit-exact on CPU and GPU; a promote and demote round trip keeps pixels; mutating a gradient, pattern, `Path2D`, `ImageData` or source canvas after a draw does not change that draw; origin-clean taint makes `getImageData` and `toDataURL` throw `SecurityError`; a slow page makes the worker drop frames, not die.
+- `cargo tree` for `genet-worker-process` and the wasm target contains neither `wgpu` nor classic `vello`.
 - netrender's own tests cover persistent CPU and GPU targets, every Porter-Duff and blend mode against a persistent target, and clip-bounded unbounded ops.
 - All owned Rust files stay under the 600-line ceiling.
 
@@ -59,13 +69,14 @@ pub enum Style { Color(Rgba), Gradient(GradientId), Pattern(PatternId) }
 pub struct Context2d { state: CanvasState, stack: Vec<CanvasState>, path: Path, resources: ResourceTable, surface: SurfaceHandle, settings: ContextSettings }
 ```
 
-- `ClipId` points into an append-only clip table: each entry is a parent, a path in device space and a fill rule. Save and restore copy one id, not a path stack.
+- `ClipId` points into a clip table where each entry is a parent, a path in device space and a fill rule. Save and restore copy one id, not a path stack. `restore`, `reset` and a size change truncate the table back to the restored state's entries, so save, clip, restore loops do not grow it. Clip chains lower to `push_clip_path` (`netrender-cpu-0.4.0/src/render.rs:793`), not nested layers.
+- **Getter state is mirrored in JS.** Property setters (`fillStyle`, `strokeStyle`, `shadowColor`, `font`, `filter`, `letterSpacing` and the rest) parse through an immediate native that rejects invalid input silently and returns the canonical serialization. JS keeps that string and a save stack mirror, so getters, `getTransform` and `getLineDash` never flush. A JS cache keyed by the input string keeps a hot `fillStyle = c; fillRect(...)` loop from calling the native every time. Origin-clean taint flips at record time, in JS.
 - `ResourceTable` holds gradients, patterns, filters and image sources in slot maps. Script objects (`CanvasGradient`, `CanvasPattern`) carry a generation-checked `ResourceId`, and a gradient's colour stops can still change after it is created.
 - `Rgba` keeps straight alpha as `f32`. Colour serialization (`#rrggbb` when opaque, `rgba(r, g, b, a)` otherwise) lives here; it accounts for the 89 `assert_equals` failures.
 
 ### Paths (`genet-canvas2d::path`)
 
-`Path` stores a kurbo `BezPath` in device space, the current point and a needs-new-subpath flag. Canvas transforms points when they are added, so the current default path is device-space and `Path2D` is user-space. `arc`, `arcTo`, `ellipse` and `roundRect` follow the HTML algorithms, including the `IndexSizeError` and non-finite no-op rules. `isPointInPath` and `isPointInStroke` are pure geometry on kurbo and need no raster.
+`Path` stores a kurbo `BezPath` in device space, the current point and a needs-new-subpath flag. Canvas transforms points when they are added, so the current default path is device-space and `Path2D` is user-space. Device space is right for fill, clip and `isPointInPath`. `stroke` and `isPointInStroke` map the path back through the inverse of the current transform, stroke in user space and draw under the transform; a singular transform draws nothing. `arc`, `arcTo`, `ellipse` and `roundRect` follow the HTML algorithms, including the `IndexSizeError` and non-finite no-op rules. `isPointInPath` and `isPointInStroke` are pure geometry on kurbo and need no raster.
 
 ### Command buffer (`genet-canvas2d::cmd`)
 
@@ -85,12 +96,16 @@ pub enum CanvasCmd {
 - **Invariant: a recorded command never throws.** Everything that can throw (argument conversion, `IndexSizeError`, a detached or broken image source, the `drawImage` `InvalidStateError`) is checked in JS or by an immediate native before the command is appended.
 - **Flush points.** `getImageData`, `toDataURL`, `toBlob`, `convertToBlob`, `transferToImageBitmap`, `drawImage` with a canvas source, `measureText` (font state only), `isPointInPath` (path state only), a resize or reset, an OffscreenCanvas commit, and the paint pull at frame time.
 - The buffer has a size cap (a setting) and flushes when it is reached.
+- **Resources are snapshotted at record time.** A recorded draw refers to an immutable snapshot id, never the live object: a gradient's stops and a pattern's transform at the time of the draw, a `Path2D`'s path, `ImageData` bytes for `putImageData`, an `ImageBitmap` before `close()`, and a source canvas's current frame for `drawImage`. Mutations bump the object's version, and an unchanged version reuses the last snapshot, so snapshots cost nothing in the common case.
+- **Each command is admitted separately.** A path that exceeds the flattening budget (65,536 curve lines, `netrender-sparse-0.4.0/src/flatten_error.rs:44`) is refused on its own and drops only that draw. One bad path never fails the batch, which matters because `RenderContext::render_checked` refuses the whole render (`netrender-cpu-0.4.0/src/render.rs:905-908`).
 
 ### Lowering to netrender (`genet-canvas2d::lower`)
 
-Each drawing command becomes a netrender `SurfaceBatch` entry: shape, paint, transform, clip, compose mode, opacity and an optional shadow. These canvas semantics live in Genet:
+Each drawing command becomes a netrender `SurfaceBatch` entry: shape, paint, geometry transform, paint transform, clip, compose mode, opacity and an optional shadow. Gradients and patterns take a paint transform equal to the current transform, separate from the geometry's. These canvas semantics live in Genet:
 
-- **Shadow.** The shape is drawn into an isolated layer, the shadow comes from netrender's drop-shadow filter, then the shadow and the shape are composited in that order with the current op (HTML "drawing model").
+- **Shadow.** Two composites, per the HTML drawing model: first a layer holding only the shadow (`DropShadowOnly`, `netrender-sparse-0.4.0/src/filter_effects.rs:413`) composited with `globalAlpha` and the current op, then the shape composited the same way. A single shadow-plus-shape layer would give `(A over B)·α` where the spec wants `B·α` then `A·α`. The filter is pushed under an identity transform, because shadow offset and blur ignore the current transform and `FilterData::new` scales by the layer transform (`netrender-cpu-0.4.0/src/render.rs:556`).
+- **Filters.** netrender implements blur, flood, offset and drop shadow only, single-primitive (`filter_effects.rs:252-256`). Other `filter` functions and multi-primitive `CanvasFilter`s draw unfiltered and are listed in Findings as a netrender gap.
+- **Threading.** CPU filter layers are `unimplemented!` on the multi-threaded dispatcher (`netrender-cpu-0.4.0/src/dispatch/multi_threaded.rs:557-562`), so the CPU surface uses the single-threaded dispatcher.
 - **Unbounded ops.** For `copy`, `source-in` and the other unbounded modes, the canvas outside the shape but inside the clip is affected: the shape is rendered as an isolated layer that covers the clip region, then composited onto the target.
 - **globalAlpha** multiplies into the layer opacity, not into the paint.
 - **Patterns, smoothing and text.** Patterns map to image paints with extend modes. `imageSmoothingEnabled` and its quality map to peniko image quality. Text is shaped through parley into glyph runs.
@@ -108,7 +123,8 @@ impl SparseSurface {
 }
 ```
 
-- Source-over draws onto the existing target (`TargetInit::SrcOver`). Any other op makes the previous content an image paint in a fresh scene and swaps the result in: `scratch` on the CPU, `front`/`back` on the GPU.
+- Source-over draws onto the existing target (`TargetInit::SrcOver`). A batch that contains any other op swaps once per batch, not once per op: the previous content becomes one backdrop image paint (`ImageSource::Pixmap(Arc<Pixmap>)` on the CPU, `front` bound through `TextureBindings` on the GPU) at the bottom of a fresh scene, the batch's ops become layers above it, and the result replaces the target (`scratch` on the CPU, `back` on the GPU). The backdrop blit is nearest-sampled at identity, and a test holds it bit-exact.
+- `HybridSession::render` hardcodes a clearing target (`netrender/src/vello_backends/sessions.rs:580`), so `GpuSurface` drives the sparse GPU renderer directly. Surface dimensions are `u16` throughout the sparse renderers; larger canvases are refused at creation.
 - `GpuSurface` returns `SurfaceError::Unsupported(op)` for destructive modes and masks. Genet answers that by demoting the canvas (R5).
 - Only `GpuSurface::read` waits on the GPU, and it is called only for a demotion.
 
@@ -133,13 +149,15 @@ pub struct BackendInputs { device_ready: bool, target: Target, area: u32, will_r
 pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u64 }, Gpu { key: ExternalTextureKey, size: (u32, u32), generation: u64 } }
 ```
 
-- Each canvas has its own generation. Livery's canvas paint item compares only its own canvas's generation, so a draw is paint-only work for that item.
-- GPU frames reuse `external_image_key`, `stage_external_image` and the `trusted_canvas_textures` allow-list from WebGL unchanged.
-- CPU frames use the image path, premultiplied, so paint no longer converts from straight alpha.
+- Each canvas has its own generation. Today there is nothing to invalidate per canvas: `genet-scripted/livery.rs:857-861` drops the whole cached frame, and `genet-livery/src/paint.rs:1634-1641` gives each canvas a positional `ImageKey` (`list.images.len() + 1`).
+- **Retained canvas items.** Each canvas gets a stable `CanvasKey` from its registry id, not from emission order. The cached frame keeps canvas items as slots that point at a `CanvasKey`. A canvas generation change replaces only that slot's pixels or texture binding, with no layout and no re-emission of the rest of the list. The paint view's image table entry for a `CanvasKey` carries `content_generation` (now `None` at `paint.rs:1650`).
+- **GPU frames.** `trusted_canvas_textures` collects keys only from `host.webgl_contexts` and matches the `data-genet-external-texture-key` DOM attribute (`livery.rs:48-68`, `paint.rs:1606-1613`). 2D GPU canvases extend the allow-list from the canvas registry and bind by `CanvasKey`, not by a DOM attribute. Re-minting a texture key on promotion or restore is then host-side only: no DOM mutation, nothing script can observe.
+- CPU frames use the image path, premultiplied, so paint no longer converts from straight alpha. `ImagePixels.data` is `Arc<Vec<u8>>` (`image_resources.rs:23`), and the frame type matches it.
 
 ### Device loss (R4)
 
-- The canvas render host registers with the recovery owner (`DEVICE_RECOVERY.md`) as a host that acknowledges detachment.
+- There is no precedent to copy. `WebGlHost` does not subscribe to recovery; the port rebuilds it (`ports/ortet/src/shell/presenter.rs:59,127`), and WebGL `contextlost` fires only from `loseContext` (`webgl/bootstrap.js:513-519`).
+- The canvas render host is a real recovery participant: it calls `subscribe` and `acknowledge_detached` (`genet-render-host/src/recovery.rs:557,630`). A new wake path carries loss and restore from the render host to the owning realm's task queue, for window and worker realms alike.
 - On loss, every GPU canvas is marked lost, and the next task fires a cancelable `contextlost` at the canvas or OffscreenCanvas.
 - If the event was not cancelled, then once the core reaches `Ready` the context is reset to defaults on a fresh surface under the new `CoreGeneration`, a new key is minted, and `contextrestored` fires.
 - While a canvas is lost, drawing commands are dropped and readbacks return transparent black, per spec.
@@ -150,7 +168,10 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
 - **Transfer.** `transferControlToOffscreen` gives the element a placeholder canvas id. Its paint item reads the frames the OffscreenCanvas commits. The element's own `getContext` then throws `InvalidStateError`.
 - **Posting.** An OffscreenCanvas is transferable through `structured_clone.rs`, and its transferred state carries the placeholder id.
 - **Worker realm.** The worker loads the same `canvas2d.js` and links `genet-canvas2d` with the CPU surface only. Readback stays local and synchronous. Committing a frame sends a binary `CanvasFrame` to the page, which forwards it to the placeholder's paint item.
-- **Worker wire (R6).** `PROTOCOL_VERSION` goes from 3 to 4. A binary frame kind on the existing pipe is a fixed header (kind, placeholder id, width, height, generation, byte length) followed by premultiplied RGBA8 bytes, outside the 16 MiB JSON frame cap. A frame waiting to be sent is replaced by a newer one rather than queued, so a slow page drops frames instead of killing the worker at the 32-message queue limit.
+- **Worker wire (R6).** Framing today is a `u32` length plus JSON with no kind byte (`worker_process.rs:128-160`), so binary frames are a framing change: `PROTOCOL_VERSION` goes from 3 to 4 and every frame gains a kind byte (JSON or canvas frame). A canvas frame is a fixed header (placeholder id, width, height, generation, byte length) followed by premultiplied RGBA8 bytes, outside the 16 MiB JSON cap.
+- **Latest wins.** Committed frames do not enter the bounded `sync_channel::<FromWorker>` (`worker_process.rs:437`). Each placeholder has a latest-frame slot beside the queue, and the writer sends the newest frame when the pipe is free, so a slow page drops frames instead of killing the worker at the 32-message limit. A setting caps canvas-frame bytes per second.
+- **Same path in thread mode.** `FromWorker` (`worker.rs:144`) gains a canvas-frame variant, used by both the in-process thread workers and the helper process, so the page side has one receiver.
+- **ImageBitmap and ImageData clones.** Both are a listed gap in `structured_clone.rs:20`, and bytes travel as base64 in JSON (`:370-379`). They take the same binary frame kind as a payload attached to the message, so `transferToImageBitmap` followed by `postMessage` does not hit the 16 MiB JSON cap near 1750 by 1750.
 - **WebGL in workers.** The worker process has no device, so `getContext('webgl')` on an OffscreenCanvas in a worker returns null, which the spec allows. This is a constraint of the one-device rule; lifting it is a separate decision.
 
 ## Neighbouring interfaces the canvas files require
@@ -163,10 +184,12 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
 ## Findings
 
 - 2026-12-07. The current 2D context (`dom/canvas_2d.rs`, `bootstrap.js` 3970-4063) is a stub: `fillStyle`, `fillRect` and `getImageData` over a straight-alpha bitmap.
-- 2026-12-07. The netrender-gpu `Scene::set_blend_mode` asserts on destructive modes, and `push_layer` with a mask is `unimplemented!` (registry `netrender-gpu-0.4.0/src/scene.rs`). Both are the reason for R5.
+- 2026-12-07. Corrected after review: netrender-gpu's non-isolated `Scene::set_blend_mode` asserts on destructive modes (`scene.rs:851-856`), but destructive blends on isolated layers are implemented in its scheduler (`schedule/mod.rs:498-525`). `push_layer` with a mask is `unimplemented!` (`scene.rs:751`). R5 rested on the first fact alone; F3 puts it back to Mark.
+- 2026-12-07. `genet-canvas2d` cannot be wgpu-free while it depends on netrender as it stands (F1). Canvas text has no shaping crate outside `genet-livery` (F2).
 - 2026-12-07. Genet's page rendering drives only classic vello. netrender's `CpuSession::render` returns a fresh pixmap each call, and `HybridSession` needs a scene-sized RGBA8 target. Neither keeps a persistent target, which is why `surface` is new.
 - 2026-12-07. No performance was measured. Every policy threshold needs fleet measurement before it gets a non-`ForceCpu` default.
 
 ## Progress
 
 - 2026-12-07. Census triage, raster research and rulings R1 to R7. Branch `canvas-2d` in Genet.
+- 2026-12-07. Plan reviewed against the code. Fixed: resource snapshots, immediate setters with a JS mirror, per-command admission, shadow compositing order, single-threaded CPU filters, one swap per batch, separate paint transform, clip table truncation, stroke under the inverse transform, retained canvas items, worker framing and latest-wins frames. Opened F1 to F4.

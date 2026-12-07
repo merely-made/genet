@@ -1152,8 +1152,7 @@ where
             .map_or(FlowAxes::HORIZONTAL_LTR, |root| self.boxes[*root].flow);
         let containing_flow = roots
             .first()
-            .and_then(|root| self.boxes[*root].parent())
-            .map_or(flow, |parent| self.boxes[parent].flow);
+            .map_or(flow, |root| self.boxes.containing_flow(*root));
         let prepared =
             self.text_batch
                 .collect(self.dom, self.styles, self.boxes, roots, parent_style);

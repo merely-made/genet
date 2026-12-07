@@ -552,7 +552,7 @@ where
                 width: viewport_width,
                 height: viewport_height,
             },
-            FlowAxes::HORIZONTAL_LTR,
+            boxes.initial_flow(),
         ),
         ContainingBlock::Box(containing_box) => {
             let fragment_id = fragments

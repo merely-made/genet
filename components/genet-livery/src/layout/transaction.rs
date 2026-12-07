@@ -272,6 +272,8 @@ where
             BlockSizeValue::Length(FlowLength::px(viewport_width)),
             BlockSizeValue::Length(FlowLength::px(viewport_height)),
         ),
+        flow: boxes.initial_flow(),
+        containing_flow: boxes.initial_flow(),
         ..BlockStyle::default()
     };
     let root = state.tree.new_with_children_and_block_style(

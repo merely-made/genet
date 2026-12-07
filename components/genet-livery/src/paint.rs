@@ -4537,13 +4537,7 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let mut elements = dom
-        .dom_children(dom.document())
-        .filter(|child| dom.kind(*child) == NodeKind::Element);
-    let root = elements.next()?;
-    if elements.next().is_some() {
-        return None;
-    }
+    let root = crate::principal_flow::document_element(dom)?;
 
     let root_style = styles.get(root)?;
     // CSS Backgrounds 3 section 2.11: if the element selected as the
@@ -4553,18 +4547,10 @@ where
     if root_style.display == Display::None {
         return None;
     }
-    let root_is_html = dom
-        .element_name(root)
-        .is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("html"));
+    let html_body = crate::principal_flow::html_body(dom, root);
     let (source, source_style) = if has_background(root_style) {
         (root, root_style)
-    } else if root_is_html {
-        let body = dom.dom_children(root).find(|child| {
-            dom.kind(*child) == NodeKind::Element
-                && dom
-                    .element_name(*child)
-                    .is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("body"))
-        })?;
+    } else if let Some(body) = html_body {
         let body_style = styles.get(body)?;
         if root_style.contain.is_active()
             || body_style.contain.is_active()

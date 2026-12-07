@@ -1566,9 +1566,7 @@ where
     Id: Copy + Eq + Hash,
 {
     let css_box = &boxes[box_id];
-    let containing_flow = css_box
-        .parent()
-        .map_or(FlowAxes::HORIZONTAL_LTR, |parent| boxes[parent].flow);
+    let containing_flow = boxes.containing_flow(box_id);
     let mut size_containment = match computed.container_type {
         ContainerType::Normal => BlockDimensions::new(false, false),
         ContainerType::InlineSize if computed.writing_mode.is_vertical() => {
@@ -1836,9 +1834,10 @@ fn supports_nested_float_state<Id>(
         && block_style.float == FloatSide::None
         && !block_style.replaced
         // Buckram mirrors exclusions across horizontal direction changes.
-        // Vertical writing modes still need a full axis transform.
-        && (block_style.flow == block_style.containing_flow
-            || block_style.flow.is_horizontal() && block_style.containing_flow.is_horizontal())
+        // Vertical writing modes still need a full axis transform, and the
+        // text shaper consumes exclusions only along x.
+        && block_style.flow.is_horizontal()
+        && block_style.containing_flow.is_horizontal()
 }
 
 fn supports_float_avoidance<Id>(

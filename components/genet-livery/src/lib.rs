@@ -27,6 +27,7 @@ mod paint;
 pub mod phase;
 mod placement;
 mod presentational_hints;
+mod principal_flow;
 #[cfg(any(feature = "scripted-dom", test))]
 #[doc(hidden)]
 pub mod scripted_instance;

@@ -62,9 +62,9 @@ where
             None,
             &mut roots,
         );
-        Self {
-            tree: generate_box_tree(roots),
-        }
+        let mut tree = generate_box_tree(roots);
+        tree.set_initial_flow(crate::principal_flow::principal_flow(dom, styles));
+        Self { tree }
     }
 
     pub(crate) fn into_tree(self) -> CssBoxTree<Id> {
@@ -470,7 +470,7 @@ fn float_side(float: ComputedFloat) -> FloatSide {
     }
 }
 
-fn flow_axes(computed: &ComputedValues) -> FlowAxes {
+pub(crate) fn flow_axes(computed: &ComputedValues) -> FlowAxes {
     let writing_mode = match computed.writing_mode {
         ComputedWritingMode::HorizontalTb => WritingMode::HorizontalTb,
         ComputedWritingMode::VerticalRl => WritingMode::VerticalRl,

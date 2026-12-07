@@ -111,6 +111,10 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
     ) -> ScrollBoxes<Id> {
         let before = BoxWork::snapshot(self.buckram.boxes());
         let mut boxes = GeneratedBoxTree::from_tree(self.buckram.take_box_tree());
+        // An inserted or removed `body` can move the principal writing mode.
+        boxes
+            .tree_mut()
+            .set_initial_flow(crate::principal_flow::principal_flow(dom, styles));
         #[cfg(debug_assertions)]
         let regenerated = {
             let mut regenerated = GeneratedBoxTree::from_dom(dom, styles);

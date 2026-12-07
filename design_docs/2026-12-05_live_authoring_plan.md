@@ -491,6 +491,37 @@ open are in Open design questions.
   1,934, `cascade.rs` 1,894, `parser.rs` 1,012, `html_encoding.rs` 883,
   `genet-documents/src/engines/livery.rs` 3,180 and `scripted.rs` 866.
 
+### Fifth pass (2026-12-06): facts behind the open questions
+
+- **Cambium already dispatches through `genet-events`.** Its listeners live
+  in a `genet_events::Registry` under `CAMBIUM_OWNER`
+  (`graphshell/host/crates/cambium/cambium/src/events.rs`), the walk is
+  `genet_events::dispatch` (`runner.rs` L271), and a click goes
+  `runner.dispatch_click` then `default_prevented`
+  (`cambium-rootstock/src/input.rs` L125). An authored handler is one more
+  owner in the same registry, on Cambium's tree and on the Livery session
+  alike.
+- **Genet's Lua backend is already the package `genet-didge`.** Only its
+  directory is `components/script-engine-piccolo`. The fork's own package is
+  `piccolo` 0.3.3 with upstream's `repository` field, taken by git in three
+  manifests (Genet, Inker, Knot). crates.io also carries a `piccolo` 0.3.3.
+- **html5ever 0.40.1 comes from crates.io** and only `genet-scripted-dom`
+  and `genet-static-dom` name it in Genet. Turnstone, Inker and Knot resolve
+  0.40.1 too. A `[patch]` applies only in the workspace root that declares
+  it, so a fork Genet's code relies on must be a direct dependency.
+- **`DocumentSession` has 55 methods** and hands out no sub-capability;
+  `inspect` returns an optional report.
+- **Nothing in the event code carries a listener generation.**
+- **Inker already depends on `layout-dom-api` and `genet-scripted-dom`.**
+  Nematic's Djot module (`knot/djot.rs`, jotdown 0.10) lowers to Inker
+  blocks, not to a DOM.
+- **Wasmtime 51's `Config` has switches for threads, GC and exceptions**
+  (`config.rs` L1040, L1124, L1478). Whether Pulley supports each was not
+  checked.
+- **Tabard holds no layout.** `graphshell/host/crates/system/tabard` turns
+  Tinct seeds into DTCG tokens and a Livery stylesheet, with a theme library
+  store and portable JSON.
+
 ## What each precedent contributes
 
 | Precedent | What it contributes | Where it stops |
@@ -1103,9 +1134,10 @@ with it.
   JavaScript until someone asks for that.
 - **How Cambium routes input to a frame handler.** Cambium drives a
   `ScriptedDom` directly and not a Livery session, so D14's wiring does not
-  reach a frame by itself. Cambium's own input path was not read for this
-  plan. Whether it calls `genet-events` on its tree or maps its own messages
-  to actions returns to Mark in Graphshell with B11.
+  reach a frame by itself. The fifth pass found Cambium already dispatches
+  through `genet-events`, so a frame handler is one more owner in its
+  registry. What remains is Graphshell's: who registers that owner and how a
+  handler's actions reach the application. Returns with B11.
 - **Identity for an unkeyed element across a reopen.** Nothing in a plain
   file's bytes names it. The save and reopen conditions hold for keyed
   objects only until this is ruled.
@@ -1198,3 +1230,6 @@ with it.
   (a frame parses into Cambium's own tree). B3 and B5 recut, A10 added for
   engine writes on a scripted page, B6 to B8 and B11 updated. Four of the
   fourth pass's eight questions remain open, and two new ones were added.
+- 2026-12-06: fifth pass. Researched the open questions in the code and
+  recorded eight facts. Cambium's use of `genet-events` narrows the frame
+  input question. No ruling changed; recommendations went to Mark.

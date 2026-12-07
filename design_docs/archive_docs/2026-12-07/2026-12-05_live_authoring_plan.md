@@ -1,5 +1,10 @@
 # Live document authoring
 
+**Status (2026-12-07): superseded by the [2026-12-07 live authoring plan](../../2026-12-07_live_authoring_plan.md),**
+which carries the lanes, the contracts and the open questions. This file is
+archived whole and holds the rulings `live-authoring D1` to `D28` in Mark's
+words. Its last working status follows.
+
 **Status (2026-12-06): the document owner chooses what Save writes; host and editor design proposed.**
 Source-backed owners patch their files. Structured owners save their tree. Implementation, adapter
 qualification, script engine selection, and component admission remain open.
@@ -273,51 +278,51 @@ work to another repository.
 
 ## Findings (2026-12-05)
 
-- [The JS-free Livery session](../components/genet-documents/src/engines/livery.rs#L1354)
+- [The JS-free Livery session](../../../components/genet-documents/src/engines/livery.rs#L1354)
   handles hit testing, focus, link navigation and submission. [The scripted
-  click path](../components/genet-scripted/livery.rs#L1240) asks the script
+  click path](../../../components/genet-scripted/livery.rs#L1240) asks the script
   runtime about activation before deciding link behavior. The native
-  [form edit](../components/genet-scripted-dom/forms_editing.rs#L103) and
-  [submission](../components/genet-scripted-dom/forms_submission.rs#L169)
+  [form edit](../../../components/genet-scripted-dom/forms_editing.rs#L103) and
+  [submission](../../../components/genet-scripted-dom/forms_submission.rs#L169)
   operations already exist. Share those operations and the host protocol
   around them. Preserve observable browser ordering in the browser adapter.
-- [`genet-events`](../components/genet-events/dispatch.rs#L58) already walks
+- [`genet-events`](../../../components/genet-events/dispatch.rs#L58) already walks
   the DOM event path through an engine-neutral `Invoker`. JS-backed callback
-  storage and invocation are in [the runtime binding](../components/script-runtime-api/events.rs#L5).
-  [The prior event dispatch plan](2026-10-17_native_event_dispatch_plan.md#7-phase-0-1-and-2-results)
+  storage and invocation are in [the runtime binding](../../../components/script-runtime-api/events.rs#L5).
+  [The prior event dispatch plan](../../2026-10-17_native_event_dispatch_plan.md#7-phase-0-1-and-2-results)
   records the split. There is no reason to extract the event algorithm again.
-- [Livery can frame the shared arena](../components/genet-scripted/livery.rs#L834)
+- [Livery can frame the shared arena](../../../components/genet-scripted/livery.rs#L834)
   without a VM argument, although `SharedHost` still carries browser state.
-  [The scripted pump](../components/genet-scripted/document.rs#L1870) mixes
+  [The scripted pump](../../../components/genet-scripted/document.rs#L1870) mixes
   resource completion, timers, worker and browser work, and collection.
-  [`DocumentSession`](../components/shared/document-session-api/src/session_engine.rs#L955)
+  [`DocumentSession`](../../../components/shared/document-session-api/src/session_engine.rs#L955)
   already supplies a host-facing session boundary. Extend or compose there;
   do not give the authoring UI direct access to a VM or to renderer resources.
-- The [arena-qualified identity](../components/genet-scripted-dom/lib.rs#L107),
-  [DOM serialization](../components/genet-scripted-dom/serialize.rs#L216), and
-  [mutation capture](../components/genet-scripted/capture.rs#L5) describe live
+- The [arena-qualified identity](../../../components/genet-scripted-dom/lib.rs#L107),
+  [DOM serialization](../../../components/genet-scripted-dom/serialize.rs#L216), and
+  [mutation capture](../../../components/genet-scripted/capture.rs#L5) describe live
   nodes and their changes. They do not identify the source tokens that authored
   an element or the write that should enter source history. Taproot's
-  [authored-key metadata](../components/taproot/lookup.rs#L18) can carry an
+  [authored-key metadata](../../../components/taproot/lookup.rs#L18) can carry an
   address supplied by its owner; it does not allocate authoring identity.
-- [`ScriptedTreeSink::create_element`](../components/genet-scripted-dom/parser.rs#L298)
+- [`ScriptedTreeSink::create_element`](../../../components/genet-scripted-dom/parser.rs#L298)
   receives parsed names and attributes, without original token ranges or quote
-  spelling. [HTML decoding](../components/genet-scripted-dom/html_encoding.rs#L51)
+  spelling. [HTML decoding](../../../components/genet-scripted-dom/html_encoding.rs#L51)
   returns decoded text and the chosen encoding, not a source-byte map. Livery
-  [removes CSS comments before parsing](../components/livery/src/stylesheet.rs#L490)
-  and [can report a winning declaration's source URL](../components/livery/src/cascade.rs#L1675),
+  [removes CSS comments before parsing](../../../components/livery/src/stylesheet.rs#L490)
+  and [can report a winning declaration's source URL](../../../components/livery/src/cascade.rs#L1675),
   but a URL does not identify an occurrence or a writable byte range. The
   editor needs source provenance supplied before normalization. Do not recover
   it by matching tag names, computed values, or the serialized DOM.
-- The [Knot evaluation record](archive_docs/2026-09-02/2026-06-12_knot_evaluation_export_plan.md#boundary-ruling)
+- The [Knot evaluation record](../2026-09-02/2026-06-12_knot_evaluation_export_plan.md#boundary-ruling)
   keeps `BlockEvaluator` thin and evaluation output derived. Inker moved to
   Mere; this is architectural precedent, not a dependency on the historical
   Genet paths. The lesson is to keep a block's source, execution authority,
   and rendered result separate.
-- [Genet's page Wasm](2026-11-25_webassembly_pages_plan.md) is the JavaScript
-  `WebAssembly` API backed by a shared [wasmi store and bridge](../components/genet-wasm/src/lib.rs#L5).
+- [Genet's page Wasm](../../2026-11-25_webassembly_pages_plan.md) is the JavaScript
+  `WebAssembly` API backed by a shared [wasmi store and bridge](../../../components/genet-wasm/src/lib.rs#L5).
   It does not provide native Component Model admission or an authoring API.
-  The Genet plan named [component model](2026-10-20_component_model_plan.md)
+  The Genet plan named [component model](../../2026-10-20_component_model_plan.md)
   concerns HTML custom elements, a different use of the term.
 
 ### Second pass (2026-12-05)
@@ -330,7 +335,7 @@ Each line was read in the tree on this date.
   provenance "from the parser through lowering" therefore means changing or
   replacing the tokenizer. Ruled as D5.
 - **Genet has no Djot parser; Inker has two.** `ENGINE_NEMATIC_KNOT_DJOT` in
-  [engine ids](../components/shared/document-session-api/src/engine_ids.rs#L65)
+  [engine ids](../../../components/shared/document-session-api/src/engine_ids.rs#L65)
   is a name only. The lightweight formats are parsed in Inker:
   `inker/crates/nematic/nematic` lowers Djot, Markdown, gemtext and the rest
   of the smolweb to Inker `Block`s (`src/knot/djot.rs`), and
@@ -382,46 +387,46 @@ Each line was read in the tree on this date.
   against a set the host offered and the result is a `hest::batch::Batch`
   (`graphshell/crates/hest`), "data, never execution or permission". Each
   call runs in a fresh Lua state under fuel, string and heap limits.
-- **Livery records no source positions.** [`parse_rule_list`](../components/livery/src/stylesheet.rs#L1555)
+- **Livery records no source positions.** [`parse_rule_list`](../../../components/livery/src/stylesheet.rs#L1555)
   walks a byte cursor over the comment-stripped copy, so offsets exist at
-  parse time and are dropped. [`css_comments`](../components/livery/src/css_comments.rs#L12)
+  parse time and are dropped. [`css_comments`](../../../components/livery/src/css_comments.rs#L12)
   already builds the list of removed ranges, which is the stripped-to-original
-  offset map. [`StyleRule`](../components/livery/src/stylesheet.rs#L746) keeps
-  `selector_text` and `declaration_text`. [`MatchedDeclaration`](../components/livery/src/cascade.rs#L1509)
+  offset map. [`StyleRule`](../../../components/livery/src/stylesheet.rs#L746) keeps
+  `selector_text` and `declaration_text`. [`MatchedDeclaration`](../../../components/livery/src/cascade.rs#L1509)
   carries origin, layer, specificity, `source_order` and `source_url`, with no
   sheet key or declaration occurrence. The `source_url` there exists to
   resolve a winning image URL against its sheet's base; it is narrower than
   the first pass implied.
 - **A live patch path already exists on the script-free session and is
   expensive.**
-  [`apply_host_mutations`](../components/shared/document-session-api/src/session_engine.rs#L1206)
+  [`apply_host_mutations`](../../../components/shared/document-session-api/src/session_engine.rs#L1206)
   takes `HostTarget::Node(u64)` or an id with set/remove attribute, set text,
   append, insert and remove operations, and Ortet drives it with `--mutate`
-  and `--timing-json`. The [3D transforms plan](2026-09-12_css_3d_transforms_and_first_frame_plan.md)
+  and `--timing-json`. The [3D transforms plan](../../2026-09-12_css_3d_transforms_and_first_frame_plan.md)
   measured any host mutation as a full-document geometry rebuild: 6.01 s of
   work per mutating frame at 50,000 elements after its lane F. No number
   exists for authoring-sized documents. There is no host seam to replace a
   stylesheet's text or to rebind a listener.
 - **Half of the visual-to-source text mapping exists.**
-  [`text_position_at_point`](../components/genet-livery/src/layout/query.rs#L766)
+  [`text_position_at_point`](../../../components/genet-livery/src/layout/query.rs#L766)
   returns a node and a byte offset in its DOM text, and
-  [`caret_rect`](../components/genet-livery/src/layout/query.rs#L755) goes
+  [`caret_rect`](../../../components/genet-livery/src/layout/query.rs#L755) goes
   back. The missing leg is DOM-text byte to source byte across character
   references, newline normalization and the document encoding.
 - **An inspector substrate exists.** `DocumentSession::inspect` returns the
-  [`ContentReport`](../components/genet-render/src/inspect.rs#L5) Mere's
+  [`ContentReport`](../../../components/genet-render/src/inspect.rs#L5) Mere's
   content pane and Pelt's inspect tile read. `client_rects(node)` backs
-  script geometry in [the scripted lane](../components/genet-scripted/livery.rs#L2418).
+  script geometry in [the scripted lane](../../../components/genet-scripted/livery.rs#L2418).
 - **A non-JavaScript engine is already behind the script seam.** Didgeridoo
   (`merely-made/didgeridoo`) is our Lua engine. Its
-  [engine backend](../components/script-engine-piccolo/lib.rs#L5) implements
+  [engine backend](../../../components/script-engine-piccolo/lib.rs#L5) implements
   `script_engine_api` with host functions, node reflectors and a host-promise
   bridge. The backend's crate and the fork's package still carry the upstream
   name; see the open question on how far the rename goes. Neither Lil nor Python has an engine
   in the tree.
 - **wasmi is built with core-Wasm features only** (`std`, `stable`,
   `validate`, `auto-dispatch`, `simd`, `memory64` in
-  [`genet-wasm`](../components/genet-wasm/Cargo.toml#L11)). Whether wasmi can
+  [`genet-wasm`](../../../components/genet-wasm/Cargo.toml#L11)). Whether wasmi can
   host a Component Model guest was not checked here; the third pass below
   found it already ruled.
 - **Nine of the ten Genet files a lane would touch hold line-ceiling
@@ -493,10 +498,10 @@ open are in Open design questions.
 
 - **Host mutations work on the script-free session only.**
   `apply_host_mutations` is implemented by `LiveryDocumentSession`
-  ([livery.rs](../components/genet-documents/src/engines/livery.rs#L2433))
+  ([livery.rs](../../../components/genet-documents/src/engines/livery.rs#L2433))
   and nowhere else. The scripted session takes the trait default,
   `SessionError::Unsupported`
-  ([session_engine.rs](../components/shared/document-session-api/src/session_engine.rs#L1206)),
+  ([session_engine.rs](../../../components/shared/document-session-api/src/session_engine.rs#L1206)),
   which Ortet reports as `mutation_unsupported`. Turnstone's live
   `PageSurface` says so in code: "a page binding is made only on a Livery
   session" (`turnstone/src/mod_projects/page.rs`). The second pass's "a live
@@ -509,7 +514,7 @@ open are in Open design questions.
 - **`HostMutationOp` cannot move a node, insert a subtree or report what it
   made.** Every insertion mints a node. There is no reparent of an existing
   `NodeId`, though `ScriptedDom::move_before` exists
-  ([lib.rs](../components/genet-scripted-dom/lib.rs#L2325)) and records one
+  ([lib.rs](../../../components/genet-scripted-dom/lib.rs#L2325)) and records one
   `DomMutation::Moved`. `HostNewNode::Element` is a tag, a class and text.
   `HostMutationReport` returns three counts and no new node ids, and targets
   resolve against the tree as it was before the batch. A reordered keyed
@@ -518,7 +523,7 @@ open are in Open design questions.
 - **`capture.rs` is not the record D3's third step named.** It is a file
   writer gated on `GENET_DOM_CAPTURE_DIR`, absent in a normal run.
   `ScriptedDom`'s in-memory mutation list is drained at the end of each
-  painted frame ([livery.rs](../components/genet-scripted/livery.rs#L905)),
+  painted frame ([livery.rs](../../../components/genet-scripted/livery.rs#L905)),
   and the parser's own insertions go through the same stream as a script's.
   `DomMutation::CharacterDataChanged` carries the node and no old text. D3
   needs a record of its own: a mark per arena node, set by any mutation that
@@ -526,9 +531,9 @@ open are in Open design questions.
   a change, so it is not an undo source. Under D3, undo is a reconcile to the
   previous source revision.
 - **html5ever never sees file bytes.** `decode_html_document`
-  ([html_encoding.rs](../components/genet-scripted-dom/html_encoding.rs#L56))
+  ([html_encoding.rs](../../../components/genet-scripted-dom/html_encoding.rs#L56))
   strips the BOM and decodes to an owned `String` before `push_source`
-  ([parser.rs](../components/genet-scripted-dom/parser.rs#L617)) feeds the
+  ([parser.rs](../../../components/genet-scripted-dom/parser.rs#L617)) feeds the
   tokenizer, and `split_after_tags` cuts that string further when custom
   elements are active. Token offsets are in decoded UTF-8, so B1 needs A5's
   map.
@@ -536,7 +541,7 @@ open are in Open design questions.
   builder drops a duplicate attribute, strips the first newline of `pre`,
   `textarea` and `listing`, merges foster-parented text across a table row
   into one node (`append_parser_text`,
-  [parser.rs](../components/genet-scripted-dom/parser.rs#L393)), adjusts
+  [parser.rs](../../../components/genet-scripted-dom/parser.rs#L393)), adjusts
   foreign attribute names, and merges attributes from a stray `html` or
   `body` tag (`add_attrs_if_missing`, L453). Input preprocessing folds
   carriage returns into line feeds and the tokenizer turns NUL into U+FFFD.
@@ -548,18 +553,18 @@ open are in Open design questions.
   primary stream. From that token on the two parses do not share extents.
 - **CSS ranges are harder than A2 and A3 assumed.** A removed comment is
   sometimes replaced by `/**/`
-  ([css_comments.rs](../components/livery/src/css_comments.rs#L24)), so the
+  ([css_comments.rs](../../../components/livery/src/css_comments.rs#L24)), so the
   map is not deletions only, and a comment can sit inside a value. A
   shorthand expands at parse into several declarations, and custom
   properties are kept in a separate list
-  ([cascade.rs](../components/livery/src/cascade.rs#L1389)), so a stored
+  ([cascade.rs](../../../components/livery/src/cascade.rs#L1389)), so a stored
   declaration has no one-to-one authored occurrence. Inline `style` never
   reaches `Stylesheet`. No rule parser reads `@layer`: every rule is
   `CascadeLayer::Unlayered`
-  ([stylesheet.rs](../components/livery/src/stylesheet.rs#L1660)).
+  ([stylesheet.rs](../../../components/livery/src/stylesheet.rs#L1660)).
 - **Rust never holds a JavaScript listener.** Listener functions live in
   realm-private WeakMaps keyed by wrapper and id
-  ([lib.rs](../components/script-runtime-api/lib.rs#L3351)), and the `__ev`
+  ([lib.rs](../../../components/script-runtime-api/lib.rs#L3351)), and the `__ev`
   hooks are deleted from the global at bootstrap. `genet-events` holds
   `(Owner::SCRIPT, token)`. Rebinding needs a new native-to-script hook and a
   rule for what `removeEventListener(oldFn)` does afterwards. Nothing ties a
@@ -571,7 +576,7 @@ open are in Open design questions.
   mutations and cannot dispatch. The scripted session dispatches and cannot
   apply them. Its `ScriptInvoker` already carries
   `foreign: Option<Rc<RefCell<Box<dyn Invoker>>>>`
-  ([events.rs](../components/script-runtime-api/events.rs#L240)), called for
+  ([events.rs](../../../components/script-runtime-api/events.rs#L240)), called for
   listeners that are not `Owner::SCRIPT` in the same capture and bubble
   walk, with a re-entrant call skipped by `try_borrow_mut`. B5 builds on
   that hook.
@@ -588,10 +593,10 @@ open are in Open design questions.
   Component model P2 is the JavaScript `customElements.define` upgrade path,
   which a frame without JavaScript never uses. Slots already project
   through declarative shadow roots (`shadowrootmode`,
-  [parser.rs](../components/genet-scripted-dom/parser.rs#L511)).
+  [parser.rs](../../../components/genet-scripted-dom/parser.rs#L511)).
 - **An unkeyed element has no identity across a reopen.** Taproot's
   `authored_key` reads `data-key`, `data-tabkey` or `id`
-  ([lookup.rs](../components/taproot/lookup.rs#L120)). An element with none
+  ([lookup.rs](../../../components/taproot/lookup.rs#L120)). An element with none
   of them has nothing in the file's bytes that outlives close and reopen.
 - **Six more touched files are over the line ceiling:** `stylesheet.rs`
   1,934, `cascade.rs` 1,894, `parser.rs` 1,012, `html_encoding.rs` 883,
@@ -709,7 +714,7 @@ For its click, **Edit binding** opens the registration on the button and
 document listener cancels it, that nested event points to `protect` and its
 own registration. A Lil handler inherited from an enclosing authored scope
 opens the definition in that scope. The live registry's
-[owner and callback token](../components/genet-events/registry.rs#L35)
+[owner and callback token](../../../components/genet-events/registry.rs#L35)
 identify the invocation; the proposed binding map supplies its editable origin.
 
 ### Save for a structured owner (D2)
@@ -916,7 +921,7 @@ realm rules, Promise jobs and script-element classification in the web adapter.
 Any Lil, Python or Component Model adapter binds to host operations rather than
 pretending to implement the JavaScript surface. Keep precise DOM text across the
 boundary; a guest with a narrower text type must use an explicit projection or
-refuse an unsupported conversion. The [audit repair](archive_docs/2026-12-07/2026-12-03_engineering_audit_repairs_plan.md)
+refuse an unsupported conversion. The [audit repair](2026-12-03_engineering_audit_repairs_plan.md)
 is the regression baseline for text and name identity.
 
 Admit executable bindings through the document owner, not a new meaning for an
@@ -1138,7 +1143,7 @@ device. Each line below names a use the plan should claim and the code it
 stands on.
 
 - **Dispatch traces without touching an engine.** `dispatch` takes any
-  [`Invoker`](../components/genet-events/dispatch.rs#L58). A wrapping
+  [`Invoker`](../../../components/genet-events/dispatch.rs#L58). A wrapping
   invoker records every listener run, in order, with its `(Owner, token)`,
   phase, target, and whether it canceled or stopped propagation, then
   forwards. Bole, Vano and Didgeridoo get the same trace. This is the "which
@@ -1160,7 +1165,7 @@ stands on.
   a transform. The last good mount and a candidate can be painted side by
   side as two textures.
 - **Recorded sessions from the capture journal.**
-  [`CapturedNodeId`](../components/genet-scripted-dom/lib.rs#L107) journals
+  [`CapturedNodeId`](../../../components/genet-scripted-dom/lib.rs#L107) journals
   already replay onto an arena or refuse, so a recorded authoring session is
   a test fixture. The journal is forward-only and is not an undo source.
   Under D3, undo is a reconcile to the previous source revision.
@@ -1251,7 +1256,7 @@ the checkpoint named with it.
   which also still asks where its rhai calculator runs.
 - **One Wasm runtime.** Wasmtime runs core modules, so Genet's `WebAssembly`
   object could sit on it and leave one engine in the graph. That belongs to
-  Genet's [WebAssembly pages plan](2026-11-25_webassembly_pages_plan.md),
+  Genet's [WebAssembly pages plan](../../2026-11-25_webassembly_pages_plan.md),
   which lists exceptions, GC types and threads as blocked on wasmi. Raised
   in a side session on 2026-12-06 with timings from
   `graphshell:guest-runtime` Findings 23; not sized or checked here.
@@ -1325,3 +1330,6 @@ the checkpoint named with it.
   questions closed and the Didgeridoo one narrowed to the fork's package
   name. Eight remain open, six of them for Graphshell, Inker or another
   Genet plan to rule.
+- 2026-12-07: superseded. The open work, contracts and lanes moved to the
+  [successor](../../2026-12-07_live_authoring_plan.md); this file was archived
+  whole, with outbound links repaired for its new folder.

@@ -20,7 +20,7 @@ any count of the web platform tests. Bole came in with D9 (W5).
 ## Constraints
 
 - The probe is native. An older note stands for browser builds: Genet's browser target "bars a nested
-  JIT and defers to the host `WebAssembly` object" (`docs/2026-06-24_formal_web_lessons.md:46`). D2
+  JIT and defers to the host `WebAssembly` object" (`design_docs/archive_docs/2026-12-07/2026-06-24_formal_web_lessons.md:46`). D2
   keeps it.
 - Vano is ours to change; changes to it are additive and named here before they are made.
 - `script-engine-api` is engine-neutral. Anything the probe adds to the trait is added for every
@@ -120,7 +120,7 @@ outcome. D1 to D13 are in answer order.
   Links: area Scripting · plans webassembly-object W0, webassembly-object W1 · summary The WebAssembly object is probed on Vano first, starting with the changes the fork needs.
 
 - **D2. wasmi natively; the page's own `WebAssembly` in a browser (Mark, 2026-11-22):** Evidence:
-  Genet's browser target already defers to the host object (`docs/2026-06-24_formal_web_lessons.md:46`);
+  Genet's browser target already defers to the host object (`design_docs/archive_docs/2026-12-07/2026-06-24_formal_web_lessons.md:46`);
   for native builds nothing was decided; in Graphshell's probes wasmi ran a 50 million turn loop
   natively in about 120 ms against 336 ms for Wasmtime's interpreter, it translates a module from
   bytes itself, where Wasmtime's interpreter needs a compiler a page's wasm cannot assume, and it is a
@@ -280,8 +280,8 @@ Read 2026-11-22 from the three repositories' sources; nothing was run.
    but can be detached and rebuilt from a block it is handed (`object/builtins/jsarraybuffer.rs:103`,
    `:219`).
 7. Earlier notes: Nova's lack of WebAssembly is called "a gated fullweb feature"
-   (`docs/2026-05-20_genet_script_engine_plan.md:48`) and deferred
-   (`docs/2026-06-10_nova_conformance_campaign_plan.md:159`). No plan or ruling in `design_docs/`
+   (`design_docs/archive_docs/2026-12-07/2026-05-20_genet_script_engine_plan.md:48`) and deferred
+   (`design_docs/archive_docs/2026-12-07/2026-06-10_nova_conformance_campaign_plan.md:159`). No plan or ruling in `design_docs/`
    covers a script-visible `WebAssembly`.
 8. The web platform tests are in the tree at `tests/wpt/tests/wasm` (805 files; `jsapi` covers
    constructors, instances, memory, tables, globals and functions) with Servo's synced expectations;

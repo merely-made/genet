@@ -747,7 +747,7 @@ ordinary access to child-created objects retain their existing behavior.
 
 This refusal prevents corruption; it does not implement cross-arena adoption.
 The owning-document/store migration remains the G5 boundary documented in
-`docs/2026-06-11_gc_arena_dom_plan.md`. Prior valid adoption passes cannot be
+`design_docs/2026-06-11_gc_arena_dom_plan.md`. Prior valid adoption passes cannot be
 removed from checked baselines to accept this continuation. Final census and
 guard receipts below must keep this distinction explicit.
 

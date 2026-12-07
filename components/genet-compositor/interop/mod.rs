@@ -11,7 +11,7 @@
 //! `scrying` → genet lineage; the direction-neutral pieces
 //! survived four iterations and an export/import direction
 //! reversal. See
-//! [`docs/2026-05-09_interop_lineage.md`](../../../docs/2026-05-09_interop_lineage.md)
+//! [`design_docs/archive_docs/2026-12-07/2026-05-09_interop_lineage.md`](../../../design_docs/archive_docs/2026-12-07/2026-05-09_interop_lineage.md)
 //! for the full story and for why the WNTI / scrying
 //! `InteropSynchronizer` trait shape doesn't fit the export
 //! direction.
@@ -58,7 +58,7 @@ pub enum InteropBackend {
 ///
 /// Structurally the same `as_hal::<api::*>()` probe used in the
 /// graft / scrying iterations of this primitive (see
-/// [`docs/2026-05-09_interop_lineage.md`](../../../docs/2026-05-09_interop_lineage.md)).
+/// [`design_docs/archive_docs/2026-12-07/2026-05-09_interop_lineage.md`](../../../design_docs/archive_docs/2026-12-07/2026-05-09_interop_lineage.md)).
 pub fn detect_backend(device: &wgpu::Device) -> InteropBackend {
     unsafe {
         // wgpu::wgc::api::Vulkan is only compiled in when the hal
@@ -194,4 +194,4 @@ pub use vulkan_timeline::VulkanTimelineSemaphoreSynchronizer;
 // into per-platform synchronizers via inherent methods, so the
 // import-direction-coupled `InteropSynchronizer` trait the upstream
 // iterations carried doesn't apply. See the lineage brief at
-// `docs/2026-05-09_interop_lineage.md` for the full reasoning.
+// `design_docs/archive_docs/2026-12-07/2026-05-09_interop_lineage.md` for the full reasoning.

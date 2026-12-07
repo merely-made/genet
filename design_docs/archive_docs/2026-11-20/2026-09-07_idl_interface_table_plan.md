@@ -7,7 +7,7 @@ tabular reflection follow-through landed. See the
 [closeout](#archival-closeout-2026-11-20) for the verification and remaining owners.
 
 **Parent.** The [web platform WPT census](../../2026-09-06_web_platform_wpt_census.md)
-and the [WPT harness repair ledger](../../2026-09-07_wpt_harness_repair_plan.md)
+and the [WPT harness repair ledger](../2026-12-07/2026-09-07_wpt_harness_repair_plan.md)
 record the original lane's baseline.
 
 **Receipts:** `Code/testing/genet/wpt-ledger/2026-09-07_idl_interface_table/`.

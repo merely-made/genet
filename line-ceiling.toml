@@ -415,7 +415,7 @@ reason = "Nova's half of the realm contract's named regression set. Existing sou
 
 [[exception]]
 path = "components/script-engine-piccolo/lib.rs"
-reason = "Piccolo (stackless Lua) backend for [script_engine_api] — the seam's third backend and the piccolo fork's first in-tree consumer (G4 in docs/2026-06-11_gc_arena_dom_plan.md). Existing source-size debt; a responsibility split must preserve ReflectorCache, PromiseTokenData, HostSlot and existing module visibility."
+reason = "Piccolo (stackless Lua) backend for [script_engine_api] — the seam's third backend and the piccolo fork's first in-tree consumer (G4 in design_docs/2026-06-11_gc_arena_dom_plan.md). Existing source-size debt; a responsibility split must preserve ReflectorCache, PromiseTokenData, HostSlot and existing module visibility."
 
 [[exception]]
 path = "components/script-runtime-api/dom/adoption.rs"

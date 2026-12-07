@@ -13,7 +13,7 @@
 //! highest-leverage early signal, and needs no GPU and no JS. Reftest pixel
 //! comparison and testharness.js are later phases.
 //!
-//! Cf. `docs/2026-05-26_wpt_runner_plan.md`.
+//! Cf. `design_docs/archive_docs/2026-12-07/2026-05-26_wpt_runner_plan.md`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;

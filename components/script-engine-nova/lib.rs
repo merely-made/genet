@@ -3091,7 +3091,7 @@ mod native {
         // `removeChild`, etc. — was pinned forever, defeating GC reaping on Nova.
         // Now `cx.arg` mints a `NovaValue` whose `Drop` parks the `Global` on the
         // release queue, which the trampoline drains at call end. See
-        // `docs/2026-06-19_nova_reflector_global_leak.md`.
+        // `design_docs/archive_docs/2026-12-07/2026-06-19_nova_reflector_global_leak.md`.
         #[test]
         fn arg_reflector_dies_after_gc() {
             // A reflector passed as an argument to a native fn must still die once

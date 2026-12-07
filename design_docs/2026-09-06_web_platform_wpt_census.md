@@ -15,8 +15,8 @@ retained `--engine nova` name. No census was rerun for that documentation update
 the later complete Vano refresh is recorded next.
 
 **Parent:** the CSS ledgers under
-[`docs/2026-08-24_wpt_harness_ledger_execution_plan.md`](../docs/2026-08-24_wpt_harness_ledger_execution_plan.md)
-and [`docs/2026-07-28_absolute_css_conformance_ledger.md`](../docs/2026-07-28_absolute_css_conformance_ledger.md),
+[`design_docs/archive_docs/2026-12-07/2026-08-24_wpt_harness_ledger_execution_plan.md`](archive_docs/2026-12-07/2026-08-24_wpt_harness_ledger_execution_plan.md)
+and [`design_docs/2026-07-28_absolute_css_conformance_ledger.md`](2026-07-28_absolute_css_conformance_ledger.md),
 whose method this census extends to the rest of the web platform.
 
 ## Vano rerun, 2026-09-29
@@ -398,7 +398,7 @@ These are first errors only. A file that dies on `crypto` may also need
 > (8), `PerformanceObserver` (4), `queueMicrotask` (3) and `Image` / `Option` /
 > `Audio` are now present, as is `structuredClone`. `XMLHttpRequest` (83) was
 > closed by the XHR plan. [MutationObserver](archive_docs/2026-11-16/2026-09-07_mutation_observer_plan.md)
-> and [Selection/Range](2026-09-07_selection_range_plan.md) subsequently added
+> and [Selection/Range](archive_docs/2026-12-07/2026-09-07_selection_range_plan.md) subsequently added
 > `MutationObserver` and `getSelection`, with bounded receipts and named
 > residuals. Remaining names include `Worker`, `SharedWorker`, `AudioContext`,
 > `IDBKeyRange`, `WebSocket`, `DOMMatrix`, `IntersectionObserver`,
@@ -413,7 +413,7 @@ These are runner gaps that depress counts and should be fixed before the
 next census, so that the delta measures the engine.
 
 > **Caveats 1-3 closed 2026-09-07** by
-> [`2026-09-07_wpt_harness_repair_plan.md`](2026-09-07_wpt_harness_repair_plan.md),
+> [`2026-09-07_wpt_harness_repair_plan.md`](archive_docs/2026-12-07/2026-09-07_wpt_harness_repair_plan.md),
 > whose re-run of this census moves 204 files and leaves the rest of these maps
 > byte-identical. Caveat 1's `/css/support/` guess did not hold: those helpers
 > have a different cause and did not move. Caveat 4 is still open.

@@ -5,7 +5,7 @@
 //! Linux Vulkan timeline-semaphore synchronizer.
 //!
 //! Direction-neutral inherent-method surface (no `InteropSynchronizer`
-//! trait — see [`docs/2026-05-09_interop_lineage.md`](../../../docs/2026-05-09_interop_lineage.md)).
+//! trait — see [`design_docs/archive_docs/2026-12-07/2026-05-09_interop_lineage.md`](../../../design_docs/archive_docs/2026-12-07/2026-05-09_interop_lineage.md)).
 //! Idiomatic Vulkan-timeline shape: the semaphore handle is the API;
 //! producers wire it into their own `pSignalSemaphores`/`pSignalSemaphoreValues`,
 //! consumers into `pWaitSemaphores`/`pWaitSemaphoreValues`. The wrapper

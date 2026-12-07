@@ -1,6 +1,6 @@
 # Architecture reduction follow-through
 
-**Status: active, adopted 2026-11-03.** Successor to the [historical original](archive_docs/2026-11-03/2026-10-16_architecture_reduction_plan.md). Review baseline `725e6c4fa30dfb1e7ea39a383ddac912374e27e7`; approved owner carry is included. Historical counts and receipts retain their recorded qualification. Adoption does not implement remaining work or decide open design questions. Read with [qualification ledger](2026-10-17_architecture_qualification.md) and [audit follow-through](2026-11-03_architecture_audit_followthrough_plan.md). The three-, four- and five-slice ownership records of 2026-10-17 remain live.
+**Status: active, adopted 2026-11-03.** Successor to the [historical original](archive_docs/2026-11-03/2026-10-16_architecture_reduction_plan.md). Review baseline `725e6c4fa30dfb1e7ea39a383ddac912374e27e7`; approved owner carry is included. Historical counts and receipts retain their recorded qualification. Adoption does not implement remaining work or decide open design questions. Read with [qualification ledger](archive_docs/2026-12-07/2026-10-17_architecture_qualification.md) and [audit follow-through](2026-11-03_architecture_audit_followthrough_plan.md). The three-, four- and five-slice ownership records of 2026-10-17 remain live.
 
 ## Scope and status
 
@@ -24,7 +24,7 @@ The original reduction plan's 16/4/36 table and its four pending I8/I7/L1/L7 pac
 
 ## Integration and platform qualification
 
-- Browser H4 default-keyboard behavior has a bounded historical Chromium/Livery witness; authored-script cancellation and physical IME are separate. Full InputEvent/CompositionEvent and native dispatch convergence belong to `docs/2026-10-17_native_event_dispatch_plan.md`.
+- Browser H4 default-keyboard behavior has a bounded historical Chromium/Livery witness; authored-script cancellation and physical IME are separate. Full InputEvent/CompositionEvent and native dispatch convergence belong to `design_docs/2026-10-17_native_event_dispatch_plan.md`.
 - Browser checked frame admission has a historical AMD witness; Wayland 60-frame handoff is not scanout or child/bake pixel proof. Windows presentation, Apple compositor compilation, actual OS suspend/resume, second consecutive outdated surface on another render event, and platform worker lifecycle require their own receipts.
 - The [Forms plan](2026-10-07_forms_value_validation_submission_plan.md) owns Checkpoint C. Mark accepted the October 20 epoch. The target-name fix and runtime repair (`1103187d162`) are on main. Remaining choices concern enctype test pacing, Windows test-host resolution and double-submit behavior. Any new qualification uses the Forms plan's matched submission, encoding and host checks.
 - Full WPT, Test262, WebGL, browser and physical/platform conformance are separate claims. Record exact source/lock, dependency graph, test scope, platform, failures and actual evidence for each receiving gate. Existing receipts are not moved by this draft.

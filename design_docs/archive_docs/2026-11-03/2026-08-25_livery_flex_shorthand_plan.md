@@ -11,7 +11,7 @@ self-alignment, and orthogonal auto-block row slices are complete. Row 18
 remains open for mixed-writing-mode baseline and generated/pseudo self-edge
 work, shared `ex` and zero-percentage provenance, and grid.
 
-**Parent:** [Buckram and Livery lane program](../docs/2026-08-21_buckram_livery_lane_program_plan.md),
+**Parent:** [Buckram and Livery lane program](../2026-12-07/2026-08-21_buckram_livery_lane_program_plan.md),
 row 18.
 
 ## Target
@@ -393,7 +393,7 @@ consumer resolution is clean.
 
 ### 2026-09-06 guard regression review
 
-The [refreshed K6 baseline](../docs/2026-08-24_buckram_k6_corpus_census_reconciliation.md#2026-09-06-baseline-refresh)
+The [refreshed K6 baseline](../2026-12-07/2026-08-24_buckram_k6_corpus_census_reconciliation.md#2026-09-06-baseline-refresh)
 uses clean pre-K6 source `0987ed25271` and the same WPT test-tree object as
 the archived harness receipt. Flexbox improves by 170 net passes and grid by
 10, but the named comparison also exposes five flexbox and sixteen grid

@@ -27,11 +27,11 @@ ordering is this plan's phase order, and its shared-acceptance section is the
 receipt shape used here.
 
 **Related:** [Ortet](2026-09-03_ortet_founding_plan.md) (the headed host and the
-digests below), [Dedicated Worker](2026-09-07_worker_plan.md) (the second
+digests below), [Dedicated Worker](archive_docs/2026-12-07/2026-09-07_worker_plan.md) (the second
 `Runtime` and the structured-clone wire this lane's script phase reasons
 against), [parser/script interleaving](2026-11-03_parser_script_frontier_plan.md)
 (a child document loads through the same interleaved parse), and
-[reflector identity](2026-09-07_reflector_identity_plan.md).
+[reflector identity](archive_docs/2026-12-07/2026-09-07_reflector_identity_plan.md).
 
 **Genet commit at lane start:** `72fccdb65fd`.
 

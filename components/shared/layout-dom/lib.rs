@@ -10,7 +10,7 @@
 //! `StaticDocument` and a future scripted-DOM provider both implement it.
 //!
 //! Design rationale and prior art: see
-//! `docs/2026-05-16_layout_dom_api_design.md`.
+//! `design_docs/archive_docs/2026-12-07/2026-05-16_layout_dom_api_design.md`.
 
 #![deny(unsafe_code)]
 
@@ -504,7 +504,7 @@ pub trait LayoutDomMut: LayoutDom {
 
     /// Atomically move an in-tree `child` under `parent` before `reference`
     /// (append when `None`), preserving subtree state — the `Node.moveBefore()`
-    /// contract (WHATWG DOM; docs/2026-07-05_movebefore_dom_standard_plan.md).
+    /// contract (WHATWG DOM; design_docs/archive_docs/2026-12-07/2026-07-05_movebefore_dom_standard_plan.md).
     /// Records one [`DomMutation::Moved`] instead of the `Removed` + `Inserted`
     /// pair [`insert_before`](Self::insert_before) produces for an in-tree node,
     /// so consumers may keep the subtree's retained state. A move resolving to
@@ -557,7 +557,7 @@ pub enum DomMutation<Id> {
     /// data — not render state — and lets the retained style owner classify a
     /// post-mutation attribute change (the old value is gone from the live DOM
     /// by then). See
-    /// `docs/2026-05-25_fine_grained_restyle_plan.md`.
+    /// `design_docs/archive_docs/2026-12-07/2026-05-25_fine_grained_restyle_plan.md`.
     AttributeChanged {
         node: Id,
         name: QualName,
@@ -578,7 +578,7 @@ pub enum DomMutation<Id> {
     /// state (boxes, shaped text, focus, scroll) and treat the move as a
     /// splice/graft candidate rather than a teardown. A conservative consumer
     /// handles it exactly as removed-from + inserted-under.
-    /// (docs/2026-07-05_movebefore_dom_standard_plan.md, S1.)
+    /// (design_docs/archive_docs/2026-12-07/2026-07-05_movebefore_dom_standard_plan.md, S1.)
     Moved {
         node: Id,
         from_parent: Id,

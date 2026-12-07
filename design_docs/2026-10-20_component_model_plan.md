@@ -20,7 +20,7 @@ request security cluster (Recommended),WebCrypto,Component model"). It
 continues the landed [Shadow DOM plan](2026-09-07_shadow_dom_plan.md) and
 [parser/script interleaving plan](2026-11-03_parser_script_frontier_plan.md),
 and is bound by the arena semantic contract
-[G5](../docs/2026-06-11_gc_arena_dom_plan.md#g5-arena-semantic-contract-partially-implemented-2026-09-08).
+[G5](2026-06-11_gc_arena_dom_plan.md#g5-arena-semantic-contract-partially-implemented-2026-09-08).
 Form-associated custom elements touch the
 [Forms value model](2026-10-07_forms_value_validation_submission_plan.md)
 (Checkpoint C accepted 2026-10-20). That model is shared with this plan, not

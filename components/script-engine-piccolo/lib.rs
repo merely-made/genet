@@ -4,7 +4,7 @@
 
 //! Piccolo (stackless Lua) backend for [`script_engine_api`] — the seam's third
 //! backend and the piccolo fork's first in-tree consumer (G4 in
-//! `docs/2026-06-11_gc_arena_dom_plan.md`).
+//! `design_docs/2026-06-11_gc_arena_dom_plan.md`).
 //!
 //! An **option module**: a pluggable Lua backend for mod-scripting, not a third
 //! first-party substrate (the Rust+JS decision stands). It exercises the fork

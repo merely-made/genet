@@ -61,7 +61,7 @@ pub(crate) const TABLE_LAYOUT: bool = !cfg!(feature = "without-table-layout");
 ///
 /// Measured 2026-09-03 on Windows MSVC, debug: one `layout()` of nested
 /// `<div>`s wants ~450 KiB of baseline plus **~127 KiB per DOM nesting level**
-/// (`docs/2026-08-09_cambium_desktop_host_g1_receipt.md`, Findings 2026-09-03),
+/// (`design_docs/archive_docs/2026-12-07/2026-08-09_cambium_desktop_host_g1_receipt.md`, Findings 2026-09-03),
 /// and `resolve_styles` ahead of it has an appetite of the same order. A Rust
 /// MSVC binary's main thread gets a 1 MiB `SizeOfStackReserve`, so a document
 /// nested about eight elements deep used to abort the process — no panic to

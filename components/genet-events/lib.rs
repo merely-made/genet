@@ -9,7 +9,7 @@
 //! ([`dispatch`]), asking an [`Invoker`] to run each listener. It names no script
 //! engine: a listener is `(owner, token)` and the owner decides what the token
 //! means (a rooted JS callback, a toolkit view path). Plan:
-//! `docs/2026-10-17_native_event_dispatch_plan.md`.
+//! `design_docs/2026-10-17_native_event_dispatch_plan.md`.
 
 #![deny(unsafe_code)]
 

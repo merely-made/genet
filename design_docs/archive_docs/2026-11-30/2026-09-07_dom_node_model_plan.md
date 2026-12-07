@@ -6,7 +6,7 @@
 
 This lane closes the core DOM residuals the
 [MutationObserver](../2026-11-16/2026-09-07_mutation_observer_plan.md) and
-[Selection and Range](../../2026-09-07_selection_range_plan.md) plans named and left
+[Selection and Range](../2026-12-07/2026-09-07_selection_range_plan.md) plans named and left
 to Mark: `DocumentFragment` insertion (which changes core insertion semantics),
 `CDATASection` and real `DocumentType` nodes (which `dom/common.js` floors two
 census directories on), the `ParentNode` / `ChildNode` mixins, `normalize`,

@@ -30,7 +30,7 @@
 //! checkpoints), global + node-level `EventTarget` with tree propagation,
 //! `postMessage`, the `document` / `Node` surface, and a `testharness.js` results
 //! bridge ([`Runtime::run_testharness`]). See
-//! `docs/2026-05-26_pluggable_engines_testharness_plan.md`.
+//! `design_docs/archive_docs/2026-12-07/2026-05-26_pluggable_engines_testharness_plan.md`.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;

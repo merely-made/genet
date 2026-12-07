@@ -47,7 +47,7 @@
 //! Verified by `dom_fragment_clone`, `dom_collections_works`,
 //! `dom_tokenlist_dataset_works`, `dom_url_reflection_works`. Positive double
 //! reflection is supported for `progress.max`. See
-//! `docs/2026-05-26_pluggable_engines_testharness_plan.md`.
+//! `design_docs/archive_docs/2026-12-07/2026-05-26_pluggable_engines_testharness_plan.md`.
 
 use crate::OwnerResolvedCx as _;
 use std::cell::RefCell;

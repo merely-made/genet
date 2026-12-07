@@ -28,7 +28,7 @@ pub const ENGINE_GENET_READER: &str = "genet.reader";
 /// until a rung is registered in the host's `EngineRegistry`, it is not `is_available`,
 /// so a pin to it falls back to the static route (`route_filtered`). genet scales
 /// internally from the static composition up to a full browser
-/// (genet `docs/2026-05-12_genet_profile_ladder_plan.md`); these ids select the rung.
+/// (genet `design_docs/archive_docs/2026-12-07/2026-05-12_genet_profile_ladder_plan.md`); these ids select the rung.
 pub const ENGINE_GENET_INTERACTIVE: &str = "genet.interactive";
 pub const ENGINE_GENET_SCRIPTED: &str = "genet.scripted";
 /// The scripted genet rung backed by Nova instead of Boa. Same ladder rung,
@@ -99,7 +99,7 @@ pub fn is_surface_engine(engine_id: &str) -> bool {
 /// escalation, never the default. The default HTML route is [`Static`](Self::Static);
 /// a node pins a higher rung to opt in. Ordered by capability (the derived `Ord`).
 ///
-/// Canonical: genet `docs/2026-05-12_genet_profile_ladder_plan.md`; Mere framing:
+/// Canonical: genet `design_docs/archive_docs/2026-12-07/2026-05-12_genet_profile_ladder_plan.md`; Mere framing:
 /// `design_docs/mere_docs/implementation_strategy/2026-06-23_render_ladder_and_extraction_plan.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GenetRung {

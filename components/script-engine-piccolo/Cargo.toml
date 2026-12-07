@@ -1,6 +1,6 @@
 # Piccolo (stackless Lua) backend for `script-engine-api` — the seam's third
 # backend and the piccolo fork's first in-tree consumer (see
-# docs/2026-06-11_gc_arena_dom_plan.md, G4). An *option module*: a pluggable
+# design_docs/2026-06-11_gc_arena_dom_plan.md, G4). An *option module*: a pluggable
 # Lua backend for mod-scripting, not a third first-party substrate (the Rust+JS
 # decision stands). Clean surface only for now — eval, value, globals, native
 # host-fns, and native-data reflectors. The host-promise bridge is a documented

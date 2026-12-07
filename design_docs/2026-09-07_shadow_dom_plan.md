@@ -102,7 +102,7 @@ Two existing arena contracts were extended rather than duplicated:
 - **`tree_root`** — the reflector-identity policy's opaque root — continues
   through the **host** when it reaches a parentless shadow root. This is the
   whole of what
-  [the reflector identity plan](2026-09-07_reflector_identity_plan.md) needed:
+  [the reflector identity plan](archive_docs/2026-12-07/2026-09-07_reflector_identity_plan.md) needed:
   a shadow tree hangs off its host, so every wrapper in it shares the host's
   opaque root and one connected component stays one liveness group.
   `is_connected_node` is then right for shadow-tree nodes for free.

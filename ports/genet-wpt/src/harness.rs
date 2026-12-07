@@ -13,7 +13,7 @@
 //! pure-Rust conformance oracle; Nova is the native primary. The harness's
 //! regex-incompatible source is shimmed host-side (`harness_regex_compat`), and
 //! the WTF-8/UTF-16 string-indexing bugs that once panicked Nova are fixed in the
-//! fork (`docs/2026-06-02_nova_wtf8_indexing_fixes.md`); both engines now produce
+//! fork (`design_docs/archive_docs/2026-12-07/2026-06-02_nova_wtf8_indexing_fixes.md`); both engines now produce
 //! real numbers on the same corpus.
 //!
 //! Limitation: the test starts with an empty DOM. Tests that build their own DOM

@@ -1,6 +1,6 @@
 # Flex and grid: remaining Row 18 work
 
-**Status: active, adopted 2026-11-03.** Successor to the [historical original](archive_docs/2026-11-03/2026-08-25_livery_flex_shorthand_plan.md). Review baseline `725e6c4fa30dfb1e7ea39a383ddac912374e27e7`; approved owner carry is included. Historical counts and receipts retain their recorded qualification. Adoption does not implement remaining work or decide open design questions. Subject owner: Genet Livery/Buckram and Taffy integration. Parent: `genet/docs/2026-08-21_buckram_livery_lane_program_plan.md`, Row 18. Reconcile active shaping work before touching shared APIs.
+**Status: active, adopted 2026-11-03.** Successor to the [historical original](archive_docs/2026-11-03/2026-08-25_livery_flex_shorthand_plan.md). Review baseline `725e6c4fa30dfb1e7ea39a383ddac912374e27e7`; approved owner carry is included. Historical counts and receipts retain their recorded qualification. Adoption does not implement remaining work or decide open design questions. Subject owner: Genet Livery/Buckram and Taffy integration. Parent: `genet/design_docs/archive_docs/2026-12-07/2026-08-21_buckram_livery_lane_program_plan.md`, Row 18. Reconcile active shaping work before touching shared APIs.
 
 ## Current boundary
 

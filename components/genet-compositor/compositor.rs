@@ -31,7 +31,7 @@
 //! interop primitives ([`InteropBackend`], [`HostWgpuContext`],
 //! [`SyncMechanism`], the platform fence wrappers) live in
 //! [`crate::interop`] — see
-//! [`docs/2026-05-09_interop_lineage.md`](../../docs/2026-05-09_interop_lineage.md)
+//! [`design_docs/archive_docs/2026-12-07/2026-05-09_interop_lineage.md`](../../design_docs/archive_docs/2026-12-07/2026-05-09_interop_lineage.md)
 //! for the slint → graft → scrying → genet provenance and the
 //! export-direction trait-shape reasoning.
 //!

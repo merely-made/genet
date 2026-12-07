@@ -2651,7 +2651,7 @@ fn load_dom_on_nova() {
 /// `GenetAppRunner::dispatch_click` — is `xilem-serval`'s
 /// `stop_propagation_halts_the_bubble_walk` / `prevent_default_is_visible_to_the_caller`.
 /// Both must satisfy one contract; see
-/// `docs/2026-06-01_event_model_convergence_plan.md`. Change one, mirror the other.
+/// `design_docs/archive_docs/2026-12-07/2026-06-01_event_model_convergence_plan.md`. Change one, mirror the other.
 fn dom_node_events_work<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
 
@@ -3707,7 +3707,7 @@ fn generated_interface_shape_on_nova() {
 
 // ---------------------------------------------------------------------------
 // Reflector identity: wrapper liveness follows node reachability
-// (design_docs/2026-09-07_reflector_identity_plan.md).
+// (design_docs/archive_docs/2026-12-07/2026-09-07_reflector_identity_plan.md).
 //
 // Every wrapper has an opaque root, the root of its node's tree, and is alive
 // while that root is. A document is always alive, so a connected node's wrapper

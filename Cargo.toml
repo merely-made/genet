@@ -41,7 +41,7 @@ members = [
     # 1.0.0-dev host identity. Its ICU 2.3 family resolves alongside Vano and
     # Livery under their compatible requirements. Engine/GC revisions and the
     # browser host feature live in components/script-engine-boa/Cargo.toml.
-    # See design_docs/2026-10-08_boa_stable_upstream_refresh.md.
+    # See design_docs/archive_docs/2026-12-07/2026-10-08_boa_stable_upstream_refresh.md.
     "components/genet-wasm",
     "components/script-engine-boa",
     "components/script-engine-nova",
@@ -107,7 +107,7 @@ default-members = ["ports/ortet"]
 # (`script_tests`) were deleted 2026-05-20 — they were already cut from
 # the build graph (not workspace members, not reachable from `pelt`).
 # Git history is the reference for the eventual scripting rebuild. See
-# docs/2026-05-20_stylo_taffy_adoption_plan.md (and the cut commit). The
+# design_docs/archive_docs/2026-12-07/2026-05-20_stylo_taffy_adoption_plan.md (and the cut commit). The
 # remaining Stylo + genet-layout compatibility cone was deleted 2026-08-21.
 # The Servo constellation cone (servo-paint's message painter, paint-api,
 # embedder/constellation/net/devtools/storage/canvas/profile traits, base,
@@ -485,8 +485,8 @@ sonic-rs = { path = "support/patches/sonic-rs-0.5.8" }
 # The Boa and Vano forks are named by git directly in script-engine-boa and
 # script-engine-nova since 2026-09-07 (they were crates-io names patched to
 # git here, which the local `[patch]` redirect in `.cargo/config.toml` could
-# not layer on). Fork provenance: docs/2026-05-20_genet_script_engine_plan.md
-# and G1 in docs/2026-06-11_gc_arena_dom_plan.md.
+# not layer on). Fork provenance: design_docs/archive_docs/2026-12-07/2026-05-20_genet_script_engine_plan.md
+# and G1 in design_docs/2026-06-11_gc_arena_dom_plan.md.
 # For WebRender / netrender:
 # The netrender/ workspace (formerly the webrender-wgpu fork) dropped
 # webrender, webrender_api, and wr_malloc_size_of as separate crates. Local

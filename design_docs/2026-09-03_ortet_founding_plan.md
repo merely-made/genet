@@ -559,7 +559,7 @@ acceptance exercises both Boa and Nova where supported:
    combination and retain the prohibition on Mere crates.
 
 **Arena continuation (agreed 2026-09-07).** Scripted Ortet also hosts the
-[G5 arena semantic-contract proof](../docs/2026-06-11_gc_arena_dom_plan.md#g5-arena-semantic-contract-agreed-planned-2026-09-07):
+[G5 arena semantic-contract proof](2026-06-11_gc_arena_dom_plan.md#g5-arena-semantic-contract-agreed-planned-2026-09-07):
 retain a node, detach it, collect, adopt it, mutate it, render it, then release
 it. G5 owns the identity/mutation/lifetime assertions and collection metrics;
 Ortet owns production session execution, semantic readback and correlated

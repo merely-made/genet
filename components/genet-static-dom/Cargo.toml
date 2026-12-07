@@ -19,7 +19,7 @@ oxml = { workspace = true }
 quick-xml = { workspace = true }
 roxmltree = { workspace = true, features = ["positions"] }
 # XHTML: xml5ever is a sibling of html5ever over the same markup5ever interface,
-# so it drives the same StaticTreeSink. See docs/2026-05-31_css_rendering_conformance_plan.md.
+# so it drives the same StaticTreeSink. See design_docs/archive_docs/2026-12-07/2026-05-31_css_rendering_conformance_plan.md.
 xml5ever = { workspace = true }
 layout_dom_api = { workspace = true }
 

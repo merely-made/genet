@@ -67,7 +67,7 @@ Batches are flushed after inputs are ready and before their first measurement co
 - `Brush` carries color and `source_index`; font keys already derive from font content through `intern_font`. Cached color must either participate in the key or be refreshed explicitly. The initial design includes it in the key and preserves existing paint-only shortcuts.
 - [`document/resources.rs`](../../../components/genet-livery/src/document/resources.rs) replaces `TextSystem` during font rebuild. New execution settings must be preserved, while retained text and worker font snapshots must be discarded. Fontique collection clones are not live-updating by default (`CollectionOptions::shared = false`).
 - [`phase.rs`](../../../components/genet-livery/src/phase.rs) records disjoint caller-thread phases. Summed worker time cannot be added to its layout wall time without double counting.
-- [June parallel-cascade scope](../../../docs/2026-06-13_parallel_cascade_scope.md) describes `shape_inline_leaves` / `shape_leaf` in an older pipeline. Those symbols are absent from current `components`; the historical claim does not qualify this implementation. Preserve the existing [line-box model](../../2026-09-25_line_box_model_plan.md) and [text boundaries](../../2026-09-26_text_boundaries_plan.md).
+- [June parallel-cascade scope](../2026-12-07/2026-06-13_parallel_cascade_scope.md) describes `shape_inline_leaves` / `shape_leaf` in an older pipeline. Those symbols are absent from current `components`; the historical claim does not qualify this implementation. Preserve the existing [line-box model](../../2026-09-25_line_box_model_plan.md) and [text boundaries](../../2026-09-26_text_boundaries_plan.md).
 
 ## File boundaries and interfaces
 

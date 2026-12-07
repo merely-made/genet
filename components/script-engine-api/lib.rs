@@ -5,7 +5,7 @@
 //! Engine-neutral scripting backend contract for genet's scripted tier.
 //!
 //! Lifted from the Track A (Boa) and Track B (Nova) validation probes — see
-//! `docs/2026-05-20_genet_script_engine_plan.md`. The two findings the probes
+//! `design_docs/archive_docs/2026-12-07/2026-05-20_genet_script_engine_plan.md`. The two findings the probes
 //! proved are baked into the shape here:
 //!
 //! - The value surface (`eval`, value→string) and a native-data reflector are

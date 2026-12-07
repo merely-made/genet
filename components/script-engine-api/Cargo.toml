@@ -1,6 +1,6 @@
 # Engine-neutral scripting backend contract for genet's scripted tier.
 # Lifted from the validated Track A/B probes (see
-# docs/2026-05-20_genet_script_engine_plan.md). No engine dependency: this crate
+# design_docs/archive_docs/2026-12-07/2026-05-20_genet_script_engine_plan.md). No engine dependency: this crate
 # names only capabilities; engine-native types stay inside the backend crates.
 [package]
 rust-version = "1.97.1"

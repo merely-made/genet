@@ -1,5 +1,5 @@
 //! Atomic inline boxes against their real containing block (Buckram K7,
-//! `docs/2026-09-24_buckram_k7_atomic_inline_basis_execution_plan.md`).
+//! `design_docs/archive_docs/2026-12-07/2026-09-24_buckram_k7_atomic_inline_basis_execution_plan.md`).
 //!
 //! The atomic pre-pass formats every atomic inline root before the main
 //! layout has placed any containing block. Its first pass formats each root

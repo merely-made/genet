@@ -178,7 +178,7 @@ work to another repository.
 - [`genet-events`](../components/genet-events/dispatch.rs#L58) already walks
   the DOM event path through an engine-neutral `Invoker`. JS-backed callback
   storage and invocation are in [the runtime binding](../components/script-runtime-api/events.rs#L5).
-  [The prior event dispatch plan](../docs/2026-10-17_native_event_dispatch_plan.md#7-phase-0-1-and-2-results)
+  [The prior event dispatch plan](2026-10-17_native_event_dispatch_plan.md#7-phase-0-1-and-2-results)
   records the split. There is no reason to extract the event algorithm again.
 - [Livery can frame the shared arena](../components/genet-scripted/livery.rs#L834)
   without a VM argument, although `SharedHost` still carries browser state.
@@ -810,7 +810,7 @@ realm rules, Promise jobs and script-element classification in the web adapter.
 Any Lil, Python or Component Model adapter binds to host operations rather than
 pretending to implement the JavaScript surface. Keep precise DOM text across the
 boundary; a guest with a narrower text type must use an explicit projection or
-refuse an unsupported conversion. The [audit repair](2026-12-03_engineering_audit_repairs_plan.md)
+refuse an unsupported conversion. The [audit repair](archive_docs/2026-12-07/2026-12-03_engineering_audit_repairs_plan.md)
 is the regression baseline for text and name identity.
 
 Admit executable bindings through the document owner, not a new meaning for an

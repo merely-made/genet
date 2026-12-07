@@ -68,7 +68,7 @@ the browsing-context tree and the child-document loading path (the
 [iframes plan](2026-09-08_iframes_plan.md) owns those); scripted mutation semantics (the
 [parser/script interleaving](2026-11-03_parser_script_frontier_plan.md)
 and [Realms](2026-11-03_realms_frontier_plan.md) plans); WPT harness behaviour (the
-[harness repair plan](2026-09-07_wpt_harness_repair_plan.md)).
+[harness repair plan](archive_docs/2026-12-07/2026-09-07_wpt_harness_repair_plan.md)).
 
 **Prior art and prerequisites in this repository:**
 
@@ -94,7 +94,7 @@ and [Realms](2026-11-03_realms_frontier_plan.md) plans); WPT harness behaviour (
   the application-side specimen bench receipt under Mere ownership.
 - [Standards-to-features ledger](2026-09-07_standards_to_features_ledger.md) —
   rows 15 and 16 are added by this plan.
-- [WPT harness repair](2026-09-07_wpt_harness_repair_plan.md) gate F6 — the
+- [WPT harness repair](archive_docs/2026-12-07/2026-09-07_wpt_harness_repair_plan.md) gate F6 — the
   first and only measurement of `css/css-transforms` to date; T1's founding
   count is copied from it.
 
@@ -164,7 +164,7 @@ a silent wrong answer.
 **Census, copied and not estimated.** `css/css-transforms`, disk mode, Boa,
 2026-09-07: **924 files — 13 pass, 77 fail, 13 error, 1 no-results, 820 skip
 — 143 / 2,296 subtests**. Source:
-[WPT harness repair plan](2026-09-07_wpt_harness_repair_plan.md) gate F6
+[WPT harness repair plan](archive_docs/2026-12-07/2026-09-07_wpt_harness_repair_plan.md) gate F6
 (residual, 2026-09-07), raw map at
 `Code/testing/genet/wpt-ledger/2026-09-07_css_support_residual/results.md`.
 That run is the directory's first measurement, so it has no prior baseline to

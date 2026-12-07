@@ -1,7 +1,7 @@
 # Boa backend for script-engine-api. Pure Rust, builds on all targets — it is the
 # wasm32 scripting backend and compatibility artifact (Nova is 64-bit-target-only;
 # see Appendix B in
-# docs/2026-05-20_genet_script_engine_plan.md) and the native conformance oracle.
+# design_docs/archive_docs/2026-12-07/2026-05-20_genet_script_engine_plan.md) and the native conformance oracle.
 [package]
 rust-version = "1.97.1"
 name = "genet-bole"

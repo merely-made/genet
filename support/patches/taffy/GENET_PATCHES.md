@@ -261,7 +261,7 @@ Consumed in genet-layout: the box tree snapshots these bands per inline-context
 leaf into `TextMeasureCtx`, and the parley measure drives `Layout::break_lines()`
 with per-line `set_line_x` / `set_line_max_advance` so lines wrap to a float's
 side and reclaim the column below it (the float-wrap first cut;
-`docs/2026-06-18_float_wrap_spike.md`). Known limit: only x-axis content-box
+`design_docs/archive_docs/2026-12-07/2026-06-18_float_wrap_spike.md`). Known limit: only x-axis content-box
 insets are tracked, so a top padding/border on the leaf is not yet reflected in
 the band's `y` (fine for the common no-top-padding case).
 

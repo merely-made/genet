@@ -183,7 +183,7 @@ around it with `--config 'profile.dev.debug=0'`.
 ### 2026-08-28 — receipt digests are not a portable contract; the assertion is
 
 Comparing a refactor against the digests recorded in
-`docs/2026-08-22_pelt_host_reconstruction_execution_plan.md` is unsound unless
+`design_docs/archive_docs/2026-12-07/2026-08-22_pelt_host_reconstruction_execution_plan.md` is unsound unless
 two conditions hold. Both were found the hard way.
 
 **The worktree path is rendered into the frame.** Pelt's Chrome draws the

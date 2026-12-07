@@ -7,7 +7,7 @@
 //! downstream consumers (mere-host, Apparatus inspector, Hekate
 //! indexing/extract pipeline).
 //!
-//! See [docs/2026-05-17_hekate_lanes_observables.md](../../../docs/2026-05-17_hekate_lanes_observables.md)
+//! See [design_docs/archive_docs/2026-12-07/2026-05-17_hekate_lanes_observables.md](../../../design_docs/archive_docs/2026-12-07/2026-05-17_hekate_lanes_observables.md)
 //! for the design. The "raw plane storage stays implementation
 //! detail of each lane; the permanent ABI is these query traits"
 //! framing is load-bearing — internal plane shapes can evolve, the

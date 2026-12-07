@@ -13,7 +13,7 @@
 //!
 //! Slice 1 (structure): title, an outline of role + name, outgoing links, headings.
 //! Scripts, metadata, and the network slice (headers / cookies / trackers) hang off the
-//! same surface later. See `docs/2026-06-13_content_inspection_scope.md`.
+//! same surface later. See `design_docs/archive_docs/2026-12-07/2026-06-13_content_inspection_scope.md`.
 
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 

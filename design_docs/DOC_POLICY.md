@@ -184,40 +184,19 @@ across the workspace and the component documents describing inker, nematic and
 verso-tile were repatriated here from mere, where they had been orphaned since
 the code moved.
 
-### Two doc homes, and the boundary between them
+### One doc home (2026-12-07)
 
-**This repository currently has two documentation directories.** That is a
-known duplication, decided deliberately by Mark on 2026-08-24, and recorded
-here rather than left to be discovered:
+From 2026-08-24 to 2026-12-07 this repository kept a second, ungoverned
+directory, `docs/`, holding the older flat corpus of engine plans and notes.
+Mark decided on 2026-12-07 to end that split. Its finished plans, and its own
+old `archive/`, moved whole to `archive_docs/2026-12-07/`; its live plans moved
+into `design_docs/`. Links were repaired across the workspace in the same
+session.
 
-| Directory | What is in it | Governed by this policy? |
-|---|---|---|
-| `design_docs/` | the component areas below, and everything written from 2026-08-24 onward | **yes** |
-| `docs/` | ~166 dated notes, plans, audits and studies on the engine itself — layout, styling, scripting, WPT conformance, the servo-stack lift | **not yet** |
-
-The boundary is **date and governance, not subject matter**. `docs/` is the
-older flat corpus; it predates any policy here and has no separate index.
-Since 2026-09-05, `design_docs/DOC_README.md` links selected current execution
-entry points there; it does not inventory the whole corpus or bring it under
-this policy. `design_docs/` is the policy-governed tree.
-
-**New documents go in `design_docs/`.** Do not add to `docs/` — that only
-deepens the split.
-
-**One recorded exception.** Four `2026-08-25_buckram_*_reconciliation.md`
-files entered `docs/` in `e4d14718` the day after this rule was written. They
-stay where they are, recorded here rather than moved, until the migration
-below takes the whole corpus; nothing after them has gone to `docs/`.
-
-**Migrating `docs/` is open work and is not scheduled.** It is the obvious
-end state and it is genuinely expensive: 166 files, plus **53 references to
-`genet/docs/` across the workspace from 34 files outside this repository**
-(counts re-taken 2026-09-02; they were 163, 49 and 32 at founding),
-each of which would need repair under core §5. It was deferred rather than
-attempted because doing it badly is worse than the current split. Until it
-happens, core §6's "sole canonical index" claim covers `design_docs/`.
-The selected `docs/` entry points are a navigation aid, not a claim that its
-166-file inventory or migration is complete.
+`docs/` now holds only non-plan material: component notes (`components/`,
+`media/`), the CSS ledger tools (`tools/`) and TLA+ traces (`tla/`). Do not
+add plans or notes there. If those notes grow into design material, move them
+here under core §4.
 
 ### Area roots
 

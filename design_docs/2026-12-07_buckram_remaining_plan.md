@@ -1,0 +1,146 @@
+# Buckram: remaining layout work
+
+**Date:** 2026-12-07
+
+**Status (2026-12-07):** plan. Successor cut from the
+[Buckram master](archive_docs/2026-12-07/2026-07-26_buckram_css_layout_engine_plan.md),
+the [lane program](archive_docs/2026-12-07/2026-08-21_buckram_livery_lane_program_plan.md),
+the [K6 execution plan](archive_docs/2026-12-07/2026-08-15_buckram_k6_fragmentation_execution_plan.md),
+the [K7 atomic-inline note](archive_docs/2026-12-07/2026-09-24_buckram_k7_atomic_inline_basis_execution_plan.md)
+and the four Row 12 float and shape reconciliations
+([rectangular](archive_docs/2026-12-07/2026-08-25_buckram_float_shape_boxes_reconciliation.md),
+[rounded](archive_docs/2026-12-07/2026-08-25_buckram_rounded_shape_boxes_reconciliation.md),
+[relative float state](archive_docs/2026-12-07/2026-08-25_buckram_relative_float_state_reconciliation.md),
+[horizontal direction](archive_docs/2026-12-07/2026-08-25_buckram_horizontal_float_direction_reconciliation.md)).
+Those are archived whole. Their receipts, commit ids and corpus counts stay
+there; this plan keeps only the open work, the rulings and the stop rules.
+
+## What is closed
+
+K0 through K5 are accepted on main. K4 closed when K4h deleted the table
+compatibility bridge. Wave 1 lanes 8, 1+2+7, 3, 4, 5+6, 11, 14, 15, 16 and
+19+20+21 and Wave 2 lanes 9 and 10 are complete. The Stylo fork and the old
+genet-layout cone are gone (2026-08-21). K6 is partly live: typed inputs,
+the retained fragmentation model, sequential and balanced multicol with block
+and direct inline continuations, nested column sets, vertical tracks, column
+rules and `box-decoration-break`, under the
+[multicolumn continuation plan](2026-12-02_multicolumn_continuation_plan.md).
+
+## Rulings kept
+
+- Livery is the CSS style engine; Buckram is the CSS layout engine. Buckram
+  owns box generation, formatting contexts, positioning, intrinsic sizing,
+  logical geometry, fragmentation, persistent relayout and the one-to-many
+  `FragmentTree`.
+- Taffy is an algorithm library for flex and grid only. Block layout through
+  Taffy is a migration aid to be deleted.
+- K6 extends the retained `CssBoxTree`, `FragmentTree` and dirty-root model
+  across fragmentainers. No second layout result, print-only box tree, or
+  Livery-owned continuation cache.
+- Historical Stylo differential results are an interop ledger, never a source
+  of browser semantics.
+
+## Phases
+
+### B1. K6 fragmentation, remainder
+
+Open items, in order:
+
+1. Spanners (`column-span: all`), forced breaks, floats, orthogonal children
+   and positioned descendants inside fragmented flow. `column-span` has no
+   implementation in Buckram or Livery today.
+2. Cloned decoration sizing for the other fragmented flows; join sliced
+   background images, radii and shadows across pieces.
+3. Table fragmentation: repeated headers and footers, split rowspans
+   (`BlockDeferral::FragmentationDependentRowspan` is still a live route).
+   Two table contracts remain ignored.
+4. Pagination and the print-media host, including fixed-position
+   replication.
+5. Flex and grid fragmentation as separate sub-gates.
+6. Dirty-root relayout that replaces an affected continuation chain without
+   invalidating unrelated fragmentainers, and retained subtree splice of
+   replacement fragmentation contexts.
+
+**Done when** fragment-tree assertions cover continuation, containing
+fragment, fragmentation context, coordinate space and stable unaffected
+identity; named `css/css-multicol` and paged-media families pass with
+reference qualification; paint, hit testing, accessibility, CSSOM, scrolling
+and incremental relayout all consume continued fragments.
+
+### B2. K7 sizing and dispatch closure
+
+1. Replaced-content sizing and aspect-ratio transfer across normal flow,
+   atomic inlines, flex/grid and intrinsic queries. Percentage min/max on
+   replaced elements still rides Taffy's indefinite clamp.
+2. Size containment inputs and outputs.
+3. Nonlinear lengths, percentage and cyclic intrinsic queries, and
+   continuous-media indefinite inline sizes, with explicit cycle rules.
+4. Flex/grid cyclic baselines, intrinsic auto block size, and the
+   writing-mode and text-orientation gaps from the K3 closure.
+5. Audit and delete the `BlockDeferral` routes. As of 2026-12-07 the tree
+   still names 15 variants across `buckram/src/taffy_adapter/run.rs`,
+   `block.rs` and `table/rows.rs`, led by `IntrinsicSize`,
+   `BackendSizingMode` and `NestedFloatState`.
+
+Atomic inline roots already resolve against their real containing block
+through a contribution pass and a basis pass (two slices, 2026-09-24).
+
+**Done when** each former deferral has a structural fixture and a focused
+corpus receipt, the dispatch inventory has no Taffy block route, and every
+surviving unsupported feature is named under its own module.
+
+### B3. Row 12, floats and shapes
+
+The exact shape-box map last stood at 15 red files: two horizontal
+padding-box paint/overlap cases, two rounded margin-box cases with floats split
+from an inline formatting context, eight vertical or sideways rounded cases
+that need the axis transform, and three `shape-margin` cases that need an
+expanded contour. `shape-margin` is declared in `livery/properties.toml` but
+not consumed by layout. Basic shapes, paths, image and gradient alpha maps and
+threshold semantics are unimplemented.
+
+**Done when** the shape-box map has no unassigned red file and each shape
+family has a structural fixture.
+
+### B4. Deletion
+
+Delete `FragmentPlane`, `BoxFragmentPlane` and every node-to-rect
+compatibility path once fragment consumers have moved. On 2026-12-07 they
+are still referenced from `genet-livery/src/layout.rs`, `build_block.rs`,
+`build_inline.rs`, `multicol.rs` and `tables.rs`.
+
+**Done when** those types are gone and Taffy is reachable only through the
+flex/grid adapter.
+
+Rows 17 (generated content) and 18 (flex and grid) keep their own plans:
+[generated text](2026-09-26_generated_text_plan.md) and
+[flex and grid remaining](2026-11-03_flex_grid_remaining_plan.md).
+
+## Lane rules
+
+Start from current `main` in an isolated worktree and target directory. Freeze
+the release `genet-wpt` runner and the generated lockfile for before/after
+maps. An unexplained pass-to-fail stops the lane. A row closes only when its
+plan names the native and WPT receipts that prove it. The full rule set is in
+the archived lane program.
+
+## Stop rules
+
+- Stop a slice that can represent a CSS distinction only by collapsing it onto
+  a backend enum. Extend the Buckram model first.
+- Stop a fragment slice if paint, hit testing, accessibility or CSSOM would
+  keep reading only a principal rectangle.
+- Stop a Taffy patch that changes generic algorithm behavior without a focused
+  upstream-shaped fixture and a patch-log entry.
+- Do not claim a formatting context from a WPT count alone.
+
+## Findings
+
+- 2026-12-07. Code read for this cut: `column-span` and `shape-margin` have
+  no layout implementation; 15 `BlockDeferral` variants are live; the
+  fragment planes are still referenced from five Livery layout files.
+
+## Progress
+
+- 2026-12-07. Cut from the master, lane program, K6 plan, K7 note and Row 12
+  reconciliations, which moved to `archive_docs/2026-12-07/`.

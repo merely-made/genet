@@ -8,12 +8,12 @@ section separates implementation choices from required observable behavior
 and names the proof a promoted execution plan must carry.
 
 **Parent:** [Web platform WPT census](2026-09-06_web_platform_wpt_census.md).
-The [harness repair](2026-09-07_wpt_harness_repair_plan.md),
+The [harness repair](archive_docs/2026-12-07/2026-09-07_wpt_harness_repair_plan.md),
 [IDL interfaces](archive_docs/2026-11-20/2026-09-07_idl_interface_table_plan.md),
 [cheap globals](2026-11-03_globals_clone_timing_frontier_plan.md),
 [MutationObserver](archive_docs/2026-11-16/2026-09-07_mutation_observer_plan.md),
 [XMLHttpRequest](2026-09-07_xhr_plan.md), and
-[Selection and Range](2026-09-07_selection_range_plan.md) have dated plans
+[Selection and Range](archive_docs/2026-12-07/2026-09-07_selection_range_plan.md) have dated plans
 and bounded landing receipts. Their residuals remain prerequisites where
 named below. Dedicated Worker is scoped here; this document does not assign
 an execution owner or claim that a separate Worker plan exists.
@@ -516,7 +516,7 @@ Census: `web-animations` 1 / 135 / 2 / 0 / 36, subtests 64 of 1,449;
 `css/css-animations` testharness 8 / 109 / 1 / 0 / 113.
 
 **What exists.** Livery parses `@keyframes`, `animation-*` and
-`transition-*`. The [CSS animations plan](../docs/2026-07-09_css_animations_plan.md)
+`transition-*`. The [CSS animations plan](archive_docs/2026-12-07/2026-07-09_css_animations_plan.md)
 records A1/A2 and A3 lifecycle/event work on the historical `genet-layout`
 route; the bootstrap has `AnimationEvent` and `TransitionEvent`. Current
 Livery has a host-driven clock in `genet-livery/src/document/animation.rs`,
@@ -552,14 +552,14 @@ Census: `editing` 1 / 242 / 414 / 40 / 146, subtests 1 of 97,687;
 `html/editing` 26 / 161 / 8 / 8 / 221, subtests 83 of 754; `selection`
 0 of 280.
 
-**What exists.** The [text editing primitive plan](../docs/2026-07-25_text_editing_primitive_plan.md)
+**What exists.** The [text editing primitive plan](archive_docs/2026-12-07/2026-07-25_text_editing_primitive_plan.md)
 landed T0 through T4: a shared caret and selection primitive, platform
 IME composition, and the visual caret and selection in `genet-render`.
 Those are primitive/first-consumer receipts; that plan still lists T5 forms
 and T6 contenteditable separately, and its Cambium ownership predates the
 move to Mere. Genet web editing must consume engine-side geometry/input
 contracts without importing Cambium. `contenteditable`, `designMode` and
-`execCommand` behavior remain open. The [Selection/Range lane](2026-09-07_selection_range_plan.md)
+`execCommand` behavior remain open. The [Selection/Range lane](archive_docs/2026-12-07/2026-09-07_selection_range_plan.md)
 landed at `ddee26ef559`; its DOM boundary points are authoritative and visual
 byte offsets are a projection. Its node-model, fragment, geometry and
 selectionchange-ordering residuals must be reconciled for the editing slice.
@@ -656,3 +656,34 @@ working bootstrap implementations, and check interface exposure and
 feature-detection behavior on both engines. The
 [original generator plan](archive_docs/2026-11-20/2026-09-07_idl_interface_table_plan.md)
 records the scope of the initial landing.
+
+## Archive carry (2026-12-07)
+
+Open items from plans archived on 2026-12-07 that no live plan owned. Items
+marked *checked* were confirmed against the tree on 2026-12-07; the rest are
+as their source plan left them. None is scheduled by being listed here; a lane
+that takes one gets a dated plan. The other archived files were judged
+finished, superseded by a live plan, moved out with Pelt and Cambium, or
+point-in-time audits and receipts; that judgment was made from status lines
+and open-item sections, not a full reread of each file.
+
+| Item | Source (archived) | State |
+|---|---|---|
+| Worker-hosted WebSocket (214 `.any.worker.html` server-mode variants), `permessage-deflate` negotiation, `WebSocketStream` | [WebSocket plan](archive_docs/2026-12-07/2026-09-07_websocket_plan.md) | *checked*: `WebSocketStream` and deflate are named as absent in `script-runtime-api/websocket.rs` |
+| `SharedWorker`; cross-agent `BroadcastChannel` | [Worker plan](archive_docs/2026-12-07/2026-09-07_worker_plan.md) | *checked*: both named as absent in `script-runtime-api/worker.rs` |
+| Detached-subtree reflector window between ticks | [Reflector identity](archive_docs/2026-12-07/2026-09-07_reflector_identity_plan.md) | needs a non-minting parent-id native |
+| Positioned empty-leaf contract in intrinsic width | [Out-of-flow placement](archive_docs/2026-12-07/2026-09-26_out_of_flow_placement_plan.md) | carried into [Buckram remaining](2026-12-07_buckram_remaining_plan.md) B2 |
+| In-process harness snapshots; server-mode network measurements | [WPT harness repair](archive_docs/2026-12-07/2026-09-07_wpt_harness_repair_plan.md) | open gates |
+| `ResizeObserver`; `content-visibility`; `will-change` as the layerization signal; preview loading in lazy-load vocabulary | [W3C mechanism adoption](archive_docs/2026-12-07/2026-07-05_w3c_mechanism_adoption_plan.md) | *checked*: no `ResizeObserver` or `content-visibility` implementation |
+| Repository CI with build, tests and a dependency-cone witness | [Capability activation](archive_docs/2026-12-07/2026-06-24_capability_activation_plan.md) | *checked*: no `.github/workflows` |
+| WebDriver classic and BiDi adapters over the automation core | [Native automation](archive_docs/2026-12-07/2026-07-09_native_automation_plan.md) | Ortet is now drivable by upstream wptrunner over WebDriver; the BiDi adapter and trust gate remain |
+| Vano ECMAScript conformance campaign by spec category (test262) | [Nova conformance campaign](archive_docs/2026-12-07/2026-06-10_nova_conformance_campaign_plan.md), [Vano strategy note](archive_docs/2026-12-07/2026-07-04_vano_strategy_note.md) | no current owner |
+| Parallel cascade | [Parallel cascade scope](archive_docs/2026-12-07/2026-06-13_parallel_cascade_scope.md) | *checked*: the scope targeted Stylo's `StyleEntry`, now gone; any revival is a fresh Livery design |
+| Clipboard P4: Wayland persistence, X11 PRIMARY | [Clipboard capability](archive_docs/2026-12-07/2026-07-18_clipboard_capability_plan.md) | P1 to P3 landed in `genet-clipboard` |
+| moveBefore state-preservation tranches by subsystem | [moveBefore plan](archive_docs/2026-12-07/2026-07-05_movebefore_dom_standard_plan.md) | S1 to S3 landed |
+| Fork upstream offers (offer, don't push) | [Fork upstream proposals](archive_docs/2026-12-07/2026-05-25_fork_upstream_proposals.md) | drafts dated May; revisit against current forks |
+| Event-loop rigor residuals (spec-step annotation convention, open residual list) | [Event-loop rigor follow-ups](archive_docs/2026-12-07/2026-07-05_event_loop_rigor_followups.md) | not re-checked; the convention section is normative and worth reviving into the realms or globals plan |
+| `ElementInternals` and form-associated custom elements; parser-created custom-element timing; construction failure states | [HTML interface table follow-ups](archive_docs/2026-12-07/2026-07-01_html_interface_table_followups.md) | timing and registry overlap the [component model plan](2026-10-20_component_model_plan.md); `ElementInternals` not re-checked |
+| `::selection` colors, `::first-letter`, block-display generated content, mixed inline/block pseudo pairs | [Pseudo-element follow-ups](archive_docs/2026-12-07/2026-06-11_pseudo_element_followups_scope.md) | `::marker` belongs to [generated text](2026-09-26_generated_text_plan.md) Row 17; the rest not re-checked |
+| Pelt residuals | [Pelt follow-ups](archive_docs/2026-12-07/2026-06-18_pelt_followups.md) | Pelt lives in Mere and Graphshell now; any residual is theirs |
+| *(integrity defect, not a lane)* `canvas_scroll_20261023` receipt is missing from both `docs/receipts/` and `Code/testing/` | [Canvas colour scroll](archive_docs/2026-12-07/2026-10-23_canvas_colour_scroll.md) | *checked*: link dangling, folder empty |

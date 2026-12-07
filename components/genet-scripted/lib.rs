@@ -13,7 +13,7 @@
 //! Built on the engine-neutral `script-engine-api` contract (`NativeFn` +
 //! `CallCx` + host data), implemented by `script-engine-nova`. The host DOM
 //! reaches the callback through Nova host-defined data, not a `thread_local`. See
-//! `docs/2026-05-26_pluggable_engines_testharness_plan.md`.
+//! `design_docs/archive_docs/2026-12-07/2026-05-26_pluggable_engines_testharness_plan.md`.
 //!
 //! Nova is available on 64-bit targets, including wasm64. Hosts can pair the same
 //! document/runtime surface with Boa on wasm32.

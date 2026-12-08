@@ -295,3 +295,23 @@ stripped from the review copy).
   decoration sides, and the dominant baseline of a nested span whose
   `text-orientation` differs from its line's (the span's own policy picks
   central or alphabetic today; CSS aligns it to the parent's).
+- 2026-12-08. W1b review (Fable) and atoms. Fixed from the review:
+  sideways-rl lines stacked from the left (`columns_start_on_right` now
+  covers it); inline-box and empty-span fragments were left in
+  line-relative coordinates, and inline decorations grew along the inline
+  axis; vertical-lr rects were not mirrored within their line the way the
+  rotated glyphs are (`physical_rect` now takes the line). Form-control
+  text keeps horizontal lines, so its glyphs are never shaped upright.
+  Atomic inlines now enter vertical lines with line-relative margin boxes,
+  aligned on their central baseline; their recorded intrinsic
+  contributions are physical widths, so vertical lines use the laid-out
+  extent instead. Map 527 to 541. New pass-to-fail:
+  `abs-pos-with-replaced-child` (a percentage-width canvas inside an
+  auto-height vertical box: the atom is laid out before the vertical
+  line knows its block size; W2 orthogonal and logical sizing). Open from
+  the review: the nested dominant baseline (also `vertical-align: middle`
+  on a central baseline), upright placement bounds (unused by netrender),
+  `display: contents` resolution through the flat tree for slotted text,
+  and two horizontal-only placement paths (`place()` for positioned
+  inline children and list markers) that still shape with the vertical
+  policy.

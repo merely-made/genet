@@ -4,8 +4,8 @@
 use super::*;
 
 mod parley_style;
-pub(super) use parley_style::text_orientation;
 use parley_style::orientation_code;
+pub(super) use parley_style::text_orientation;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Family {
@@ -411,19 +411,14 @@ impl PreparedInlineGroup {
             }
         }
         // Vertical lines are line-relative: Parley lays them out on the
-        // inline axis and paint maps them to physical axes. Atomic inlines
-        // still report physical extents, so their groups stay horizontal.
-        // Sideways-lr turns its lines the other way and waits on the same
-        // mapping.
+        // inline axis and paint maps them to physical axes. Sideways-lr
+        // turns its lines the other way and waits on that mapping.
         result.vertical_text = matches!(
             parent_style.writing_mode,
             livery::values::WritingMode::VerticalLr
                 | livery::values::WritingMode::VerticalRl
                 | livery::values::WritingMode::SidewaysRl
-        ) && !result
-            .events
-            .iter()
-            .any(|event| matches!(event, GeometryEvent::Atomic { .. }));
+        );
         result.style_first_letter(styles, boxes, roots);
         result
     }
@@ -495,6 +490,7 @@ impl PreparedInlineGroup {
             percentage_basis: width,
             intrinsic_kind,
             index: 0,
+            vertical: self.vertical_text,
             marker: std::marker::PhantomData,
         };
         let mut stack = Vec::new();

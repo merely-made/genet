@@ -2331,8 +2331,11 @@ where
                 .uses_vertical_text()
                 .then_some(crate::text::VerticalTextPlacement {
                     width: direct_group.map_or(computed.width, |group| group.width),
-                    columns_start_on_right: context.style.writing_mode
-                        == livery::values::WritingMode::VerticalRl,
+                    columns_start_on_right: matches!(
+                        context.style.writing_mode,
+                        livery::values::WritingMode::VerticalRl
+                            | livery::values::WritingMode::SidewaysRl
+                    ),
                 }),
             columns
                 .as_ref()

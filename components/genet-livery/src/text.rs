@@ -1216,6 +1216,8 @@ impl TextSystem {
             return true;
         }
         let mut control_style = style.clone();
+        // Control text is laid out on horizontal lines.
+        control_style.writing_mode = livery::values::WritingMode::HorizontalTb;
         if is_textarea {
             control_style.white_space_collapse = WhiteSpaceCollapse::Preserve;
             control_style.text_wrap_mode = TextWrapMode::Wrap;
@@ -3241,12 +3243,16 @@ impl VerticalTextPlacement {
         }
     }
 
-    fn physical_rect(self, fragment: Fragment) -> Fragment {
+    /// Maps a line-relative rect on `line` to physical axes. Line-over is
+    /// the physical right in both vertical modes, so vertical-lr lines stack
+    /// left to right while each line's content is mirrored within it, as the
+    /// glyph rotation draws it.
+    fn physical_rect(self, fragment: Fragment, line: Fragment) -> Fragment {
         Fragment {
             x: if self.columns_start_on_right {
                 self.width - fragment.y - fragment.height
             } else {
-                fragment.y
+                2.0 * line.y + line.height - fragment.y - fragment.height
             },
             y: fragment.x,
             width: fragment.height,
@@ -3396,10 +3402,10 @@ where
             let delta = columns.as_ref().map_or((0.0, 0.0), |columns| columns.offset(line));
             (origin.0 + delta.0, origin.1 + delta.1)
         };
-        let physical = |fragment, line| {
+        let physical = |fragment, line_y, line: Fragment| {
             let mut fragment =
-                vertical.map_or(fragment, |vertical| vertical.physical_rect(fragment));
-            translate_fragment(&mut fragment, offset(line));
+                vertical.map_or(fragment, |vertical| vertical.physical_rect(fragment, line));
+            translate_fragment(&mut fragment, offset(line_y));
             fragment
         };
         let within_slice = |line| line_slice.is_none_or(|(start, end)| line >= start && line < end);
@@ -3412,7 +3418,7 @@ where
                         bounds.y = bounds.y.max(start);
                         bounds.height = (bottom - bounds.y).max(0.0);
                     }
-                    physical(bounds, bounds.y)
+                    physical(bounds, bounds.y, bounds)
                 },
                 |columns| {
                     let size = columns.flow.physical_size(buckram::LogicalSize {
@@ -3442,7 +3448,7 @@ where
             self.positioned_anchors
                 .iter()
                 .filter(|(_, anchor)| within_slice(anchor.y))
-                .map(|&(source, anchor)| (source, physical(anchor, anchor.y))),
+                .map(|&(source, anchor)| (source, physical(anchor, anchor.y, anchor))),
         );
         let text_sources = self
             .text_sources
@@ -3462,7 +3468,7 @@ where
                     let Some(source) = run.source else {
                         continue;
                     };
-                    let fragment = physical(run.fragment, run.line_y);
+                    let fragment = physical(run.fragment, run.line_y, run.line_fragment);
                     let line_y = run.line_y + origin.1;
                     let glyph_origin = offset(run.line_y);
                     let upright = vertical.filter(|_| run.upright).map(|vertical| {
@@ -3512,7 +3518,7 @@ where
                         frame.record_text_cluster(
                             cluster_node,
                             cluster.range.clone(),
-                            physical(cluster.fragment, run.line_y),
+                            physical(cluster.fragment, run.line_y, run.line_fragment),
                             cluster.rtl,
                         );
                     }
@@ -3571,10 +3577,9 @@ where
                     edge,
                     paint,
                     line_y,
-                    ..
+                    line_fragment,
                 } if within_slice(*line_y) => {
-                    let mut fragment = *fragment;
-                    translate_fragment(&mut fragment, offset(*line_y));
+                    let fragment = physical(*fragment, *line_y, *line_fragment);
                     let source_line = *line_y;
                     let line_y = source_line + origin.1;
                     let source_node = node_for(*source);
@@ -3613,8 +3618,7 @@ where
                     fragment,
                     line_y,
                 } if within_slice(*line_y) => {
-                    let mut fragment = *fragment;
-                    translate_fragment(&mut fragment, offset(*line_y));
+                    let fragment = physical(*fragment, *line_y, *fragment);
                     if let Some(node) = node_for(*source) {
                         frame.record_inline_fragment(node, fragment, *line_y + origin.1);
                     }
@@ -6179,6 +6183,8 @@ struct GeometryMaterializer<'a, Id, F: FragmentLookup<Id>> {
     percentage_basis: f32,
     intrinsic_kind: Option<IntrinsicSizeKind>,
     index: usize,
+    /// The lines run vertically: atoms report line-relative extents.
+    vertical: bool,
     marker: std::marker::PhantomData<Id>,
 }
 impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
@@ -6188,19 +6194,39 @@ impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
         let Some(mut fragment) = self.fragments.atomic_box_rect(box_id).copied() else {
             return;
         };
-        if let Some(kind) = self.intrinsic_kind
+        if self.vertical {
+            // Line-relative: the inline extent is the physical height, and
+            // line-over is the physical right.
+            fragment = Fragment {
+                x: fragment.y,
+                y: fragment.x,
+                width: fragment.height,
+                height: fragment.width,
+            };
+        }
+        // Recorded intrinsic contributions are physical widths.
+        if !self.vertical
+            && let Some(kind) = self.intrinsic_kind
             && let Some(intrinsic) = self.fragments.atomic_box_intrinsic_inline(box_id)
         {
             fragment.width = intrinsic.get(kind);
         }
         let font_size = super::paint::used_font_size(style);
-        let (line_width, line_box_height, margin_left, margin_top) =
-            inline_margin_box(style, fragment, font_size, self.percentage_basis);
+        let (line_width, line_box_height, margin_left, margin_top) = if self.vertical {
+            vertical_margin_box(style, fragment, font_size, self.percentage_basis)
+        } else {
+            inline_margin_box(style, fragment, font_size, self.percentage_basis)
+        };
         let exported_baseline = self
             .fragments
             .atomic_box_baseline(box_id)
             .filter(|baseline| baseline.is_finite() && *baseline >= 0.0);
-        let baseline = exported_baseline.map_or(line_box_height, |baseline| margin_top + baseline);
+        // A vertical line aligns atoms on their central baseline.
+        let baseline = if self.vertical {
+            line_box_height / 2.0
+        } else {
+            exported_baseline.map_or(line_box_height, |baseline| margin_top + baseline)
+        };
         self.inline_boxes.push(InlineAtom {
             source: box_id,
             owners: self.owners.clone(),
@@ -6757,6 +6783,25 @@ fn inline_margin_px(value: Margin, em: f32, percentage_basis: f32) -> f32 {
     }
 }
 
+/// `inline_margin_box` for a vertical line: line-relative margin-box extents
+/// and the inline-start and line-over margins.
+fn vertical_margin_box(
+    style: &ComputedValues,
+    fragment: Fragment,
+    font_size: f32,
+    percentage_basis: f32,
+) -> (f32, f32, f32, f32) {
+    let margin = |value| inline_margin_px(value, font_size, percentage_basis);
+    let (start, end) = (margin(style.margin_top), margin(style.margin_bottom));
+    let (over, under) = (margin(style.margin_right), margin(style.margin_left));
+    (
+        (fragment.width + start + end).max(0.0),
+        (fragment.height + over + under).max(0.0),
+        start,
+        over,
+    )
+}
+
 fn inline_margin_box(
     style: &ComputedValues,
     fragment: Fragment,
@@ -6788,8 +6833,13 @@ where
         return fragment;
     };
     let edges = inline_decoration_edges(style, percentage_basis);
-    fragment.y -= edges.top;
-    fragment.height += edges.top + edges.bottom;
+    if style.writing_mode.is_vertical() {
+        fragment.x -= edges.left;
+        fragment.width += edges.left + edges.right;
+    } else {
+        fragment.y -= edges.top;
+        fragment.height += edges.top + edges.bottom;
+    }
     fragment
 }
 

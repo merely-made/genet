@@ -267,3 +267,31 @@ stripped from the review copy).
 - 2026-12-08. Rulings R1 to R5 taken; fork review gaps folded into the
   target model (baseline metrics, upright bidi, per-cluster orientation,
   combine-upright as an atomic, decoration sides).
+- 2026-12-08. W1a landed (`77d83733a2e`, review fixes `6a91fa2a608`):
+  genet-parley takes a per-span orientation policy and splits runs by
+  UAX #50 orientation; upright runs shape top to bottom; `upright` spans
+  resolve as strong LTR. Review (Fable) findings fixed: upright bidi order,
+  grapheme-based cluster continuation, consistent upright extents, tests
+  for glyph offsets. Carried forward: decorations on upright runs use the
+  alphabetic offsets (W1b decoration sides), and Tr characters with no
+  vertical form stay upright (R5).
+- 2026-12-08. W1b first cut: Livery feeds the policy from `writing-mode`
+  and `text-orientation`; box metrics measure about the central baseline
+  where glyphs stand upright; upright runs paint unrotated per glyph; the
+  vertical line path now admits every `vertical-rl`, `vertical-lr` and
+  `sideways-rl` group without atomic inlines (it was ASCII-only and
+  positioned or multicol only). Text under `display: contents` now takes
+  its parent element's style. Writing-modes map 436 to 527; `css-display`
+  +6 (display-contents family), `css-position` +1, `CSS2/floats` and
+  `css-contain` unchanged. Six pass-to-fail, each an earlier accidental
+  pass where test and reference were equally wrong: `available-size-011`
+  (orthogonal available size, W2), `slr-alongside-vlr-floats` (vertical
+  floats, W2), `mongolian-orientation-001/002` (a few pixels: a fallback
+  font's central baseline against the primary font's), `svg-aliasing-002`
+  (SVG text is unsupported; its inline fallback now measures vertical
+  metrics), `text-combine-upright-shadow` (`text-shadow` is unsupported,
+  W1c for the combination). Open for the rest of W1b: atomic inlines in
+  vertical lines, `sideways-lr` (counter-clockwise lines), vertical
+  decoration sides, and the dominant baseline of a nested span whose
+  `text-orientation` differs from its line's (the span's own policy picks
+  central or alphabetic today; CSS aligns it to the parent's).

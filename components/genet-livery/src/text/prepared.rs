@@ -3,6 +3,10 @@
 
 use super::*;
 
+mod parley_style;
+pub(super) use parley_style::text_orientation;
+use parley_style::orientation_code;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Family {
     SansSerif,
@@ -24,6 +28,7 @@ pub(super) enum Property {
     TabSize(u32),
     LetterSpacing(u32),
     WordSpacing(u32),
+    Orientation(u8),
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Span {
@@ -163,6 +168,9 @@ fn visit_properties<'a>(
     if let Some(v) = spacing_px(style.word_spacing, size) {
         visit(PropertyRef::Value(Property::WordSpacing(v.to_bits())));
     }
+    visit(PropertyRef::Value(Property::Orientation(orientation_code(
+        text_orientation(style),
+    ))));
 }
 
 pub(super) fn properties(
@@ -172,7 +180,7 @@ pub(super) fn properties(
     intrinsic: Option<IntrinsicSizeKind>,
     tab: f32,
 ) -> Vec<Property> {
-    let mut result = Vec::with_capacity(11);
+    let mut result = Vec::with_capacity(12);
     visit_properties(style, source_index, features, intrinsic, tab, |p| {
         result.push(p.owned())
     });
@@ -257,58 +265,6 @@ impl ShapeInput {
     }
 }
 
-impl Property {
-    fn parley(&self) -> StyleProperty<'_, Brush> {
-        match self {
-            Self::Size(v) => StyleProperty::FontSize(f32::from_bits(*v)),
-            Self::Family(v) => StyleProperty::FontFamily(match v {
-                Family::SansSerif => FontFamily::from(GenericFamily::SansSerif),
-                Family::SystemUi => FontFamily::from(GenericFamily::SystemUi),
-                Family::Source(s) => FontFamily::Source(Cow::Borrowed(s)),
-            }),
-            Self::Weight(v) => StyleProperty::FontWeight(FontWeight::new(f32::from_bits(*v))),
-            Self::Italic(v) => StyleProperty::FontStyle(if *v {
-                FontStyle::Italic
-            } else {
-                FontStyle::Normal
-            }),
-            Self::Brush(c, source_index) => StyleProperty::Brush(Brush {
-                color: c.map(f32::from_bits),
-                source_index: *source_index,
-            }),
-            Self::LineHeight(k, v) => StyleProperty::LineHeight(match k {
-                0 => parley::LineHeight::MetricsRelative(f32::from_bits(*v)),
-                1 => parley::LineHeight::FontSizeRelative(f32::from_bits(*v)),
-                _ => parley::LineHeight::Absolute(f32::from_bits(*v)),
-            }),
-            Self::Features(v) => StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(
-                v.iter()
-                    .map(|(tag, value)| {
-                        FontFeature::new(parley::setting::Tag::from_bytes(*tag), *value)
-                    })
-                    .collect(),
-            ))),
-            Self::WordBreak(v) => StyleProperty::WordBreak(match v {
-                0 => ParleyWordBreak::Normal,
-                1 => ParleyWordBreak::BreakAll,
-                _ => ParleyWordBreak::KeepAll,
-            }),
-            Self::OverflowWrap(v) => StyleProperty::OverflowWrap(match v {
-                0 => ParleyOverflowWrap::Normal,
-                1 => ParleyOverflowWrap::Anywhere,
-                _ => ParleyOverflowWrap::BreakWord,
-            }),
-            Self::TextWrap(v) => StyleProperty::TextWrapMode(if *v == 0 {
-                ParleyTextWrapMode::Wrap
-            } else {
-                ParleyTextWrapMode::NoWrap
-            }),
-            Self::TabSize(v) => StyleProperty::TabSize(f32::from_bits(*v)),
-            Self::LetterSpacing(v) => StyleProperty::LetterSpacing(f32::from_bits(*v)),
-            Self::WordSpacing(v) => StyleProperty::WordSpacing(f32::from_bits(*v)),
-        }
-    }
-}
 impl ShapeInput {
     pub(super) fn apply(&self, builder: &mut parley::RangedBuilder<'_, Brush>) {
         builder.set_base_level(Some(self.base_level));
@@ -454,25 +410,26 @@ impl PreparedInlineGroup {
                 collector.collect(*root, parent_style);
             }
         }
-        let measures_positioned_box = roots
-            .first()
-            .and_then(|root| boxes[*root].parent())
-            .is_some_and(|parent| !boxes[parent].positioning.is_in_flow());
+        // Vertical lines are line-relative: Parley lays them out on the
+        // inline axis and paint maps them to physical axes. Atomic inlines
+        // still report physical extents, so their groups stay horizontal.
+        // Sideways-lr turns its lines the other way and waits on the same
+        // mapping.
         result.vertical_text = matches!(
             parent_style.writing_mode,
-            livery::values::WritingMode::VerticalLr | livery::values::WritingMode::VerticalRl
-        ) && result.events.is_empty()
-            && result.text.is_ascii()
-            && (!result.positioned_offsets.is_empty()
-                || measures_positioned_box
-                || has_vertical_columns(styles, boxes, roots, parent_style));
+            livery::values::WritingMode::VerticalLr
+                | livery::values::WritingMode::VerticalRl
+                | livery::values::WritingMode::SidewaysRl
+        ) && !result
+            .events
+            .iter()
+            .any(|event| matches!(event, GeometryEvent::Atomic { .. }));
         result.style_first_letter(styles, boxes, roots);
         result
     }
 
-    /// Simple sideways text can use Parley's horizontal glyph metrics in
-    /// logical coordinates. Atomic boxes and mixed upright runs need their
-    /// own vertical measurements.
+    /// Whether this group lays out vertical lines in line-relative
+    /// coordinates.
     pub(crate) fn supports_vertical_text(&self) -> bool {
         self.vertical_text
     }

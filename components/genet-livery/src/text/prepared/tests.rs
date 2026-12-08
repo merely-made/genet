@@ -60,6 +60,7 @@ fn legacy_properties(
     if let Some(v) = spacing_px(style.word_spacing, size) {
         result.push(Property::WordSpacing(v.to_bits()));
     }
+    result.push(Property::Orientation(0));
     result
 }
 
@@ -112,7 +113,10 @@ fn borrowed_properties_reject_each_changed_value() {
             Property::Brush(color, _) => color[0] ^= 1,
             Property::LineHeight(_, v) => *v ^= 1,
             Property::Features(v) => v[0].1 ^= 1,
-            Property::WordBreak(v) | Property::OverflowWrap(v) | Property::TextWrap(v) => *v ^= 1,
+            Property::WordBreak(v)
+            | Property::OverflowWrap(v)
+            | Property::TextWrap(v)
+            | Property::Orientation(v) => *v ^= 1,
         }
         assert!(
             !properties_match(&changed, &style, 0, &features, None, 8.0),

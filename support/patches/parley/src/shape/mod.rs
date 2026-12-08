@@ -101,15 +101,16 @@ pub(crate) fn shape_text<'a, B: Brush>(
     // Setup mutable state for iteration
     let initial_style_index = infos.first().map_or(0, |(_, style_index)| *style_index);
     let mut style = &styles[initial_style_index as usize];
+    let first_script = infos
+        .iter()
+        .map(|x| x.0.script)
+        .find(|&script| real_script(script))
+        .unwrap_or(Script::Latin);
     let mut item = Item {
         style_index: initial_style_index,
         size: style.font_size,
         level: levels.first().copied().unwrap_or(0),
-        script: infos
-            .iter()
-            .map(|x| x.0.script)
-            .find(|&script| real_script(script))
-            .unwrap_or(Script::Latin),
+        script: first_script,
         locale: style.locale,
         variations: style.font_variations,
         features: style.font_features,
@@ -123,6 +124,11 @@ pub(crate) fn shape_text<'a, B: Brush>(
                     style.text_orientation,
                     ch,
                     info.grapheme_cluster_break,
+                    if real_script(info.script) {
+                        info.script
+                    } else {
+                        first_script
+                    },
                 )
             })
             .unwrap_or_default(),
@@ -166,6 +172,7 @@ pub(crate) fn shape_text<'a, B: Brush>(
             style.text_orientation,
             ch,
             info.grapheme_cluster_break,
+            script,
         )
         .unwrap_or(item.orientation);
         let central_baseline = style.text_orientation.uses_central_baseline();

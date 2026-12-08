@@ -70,6 +70,9 @@ maps a line onto vertical axes (CSS Writing Modes 4 section 5.1, UAX #50).
   `R` turns sideways and `U`, `Tu` and `Tr` stand upright (HarfRust's `vert`
   feature picks the vertical form). Grapheme extenders (Extend, ZWJ,
   SpacingMark) and format characters follow the orientation before them.
+  Mongolian and Phags-pa, whose fonts draw glyphs for rotation, lie sideways
+  under every vertical policy; common-script characters take the surrounding
+  script, so a space between Mongolian words turns with them.
 - Itemization breaks a run where the orientation or the central-baseline flag
   changes. Upright items shape `TopToBottom`; their advances come from
   `vmtx`/`VORG` or HarfRust's ascent-minus-descent fallback, and glyph offsets

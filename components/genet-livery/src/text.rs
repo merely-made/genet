@@ -602,7 +602,20 @@ impl TextSystem {
     }
 
     /// `style`'s first available font's box metrics, probed once per font.
+    /// A box's font metrics about its dominant baseline: alphabetic in
+    /// horizontal and sideways text, central where vertical glyphs stand
+    /// upright (CSS Writing Modes 4 section 4.2).
     fn box_metrics(&mut self, style: &ComputedValues) -> FontBoxMetrics {
+        let mut metrics = self.alphabetic_box_metrics(style);
+        if prepared::text_orientation(style).uses_central_baseline() {
+            let half = (metrics.ascent + metrics.descent) / 2.0;
+            metrics.ascent = half;
+            metrics.descent = half;
+        }
+        metrics
+    }
+
+    fn alphabetic_box_metrics(&mut self, style: &ComputedValues) -> FontBoxMetrics {
         let font_size = super::paint::used_font_size(style);
         let key = metric_key(style, font_size);
         if let Some(metrics) = self.box_metrics.get(&key) {
@@ -2945,6 +2958,7 @@ impl TextSystem {
                             color: ColorF::new(red, green, blue, alpha),
                             glyphs,
                             clusters,
+                            upright: parley_run.orientation() == parley::GlyphOrientation::Upright,
                         }));
                     },
                     PositionedLayoutItem::InlineBox(positioned) => {
@@ -3218,28 +3232,6 @@ pub(crate) struct VerticalTextPlacement {
     pub(crate) columns_start_on_right: bool,
 }
 
-fn has_vertical_columns<Id: Copy + Eq + Hash>(
-    styles: &StylePlane<Id>,
-    boxes: &CssBoxTree<Id>,
-    roots: &[BoxId],
-    parent_style: &ComputedValues,
-) -> bool {
-    let establishes_columns = |style: &ComputedValues| {
-        style.writing_mode.is_vertical()
-            && (style.column_count != livery::values::ColumnCount::Auto
-                || style.column_width != livery::values::ColumnWidth::Auto)
-    };
-    let parent = roots.first().and_then(|root| boxes[*root].parent());
-    establishes_columns(parent_style)
-        || std::iter::successors(parent, |parent| boxes[*parent].parent())
-            .take_while(|parent| !boxes[*parent].flow.is_horizontal())
-            .any(|parent| {
-                boxes.origin_node(parent)
-                    .and_then(|node| styles.get(node))
-                    .is_some_and(establishes_columns)
-            })
-}
-
 impl VerticalTextPlacement {
     fn column_end(self, line: Fragment) -> f32 {
         if self.columns_start_on_right {
@@ -3473,7 +3465,17 @@ where
                     let fragment = physical(run.fragment, run.line_y);
                     let line_y = run.line_y + origin.1;
                     let glyph_origin = offset(run.line_y);
-                    let rotation = vertical.map(|vertical| {
+                    let upright = vertical.filter(|_| run.upright).map(|vertical| {
+                        let column_end = vertical.column_end(run.line_fragment);
+                        run.glyphs
+                            .iter()
+                            .map(|glyph| GlyphInstance {
+                                index: glyph.index,
+                                point: LayoutPoint::new(column_end - glyph.point.y, glyph.point.x),
+                            })
+                            .collect::<Vec<_>>()
+                    });
+                    let rotation = vertical.filter(|_| !run.upright).map(|vertical| {
                         let inline = run.line_fragment;
                         TransformSpec {
                             origin: LayoutPoint::new(0.0, 0.0),
@@ -3557,7 +3559,7 @@ where
                             font_instance: run.font_instance,
                             font_size: run.font_size,
                             color: run.color,
-                            glyphs: run.glyphs.clone(),
+                            glyphs: upright.unwrap_or_else(|| run.glyphs.clone()),
                             options: TextOptions::default(),
                         },
                     });
@@ -5752,6 +5754,9 @@ struct ShapedRun<Id> {
     color: ColorF,
     glyphs: Vec<GlyphInstance>,
     clusters: Vec<ShapedCluster<Id>>,
+    /// Glyphs stand upright in vertical text: paint maps each glyph to the
+    /// physical axes instead of turning the run with its line.
+    upright: bool,
 }
 
 /// A positioned inline whose first in-flow content wraps to the next line
@@ -5998,6 +6003,14 @@ where
         }
         match css_box.origin {
             BoxOrigin::Text(node) => {
+                // Text inherits from its parent element, which generates no
+                // box when it is `display: contents`.
+                let inherited = self
+                    .dom
+                    .parent(node)
+                    .and_then(|parent| self.styles.get(parent))
+                    .filter(|parent| parent.display == Display::Contents)
+                    .unwrap_or(inherited);
                 let start = self.text.len();
                 append_inline_text(self.text, self.dom.text(node).unwrap_or(""), inherited);
                 if self.text.len() == start {

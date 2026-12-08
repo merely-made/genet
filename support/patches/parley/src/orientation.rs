@@ -9,7 +9,7 @@
 //! CSS Writing Modes 4 section 5.1 and UAX #50.
 
 use icu_properties::CodePointMapData;
-use icu_properties::props::{GeneralCategory, GraphemeClusterBreak, VerticalOrientation};
+use icu_properties::props::{GeneralCategory, GraphemeClusterBreak, Script, VerticalOrientation};
 
 /// The text orientation policy of a span (CSS `text-orientation`, with the
 /// writing mode folded in by the caller).
@@ -53,12 +53,18 @@ pub(crate) fn char_orientation(
     policy: TextOrientation,
     ch: char,
     grapheme_cluster_break: GraphemeClusterBreak,
+    script: Script,
 ) -> Option<GlyphOrientation> {
     if policy == TextOrientation::Horizontal {
         return Some(GlyphOrientation::Horizontal);
     }
     if follows_previous(ch, grapheme_cluster_break) {
         return None;
+    }
+    // Mongolian and Phags-pa fonts draw their glyphs for rotation: they lie
+    // sideways under every vertical policy.
+    if matches!(script, Script::Mongolian | Script::PhagsPa) {
+        return Some(GlyphOrientation::Sideways);
     }
     Some(match policy {
         TextOrientation::Horizontal => unreachable!(),
@@ -93,7 +99,8 @@ mod tests {
 
     fn char_orientation(policy: TextOrientation, ch: char) -> Option<GlyphOrientation> {
         let gcb = CodePointMapData::<GraphemeClusterBreak>::new().get(ch);
-        super::char_orientation(policy, ch, gcb)
+        let script = CodePointMapData::<Script>::new().get(ch);
+        super::char_orientation(policy, ch, gcb, script)
     }
 
     #[test]
@@ -122,6 +129,10 @@ mod tests {
         );
         assert_eq!(
             char_orientation(TextOrientation::Sideways, '漢'),
+            Some(GlyphOrientation::Sideways)
+        );
+        assert_eq!(
+            char_orientation(TextOrientation::Upright, '\u{182e}'),
             Some(GlyphOrientation::Sideways)
         );
         assert_eq!(

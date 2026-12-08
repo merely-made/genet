@@ -454,3 +454,19 @@ stripped from the review copy).
   inline-block is sized as horizontal text. That is the next W2 item.
   Position, floats, flexbox and sizing unchanged. Test:
   `tests/vertical_block_flow.rs`.
+- 2026-12-08. W2, vertical text inside atomic inline roots. The atomic
+  pass builds an inline-block's text as a leaf with a static measure from
+  `prepare_text_measures`, which took the inline sizes as physical widths
+  and never asked for height intrinsics. `TextMeasure` now records
+  `vertical` (the prepared group sets vertical lines), such leaves get
+  `enable_vertical_leaf_intrinsics`, and the atomic measure reads its
+  inline size from the height axis and answers the block size as the
+  width. The wrapper block that stands in for an admitted root's
+  containing block now carries that block's writing mode, so a vertical
+  inline-block in a vertical line shrinks along the height instead of
+  filling it. Map 635 to 639: the four `select-multiple-appearance`
+  tests lost to the Fable fixes are back. Most `available-size` tests now
+  render the green inline-block over the red marker but sit about 0.6px
+  off in the line's block axis (a baseline question in vertical lines,
+  W1b). Position, floats, display, contain, flexbox, sizing, forms and
+  inline unchanged. Test: `tests/vertical_block_flow.rs`.

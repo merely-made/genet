@@ -91,6 +91,7 @@ where
                 height,
                 baselines: None,
                 wrap: None,
+                vertical: false,
             },
             Some(box_id),
         )))

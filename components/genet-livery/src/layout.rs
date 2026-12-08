@@ -351,6 +351,9 @@ struct TextMeasure {
     /// A run the text system formatted, which the atomic pre-pass formats
     /// again at a narrower width than its max-content, since it wraps there.
     wrap: Option<Box<TextWrap>>,
+    /// The run sets vertical lines: the widths above are inline sizes on
+    /// the physical height axis, and `height` is the block size.
+    vertical: bool,
 }
 
 #[derive(Clone)]

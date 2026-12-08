@@ -974,6 +974,7 @@ where
                                 height,
                                 baselines: None,
                                 wrap: None,
+                                vertical: false,
                             },
                             Some(box_id),
                         )
@@ -1101,6 +1102,10 @@ where
                             )),
                         )
                     });
+                // Vertical lines measure their inline size on the height axis.
+                let vertical = prepared
+                    .as_ref()
+                    .is_some_and(|(_, prepared)| prepared.supports_vertical_text());
                 let node = self.tree.new_leaf_with_context_and_block_style(
                     anonymous_block_style(self.boxes, box_id),
                     Style {
@@ -1113,9 +1118,13 @@ where
                         height,
                         baselines,
                         wrap,
+                        vertical,
                     },
                     Some(box_id),
                 );
+                if vertical {
+                    self.tree.enable_vertical_leaf_intrinsics(node);
+                }
                 if let Some((style, prepared)) = prepared {
                     self.pending_text.push(PendingTextMeasure {
                         node,
@@ -1165,6 +1174,7 @@ where
                         height: line_height,
                         baselines: None,
                         wrap: None,
+                        vertical: false,
                     },
                     Some(box_id),
                 );

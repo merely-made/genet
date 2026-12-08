@@ -626,6 +626,10 @@ where
                             BlockSizeValue::Length(FlowLength::px(height))
                         }),
                     ),
+                    // The wrapper stands in for the root's containing block,
+                    // so it carries that block's writing mode.
+                    flow: state.tree.block_style(atomic_root).containing_flow,
+                    containing_flow: state.tree.block_style(atomic_root).containing_flow,
                     ..BlockStyle::default()
                 },
                 Style {
@@ -685,16 +689,21 @@ where
                 let Some(context) = context else {
                     return AlgorithmSize::new(0.0, 0.0);
                 };
-                let available_width = match available.width {
-                    AlgorithmAvailableSpace::Definite(width) => width,
+                // Line-relative: a vertical run's inline axis is the height.
+                let (known_inline, known_block, available_inline) = if context.vertical {
+                    (known.height, known.width, available.height)
+                } else {
+                    (known.width, known.height, available.width)
+                };
+                let available_inline = match available_inline {
+                    AlgorithmAvailableSpace::Definite(size) => size,
                     AlgorithmAvailableSpace::MinContent => context.min_width,
                     AlgorithmAvailableSpace::MaxContent => context.max_width,
                 };
-                let width = known
-                    .width
-                    .unwrap_or(context.max_width.min(available_width.max(0.0)));
-                let height = known.height.unwrap_or_else(|| {
-                    match wrapped_text_height(context, width, text_system.as_deref_mut(), dom) {
+                let inline =
+                    known_inline.unwrap_or(context.max_width.min(available_inline.max(0.0)));
+                let block = known_block.unwrap_or_else(|| {
+                    match wrapped_text_height(context, inline, text_system.as_deref_mut(), dom) {
                         Ok(height) => height,
                         Err(error) => {
                             text_error = Some(error);
@@ -702,7 +711,11 @@ where
                         },
                     }
                 });
-                AlgorithmSize::new(width, height)
+                if context.vertical {
+                    AlgorithmSize::new(block, inline)
+                } else {
+                    AlgorithmSize::new(inline, block)
+                }
             },
         );
         state.text = text_system;

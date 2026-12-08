@@ -9165,6 +9165,7 @@ fn late_errors_at_both_measurement_entrypoints_preserve_context() {
                     results: Vec::new(),
                     formatted: Vec::new(),
                 })),
+                vertical: false,
             };
             crate::text::LATE_FAULT.with(|f| f.set(fault));
             crate::text::READY_KEY_TIMED.with(|c| c.set((0, 0)));

@@ -132,3 +132,11 @@ fn orthogonal_block_fits_within_its_parents_max_block_size() {
     );
     assert_eq!(r[1][3], 30.0, "{r:?}");
 }
+
+#[test]
+fn inline_block_in_a_vertical_line_takes_its_logical_size() {
+    // An inline-block in a vertical-rl line is one column wide and as tall
+    // as its text: its text measures inline sizes on the height axis.
+    let r = rects("writing-mode: vertical-rl; } .a { display: inline-block;");
+    assert_eq!((r[1][2], r[1][3]), (20.0, 40.0), "{r:?}");
+}

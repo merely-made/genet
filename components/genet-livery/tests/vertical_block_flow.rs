@@ -1,0 +1,87 @@
+// Copyright 2026 Mark Alan Boykin
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// SPDX-License-Identifier: MPL-2.0
+
+//! Block-level children of a vertical block container stack along its
+//! block axis (right to left in `*-rl`, left to right in `*-lr`).
+
+use std::collections::HashMap;
+
+use genet_livery::{
+    InteractionStates, StyleSet, TextSystem, ViewportSizes, layout_with_text_system, resolve_styles,
+};
+use genet_static_dom::StaticDocument;
+use layout_dom_api::LayoutDom;
+use livery::media::Device;
+
+fn ahem_text_system() -> TextSystem {
+    let ahem = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+    let mut text = TextSystem::new();
+    for generic in ["serif", "sans-serif", "monospace", "system-ui"] {
+        text.register_generic_font_bytes(ahem.to_vec(), generic)
+            .unwrap();
+    }
+    text
+}
+
+/// Physical rects of `.v` and its children `.a`, `.b`, `.c`.
+fn rects(container: &str) -> Vec<[f32; 4]> {
+    let dom = StaticDocument::parse(
+        r#"<html><body><div class="v"><div class="a">AA</div><div class="b">B</div><div class="c">CCC</div></div></body></html>"#,
+    );
+    let css = format!(
+        "html, body {{ margin: 0; }}
+         body {{ font: 20px/1 monospace; }}
+         .v {{ height: 160px; {container} }}"
+    );
+    let styles = resolve_styles(
+        &dom,
+        &StyleSet::cambium(&[css.as_str()]),
+        &Device::screen(400.0, 300.0),
+        &InteractionStates::default(),
+    );
+    let (_, fragments) = layout_with_text_system(
+        &dom,
+        &styles,
+        400.0,
+        300.0,
+        ViewportSizes::uniform(400.0, 300.0),
+        &mut ahem_text_system(),
+        &HashMap::new(),
+    )
+    .unwrap();
+    ["v", "a", "b", "c"]
+        .iter()
+        .map(|class| {
+            let node = dom.first_with_class(dom.document(), class).unwrap();
+            let rect = fragments.get(node).unwrap();
+            [rect.x, rect.y, rect.width, rect.height]
+        })
+        .collect()
+}
+
+#[test]
+fn floated_sideways_rl_children_stack_right_to_left() {
+    let r = rects("float: left; writing-mode: sideways-rl;");
+    assert_eq!(r[0], [0.0, 0.0, 60.0, 160.0], "{r:?}");
+    assert_eq!(r[1], [40.0, 0.0, 20.0, 160.0], "{r:?}");
+    assert_eq!(r[2], [20.0, 0.0, 20.0, 160.0], "{r:?}");
+    assert_eq!(r[3], [0.0, 0.0, 20.0, 160.0], "{r:?}");
+}
+
+#[test]
+fn in_flow_vertical_rl_children_stack_right_to_left() {
+    let r = rects("writing-mode: vertical-rl;");
+    assert_eq!(r[1][2], 20.0, "{r:?}");
+    assert!(r[1][0] > r[2][0] && r[2][0] > r[3][0], "{r:?}");
+}
+
+#[test]
+fn floated_vertical_lr_children_stack_left_to_right() {
+    let r = rects("float: left; writing-mode: vertical-lr;");
+    assert_eq!(r[0], [0.0, 0.0, 60.0, 160.0], "{r:?}");
+    assert_eq!(r[1][0], 0.0, "{r:?}");
+    assert_eq!(r[3][0], 40.0, "{r:?}");
+}

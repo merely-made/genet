@@ -1211,7 +1211,16 @@ impl AlgorithmRun<'_> {
                     deferral,
                     BlockDeferral::ShrinkToFit | BlockDeferral::FloatShrinkToFit
                 );
-            if !resolved_shrink_to_fit {
+            // Shrink-to-fit sizes the containing flow's inline axis, which
+            // is an orthogonal box's own block axis: its content decides it
+            // here, and its own inline size resolves below (CSS Writing
+            // Modes 4 section 7.3).
+            let orthogonal_shrink_to_fit = matches!(
+                deferral,
+                BlockDeferral::ShrinkToFit | BlockDeferral::FloatShrinkToFit
+            ) && style.flow.is_horizontal()
+                != style.containing_flow.is_horizontal();
+            if !resolved_shrink_to_fit && !orthogonal_shrink_to_fit {
                 return Err(deferral);
             }
         }
@@ -1343,7 +1352,8 @@ impl AlgorithmRun<'_> {
         }
         let outer_column_limit = self.column_block_limit;
         if let Some(block) = tracks.and(content_block) {
-            self.column_block_limit = Some(outer_column_limit.map_or(block, |outer| outer.min(block)));
+            self.column_block_limit =
+                Some(outer_column_limit.map_or(block, |outer| outer.min(block)));
         }
 
         let collapse_parent_start = style
@@ -1685,7 +1695,8 @@ impl AlgorithmRun<'_> {
             let mut runs = Vec::new();
             let nested = std::iter::successors(self.tree.nodes[node_index].parent, |id| {
                 self.tree.nodes[id.index()].parent
-            }).any(|id| self.tree.nodes[id.index()].columns.is_some());
+            })
+            .any(|id| self.tree.nodes[id.index()].columns.is_some());
             self.collect_column_siblings(
                 placed_children
                     .iter()
@@ -1712,7 +1723,10 @@ impl AlgorithmRun<'_> {
                 .last()
                 .map_or(used_content_block, |last| last.end.max(used_content_block));
             crate::BlockColumnLayout::new(
-                tracks, merged, content_block, columns.fill,
+                tracks,
+                merged,
+                content_block,
+                columns.fill,
                 style.flow.physical_size(LogicalSize {
                     inline: content_inline,
                     block: natural,
@@ -1753,16 +1767,19 @@ impl AlgorithmRun<'_> {
         } else {
             (style.min_size.width, style.max_size.width)
         };
-        let final_block = outer_logical.block.map(|size| direct_extent.unwrap_or(size)).unwrap_or_else(|| {
-            clamp_outer_dimension(
-                direct_extent.unwrap_or(auto_outer_block),
-                minimum_block,
-                maximum_block,
-                own_parent.block,
-                content_padding_border.block_start + content_padding_border.block_end,
-                style.box_sizing,
-            )
-        });
+        let final_block = outer_logical
+            .block
+            .map(|size| direct_extent.unwrap_or(size))
+            .unwrap_or_else(|| {
+                clamp_outer_dimension(
+                    direct_extent.unwrap_or(auto_outer_block),
+                    minimum_block,
+                    maximum_block,
+                    own_parent.block,
+                    content_padding_border.block_start + content_padding_border.block_end,
+                    style.box_sizing,
+                )
+            });
         let final_size = style.flow.physical_size(LogicalSize {
             inline: outer_logical
                 .inline
@@ -1800,8 +1817,7 @@ impl AlgorithmRun<'_> {
             child_layout.margin = to_taffy_rect(child.margin);
             self.set_unrounded_layout(child.child.into_taffy(), &child_layout);
         }
-        self.tree.nodes[node_index].column_layout =
-            column_layout.or(direct_layout).map(Box::new);
+        self.tree.nodes[node_index].column_layout = column_layout.or(direct_layout).map(Box::new);
         let final_size = taffy::Size {
             width: final_size.width,
             height: final_size.height,
@@ -1878,7 +1894,14 @@ impl AlgorithmRun<'_> {
         out: &mut Vec<crate::multicol::ColumnRun>,
     ) {
         crate::box_tree::with_box_tree_stack(|| {
-            self.collect_column_runs_on_this_stack(id, rect, flow, keep_avoided_breaks, nested, out);
+            self.collect_column_runs_on_this_stack(
+                id,
+                rect,
+                flow,
+                keep_avoided_breaks,
+                nested,
+                out,
+            );
         });
     }
 
@@ -1896,7 +1919,11 @@ impl AlgorithmRun<'_> {
         if node.kind == AlgorithmKind::Hidden || rect.block_size <= 0.0 {
             return;
         }
-        let run = |kind| ColumnRun { start: rect.block_start, end: rect.block_start + rect.block_size, kind };
+        let run = |kind| ColumnRun {
+            start: rect.block_start,
+            end: rect.block_start + rect.block_size,
+            kind,
+        };
         if node.column_break_avoidance.inside {
             out.push(run(ColumnRunKind::Atomic));
             return;
@@ -1911,11 +1938,17 @@ impl AlgorithmRun<'_> {
                 if end >= rect_end {
                     break;
                 }
-                out.push(ColumnRun { start, end, kind: ColumnRunKind::Atomic });
+                out.push(ColumnRun {
+                    start,
+                    end,
+                    kind: ColumnRunKind::Atomic,
+                });
                 start = end;
             }
             out.push(ColumnRun {
-                start, end: rect_end, kind: ColumnRunKind::Atomic,
+                start,
+                end: rect_end,
+                kind: ColumnRunKind::Atomic,
             });
             return;
         }
@@ -1925,15 +1958,25 @@ impl AlgorithmRun<'_> {
                     .lines
                     .iter()
                     .map(|(start, end)| ColumnRun {
-                        start: rect.block_start + start, end: rect.block_start + end, kind: ColumnRunKind::Atomic,
+                        start: rect.block_start + start,
+                        end: rect.block_start + end,
+                        kind: ColumnRunKind::Atomic,
                     }),
             );
             return;
         }
         if node.columns.is_some() || node.children.is_empty() || node.block_style.establishes_bfc {
-            let kind = if node.column_layout.as_ref().is_some_and(|layout| !layout.plan.columns.is_empty()) {
+            let kind = if node
+                .column_layout
+                .as_ref()
+                .is_some_and(|layout| !layout.plan.columns.is_empty())
+            {
                 ColumnRunKind::Nested
-            } else if nested && node.columns.is_none() && !node.has_context && !node.block_style.establishes_bfc {
+            } else if nested
+                && node.columns.is_none()
+                && !node.has_context
+                && !node.block_style.establishes_bfc
+            {
                 ColumnRunKind::Divisible
             } else {
                 ColumnRunKind::Atomic

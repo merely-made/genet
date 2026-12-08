@@ -345,3 +345,22 @@ stripped from the review copy).
   no status changes. Still open from the review: hit-testing, caret and
   selection are horizontal-only for every vertical mode (sideways-lr also
   runs bottom to top); `vertical-align: middle` on central lines.
+- 2026-12-08. W2, orthogonal shrink-to-fit roots on the native lane.
+  An orthogonal float or inline-block (a vertical box in a horizontal
+  parent, or the converse) carried a shrink-to-fit deferral, so Buckram's
+  native lane refused it and Taffy's physical block algorithm laid out its
+  children top to bottom whatever their writing mode. Shrink-to-fit sizes
+  the containing flow's inline axis, which is the orthogonal box's own
+  block axis; its content decides that, and its own inline size already
+  resolves through the native lane's orthogonal path (section 7.3). The
+  native lane now admits those roots. Map 551 to 561, no pass-to-fail
+  (block-flow-direction srl-045, vrl-005 and eight line-box-direction
+  float tests). Neighbour suites: floats, display and contain unchanged;
+  css-position flips `position-absolute-center-002` again, which main
+  also fails: the branch render differs from the reference by 20 rows
+  (an orthogonal absolute box centred in a flex item sits 20px high),
+  main's by 60, and the Buckram change alone does not move it (checked by
+  reverting it). Test: `tests/vertical_block_flow.rs`. Open: Livery's
+  `shrink_to_fit` flag still keys on physical `width: auto` rather than
+  the box's own inline size; the nested-float-state deferral for an
+  orthogonal float in its parent still sends that parent to Taffy.

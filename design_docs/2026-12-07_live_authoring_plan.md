@@ -1,14 +1,14 @@
 # Live document authoring
 
-**Status (2026-12-07): plan. Rulings D1 to D28 stand; lanes are defined and none is cut.**
+**Status (2026-12-08): plan. Rulings D1 to D29 stand; lanes are defined and none is cut.**
 Successor to the
 [2026-12-05 plan](archive_docs/2026-12-07/2026-12-05_live_authoring_plan.md),
 which is archived whole. That file holds the 28 rulings in Mark's words, five
 passes of findings, and the comparisons with HyperCard, Decker, Djot, Makepad,
 WIT and the markup dialects. This plan keeps the rulings as a digest, the
 contracts as the rulings left them, the feature targets, the lanes and the
-open questions. A new ruling is recorded here and takes the next key,
-`live-authoring D29`. Checkpoints that return to Mark are listed in
+open questions. A new ruling is recorded in [Decisions](#decisions) and
+takes the next key, `live-authoring D30`. Checkpoints that return to Mark are listed in
 [Open design questions](#open-design-questions).
 
 ## Outcome
@@ -31,10 +31,10 @@ repositories' own plans.
 
 ## Rulings
 
-A digest of `live-authoring D1` to `D28`, each as it stands after the rulings
-that refined it. The records, with Mark's words, outcomes and `Links:` lines,
-exist once, in the archived plan's Decisions section. A lane brief quotes
-from there.
+A digest of `live-authoring D1` to `D29`, each as it stands after the rulings
+that refined it. The records of D1 to D28, with Mark's words, outcomes and
+`Links:` lines, exist once, in the archived plan's Decisions section; D29
+on are in [Decisions](#decisions) below. A lane brief quotes the record.
 
 Source and Save:
 
@@ -81,11 +81,13 @@ Applying a change:
 
 Handlers:
 
-- **D4, D8, D27.** The non-JavaScript binding is qualified on Didgeridoo,
+- **D4, D8, D27, D29.** The non-JavaScript binding is qualified on Didgeridoo,
   our Lua fork and always called that, and on a Wasm guest. Lil and Python
   are weighed through the contract those two share. The engine directories
-  keep their upstream names (`script-engine-boa`, `-nova`, `-piccolo`);
-  packages and prose say Bole, Vano and Didgeridoo.
+  keep their upstream names (`script-engine-boa`, `-nova`, `-piccolo`), and
+  so do their library targets; packages and prose say Bole, Vano and
+  Didgeridoo. The fork's own packages are `didgeridoo` and
+  `didgeridoo-util`, imported as `didgeridoo::`.
 - **D7, D11, D22.** Handlers outside JavaScript run on the Command contract:
   synchronous, budgeted, fresh state per call, every write a command the
   host applies, and a verdict of proceed or cancel. A handler keeps nothing
@@ -117,6 +119,23 @@ Frames:
   with slots, edited through this plan's splices, reconcile path and
   handlers. Cambium parses it into the `ScriptedDom` it already drives and
   mounts Meristem output into its regions. There is no embedded session.
+
+## Decisions
+
+Rulings made since this plan was cut, in Mark's words. D1 to D28 are in
+the archived plan.
+
+- **live-authoring D29. The Lua fork's packages are `didgeridoo` (Mark,
+  2026-12-08):** told that the fork still published package `piccolo`,
+  Mark said "didgeridoo, not piccolo". Asked how deep the rename goes, he
+  chose "Package and library"; asked about the two names downstream of
+  D27, "Turnstone feature to `lua`"; asked about the local checkout,
+  "Rename the folder". Outcome: *refines* D8. The fork's packages are
+  `didgeridoo` and `didgeridoo-util` at 0.3.3, imported as `didgeridoo::`
+  and `didgeridoo_util::`, and its checkout is `Code/crates/didgeridoo`.
+  Genet's library target stays `script_engine_piccolo`, with its directory
+  (D27). Turnstone's Cargo feature for Lua control scripts is `lua`.
+  Links: area Authoring · amends live-authoring D8 · draws on live-authoring D27 · summary The Lua fork's packages and library paths are didgeridoo; D27's directory and library names stay.
 
 ## Contracts
 
@@ -641,7 +660,7 @@ and return at any choice with more than one defensible answer.
 
 ## Open design questions
 
-Eight questions are open. Every earlier one was answered as D3 to D28.
+Seven questions are open. Every earlier one was answered as D3 to D29.
 Each question below returns to Mark at the checkpoint named with it, and
 six of them are for Graphshell, Inker or another Genet plan to rule.
 
@@ -665,18 +684,15 @@ six of them are for Graphshell, Inker or another Genet plan to rule.
 - **Where Tabard keeps frames.** Tabard holds themes and typography. A frame
   library and its interchange belong to Graphshell's appearance plan
   (`graphshell/design_docs/graphshell_docs/implementation_strategy/2026-10-28_appearance_plan.md`),
-  which also still asks where its rhai calculator runs.
+  which also asks which host runs a scripted calculator. Its text named
+  rhai, retired on 2026-11-23, until 2026-12-08; the lane is Lua on
+  Didgeridoo.
 - **One Wasm runtime.** Wasmtime runs core modules, so Genet's `WebAssembly`
   object could sit on it and leave one engine in the graph. That belongs to
   Genet's [WebAssembly pages plan](2026-11-25_webassembly_pages_plan.md),
   which lists exceptions, GC types and threads as blocked on wasmi. Raised
   in a side session on 2026-12-06 with timings from
   `graphshell:guest-runtime` Findings 23; not sized or checked here.
-- **Whether the Lua fork's package stays `piccolo`.** D27 settles the
-  directories. The fork (`Code/crates/piccolo`, remote
-  `merely-made/didgeridoo`) still publishes package `piccolo` 0.3.3, the
-  name crates.io's own `piccolo` has, and Genet, Inker and Knot import it
-  under that name. Renaming it touches all three.
 - Whether to support persistent named behavior scopes in strict CommonMark/GFM
   through separate metadata, or to offer them only where the declared source
   dialect or an authored HTML region can express them. Finding or editing
@@ -827,10 +843,12 @@ corrections along the way, are in the archived plan.
 - **Three engines sit behind `script_engine_api`** (2026-12-05,
   2026-12-06): Bole, Vano and Didgeridoo, whose
   [backend](../components/script-engine-piccolo/lib.rs#L5) is the package
-  `genet-didge`. The fork (`Code/crates/piccolo`, remote
-  `merely-made/didgeridoo`) still publishes package `piccolo` 0.3.3, taken
-  by git in Genet, Inker and Knot. Neither Lil nor Python has an engine in
-  the tree.
+  `genet-didge`. The fork (`Code/crates/didgeridoo`, remote
+  `merely-made/didgeridoo`) publishes packages `didgeridoo` and
+  `didgeridoo-util` 0.3.3 since `862a3fe` (2026-12-08, D29), taken by git
+  in Genet, Inker, Knot and Isocosm. Lua's `_VERSION` still reads
+  `piccolo`, and the fork's golden-script test compares against it.
+  Neither Lil nor Python has an engine in the tree.
 - **wasmi is built with core-Wasm features only**
   ([`genet-wasm`](../components/genet-wasm/Cargo.toml#L11), 2026-12-05), and
   `graphshell:guest-runtime D13` closes it for guests.
@@ -898,3 +916,7 @@ code goes in new modules; a lane does not grow an excepted file.
   carries the digest, the contracts rewritten to the rulings, the feature
   targets, lanes A1 to B12 and eight open questions. Every code citation
   carried over was re-read at `19968816590`. No lane has been cut.
+- 2026-12-08: D29 recorded. The Lua fork's packages became `didgeridoo`
+  and `didgeridoo-util` (`didgeridoo` `862a3fe`), and `genet-didge`
+  follows. The question on the fork's package name is closed; seven
+  remain. `script-engine-api`'s `value.rs` no longer names rhai.

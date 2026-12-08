@@ -38,8 +38,8 @@ use std::rc::Rc;
 
 use gc_arena::lock::RefLock;
 use gc_arena::{Collect, Gc, GcWeak, Rootable};
-use piccolo::userdata::UserDataInner;
-use piccolo::{
+use didgeridoo::userdata::UserDataInner;
+use didgeridoo::{
     drive, Callback, CallbackReturn, Closure, Context, DriveError, DriveLimits, Error, Executor, IntoValue, Lua, Singleton,
     StashedExecutor, StashedValue, UserData, Value, Variadic,
 };
@@ -235,7 +235,7 @@ impl CallCx for PiccoloCallCx<'_> {
     }
 
     fn make_string(&mut self, s: &str) -> Result<Self::Value, Self::Error> {
-        let js = piccolo::String::from_slice(&self.ctx, s);
+        let js = didgeridoo::String::from_slice(&self.ctx, s);
         Ok(self.ctx.stash(Value::String(js)))
     }
 
@@ -402,7 +402,7 @@ impl ScriptEngine for PiccoloEngine {
     fn set_global(&mut self, name: &str, value: &Self::Value) -> Result<(), Self::Error> {
         self.lua.enter(|ctx| {
             let v = ctx.fetch(value);
-            let key = piccolo::String::from_slice(&ctx, name.as_bytes());
+            let key = didgeridoo::String::from_slice(&ctx, name.as_bytes());
             ctx.globals().set(ctx, key, v).expect("string table key");
         });
         Ok(())
@@ -439,12 +439,12 @@ impl ScriptEngine for PiccoloEngine {
                         Ok(CallbackReturn::Return)
                     },
                     Err(msg) => {
-                        let s = piccolo::String::from_slice(&ctx, msg.as_bytes());
+                        let s = didgeridoo::String::from_slice(&ctx, msg.as_bytes());
                         Err(Value::String(s).into())
                     },
                 }
             });
-            let key = piccolo::String::from_slice(&ctx, name.as_bytes());
+            let key = didgeridoo::String::from_slice(&ctx, name.as_bytes());
             ctx.globals()
                 .set(ctx, key, callback)
                 .expect("string table key");

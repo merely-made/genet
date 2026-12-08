@@ -69,7 +69,7 @@ landing notes and the Realms status history, is archived whole as
 - [Accessible names, roles and descriptions](2026-11-03_accessible_names_roles_plan.md): remaining name families, role hooks, dialog projection.
 - [Text boundaries](2026-09-26_text_boundaries_plan.md): Unicode 17 segmentation landed; locale dictionaries and other consumers open.
 - [Forms](2026-10-07_forms_value_validation_submission_plan.md): phases A and B published, checkpoint C accepted; enctype pacing and `submit-file.sub` choices open.
-- [Live authoring](2026-12-07_live_authoring_plan.md): source-preserving edits to a running document, authored handlers and frames; rulings D1 to D28, lanes A1 to B12 defined, none cut.
+- [Live authoring](2026-12-07_live_authoring_plan.md): source-preserving edits to a running document, authored handlers and frames; rulings D1 to D29, lanes A1 to B12 defined, none cut.
 
 ### Network, workers and platform APIs
 

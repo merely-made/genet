@@ -1,5 +1,5 @@
-# Piccolo (stackless Lua) backend for `script-engine-api` — the seam's third
-# backend and the piccolo fork's first in-tree consumer (see
+# Didgeridoo (stackless Lua, our fork of piccolo) backend for `script-engine-api` — the seam's third
+# backend and the fork's first in-tree consumer (see
 # design_docs/2026-06-11_gc_arena_dom_plan.md, G4). An *option module*: a pluggable
 # Lua backend for mod-scripting, not a third first-party substrate (the Rust+JS
 # decision stands). Clean surface only for now — eval, value, globals, native
@@ -19,14 +19,14 @@ path = "lib.rs"
 
 [dependencies]
 script-engine-api = { path = "../script-engine-api" }
-# The piccolo fork (github.com/merely-made/didgeridoo, 0.3.3, MIT). Git dep so
-# a bare clone resolves; for local piccolo dev, the gitignored
-# `Code/.cargo/config.toml` `paths` override redirects this to the local checkout.
-piccolo = { git = "https://github.com/merely-made/didgeridoo", branch = "main" }
-# gc-arena, from the *same* source piccolo uses (no skew; the patch-only fork
+# Didgeridoo, our fork of piccolo (github.com/merely-made/didgeridoo, 0.3.3, MIT).
+# Git dep so a bare clone resolves; for local work on the fork, a `paths` override
+# in this repo's gitignored `.cargo/config.toml` redirects it to `Code/crates/didgeridoo`.
+didgeridoo = { git = "https://github.com/merely-made/didgeridoo", branch = "main" }
+# gc-arena, from the *same* source didgeridoo uses (no skew; the patch-only fork
 # mark-ik/gc-arena, whose derive is on syn 3 and synstructure 0.14), for the in-arena
 # weak reflector cache (`GcWeak`). This is the only direct gc-arena dep in
-# genet before G3, and it is local to the piccolo backend; the workspace-wide
+# genet before G3, and it is local to the Lua backend; the workspace-wide
 # pin (rule 3) is still resolved at G3 against this same rev.
 gc-arena = { git = "https://github.com/mark-ik/gc-arena", branch = "main" }
 

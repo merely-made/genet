@@ -443,3 +443,14 @@ stripped from the review copy).
   with radius), flexbox +1 (`css-flexbox-img-expand-evenly`); position,
   floats, display, contain, forms, CSS2 visudet and css-images unchanged.
   Test: `tests/replaced_image.rs`.
+- 2026-12-08. W2, available inline space for orthogonal flows (section
+  7.3). With an indefinite containing block, an orthogonal box's
+  fit-content constraint is now the smaller of the parent's definite,
+  absolute max block size (as a content size) and the available space.
+  Map 634 to 635 (`available-size-011`). Most of the family still fails
+  on a different gap: an inline-block inside a vertical line is built by
+  the atomic pass, whose text leaves take static horizontal measures
+  (`prepare_text_measures`) and never get height intrinsics, so the
+  inline-block is sized as horizontal text. That is the next W2 item.
+  Position, floats, flexbox and sizing unchanged. Test:
+  `tests/vertical_block_flow.rs`.

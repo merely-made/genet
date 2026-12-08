@@ -121,3 +121,14 @@ fn vertical_inline_block_in_a_vertical_flow_shrinks_to_fit() {
     );
     assert_eq!(r[0][3], 60.0, "{r:?}");
 }
+
+#[test]
+fn orthogonal_block_fits_within_its_parents_max_block_size() {
+    // CSS Writing Modes 4 section 7.3: with an indefinite containing block,
+    // the orthogonal box's available inline space is the smaller of the
+    // parent's definite max block size and the initial containing block.
+    let r = rects_with(
+        ".v { max-height: 30px; } .a { writing-mode: vertical-rl; word-break: break-all; }",
+    );
+    assert_eq!(r[1][3], 30.0, "{r:?}");
+}

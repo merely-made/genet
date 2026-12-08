@@ -792,6 +792,25 @@ impl AlgorithmRun<'_> {
         result
     }
 
+    /// The parent's definite, absolute max block size, as a content size.
+    fn parent_max_block_content_size(&self, node: AlgorithmNodeId) -> Option<f32> {
+        let parent = self.tree.nodes[node.index()].parent?;
+        let style = self.tree.nodes[parent.index()].block_style;
+        let max = if style.flow.is_horizontal() {
+            style.max_size.height
+        } else {
+            style.max_size.width
+        };
+        let max = intrinsic_absolute_size(max)?.px;
+        Some(match style.box_sizing {
+            BlockBoxSizing::ContentBox => max,
+            BlockBoxSizing::BorderBox => {
+                let edges = style.content_logical_padding_border(0.0);
+                (max - edges.block_start - edges.block_end).max(0.0)
+            },
+        })
+    }
+
     fn clear_subtree_cache(&mut self, node: AlgorithmNodeId) {
         let children = self.tree.nodes[node.index()].children.clone();
         self.tree.nodes[node.index()].cache.clear();
@@ -1306,9 +1325,20 @@ impl AlgorithmRun<'_> {
                 intrinsic_inline_dimension(style.size, style.flow),
                 BlockSizeValue::Auto
             ) {
-            let constraint = own_parent.inline.or(match own_available.width {
-                AlgorithmAvailableSpace::Definite(size) => Some(size),
-                AlgorithmAvailableSpace::MinContent | AlgorithmAvailableSpace::MaxContent => None,
+            // CSS Writing Modes 4 section 7.3: an indefinite containing
+            // block offers the smaller of its definite max block size and
+            // the available space.
+            let constraint = own_parent.inline.or_else(|| {
+                let available = match own_available.width {
+                    AlgorithmAvailableSpace::Definite(size) => Some(size),
+                    AlgorithmAvailableSpace::MinContent | AlgorithmAvailableSpace::MaxContent => {
+                        None
+                    },
+                };
+                match (available, self.parent_max_block_content_size(node)) {
+                    (Some(available), Some(max)) => Some(available.min(max)),
+                    (available, max) => available.or(max),
+                }
             });
             match constraint
                 .map(|constraint| self.resolve_orthogonal_auto_inline_size(node, style, constraint))

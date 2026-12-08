@@ -433,27 +433,30 @@ impl<B: Brush> LayoutData<B> {
             // upright glyphs centre their em box on it, and sideways glyphs
             // move their alphabetic baseline under it by half the difference
             // of ascent and descent.
+            let half = (metrics.ascent - metrics.descent) / 2.0;
             let (ascent, descent, baseline_shift) = match orientation {
-                crate::GlyphOrientation::Upright => (font_size / 2.0, font_size / 2.0, 0.0),
+                crate::GlyphOrientation::Upright => (half, half, 0.0),
                 crate::GlyphOrientation::Sideways if central_baseline => {
-                    let half = (metrics.ascent - metrics.descent) / 2.0;
                     (half, half, (metrics.ascent + metrics.descent) / 2.0)
                 },
                 _ => (metrics.ascent, -metrics.descent, 0.0),
             };
 
-            (RunMetrics {
-                ascent,
-                descent,
-                leading: metrics.leading,
-                underline_offset,
-                underline_size,
-                strikethrough_offset,
-                strikethrough_size,
-                line_height,
-                x_height: metrics.x_height,
-                cap_height: metrics.cap_height,
-            }, baseline_shift)
+            (
+                RunMetrics {
+                    ascent,
+                    descent,
+                    leading: metrics.leading,
+                    underline_offset,
+                    underline_size,
+                    strikethrough_offset,
+                    strikethrough_size,
+                    line_height,
+                    x_height: metrics.x_height,
+                    cap_height: metrics.cap_height,
+                },
+                baseline_shift,
+            )
         };
 
         let cluster_range = self.clusters.len()..self.clusters.len();

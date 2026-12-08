@@ -68,18 +68,19 @@ maps a line onto vertical axes (CSS Writing Modes 4 section 5.1, UAX #50).
   the writing mode in (sideways modes pass `Sideways`).
 - `src/orientation.rs` resolves each grapheme cluster: under `Mixed`, UAX #50
   `R` turns sideways and `U`, `Tu` and `Tr` stand upright (HarfRust's `vert`
-  feature picks the vertical form). Marks, joiners and selectors follow their
-  base.
+  feature picks the vertical form). Grapheme extenders (Extend, ZWJ,
+  SpacingMark) and format characters follow the orientation before them.
 - Itemization breaks a run where the orientation or the central-baseline flag
   changes. Upright items shape `TopToBottom`; their advances come from
   `vmtx`/`VORG` or HarfRust's ascent-minus-descent fallback, and glyph offsets
   are rotated into line-relative coordinates.
 - `Run::orientation()` and `Run::baseline_shift()` report the result. Upright
-  runs are centred on the line (ascent = descent = half the font size).
+  runs are centred on the line (ascent = descent = half of ascent plus descent).
   Sideways runs under `Mixed`/`Upright` sit on the central baseline: the shift
   moves the alphabetic baseline toward line-under by half of ascent minus
   descent, and `GlyphRun::baseline()` includes it.
-- Upright runs never take RTL glyph order.
+- Characters in `Upright` spans resolve as strong left-to-right in bidi
+  analysis: CSS makes their used direction ltr.
 
 Retire this patch when upstream Parley shapes vertical text with run
 orientation.
@@ -88,7 +89,9 @@ orientation.
 
 - `support/patches/parley/tests/orientation.rs` proves upright runs advance by
   the vertical advance, mixed Latin turns sideways on a central baseline, and
-  horizontal text is unchanged, on Ahem.
+  horizontal text is unchanged, glyph offsets hang from the vertical origin,
+  mixed splits runs at orientation changes, and upright Hebrew keeps logical
+  order, on Ahem.
 - `support/patches/parley/tests/join_controls.rs` proves ZWNJ keeps the selected
   face and receives no letter spacing.
 - `genet-livery`'s `live_shape_outside_reference_boxes_change_lines_but_not_float_placement`

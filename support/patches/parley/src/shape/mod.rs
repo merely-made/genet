@@ -117,7 +117,14 @@ pub(crate) fn shape_text<'a, B: Brush>(
         letter_spacing: style.letter_spacing,
         orientation: text
             .chars()
-            .find_map(|ch| crate::orientation::char_orientation(style.text_orientation, ch))
+            .zip(infos)
+            .find_map(|(ch, (info, _))| {
+                crate::orientation::char_orientation(
+                    style.text_orientation,
+                    ch,
+                    info.grapheme_cluster_break,
+                )
+            })
             .unwrap_or_default(),
         central_baseline: style.text_orientation.uses_central_baseline(),
     };
@@ -155,8 +162,12 @@ pub(crate) fn shape_text<'a, B: Brush>(
         if level != item.level || script != item.script {
             break_run = true;
         }
-        let orientation = crate::orientation::char_orientation(style.text_orientation, ch)
-            .unwrap_or(item.orientation);
+        let orientation = crate::orientation::char_orientation(
+            style.text_orientation,
+            ch,
+            info.grapheme_cluster_break,
+        )
+        .unwrap_or(item.orientation);
         let central_baseline = style.text_orientation.uses_central_baseline();
         if orientation != item.orientation || central_baseline != item.central_baseline {
             break_run = true;

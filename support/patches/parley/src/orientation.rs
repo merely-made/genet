@@ -9,7 +9,7 @@
 //! CSS Writing Modes 4 section 5.1 and UAX #50.
 
 use icu_properties::CodePointMapData;
-use icu_properties::props::{GeneralCategory, GeneralCategoryGroup, VerticalOrientation};
+use icu_properties::props::{GeneralCategory, GraphemeClusterBreak, VerticalOrientation};
 
 /// The text orientation policy of a span (CSS `text-orientation`, with the
 /// writing mode folded in by the caller).
@@ -47,13 +47,21 @@ pub enum GlyphOrientation {
 }
 
 /// The orientation of the cluster that starts with `ch`, or `None` when `ch`
-/// continues the previous cluster (marks, joiners, selectors).
-pub(crate) fn char_orientation(policy: TextOrientation, ch: char) -> Option<GlyphOrientation> {
-    if continues_cluster(ch) {
+/// follows the orientation before it (cluster extenders and invisible format
+/// characters).
+pub(crate) fn char_orientation(
+    policy: TextOrientation,
+    ch: char,
+    grapheme_cluster_break: GraphemeClusterBreak,
+) -> Option<GlyphOrientation> {
+    if policy == TextOrientation::Horizontal {
+        return Some(GlyphOrientation::Horizontal);
+    }
+    if follows_previous(ch, grapheme_cluster_break) {
         return None;
     }
     Some(match policy {
-        TextOrientation::Horizontal => GlyphOrientation::Horizontal,
+        TextOrientation::Horizontal => unreachable!(),
         TextOrientation::Upright => GlyphOrientation::Upright,
         TextOrientation::Sideways => GlyphOrientation::Sideways,
         // Tu and Tr count as upright; HarfRust's `vert` feature and its
@@ -70,14 +78,23 @@ pub(crate) fn char_orientation(policy: TextOrientation, ch: char) -> Option<Glyp
     })
 }
 
-fn continues_cluster(ch: char) -> bool {
-    matches!(ch, '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
-        || GeneralCategoryGroup::Mark.contains(CodePointMapData::<GeneralCategory>::new().get(ch))
+fn follows_previous(ch: char, grapheme_cluster_break: GraphemeClusterBreak) -> bool {
+    matches!(
+        grapheme_cluster_break,
+        GraphemeClusterBreak::Extend
+            | GraphemeClusterBreak::ZWJ
+            | GraphemeClusterBreak::SpacingMark
+    ) || CodePointMapData::<GeneralCategory>::new().get(ch) == GeneralCategory::Format
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn char_orientation(policy: TextOrientation, ch: char) -> Option<GlyphOrientation> {
+        let gcb = CodePointMapData::<GraphemeClusterBreak>::new().get(ch);
+        super::char_orientation(policy, ch, gcb)
+    }
 
     #[test]
     fn mixed_turns_latin_and_keeps_han_and_kana_upright() {
@@ -92,6 +109,9 @@ mod tests {
         // A combining mark follows its base.
         assert_eq!(mixed('\u{0301}'), None);
         assert_eq!(mixed('\u{200d}'), None);
+        // Emoji tag characters and word joiners follow their base.
+        assert_eq!(mixed('\u{e0067}'), None);
+        assert_eq!(mixed('\u{2060}'), None);
     }
 
     #[test]

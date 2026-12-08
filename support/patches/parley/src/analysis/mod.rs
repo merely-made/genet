@@ -528,6 +528,20 @@ pub(crate) fn analyze_text<B: Brush>(
         (boundary, ch)
     });
 
+    // CSS Writing Modes 4 section 5.1: `text-orientation: upright` makes the
+    // used direction ltr, so its characters resolve as strong left-to-right
+    // (genet patch).
+    let upright: Vec<core::ops::Range<usize>> = lcx
+        .style_runs
+        .iter()
+        .filter(|run| {
+            lcx.style_table[run.style_index as usize].text_orientation
+                == crate::TextOrientation::Upright
+        })
+        .map(|run| run.range.clone())
+        .collect();
+    let is_upright = |byte: usize| upright.iter().any(|range| range.contains(&byte));
+
     let properties = |c| lcx.analysis_data_sources.properties(c);
 
     // An explicit paragraph level changes even an otherwise all-Latin run.
@@ -595,11 +609,16 @@ pub(crate) fn analyze_text<B: Brush>(
 
     if needs_bidi_resolution {
         lcx.bidi.resolve(
-            text.chars().zip(
-                lcx.info
-                    .iter()
-                    .map(|info| (info.0.bidi_class, info.0.bracket)),
-            ),
+            text.char_indices()
+                .zip(lcx.info.iter())
+                .map(|((byte, ch), info)| {
+                    let class = if is_upright(byte) {
+                        icu_properties::props::BidiClass::LeftToRight
+                    } else {
+                        info.0.bidi_class
+                    };
+                    (ch, (class, info.0.bracket))
+                }),
             base_level,
         );
     }

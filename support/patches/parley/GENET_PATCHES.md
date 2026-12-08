@@ -86,6 +86,9 @@ maps a line onto vertical axes (CSS Writing Modes 4 section 5.1, UAX #50).
   line's dominant baseline for every span, so a `sideways` span on a central
   line still shifts its alphabetic baseline; `None` follows the span's
   policy.
+  An `upright` span on an alphabetic line keeps alphabetic box metrics and
+  lifts its glyphs to its own central baseline, (ascent + descent) / 2
+  above.
 - Characters in `Upright` spans resolve as strong left-to-right in bidi
   analysis: CSS makes their used direction ltr.
 

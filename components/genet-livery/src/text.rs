@@ -1744,6 +1744,7 @@ impl TextSystem {
                     source,
                     mut fragment,
                     line_y,
+                    ..
                 } => {
                     translate_fragment(&mut fragment, origin);
                     frame.record_inline_fragment(source, fragment, line_y + origin.1);
@@ -1778,6 +1779,7 @@ impl TextSystem {
                                 *owner,
                                 run.fragment,
                                 available_width,
+                                false,
                             ),
                             line_y,
                         );
@@ -1819,7 +1821,13 @@ impl TextSystem {
                         frame.record_inline_fragment(
                             source,
                             if edge {
-                                decorated_inline_fragment(styles, source, fragment, available_width)
+                                decorated_inline_fragment(
+                                    styles,
+                                    source,
+                                    fragment,
+                                    available_width,
+                                    false,
+                                )
                             } else {
                                 fragment
                             },
@@ -1829,7 +1837,13 @@ impl TextSystem {
                     for owner in owners {
                         frame.record_inline_fragment(
                             owner,
-                            decorated_inline_fragment(styles, owner, fragment, available_width),
+                            decorated_inline_fragment(
+                                styles,
+                                owner,
+                                fragment,
+                                available_width,
+                                false,
+                            ),
                             line_y,
                         );
                     }
@@ -3097,6 +3111,12 @@ impl TextSystem {
                         width: 0.0,
                         height: ascent + metrics.descent.round(),
                     },
+                    line_fragment: Fragment {
+                        x: x + shift,
+                        y: line_top,
+                        width: 0.0,
+                        height: line_height.max(0.0),
+                    },
                     line_y: line_top,
                 });
             }
@@ -3474,7 +3494,9 @@ where
         Resolve: FnMut(Source) -> Option<Id>,
     {
         let offset = |line| {
-            let delta = columns.as_ref().map_or((0.0, 0.0), |columns| columns.offset(line));
+            let delta = columns
+                .as_ref()
+                .map_or((0.0, 0.0), |columns| columns.offset(line));
             (origin.0 + delta.0, origin.1 + delta.1)
         };
         let physical = |fragment, line_y, line: Fragment| {
@@ -3590,6 +3612,7 @@ where
                             owner_node,
                             fragment,
                             percentage_basis,
+                            vertical.is_some(),
                         );
                         placement.record(*owner, decorated, run.line_y);
                         frame.record_inline_fragment(owner_node, decorated, line_y);
@@ -3647,7 +3670,13 @@ where
                     if *paint {
                         let source_fragment = if *edge {
                             source_node.map_or(fragment, |node| {
-                                decorated_inline_fragment(styles, node, fragment, percentage_basis)
+                                decorated_inline_fragment(
+                                    styles,
+                                    node,
+                                    fragment,
+                                    percentage_basis,
+                                    vertical.is_some(),
+                                )
                             })
                         } else {
                             fragment
@@ -3666,6 +3695,7 @@ where
                             owner_node,
                             fragment,
                             percentage_basis,
+                            vertical.is_some(),
                         );
                         placement.record(*owner, decorated, source_line);
                         frame.record_inline_fragment(owner_node, decorated, line_y);
@@ -3674,9 +3704,10 @@ where
                 ShapedItem::Empty {
                     source,
                     fragment,
+                    line_fragment,
                     line_y,
                 } if within_slice(*line_y) => {
-                    let fragment = physical(*fragment, *line_y, *fragment);
+                    let fragment = physical(*fragment, *line_y, *line_fragment);
                     if let Some(node) = node_for(*source) {
                         frame.record_inline_fragment(node, fragment, *line_y + origin.1);
                     }
@@ -3905,10 +3936,22 @@ where
 
     /// A lone source in a clipped formatting root has no sibling or deferred
     /// inline decorations. Read just its group without draining the live frame.
-    pub(crate) fn isolated_glyphs(&self, source: Id) -> Option<impl Iterator<Item = PaintCmd> + '_> {
-        let group = self.prepared_groups.get(*self.source_groups.get(&source)?)?;
-        (!group.is_empty() && group.iter().all(|cmd| cmd.source == source && cmd.rotation.is_none()))
-            .then(|| group.iter().map(|cmd| draw_glyphs_at(cmd.run.clone(), cmd.glyph_origin)))
+    pub(crate) fn isolated_glyphs(
+        &self,
+        source: Id,
+    ) -> Option<impl Iterator<Item = PaintCmd> + '_> {
+        let group = self
+            .prepared_groups
+            .get(*self.source_groups.get(&source)?)?;
+        (!group.is_empty()
+            && group
+                .iter()
+                .all(|cmd| cmd.source == source && cmd.rotation.is_none()))
+        .then(|| {
+            group
+                .iter()
+                .map(|cmd| draw_glyphs_at(cmd.run.clone(), cmd.glyph_origin))
+        })
     }
 
     pub(crate) fn same_source_membership(&self, fresh: &Self, replaced: &HashSet<Id>) -> bool {
@@ -5800,6 +5843,7 @@ enum ShapedItem<Id> {
     Empty {
         source: Id,
         fragment: Fragment,
+        line_fragment: Fragment,
         line_y: f32,
     },
 }
@@ -6241,8 +6285,10 @@ struct GeometryMaterializer<'a, Id, F: FragmentLookup<Id>> {
     percentage_basis: f32,
     intrinsic_kind: Option<IntrinsicSizeKind>,
     index: usize,
-    /// The lines run vertically: atoms report line-relative extents.
-    vertical: bool,
+    /// Vertical lines of this mode: atoms report line-relative extents.
+    line_mode: Option<livery::values::WritingMode>,
+    /// The lines' dominant baseline is central.
+    central_baseline: bool,
     marker: std::marker::PhantomData<Id>,
 }
 impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
@@ -6252,7 +6298,7 @@ impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
         let Some(mut fragment) = self.fragments.atomic_box_rect(box_id).copied() else {
             return;
         };
-        if self.vertical {
+        if self.line_mode.is_some() {
             // Line-relative: the inline extent is the physical height, and
             // line-over is the physical right.
             fragment = Fragment {
@@ -6263,27 +6309,31 @@ impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
             };
         }
         // Recorded intrinsic contributions are physical widths.
-        if !self.vertical
+        if self.line_mode.is_none()
             && let Some(kind) = self.intrinsic_kind
             && let Some(intrinsic) = self.fragments.atomic_box_intrinsic_inline(box_id)
         {
             fragment.width = intrinsic.get(kind);
         }
         let font_size = super::paint::used_font_size(style);
-        let (line_width, line_box_height, margin_left, margin_top) = if self.vertical {
-            vertical_margin_box(style, fragment, font_size, self.percentage_basis)
-        } else {
-            inline_margin_box(style, fragment, font_size, self.percentage_basis)
-        };
+        let (line_width, line_box_height, margin_left, margin_top) =
+            if let Some(mode) = self.line_mode {
+                vertical_margin_box(style, mode, fragment, font_size, self.percentage_basis)
+            } else {
+                inline_margin_box(style, fragment, font_size, self.percentage_basis)
+            };
         let exported_baseline = self
             .fragments
             .atomic_box_baseline(box_id)
             .filter(|baseline| baseline.is_finite() && *baseline >= 0.0);
-        // A vertical line aligns atoms on their central baseline.
-        let baseline = if self.vertical {
+        // Vertical lines align atoms on their central baseline, or on
+        // their line-under margin edge when the baseline is alphabetic.
+        let baseline = if self.line_mode.is_none() {
+            exported_baseline.map_or(line_box_height, |baseline| margin_top + baseline)
+        } else if self.central_baseline {
             line_box_height / 2.0
         } else {
-            exported_baseline.map_or(line_box_height, |baseline| margin_top + baseline)
+            line_box_height
         };
         self.inline_boxes.push(InlineAtom {
             source: box_id,
@@ -6775,17 +6825,13 @@ struct InlineDecorationEdges {
 /// Parley's line coordinates follow the CSS inline axis, not always physical
 /// left-to-right, so vertical writing modes use top and bottom margins.
 fn inline_axis_margin(style: &ComputedValues, start: bool, percentage_basis: f32) -> f32 {
-    let margin = if style.writing_mode.is_vertical() {
-        if start {
-            style.margin_top
-        } else {
-            style.margin_bottom
-        }
-    } else if start {
-        style.margin_left
-    } else {
-        style.margin_right
-    };
+    let margins = [
+        style.margin_top,
+        style.margin_right,
+        style.margin_bottom,
+        style.margin_left,
+    ];
+    let margin = margins[line_relative_sides(style.writing_mode)[usize::from(!start)]];
     inline_margin_px(
         margin,
         super::paint::used_font_size(style),
@@ -6801,12 +6847,18 @@ fn inline_axis_decoration(
     edges: InlineDecorationEdges,
     start: bool,
 ) -> f32 {
-    if style.writing_mode.is_vertical() {
-        if start { edges.top } else { edges.bottom }
-    } else if start {
-        edges.left
-    } else {
-        edges.right
+    let sides = [edges.top, edges.right, edges.bottom, edges.left];
+    sides[line_relative_sides(style.writing_mode)[usize::from(!start)]]
+}
+
+/// The physical sides (indices into top, right, bottom, left) at a line's
+/// inline start, inline end, line-over and line-under for lines of `mode`.
+fn line_relative_sides(mode: livery::values::WritingMode) -> [usize; 4] {
+    use livery::values::WritingMode::*;
+    match mode {
+        HorizontalTb => [3, 1, 0, 2],
+        SidewaysLr => [2, 0, 3, 1],
+        VerticalRl | VerticalLr | SidewaysRl => [0, 2, 1, 3],
     }
 }
 
@@ -6845,13 +6897,19 @@ fn inline_margin_px(value: Margin, em: f32, percentage_basis: f32) -> f32 {
 /// and the inline-start and line-over margins.
 fn vertical_margin_box(
     style: &ComputedValues,
+    line_mode: livery::values::WritingMode,
     fragment: Fragment,
     font_size: f32,
     percentage_basis: f32,
 ) -> (f32, f32, f32, f32) {
-    let margin = |value| inline_margin_px(value, font_size, percentage_basis);
-    let (start, end) = (margin(style.margin_top), margin(style.margin_bottom));
-    let (over, under) = (margin(style.margin_right), margin(style.margin_left));
+    let margins = [
+        style.margin_top,
+        style.margin_right,
+        style.margin_bottom,
+        style.margin_left,
+    ]
+    .map(|value| inline_margin_px(value, font_size, percentage_basis));
+    let [start, end, over, under] = line_relative_sides(line_mode).map(|side| margins[side]);
     (
         (fragment.width + start + end).max(0.0),
         (fragment.height + over + under).max(0.0),
@@ -6883,6 +6941,7 @@ fn decorated_inline_fragment<Id>(
     source: Id,
     mut fragment: Fragment,
     percentage_basis: f32,
+    vertical: bool,
 ) -> Fragment
 where
     Id: Copy + Eq + Hash,
@@ -6891,7 +6950,7 @@ where
         return fragment;
     };
     let edges = inline_decoration_edges(style, percentage_basis);
-    if style.writing_mode.is_vertical() {
+    if vertical {
         fragment.x -= edges.left;
         fragment.width += edges.left + edges.right;
     } else {
@@ -12166,11 +12225,13 @@ pub(crate) mod prepared_geometry_tests {
                                     ShapedItem::Empty {
                                         source,
                                         fragment,
+                                        line_fragment,
                                         line_y,
                                     } => format!(
-                                        "empty {:?} {:?} {:?}",
+                                        "empty {:?} {:?} {:?} {:?}",
                                         source,
                                         fragment,
+                                        line_fragment,
                                         line_y.to_bits()
                                     ),
                                 })

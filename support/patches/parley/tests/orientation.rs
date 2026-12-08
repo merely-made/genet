@@ -190,3 +190,35 @@ fn a_sideways_span_on_a_central_line_shifts_its_alphabetic_baseline() {
     };
     assert!((run.run().baseline_shift() - 0.3 * SIZE).abs() < 0.01);
 }
+
+#[test]
+fn an_upright_span_on_an_alphabetic_line_lifts_to_its_central_baseline() {
+    let text = "X";
+    let mut font_context = FontContext::new();
+    font_context.collection.register_fonts(
+        Blob::new(Arc::new(
+            include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+        )),
+        Some(FontInfoOverride {
+            family_name: Some("ahem"),
+            ..Default::default()
+        }),
+    );
+    let mut layout_context = LayoutContext::<()>::new();
+    let mut builder = layout_context.ranged_builder(&mut font_context, text, 1.0, false);
+    builder.push_default(StyleProperty::FontSize(SIZE));
+    builder.push_default(StyleProperty::FontFamily(FontFamily::Source(
+        Cow::Borrowed("ahem"),
+    )));
+    builder.push_default(StyleProperty::TextOrientation(TextOrientation::Upright));
+    builder.push_default(StyleProperty::CentralBaseline(Some(false)));
+    let mut layout = builder.build(text);
+    layout.break_all_lines(None);
+    let line = layout.lines().next().expect("one line");
+    let Some(PositionedLayoutItem::GlyphRun(run)) = line.items().next() else {
+        panic!("glyph run");
+    };
+    // Alphabetic box metrics, glyphs centred 0.3em above the baseline.
+    assert!((run.run().metrics().ascent - 0.8 * SIZE).abs() < 0.01);
+    assert!((run.run().baseline_shift() + 0.3 * SIZE).abs() < 0.01);
+}

@@ -498,8 +498,7 @@ where
         .filter_map(|(box_id, css_box)| {
             if generated_image::is_generated_image(css_box) {
                 // The box tree admits only owners outside any atomic inline.
-                return (css_box.display.outside == Some(DisplayOutside::Inline))
-                    .then_some(box_id);
+                return (css_box.display.outside == Some(DisplayOutside::Inline)).then_some(box_id);
             }
             let BoxOrigin::Element(node) = css_box.origin else {
                 return None;
@@ -751,7 +750,11 @@ where
                     font_size,
                     basis_width,
                     root_rect.height,
-                    text.line_box(computed),
+                    text.line_box(&ComputedValues {
+                        // Control text is laid out on horizontal lines.
+                        writing_mode: livery::values::WritingMode::HorizontalTb,
+                        ..computed.clone()
+                    }),
                 )
             });
             let baseline = match control {

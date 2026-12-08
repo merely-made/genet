@@ -52,8 +52,7 @@ where
         let (taffy_style, width, height) = if let Some(natural) = natural {
             let mut style = to_taffy_style(&computed, font_size);
             style.size.width = dimension_with_basis(computed.width, font_size, containing_size.0);
-            style.size.height =
-                dimension_with_basis(computed.height, font_size, containing_size.1);
+            style.size.height = dimension_with_basis(computed.height, font_size, containing_size.1);
             style.min_size.width =
                 size_limit_with_basis(computed.min_width, font_size, containing_size.0);
             style.min_size.height =

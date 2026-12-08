@@ -342,7 +342,13 @@ fn direct_inline_columns_resume_at_shaped_line_boundaries() {
 #[test]
 fn fragmented_and_positioned_runs_keep_identical_glyph_coordinates() {
     fn first_run_in_second_outer_column(html: &str) -> Vec<(u32, f32, f32)> {
-        let css = html.split_once("<style>").unwrap().1.split_once("</style>").unwrap().0;
+        let css = html
+            .split_once("<style>")
+            .unwrap()
+            .1
+            .split_once("</style>")
+            .unwrap()
+            .0;
         let mut doc = LiveryDocument::new(
             StaticDocument::parse(html),
             StyleSet::cambium(&[css]),
@@ -351,18 +357,29 @@ fn fragmented_and_positioned_runs_keep_identical_glyph_coordinates() {
         let frame = doc.frame(800, 600).expect("lay out multicol fixture");
         // Body margin 8 + the second outer column's offset 204. Both fixtures
         // put five Ks here, using the same font, font size and baseline.
-        let run = frame.commands().iter().find_map(|command| match command {
-            PaintCmd::DrawText(run) if run.glyphs.first().is_some_and(|g| g.point.x == 212.0) => {
-                Some(run)
-            },
-            _ => None,
-        }).expect("the second outer column contains text");
+        let run = frame
+            .commands()
+            .iter()
+            .find_map(|command| match command {
+                PaintCmd::DrawText(run)
+                    if run.glyphs.first().is_some_and(|g| g.point.x == 212.0) =>
+                {
+                    Some(run)
+                },
+                _ => None,
+            })
+            .expect("the second outer column contains text");
         assert!(run.glyphs.len() >= 5);
-        run.glyphs[..5].iter().map(|g| (g.index, g.point.x, g.point.y)).collect()
+        run.glyphs[..5]
+            .iter()
+            .map(|g| (g.index, g.point.x, g.point.y))
+            .collect()
     }
 
-    let fragmented = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-breaking-001.html");
-    let positioned = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-breaking-001-ref.html");
+    let fragmented =
+        include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-breaking-001.html");
+    let positioned =
+        include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-breaking-001-ref.html");
     assert_eq!(
         first_run_in_second_outer_column(fragmented),
         first_run_in_second_outer_column(positioned),

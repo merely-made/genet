@@ -824,7 +824,10 @@ where
         && let Some(columns) = multicol::line_columns(context, layout, tracks)
     {
         context.measured_column_tracks = column_tracks.filter(|_| {
-            context.roots.iter().all(|&root| boxes[root].positioning.is_in_flow())
+            context
+                .roots
+                .iter()
+                .all(|&root| boxes[root].positioning.is_in_flow())
         });
         let block = known_block.unwrap_or(columns.block_size);
         return if vertical {
@@ -2298,14 +2301,15 @@ where
         );
         let tracks = (direct_group.is_none()
             && (!context.style.writing_mode.is_vertical() || context.uses_vertical_text()))
-            .then(|| multicol::column_tracks(boxes, context, group_width))
-            .flatten();
+        .then(|| multicol::column_tracks(boxes, context, group_width))
+        .flatten();
         let width = tracks.map_or(group_width, |tracks| tracks.inline_size);
         let layout = context.layout_for_width(width)?;
         Some((context, layout, group_width, width, tracks))
     });
-    let columns = formatting
-        .and_then(|(context, layout, _, _, tracks)| multicol::line_columns(context, layout, tracks?));
+    let columns = formatting.and_then(|(context, layout, _, _, tracks)| {
+        multicol::line_columns(context, layout, tracks?)
+    });
     let column_flow = formatting.map(|(context, ..)| boxes[context.formatting_owner].flow);
     let translated = column
         .zip(source_in_column)
@@ -2518,9 +2522,12 @@ where
                     let mut fragment =
                         TreeFragment::from_physical_with_logical(box_id, piece, logical, flow)
                             .with_baselines(baselines);
-                    if boxes.origin_node(box_id)
+                    if boxes
+                        .origin_node(box_id)
                         .and_then(|node| styles.get(node))
-                        .is_none_or(|style| style.box_decoration_break == livery::values::BoxDecorationBreak::Slice)
+                        .is_none_or(|style| {
+                            style.box_decoration_break == livery::values::BoxDecorationBreak::Slice
+                        })
                     {
                         fragment = fragment.with_sliced_block_edges(
                             source.block_start < column.start,
@@ -2560,9 +2567,9 @@ where
         && let Some(owner) = last_fragment_in_column(output.fragments, *box_id, column)
         && (!column_layout.is_direct_inline()
             || !column_layout.direct_outer_breaks().is_empty()
-            || column.is_some_and(|column| column.resumes_direct_group(
-                output.fragments, *box_id, owner
-            )))
+            || column.is_some_and(|column| {
+                column.resumes_direct_group(output.fragments, *box_id, owner)
+            }))
     {
         return multicol::collect_block_columns(
             tree,

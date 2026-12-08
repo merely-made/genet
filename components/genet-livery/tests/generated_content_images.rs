@@ -109,7 +109,10 @@ fn a_content_image_is_a_cap_height_square_on_the_baseline_before_the_link_text()
         let painted = square.painted.lock().unwrap().clone();
         assert_eq!(painted.len(), 1, "{at}: asked once");
         let rect = painted[0];
-        assert!((rect.width() - want).abs() < 0.01, "{at}: {rect:?} want {want}");
+        assert!(
+            (rect.width() - want).abs() < 0.01,
+            "{at}: {rect:?} want {want}"
+        );
         assert!((rect.height() - want).abs() < 0.01, "{at}: square {rect:?}");
         assert!(
             (rect.max.y - probe_y).abs() < 0.01,
@@ -137,7 +140,10 @@ fn an_unregistered_url_draws_nothing_and_takes_no_room() {
     let mut document = document(16.0, &format!("content: url({FACE}); {FACE_RULE}"));
     assert!(paths(&mut document).is_empty());
     let [_, _, width, _] = link_rect(&document);
-    assert!((width - 32.0).abs() < 0.01, "link is just its text: {width}");
+    assert!(
+        (width - 32.0).abs() < 0.01,
+        "link is just its text: {width}"
+    );
 }
 
 #[test]
@@ -169,5 +175,8 @@ fn a_generated_image_adds_nothing_to_the_accessible_name() {
     let _ = paths(&mut document);
     let dom = document.dom();
     let link = dom.first_with_class(dom.document(), "link").unwrap();
-    assert_eq!(document.generated_text(link), (String::new(), String::new()));
+    assert_eq!(
+        document.generated_text(link),
+        (String::new(), String::new())
+    );
 }

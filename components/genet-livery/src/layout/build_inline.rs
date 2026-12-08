@@ -366,7 +366,8 @@ where
                     );
                 }
                 let pseudo_style = positioned_pseudo_style(&self.boxes[box_id], self.styles);
-                let computed = pseudo_style.or(inherited)
+                let computed = pseudo_style
+                    .or(inherited)
                     .cloned()
                     .unwrap_or_else(|| self.styles.initial_style());
                 let computed = match computed.display {
@@ -1033,7 +1034,8 @@ where
                         .node()
                         .and_then(|node| self.styles.get(node))
                         .is_some_and(|style| {
-                            (parent_style.writing_mode.is_vertical() || style.writing_mode.is_vertical())
+                            (parent_style.writing_mode.is_vertical()
+                                || style.writing_mode.is_vertical())
                                 && style.display == CssDisplay::Inline
                                 && matches!(
                                     style.position,
@@ -1177,7 +1179,11 @@ where
                 prepared: None,
                 shape_error: None,
             },
-            roots.iter().copied().filter(|root| self.boxes[*root].positioning.is_in_flow()).collect(),
+            roots
+                .iter()
+                .copied()
+                .filter(|root| self.boxes[*root].positioning.is_in_flow())
+                .collect(),
         );
         self.text_batch.push(node, prepared);
         if vertical_text {

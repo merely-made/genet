@@ -435,7 +435,14 @@ impl<B: Brush> LayoutData<B> {
             // of ascent and descent.
             let half = (metrics.ascent - metrics.descent) / 2.0;
             let (ascent, descent, baseline_shift) = match orientation {
-                crate::GlyphOrientation::Upright => (half, half, 0.0),
+                crate::GlyphOrientation::Upright if central_baseline => (half, half, 0.0),
+                // On an alphabetic line upright glyphs still centre on their
+                // own central baseline, half the difference above it.
+                crate::GlyphOrientation::Upright => (
+                    metrics.ascent,
+                    -metrics.descent,
+                    -(metrics.ascent + metrics.descent) / 2.0,
+                ),
                 crate::GlyphOrientation::Sideways if central_baseline => {
                     (half, half, (metrics.ascent + metrics.descent) / 2.0)
                 },

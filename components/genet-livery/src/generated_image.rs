@@ -20,7 +20,7 @@
 
 use std::hash::Hash;
 
-use buckram::{BoxOrigin, BoxId, CssBox, CssBoxTree, PseudoElement};
+use buckram::{BoxId, BoxOrigin, CssBox, CssBoxTree, PseudoElement};
 use layout_dom_api::LayoutDom;
 use livery::values::Visibility;
 

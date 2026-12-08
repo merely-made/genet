@@ -322,3 +322,26 @@ stripped from the review copy).
   shaped, so a `sideways` span on a `mixed` line keeps its alphabetic offset
   from the central baseline. Map 550 to 551 (`svg-aliasing-002` back: its
   horizontal root no longer measures a vertical span about central).
+- 2026-12-08. Third review (Fable, on the sideways-lr and dominant
+  baseline commits). Fixed: atoms on alphabetic vertical lines (sideways
+  modes) sat on a central baseline; they now sit on their line-under
+  edge. Sideways-lr took inline-start and line-over margins, borders and
+  padding from the vertical-rl sides; one table (`line_relative_sides`)
+  now maps each mode's inline start, end, line-over and line-under to
+  physical sides for atoms, edges and margins. Inline decorations grow
+  along the axis the line was placed on, not the owner's writing mode, so
+  the horizontal `place()` paths stay self-consistent. Empty spans carry
+  their line, so vertical-lr mirrors them within it. Form-control
+  baselines are measured on the control's horizontal lines, matching its
+  text. Parley: an upright span on an alphabetic line keeps alphabetic
+  metrics and lifts its glyphs to its central baseline (the mirror of the
+  sideways case). `PreparedInlineGroup.vertical_text` became
+  `line_mode: Option<WritingMode>` plus the line's central flag. Tests:
+  `tests/vertical_atom_sides.rs` (sideways-lr margins, vertical-rl
+  margins, alphabetic atom baseline; each fails without its fix) and a
+  Parley receipt. Note: `genet_livery::layout` without a text system
+  takes the fragment path that never calls `place_in_flow`, so vertical
+  inline tests must use `layout_with_text_system`. Map holds at 551 with
+  no status changes. Still open from the review: hit-testing, caret and
+  selection are horizontal-only for every vertical mode (sideways-lr also
+  runs bottom to top); `vertical-align: middle` on central lines.

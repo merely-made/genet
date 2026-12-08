@@ -309,7 +309,9 @@ pub(crate) struct PreparedInlineGroup {
     pub(super) events: Vec<GeometryEvent>,
     inline_owners: Vec<InlineOwner>,
     pub(super) positioned_offsets: Vec<(BoxId, usize)>,
-    vertical_text: bool,
+    /// Vertical lines of this mode, laid out line-relative.
+    line_mode: Option<livery::values::WritingMode>,
+    central_baseline: bool,
 }
 
 pub(super) struct InlineOwner {
@@ -396,7 +398,8 @@ impl PreparedInlineGroup {
             events: Vec::new(),
             inline_owners: Vec::new(),
             positioned_offsets: Vec::new(),
-            vertical_text: false,
+            line_mode: None,
+            central_baseline: false,
         };
         let mut owners = Vec::new();
         let mut collector = TapeCollector {
@@ -421,13 +424,11 @@ impl PreparedInlineGroup {
         }
         // Vertical lines are line-relative: Parley lays them out on the
         // inline axis and paint maps them to physical axes.
-        result.vertical_text = matches!(
-            parent_style.writing_mode,
-            livery::values::WritingMode::VerticalLr
-                | livery::values::WritingMode::VerticalRl
-                | livery::values::WritingMode::SidewaysRl
-                | livery::values::WritingMode::SidewaysLr
-        );
+        result.line_mode = parent_style
+            .writing_mode
+            .is_vertical()
+            .then_some(parent_style.writing_mode);
+        result.central_baseline = line_central_baseline(parent_style);
         result.style_first_letter(styles, boxes, roots);
         result
     }
@@ -435,7 +436,7 @@ impl PreparedInlineGroup {
     /// Whether this group lays out vertical lines in line-relative
     /// coordinates.
     pub(crate) fn supports_vertical_text(&self) -> bool {
-        self.vertical_text
+        self.line_mode.is_some()
     }
     pub(crate) fn missing_atom<Id, F: FragmentLookup<Id>>(&self, fragments: &F) -> Option<BoxId> {
         self.events.iter().find_map(|event| match event {
@@ -499,7 +500,8 @@ impl PreparedInlineGroup {
             percentage_basis: width,
             intrinsic_kind,
             index: 0,
-            vertical: self.vertical_text,
+            line_mode: self.line_mode,
+            central_baseline: self.central_baseline,
             marker: std::marker::PhantomData,
         };
         let mut stack = Vec::new();

@@ -53,10 +53,10 @@ mod backdrop;
 mod legacy_clip;
 mod nested_scroll;
 mod retained_text;
+use backdrop::{BackdropPaint, is_backdrop_blur};
+pub use nested_scroll::NestedScrollSlot;
 use retained_text::CommandStorage;
 pub use retained_text::{RetainedPaintWork, RetainedTextPaint, RetainedTextPaintEdit};
-pub use nested_scroll::NestedScrollSlot;
-use backdrop::{BackdropPaint, is_backdrop_blur};
 
 /// Genet paint output produced by the Livery CSS/layout path.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -498,11 +498,13 @@ impl LiveryPaintList {
         if commands.is_empty() {
             return;
         }
-        self.commands.edit().push(PaintCmd::PushTransform(TransformSpec {
-            origin,
-            transform: LayoutTransform::identity(),
-            kind: TransformKind::Standard,
-        }));
+        self.commands
+            .edit()
+            .push(PaintCmd::PushTransform(TransformSpec {
+                origin,
+                transform: LayoutTransform::identity(),
+                kind: TransformKind::Standard,
+            }));
         self.commands.edit().extend_from_slice(commands);
         self.commands.edit().push(PaintCmd::PopTransform);
     }
@@ -596,7 +598,8 @@ impl LiveryPaintList {
             transform: LayoutTransform::translation(x, y, 0.0),
             kind: TransformKind::Standard,
         };
-        self.commands.edit()
+        self.commands
+            .edit()
             .insert(start, PaintCmd::PushTransform(transform));
         self.commands.edit().push(PaintCmd::PopTransform);
         self.shift_slots_after(start, 1, None);
@@ -623,7 +626,9 @@ impl LiveryPaintList {
             transform: LayoutTransform::scale(factor, factor, 1.0),
             kind: TransformKind::Standard,
         };
-        self.commands.edit().insert(0, PaintCmd::PushTransform(transform));
+        self.commands
+            .edit()
+            .insert(0, PaintCmd::PushTransform(transform));
         self.commands.edit().push(PaintCmd::PopTransform);
         self.shift_slots_after(0, 1, None);
         self
@@ -1045,7 +1050,8 @@ fn emit_node<D>(
             })
         });
     if let Some(transform) = &transform {
-        list.commands.edit()
+        list.commands
+            .edit()
             .push(PaintCmd::PushTransform(transform.clone()));
     }
     if let (Some(style), Some(fragment)) = (styles.get(id), fragments.get(id)) {
@@ -1118,7 +1124,8 @@ fn emit_node<D>(
     let scroll_start = list.commands.len();
     let scroll_transform = scroll_offsets.get(&id).copied().and_then(scroll_spec);
     if let Some(transform) = &scroll_transform {
-        list.commands.edit()
+        list.commands
+            .edit()
             .push(PaintCmd::PushTransform(transform.clone()));
     }
     if let Some(style) = inherited {
@@ -1462,8 +1469,12 @@ where
                 // Table decorations still use the grid rather than its wrapper.
                 let tree = fragments.fragments();
                 let in_column = |piece: &buckram::Fragment| {
-                    piece.fragmentainer().and_then(|id| tree.fragmentainer(id))
-                        .is_some_and(|fragmentainer| fragmentainer.kind() == buckram::FragmentainerKind::Column)
+                    piece
+                        .fragmentainer()
+                        .and_then(|id| tree.fragmentainer(id))
+                        .is_some_and(|fragmentainer| {
+                            fragmentainer.kind() == buckram::FragmentainerKind::Column
+                        })
                 };
                 // Each outer piece of a nested multicol owns a distinct inner
                 // context, even when the CSS box continues across those sets.
@@ -1563,8 +1574,13 @@ where
                     && let Some(fragment) = fragments.get(id)
                     && paintable_fragment(fragment)
                 {
-                    text.system
-                        .emit_single(text.frame, value, style, fragment, list.commands.edit());
+                    text.system.emit_single(
+                        text.frame,
+                        value,
+                        style,
+                        fragment,
+                        list.commands.edit(),
+                    );
                 }
                 if style.background_clip == BackgroundBox::Text
                     && matches!(style.background_image, BackgroundImage::None)
@@ -1610,7 +1626,8 @@ fn emit_canvas_contents<D>(
             &Namespace::default(),
             &LocalName::from("data-genet-external-texture-key"),
         )
-        .and_then(|value| value.parse::<u64>().ok()) == Some(key)
+        .and_then(|value| value.parse::<u64>().ok())
+            == Some(key)
     });
     list.queried_images = true;
     let bitmap = list.image_sources.canvas_bitmap(dom.opaque_id(id));
@@ -1627,7 +1644,10 @@ fn emit_canvas_contents<D>(
     if width <= 0.0 || height <= 0.0 {
         return;
     }
-    let rect = LayoutRect::new(LayoutPoint::new(x, y), LayoutPoint::new(x + width, y + height));
+    let rect = LayoutRect::new(
+        LayoutPoint::new(x, y),
+        LayoutPoint::new(x + width, y + height),
+    );
     if let Some(bitmap) = bitmap {
         let key = ImageKey::new(IdNamespace(0), list.images.len() as u32 + 1);
         list.images.push(ImageResource {
@@ -1638,17 +1658,19 @@ fn emit_canvas_contents<D>(
         });
         list.push_replaced(&ReplacedSource::Raster(key), rect);
     } else if let Some(texture_key) = texture_key {
-        list.commands.edit().push(PaintCmd::DrawExternalTexture(ExternalTextureItem {
-            // Canvas pixels paint in the replaced element's content box.
-            // Border and padding remain ordinary Livery commands around it.
-            placement: CommonPlacement::new(rect),
-            texture_key,
-            // `emit_node` already brackets this element in the matching
-            // `PushLayer`; adding the same opacity to the source would apply
-            // element opacity twice.
-            opacity: 1.0,
-            content_generation: None,
-        }));
+        list.commands
+            .edit()
+            .push(PaintCmd::DrawExternalTexture(ExternalTextureItem {
+                // Canvas pixels paint in the replaced element's content box.
+                // Border and padding remain ordinary Livery commands around it.
+                placement: CommonPlacement::new(rect),
+                texture_key,
+                // `emit_node` already brackets this element in the matching
+                // `PushLayer`; adding the same opacity to the source would apply
+                // element opacity twice.
+                opacity: 1.0,
+                content_generation: None,
+            }));
     }
 }
 
@@ -3338,7 +3360,8 @@ fn emit_positioned_pseudo<Id: Copy + Eq + Hash>(
     let context = TransformContextFacts::for_box(style, false, false);
     let transform = transform_spec(style, fragment, None, context);
     if let Some(transform) = &transform {
-        list.commands.edit()
+        list.commands
+            .edit()
             .push(PaintCmd::PushTransform(transform.clone()));
     }
     let clip = legacy_clip::own_clip(style, fragment);
@@ -3430,7 +3453,8 @@ fn emit_normal_node<'a, D>(
     let scroll_start = list.commands.len();
     let scroll_transform = scroll_offsets.get(&id).copied().and_then(scroll_spec);
     if let Some(transform) = &scroll_transform {
-        list.commands.edit()
+        list.commands
+            .edit()
             .push(PaintCmd::PushTransform(transform.clone()));
     }
     record_text_paint_slot(dom, id, TextPaintPhase::BeforeContent, list);
@@ -4717,7 +4741,8 @@ fn emit_background_image_in(
                         LayoutPoint::new(x, y),
                         LayoutPoint::new(x + tile_width, y + tile_height),
                     );
-                    list.commands.edit()
+                    list.commands
+                        .edit()
                         .push(PaintCmd::DrawLinearGradient(LinearGradientItem {
                             placement: CommonPlacement::new(tile),
                             gradient: LinearGradientPayload {
@@ -5067,8 +5092,7 @@ fn emit_fragment_column_rules(
     else {
         return;
     };
-    let (x, y, content_width, content_height) =
-        crate::layout::content_box_rect(style, fragment);
+    let (x, y, content_width, content_height) = crate::layout::content_box_rect(style, fragment);
     let flow = context.flow();
     for pair in context.fragmentainers().windows(2) {
         let (Some(first), Some(second)) =
@@ -5096,7 +5120,10 @@ fn emit_fragment_column_rules(
         }
         let rect = LayoutRect::new(
             LayoutPoint::new(x + physical.x, y + physical.y),
-            LayoutPoint::new(x + physical.x + physical.width, y + physical.y + physical.height),
+            LayoutPoint::new(
+                x + physical.x + physical.width,
+                y + physical.y + physical.height,
+            ),
         );
         let orientation = if flow.is_horizontal() {
             GridEdgeOrientation::BlockRunning
@@ -5156,7 +5183,11 @@ fn emit_border_on_edges(
 ) {
     let em = used_font_size(style);
     let width = |present, style, width| {
-        if present { border_width_px(style, width, em) } else { 0.0 }
+        if present {
+            border_width_px(style, width, em)
+        } else {
+            0.0
+        }
     };
     let widths = LayoutSideOffsets::new(
         width(top, style.border_top_style, style.border_top_width),

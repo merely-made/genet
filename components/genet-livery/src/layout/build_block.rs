@@ -1170,7 +1170,9 @@ where
                 );
                 Ok(Some(node))
             },
-            BoxOrigin::Pseudo { owner, pseudo } if generated_image::is_generated_image(&self.boxes[box_id]) => {
+            BoxOrigin::Pseudo { owner, pseudo }
+                if generated_image::is_generated_image(&self.boxes[box_id]) =>
+            {
                 self.build_generated_image(box_id, owner, pseudo, parent_font_size, containing_size)
             },
             BoxOrigin::Pseudo { .. } | BoxOrigin::Anonymous { .. } => {
@@ -1278,7 +1280,8 @@ where
                     );
                 }
                 let pseudo_style = positioned_pseudo_style(&self.boxes[box_id], self.styles);
-                let computed = pseudo_style.or(inherited)
+                let computed = pseudo_style
+                    .or(inherited)
                     .cloned()
                     .unwrap_or_else(|| self.styles.initial_style());
                 let children = self.boxes[box_id]

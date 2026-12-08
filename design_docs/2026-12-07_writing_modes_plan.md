@@ -470,3 +470,12 @@ stripped from the review copy).
   off in the line's block axis (a baseline question in vertical lines,
   W1b). Position, floats, display, contain, flexbox, sizing, forms and
   inline unchanged. Test: `tests/vertical_block_flow.rs`.
+- 2026-12-08. References of `sizing-orthog-htb-in-vrl/vlr` place their
+  expected box with an absolutely positioned table whose `width` counts
+  its padding. The UA stylesheet now carries the HTML rendering rule
+  `table { box-sizing: border-box }`: css-tables +3
+  (`table-has-box-sizing-border-box-001`, `subpixel-table-width-001`,
+  `percent-height-replaced-in-percent-cell`), CSS2 tables and the map
+  unchanged. Those references still fail because table padding does not
+  offset the cells (a cell starts at the table's border edge); that is a
+  table layout gap outside this lane, noted for Mark.

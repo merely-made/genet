@@ -171,7 +171,7 @@ hr {
     overflow: hidden;
 }
 
-table { display: table; border-collapse: separate; border-spacing: 2px; }
+table { display: table; box-sizing: border-box; border-collapse: separate; border-spacing: 2px; }
 thead { display: table-header-group; vertical-align: middle; }
 tbody { display: table-row-group; vertical-align: middle; }
 tfoot { display: table-footer-group; vertical-align: middle; }

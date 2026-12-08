@@ -1461,7 +1461,7 @@ where
                 if !background_propagated && !fragments.table_paint_manages_node(id) {
                     emit_inline_element_decoration(text.frame, fragments, id, style, list);
                 }
-                emit_inline_replaced_image(dom, text.frame, fragments, id, style, list);
+                emit_inline_replaced_image(dom, styles, text.frame, fragments, id, style, list);
             } else if !fragments.table_paint_manages_node(id)
                 && let Some(first) = fragments.principal_fragment(id)
             {
@@ -1492,7 +1492,7 @@ where
                         emit_background(list, style, fragment);
                     }
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
-                    emit_replaced_image(dom, list, id, style, fragment);
+                    emit_replaced_image(dom, styles, fragments, list, id, style, fragment);
                     if !fragments.table_paint_uses_collapsed_borders(id) {
                         emit_border_on_edges(list, style, fragment, fragment.decoration_edges());
                     }
@@ -1502,9 +1502,12 @@ where
             // The overflow clip stays on the outer box: CSS Tables 3 section
             // 3.6.1 puts `overflow` on the table wrapper box, so a clipping
             // table clips at the box that contains its captions.
+            // The viewport takes the propagated overflow; its source does
+            // not clip (CSS Overflow 3 section 3.3).
             if !paints_as_inline
                 && let Some(fragment) = fragments.get(id)
                 && let Some(clip) = descendant_clip(style, fragment, list.viewport)
+                && crate::principal_flow::viewport_overflow_source(dom, styles) != Some(id)
             {
                 list.commands.edit().push(PaintCmd::PushClip(clip));
                 clips_descendants += 1;
@@ -3200,6 +3203,10 @@ fn collect_stacking_items<D>(
                     fragments
                         .get(child)
                         .and_then(|fragment| descendant_clip(style, fragment, viewport))
+                        .filter(|_| {
+                            crate::principal_flow::viewport_overflow_source(dom, styles)
+                                != Some(child)
+                        })
                 }
             },
             NodeKind::Text => continue,
@@ -4372,6 +4379,7 @@ fn emit_inline_element_decoration<Id>(
 
 fn emit_inline_replaced_image<D>(
     dom: &D,
+    styles: &StylePlane<D::NodeId>,
     frame: &TextFrame<D::NodeId>,
     fragments: &LiveryLayout<D::NodeId>,
     id: D::NodeId,
@@ -4387,6 +4395,7 @@ fn emit_inline_replaced_image<D>(
     let Some(source) = list.document_replaced_for(&url) else {
         return;
     };
+    let basis = padding_percentage_basis(dom, styles, fragments, id);
     let paintable = frame
         .inline_fragments(id)
         .map(|fragments| fragments.to_vec())
@@ -4400,17 +4409,87 @@ fn emit_inline_replaced_image<D>(
         .iter()
         .filter(|fragment| paintable_fragment(fragment))
     {
-        list.push_replaced(&source, replaced_content_rect(style, bounds(fragment)));
+        list.push_replaced(
+            &source,
+            replaced_content_rect(style, bounds(fragment), basis),
+        );
     }
 }
 
 /// Replaced content fills the content box, inside padding and border.
-fn replaced_content_rect(style: &ComputedValues, border_rect: LayoutRect) -> LayoutRect {
-    background_box_rect(style, border_rect, BackgroundBox::ContentBox)
+fn replaced_content_rect(
+    style: &ComputedValues,
+    border_rect: LayoutRect,
+    percentage_basis: Option<f32>,
+) -> LayoutRect {
+    let Some(basis) = percentage_basis else {
+        return background_box_rect(style, border_rect, BackgroundBox::ContentBox);
+    };
+    let em = used_font_size(style);
+    let side = |border_style, border_width, padding: livery::values::LengthPercentage| {
+        border_width_px(border_style, border_width, em) + length_percentage_px(padding, em, basis)
+    };
+    inset_rect(
+        border_rect,
+        side(
+            style.border_left_style,
+            style.border_left_width,
+            style.padding_left.0,
+        ),
+        side(
+            style.border_top_style,
+            style.border_top_width,
+            style.padding_top.0,
+        ),
+        side(
+            style.border_right_style,
+            style.border_right_width,
+            style.padding_right.0,
+        ),
+        side(
+            style.border_bottom_style,
+            style.border_bottom_width,
+            style.padding_bottom.0,
+        ),
+    )
+}
+
+/// Padding percentages resolve against the parent's content-box width, the
+/// same physical basis layout uses. CSS Writing Modes 4 asks for the
+/// containing block's inline size; layout and paint must move together.
+fn padding_percentage_basis<D>(
+    dom: &D,
+    styles: &StylePlane<D::NodeId>,
+    fragments: &LiveryLayout<D::NodeId>,
+    id: D::NodeId,
+) -> Option<f32>
+where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+{
+    let parent = dom.parent(id)?;
+    let style = styles.get(parent)?;
+    let outer = fragments.principal_fragment(parent)?.width;
+    let em = used_font_size(style);
+    let edge = |border_style, border_width, padding: livery::values::LengthPercentage| {
+        border_width_px(border_style, border_width, em) + length_percentage_px(padding, em, outer)
+    };
+    let edges = edge(
+        style.border_left_style,
+        style.border_left_width,
+        style.padding_left.0,
+    ) + edge(
+        style.border_right_style,
+        style.border_right_width,
+        style.padding_right.0,
+    );
+    Some((outer - edges).max(0.0))
 }
 
 fn emit_replaced_image<D>(
     dom: &D,
+    styles: &StylePlane<D::NodeId>,
+    fragments: &LiveryLayout<D::NodeId>,
     list: &mut PaintBuilder<'_>,
     id: D::NodeId,
     style: &ComputedValues,
@@ -4425,6 +4504,7 @@ fn emit_replaced_image<D>(
     let Some(source) = list.document_replaced_for(&url) else {
         return;
     };
+    let basis = padding_percentage_basis(dom, styles, fragments, id);
     let radius = border_radius(style, fragment);
     if !radius.is_zero() {
         list.commands.edit().push(PaintCmd::PushClip(ClipSpec {
@@ -4435,7 +4515,10 @@ fn emit_replaced_image<D>(
             },
         }));
     }
-    list.push_replaced(&source, replaced_content_rect(style, bounds(fragment)));
+    list.push_replaced(
+        &source,
+        replaced_content_rect(style, bounds(fragment), basis),
+    );
     if !radius.is_zero() {
         list.commands.edit().push(PaintCmd::PopClip);
     }

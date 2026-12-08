@@ -307,9 +307,20 @@ impl PositionedPlacement {
     /// Both inline insets are set, so the positioned equation solves an
     /// auto inline size without content measurement (CSS Position 3 section
     /// 4.1).
+    /// Only for an `auto` inline size in the containing flow's own axes:
+    /// an orthogonal box's inline axis is the container's block axis.
     pub(in crate::layout) fn inline_size_from_insets(self) -> bool {
+        if self.style.flow.is_horizontal() != self.containing_flow.is_horizontal() {
+            return false;
+        }
+        let inline_size = if self.style.flow.is_horizontal() {
+            self.style.size.width
+        } else {
+            self.style.size.height
+        };
         let insets = self.containing_flow.logical_sides(self.style.inset);
-        !matches!(insets.inline_start, buckram::FlowLengthAuto::Auto)
+        matches!(inline_size, BlockSizeValue::Auto)
+            && !matches!(insets.inline_start, buckram::FlowLengthAuto::Auto)
             && !matches!(insets.inline_end, buckram::FlowLengthAuto::Auto)
     }
 

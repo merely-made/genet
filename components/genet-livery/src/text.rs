@@ -1510,6 +1510,16 @@ impl TextSystem {
             }
             return;
         }
+        if self.place_unplaced_vertical_lines(
+            frame,
+            dom,
+            styles,
+            fragments,
+            (parent, parent_box),
+            &inline_parent_style,
+        ) {
+            return;
+        }
         let mut group = Vec::new();
         for child in dom.flat_children(parent) {
             if is_inline(dom, styles, child) {
@@ -1536,6 +1546,73 @@ impl TextSystem {
             (&parent_fragment, &inline_parent_style),
             parent,
         );
+    }
+
+    /// Vertical lines that layout did not place (an inline-block's content,
+    /// built by the atomic pass from a static text measure) are formatted
+    /// and placed here with the vertical placement layout uses, rather than
+    /// by `flush_group`, which lays out horizontal lines only.
+    fn place_unplaced_vertical_lines<D>(
+        &mut self,
+        frame: &mut TextFrame<D::NodeId>,
+        dom: &D,
+        styles: &StylePlane<D::NodeId>,
+        fragments: &LiveryLayout<D::NodeId>,
+        (parent, parent_box): (D::NodeId, BoxId),
+        parent_style: &ComputedValues,
+    ) -> bool
+    where
+        D: LayoutDom,
+        D::NodeId: Copy + Eq + Hash,
+    {
+        if !parent_style.writing_mode.is_vertical()
+            || dom
+                .flat_children(parent)
+                .any(|child| frame.prepared_sources.contains(&child))
+        {
+            return false;
+        }
+        let Some(fragment) = fragments.get(parent) else {
+            return false;
+        };
+        let edges = inline_decoration_edges(parent_style, fragment.width);
+        let (width, height) = crate::content_box_size(parent_style, fragment);
+        let Some(layout) = self.format_inline_group(
+            dom,
+            styles,
+            fragments.boxes(),
+            fragments,
+            InlineRequest {
+                roots: fragments.boxes()[parent_box].children(),
+                parent_style,
+                width: height,
+                intrinsic_kind: None,
+                line_constraints: None,
+            },
+        ) else {
+            return false;
+        };
+        layout.place_in_flow(
+            frame,
+            styles,
+            Some(parent),
+            |box_id| crate::generated_image::inline_node(fragments.boxes(), box_id),
+            (fragment.x + edges.left, fragment.y + edges.top),
+            height,
+            Some(VerticalTextPlacement {
+                width,
+                columns_start_on_right: matches!(
+                    parent_style.writing_mode,
+                    livery::values::WritingMode::VerticalRl
+                        | livery::values::WritingMode::SidewaysRl
+                ),
+                turned_left: parent_style.writing_mode == livery::values::WritingMode::SidewaysLr,
+                inline_size: height,
+            }),
+            None,
+            None,
+        );
+        true
     }
 
     fn marker_inline_child<Id>(boxes: &CssBoxTree<Id>, parent: BoxId, owner: Id) -> Option<BoxId>

@@ -205,9 +205,11 @@ where
         },
         |style| content_box_size(style, fragment),
     );
-    let definite = style.is_some_and(
-        |style| matches!(style.height, CssSize::Value(value) if !value.has_percentage()),
-    );
+    // A vertical containing block's height is its laid-out inline size.
+    let definite = style.is_some_and(|style| {
+        style.writing_mode.is_vertical()
+            || matches!(style.height, CssSize::Value(value) if !value.has_percentage())
+    });
     Some(AtomicBasis {
         width,
         height: definite.then_some(height),
@@ -241,6 +243,11 @@ where
         || matches!(style.display, CssDisplay::Table | CssDisplay::InlineTable)
     {
         return None;
+    }
+    // A vertical root's width is its block size: its content sets it, and
+    // the containing block's width does not bound it.
+    if style.writing_mode.is_vertical() {
+        return Some(state.measure_intrinsic_width(root, AlgorithmAvailableSpace::MaxContent));
     }
     let min = state.measure_intrinsic_width(root, AlgorithmAvailableSpace::MinContent);
     let max = state.measure_intrinsic_width(root, AlgorithmAvailableSpace::MaxContent);

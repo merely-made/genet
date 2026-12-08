@@ -479,3 +479,32 @@ stripped from the review copy).
   unchanged. Those references still fail because table padding does not
   offset the cells (a cell starts at the table's border edge); that is a
   table layout gap outside this lane, noted for Mark.
+- 2026-12-08. Second Fable review of W2, findings fixed. Text leaves now
+  share one vertical-aware static measure (`measure_text_leaf`) across the
+  main layout, the atomic pass, intrinsic width queries and table cells.
+  The viewport's overflow source (CSS Overflow 3 section 3.3) is one
+  function, `viewport_overflow_source`, used by layout, the container
+  query pass, paint clipping and scrolling; it skips `display: none` and
+  respects containment. Positioned boxes take an inline size from their
+  insets only on their own inline axis. Buckram's perpendicular admission
+  refuses what `measure_orthogonal_block_outer_contribution` refuses
+  (replaced boxes, aspect ratios, size containment, nonlinear lengths).
+  Replaced content resolves percentage padding against the parent's
+  content width, as layout does; CSS Writing Modes 4 asks for the
+  containing block's inline size, a gap that layout and paint share and
+  must close together. Sizing an inline-block in a vertical line by its
+  real column showed that its text had always painted in horizontal
+  lines (`flush_group` is horizontal only); lines layout left unplaced in
+  a vertical box are now formatted and placed with the vertical placement
+  layout uses. The shrink-to-fit fallback no longer clamps a vertical
+  root's width: that width is its block size, the max-content measure.
+  Map 639 to 642 (`baseline-inline-non-replaced-004/005`,
+  `outline-inline-block-vrl-006`), no pass-to-fail; position, floats,
+  display, contain, flexbox, sizing, forms, inline, both table suites,
+  backgrounds and images unchanged. Known gaps found: a vertical block
+  with a block-level image child falls back to Taffy, which stretches it
+  to its container's width; the vertical root fallback is Taffy's
+  horizontal stacking, so a vertical root with several block children
+  that Buckram does not admit measures the widest child, not the sum.
+  Tests: `principal_flow` unit tests, `tests/principal_writing_mode.rs`,
+  `tests/replaced_image.rs`, `tests/vertical_block_flow.rs`.

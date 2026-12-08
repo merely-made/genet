@@ -247,20 +247,7 @@ where
                 node,
                 AlgorithmSize::new(available, AlgorithmAvailableSpace::MaxContent),
                 |known, available, _, context, _| {
-                    let Some(context) = context else {
-                        return AlgorithmSize::new(0.0, 0.0);
-                    };
-                    let available_width = match available.width {
-                        AlgorithmAvailableSpace::Definite(width) => width,
-                        AlgorithmAvailableSpace::MinContent => context.min_width,
-                        AlgorithmAvailableSpace::MaxContent => context.max_width,
-                    };
-                    AlgorithmSize::new(
-                        known
-                            .width
-                            .unwrap_or(context.max_width.min(available_width.max(0.0))),
-                        known.height.unwrap_or(context.height),
-                    )
+                    measure_text_algorithm_node(known, available, context)
                 },
             );
         self.tree.layout(node).width
@@ -585,10 +572,16 @@ where
                     request,
                     &inputs.cells[index],
                     |context: &mut TextMeasure, geometry| {
-                        (
-                            context.max_width.min(geometry.width.max(0.0)),
-                            context.height,
-                        )
+                        // A vertical run keeps its one column: its physical
+                        // width is the block size.
+                        if context.vertical {
+                            (context.height, context.max_width)
+                        } else {
+                            (
+                                context.max_width.min(geometry.width.max(0.0)),
+                                context.height,
+                            )
+                        }
                     },
                     text_baselines,
                 ))

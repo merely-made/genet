@@ -65,6 +65,10 @@ fn vertical_rl_body_puts_the_root_at_the_right_edge() {
          body { writing-mode: vertical-rl; }
          .d { width: 100px; height: 100px; }",
     );
+    // The horizontal root is orthogonal to the vertical-rl initial
+    // containing block, so it shrinks to fit; so does the body inside it.
+    assert_eq!(r[0], [300.0, 0.0, 100.0, 100.0], "{r:?}");
+    assert_eq!(r[1], [300.0, 0.0, 100.0, 100.0], "{r:?}");
     assert_eq!(r[2], [300.0, 0.0, 100.0, 100.0], "{r:?}");
 }
 

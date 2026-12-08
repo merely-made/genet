@@ -185,11 +185,21 @@ where
     // main layout runs once more with it.
     let bases = basis_sensitive_roots(&styles, &fragments, &atomic, viewport_size);
     if !bases.is_empty() {
+        let boxes = GeneratedBoxTree::from_dom(dom, &styles);
+        // A root's contribution lies on its containing flow's inline axis.
         let contributions = bases
             .keys()
-            .filter_map(|root| atomic.get(*root).map(|fragment| (*root, fragment.width)))
+            .filter_map(|root| {
+                atomic.get(*root).map(|fragment| {
+                    let inline = if boxes.containing_flow(*root).is_horizontal() {
+                        fragment.width
+                    } else {
+                        fragment.height
+                    };
+                    (*root, inline)
+                })
+            })
             .collect();
-        let boxes = GeneratedBoxTree::from_dom(dom, &styles);
         let atomic = layout_atomic_subtrees(
             dom,
             &styles,
@@ -689,20 +699,7 @@ where
                 let Some(context) = context else {
                     return AlgorithmSize::new(0.0, 0.0);
                 };
-                // Line-relative: a vertical run's inline axis is the height.
-                let (known_inline, known_block, available_inline) = if context.vertical {
-                    (known.height, known.width, available.height)
-                } else {
-                    (known.width, known.height, available.width)
-                };
-                let available_inline = match available_inline {
-                    AlgorithmAvailableSpace::Definite(size) => size,
-                    AlgorithmAvailableSpace::MinContent => context.min_width,
-                    AlgorithmAvailableSpace::MaxContent => context.max_width,
-                };
-                let inline =
-                    known_inline.unwrap_or(context.max_width.min(available_inline.max(0.0)));
-                let block = known_block.unwrap_or_else(|| {
+                measure_text_leaf(known, available, context, |context, inline| {
                     match wrapped_text_height(context, inline, text_system.as_deref_mut(), dom) {
                         Ok(height) => height,
                         Err(error) => {
@@ -710,12 +707,7 @@ where
                             context.height
                         },
                     }
-                });
-                if context.vertical {
-                    AlgorithmSize::new(block, inline)
-                } else {
-                    AlgorithmSize::new(inline, block)
-                }
+                })
             },
         );
         state.text = text_system;

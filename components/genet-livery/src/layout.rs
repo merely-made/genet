@@ -514,17 +514,35 @@ fn measure_text_algorithm_node(
     let Some(context) = context else {
         return AlgorithmSize::new(0.0, 0.0);
     };
-    let available_width = match available.width {
-        AlgorithmAvailableSpace::Definite(width) => width,
+    measure_text_leaf(known, available, context, |context, _| context.height)
+}
+
+/// A static text measure's physical size. Its widths are inline sizes,
+/// which lie on the height axis for vertical lines; `block_at` answers the
+/// block size at a given inline size.
+fn measure_text_leaf(
+    known: AlgorithmSize<Option<f32>>,
+    available: AlgorithmSize<AlgorithmAvailableSpace>,
+    context: &mut TextMeasure,
+    block_at: impl FnOnce(&mut TextMeasure, f32) -> f32,
+) -> AlgorithmSize<f32> {
+    let (known_inline, known_block, available_inline) = if context.vertical {
+        (known.height, known.width, available.height)
+    } else {
+        (known.width, known.height, available.width)
+    };
+    let available_inline = match available_inline {
+        AlgorithmAvailableSpace::Definite(size) => size,
         AlgorithmAvailableSpace::MinContent => context.min_width,
         AlgorithmAvailableSpace::MaxContent => context.max_width,
     };
-    AlgorithmSize::new(
-        known
-            .width
-            .unwrap_or(context.max_width.min(available_width.max(0.0))),
-        known.height.unwrap_or(context.height),
-    )
+    let inline = known_inline.unwrap_or(context.max_width.min(available_inline.max(0.0)));
+    let block = known_block.unwrap_or_else(|| block_at(context, inline));
+    if context.vertical {
+        AlgorithmSize::new(block, inline)
+    } else {
+        AlgorithmSize::new(inline, block)
+    }
 }
 
 struct InlineMeasure {
@@ -1237,8 +1255,9 @@ where
         &mut fallback,
         RelativeLengthEnvironment::container_fallback(viewport),
     );
+    // The container-query layout below must see the used overflow too.
+    crate::principal_flow::propagate_viewport_overflow(dom, &mut fallback);
     if !changed {
-        crate::principal_flow::propagate_viewport_overflow(dom, &mut fallback);
         return Ok(fallback);
     }
     let fragments = layout_impl(

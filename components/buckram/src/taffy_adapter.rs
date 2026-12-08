@@ -828,11 +828,16 @@ impl AlgorithmCore {
             && !is_root
             && style.flow.is_horizontal() != style.containing_flow.is_horizontal()
         {
-            // The orthogonal contribution measures only static, unfloated
-            // blocks and leaves.
+            // The same refusals as `measure_orthogonal_block_outer_contribution`:
+            // only static, unfloated, unreplaced blocks and leaves.
             return matches!(node.kind, AlgorithmKind::Block | AlgorithmKind::Leaf)
                 && style.position == crate::BlockPosition::Static
                 && style.float == FloatSide::None
+                && !style.replaced
+                && style.aspect_ratio.is_none()
+                && !style.size_containment.width
+                && !style.size_containment.height
+                && !style.has_nonlinear_lengths
                 && self.intrinsic_subtree_admitted(id, true, true);
         }
         if cross_flow && is_root {

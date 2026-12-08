@@ -32,9 +32,16 @@ fn rects(container: &str) -> Vec<[f32; 4]> {
 }
 
 fn rects_with(rules: &str) -> Vec<[f32; 4]> {
-    let dom = StaticDocument::parse(
-        r#"<html><body><div class="v"><div class="a">AA</div><div class="b">B</div><div class="c">CCC</div></div></body></html>"#,
-    );
+    rects_in(
+        r#"<div class="v"><div class="a">AA</div><div class="b">B</div><div class="c">CCC</div></div>"#,
+        rules,
+        &["v", "a", "b", "c"],
+    )
+}
+
+/// Physical rects of the elements carrying `classes` in `body`.
+fn rects_in(body: &str, rules: &str, classes: &[&str]) -> Vec<[f32; 4]> {
+    let dom = StaticDocument::parse(&format!("<html><body>{body}</body></html>"));
     let css = format!(
         "html, body {{ margin: 0; }}
          body {{ font: 20px/1 monospace; }}
@@ -56,7 +63,7 @@ fn rects_with(rules: &str) -> Vec<[f32; 4]> {
         &HashMap::new(),
     )
     .unwrap();
-    ["v", "a", "b", "c"]
+    classes
         .iter()
         .map(|class| {
             let node = dom.first_with_class(dom.document(), class).unwrap();
@@ -108,7 +115,10 @@ fn orthogonal_float_with_percentage_padding_does_not_fill_its_container() {
         "body { writing-mode: vertical-rl; }
          .v { float: left; writing-mode: horizontal-tb; padding-left: 10%; }",
     );
-    assert!(r[0][2] < 300.0, "{r:?}");
+    // 60px of text plus 10% padding. Layout takes the percentage from the
+    // containing block's physical width (400px); CSS Writing Modes 4 wants
+    // its inline size, a known gap shared with every other percentage edge.
+    assert_eq!(r[0][2], 100.0, "{r:?}");
 }
 
 #[test]
@@ -139,4 +149,38 @@ fn inline_block_in_a_vertical_line_takes_its_logical_size() {
     // as its text: its text measures inline sizes on the height axis.
     let r = rects("writing-mode: vertical-rl; } .a { display: inline-block;");
     assert_eq!((r[1][2], r[1][3]), (20.0, 40.0), "{r:?}");
+}
+
+#[test]
+fn vertical_inline_block_with_an_auto_height_parent_shrinks_to_fit() {
+    let r = rects_with("body { writing-mode: vertical-rl; } .v { display: inline-block; }");
+    assert_eq!(r[0], [340.0, 0.0, 60.0, 60.0], "{r:?}");
+}
+
+#[test]
+fn orthogonal_float_shrinks_around_a_block_image() {
+    // A horizontal block image in a vertical-rl float contributes its
+    // height to the float's inline size; the float must not fill the
+    // initial containing block's height instead. A pin: the same layout
+    // results with or without the replaced-box admission refusal.
+    let r = rects_in(
+        r#"<div class="v"><img class="i" width="50" height="30"></div>"#,
+        ".v { float: left; writing-mode: vertical-rl; }
+         .i { display: block; writing-mode: horizontal-tb; }",
+        &["v", "i"],
+    );
+    assert_eq!(r, [[0.0, 0.0, 50.0, 30.0]; 2], "{r:?}");
+}
+
+#[test]
+fn relative_inline_block_in_a_vertical_line_is_one_column_wide() {
+    // Its width is its block size, set by its content rather than by the
+    // 200px-wide block it sits in.
+    let r = rects_in(
+        r#"<div class="v"><div class="w"><span class="s">XXX</span></div></div>"#,
+        ".v { writing-mode: vertical-rl; width: 100px; height: 100px; }
+         .w { width: 200px; } .s { position: relative; display: inline-block; }",
+        &["s"],
+    );
+    assert_eq!(r[0], [80.0, 0.0, 20.0, 60.0], "{r:?}");
 }

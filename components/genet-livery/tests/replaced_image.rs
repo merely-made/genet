@@ -134,6 +134,22 @@ fn authored_auto_axis_uses_the_decoded_natural_ratio_not_the_attribute_ratio() {
 
 #[test]
 fn padded_image_paints_its_content_box() {
+    let (fragment, image) = padded_image_rects("padding-left: 16px;");
+    assert_eq!(fragment, (204.0, 0.0, 116.0, 100.0));
+    assert_eq!(image, (220.0, 0.0, 100.0, 100.0));
+}
+
+#[test]
+fn percentage_padding_on_an_image_resolves_against_its_container() {
+    // 10% of the 320px body, not of the image's own border box.
+    let (fragment, image) = padded_image_rects("padding-left: 10%;");
+    assert_eq!(fragment, (188.0, 0.0, 132.0, 100.0));
+    assert_eq!(image, (220.0, 0.0, 100.0, 100.0));
+}
+
+type Rect = (f32, f32, f32, f32);
+
+fn padded_image_rects(padding: &str) -> (Rect, Rect) {
     use base64::Engine as _;
 
     let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 255, 255]));
@@ -148,9 +164,10 @@ fn padded_image_paints_its_content_box() {
     let document = StaticDocument::parse(&format!(
         r#"<html><body><img src="{data_uri}" width="100" height="100"></body></html>"#
     ));
+    let rule = format!("body {{ margin: 0; }} img {{ float: right; {padding} }}");
     let styles = resolve_styles(
         &document,
-        &StyleSet::cambium(&["body { margin: 0; } img { float: right; padding-left: 16px; }"]),
+        &StyleSet::cambium(&[rule.as_str()]),
         &Device::screen(320.0, 240.0),
         &InteractionStates::default(),
     );
@@ -166,10 +183,6 @@ fn padded_image_paints_its_content_box() {
         })
         .expect("image node");
     let rect = fragments.get(img).expect("image fragment");
-    assert_eq!(
-        (rect.x, rect.y, rect.width, rect.height),
-        (204.0, 0.0, 116.0, 100.0)
-    );
     let list = emit_paint_list(
         &document,
         &styles,
@@ -186,13 +199,13 @@ fn padded_image_paints_its_content_box() {
         unreachable!();
     };
     let bounds = image.placement.bounds;
-    assert_eq!(
+    (
+        (rect.x, rect.y, rect.width, rect.height),
         (
             bounds.min.x,
             bounds.min.y,
             bounds.size().width,
-            bounds.size().height
+            bounds.size().height,
         ),
-        (220.0, 0.0, 100.0, 100.0)
-    );
+    )
 }

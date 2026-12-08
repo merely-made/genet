@@ -66,6 +66,8 @@ struct Item {
     features: Resolved<FontFeature>,
     word_spacing: f32,
     letter_spacing: f32,
+    orientation: crate::GlyphOrientation,
+    central_baseline: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -113,6 +115,11 @@ pub(crate) fn shape_text<'a, B: Brush>(
         features: style.font_features,
         word_spacing: style.word_spacing,
         letter_spacing: style.letter_spacing,
+        orientation: text
+            .chars()
+            .find_map(|ch| crate::orientation::char_orientation(style.text_orientation, ch))
+            .unwrap_or_default(),
+        central_baseline: style.text_orientation.uses_central_baseline(),
     };
 
     let mut char_range = 0..0;
@@ -146,6 +153,12 @@ pub(crate) fn shape_text<'a, B: Brush>(
         }
 
         if level != item.level || script != item.script {
+            break_run = true;
+        }
+        let orientation = crate::orientation::char_orientation(style.text_orientation, ch)
+            .unwrap_or(item.orientation);
+        let central_baseline = style.text_orientation.uses_central_baseline();
+        if orientation != item.orientation || central_baseline != item.central_baseline {
             break_run = true;
         }
 
@@ -192,6 +205,8 @@ pub(crate) fn shape_text<'a, B: Brush>(
             item.features = style.font_features;
             item.word_spacing = style.word_spacing;
             item.letter_spacing = style.letter_spacing;
+            item.orientation = orientation;
+            item.central_baseline = central_baseline;
             text_range.start = text_range.end;
             char_range.start = char_range.end;
         }
@@ -403,7 +418,9 @@ fn shape_item<'a, B: Brush>(
             },
         );
 
-        let direction = if item.level & 1 != 0 {
+        let direction = if item.orientation == crate::GlyphOrientation::Upright {
+            harfrust::Direction::TopToBottom
+        } else if item.level & 1 != 0 {
             harfrust::Direction::RightToLeft
         } else {
             harfrust::Direction::LeftToRight
@@ -497,6 +514,8 @@ fn shape_item<'a, B: Brush>(
             segment_infos,
             (text_range.start + segment_start_offset)..(text_range.start + segment_end_offset),
             instance.normalized_coords(),
+            item.orientation,
+            item.central_baseline,
         );
 
         // Replace buffer to reuse allocation in next iteration.

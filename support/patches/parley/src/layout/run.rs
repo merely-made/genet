@@ -76,6 +76,18 @@ impl<'a, B: Brush> Run<'a, B> {
         &self.data.metrics
     }
 
+    /// How the run's glyphs sit on the line (genet patch).
+    pub fn orientation(&self) -> crate::GlyphOrientation {
+        self.data.orientation
+    }
+
+    /// Offset from the line's baseline to this run's glyph baseline, toward
+    /// line-under (genet patch). Non-zero for sideways runs on a central
+    /// baseline.
+    pub fn baseline_shift(&self) -> f32 {
+        self.data.baseline_shift
+    }
+
     /// Returns the advance for the run.
     pub fn advance(&self) -> f32 {
         self.line_data

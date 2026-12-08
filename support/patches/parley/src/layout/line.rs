@@ -293,6 +293,7 @@ impl<'a, B: Brush> Iterator for GlyphRunIter<'a, B> {
                             advance += glyph.advance;
                         }
                         let style = run.layout.data.styles.get(style_index)?;
+                        let baseline_shift = run.data.baseline_shift;
                         let glyph_start = self.glyph_start;
                         self.glyph_start += glyph_count;
                         let offset = self.offset;
@@ -305,7 +306,7 @@ impl<'a, B: Brush> Iterator for GlyphRunIter<'a, B> {
                             offset: offset
                                 + self.line.data.metrics.inline_min_coord
                                 + self.line.data.metrics.offset,
-                            baseline: self.line.data.metrics.baseline,
+                            baseline: self.line.data.metrics.baseline + baseline_shift,
                             advance,
                         }));
                     }

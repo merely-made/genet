@@ -119,6 +119,8 @@ pub enum StyleProperty<'a, B: Brush> {
     OverflowWrap(OverflowWrap),
     /// Control over non-"emergency" line-breaking.
     TextWrapMode(TextWrapMode),
+    /// Glyph orientation policy in vertical typographic mode (genet patch).
+    TextOrientation(crate::TextOrientation),
 }
 
 /// Unresolved styles.
@@ -172,6 +174,8 @@ pub struct TextStyle<'family, 'settings, B: Brush> {
     pub overflow_wrap: OverflowWrap,
     /// Control over non-"emergency" line-breaking.
     pub text_wrap_mode: TextWrapMode,
+    /// Glyph orientation policy in vertical typographic mode (genet patch).
+    pub text_orientation: crate::TextOrientation,
 }
 
 impl<B: Brush> Default for TextStyle<'static, 'static, B> {
@@ -201,6 +205,7 @@ impl<B: Brush> Default for TextStyle<'static, 'static, B> {
             word_break: WordBreak::default(),
             overflow_wrap: OverflowWrap::default(),
             text_wrap_mode: TextWrapMode::default(),
+            text_orientation: crate::TextOrientation::default(),
         }
     }
 }

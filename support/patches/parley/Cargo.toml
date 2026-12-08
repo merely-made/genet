@@ -50,6 +50,10 @@ required-features = ["complex-scripts"]
 name = "join_controls"
 path = "tests/join_controls.rs"
 
+[[test]]
+name = "orientation"
+path = "tests/orientation.rs"
+
 [package.metadata.docs.rs]
 all-features = true
 

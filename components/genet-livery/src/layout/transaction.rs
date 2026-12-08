@@ -1057,6 +1057,7 @@ where
                 .transpose()
         })
         .collect::<Result<Vec<_>, _>>()?;
+    // The initial containing block takes the principal writing mode.
     let root = state.tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -1064,6 +1065,8 @@ where
                 BlockSizeValue::Length(FlowLength::px(viewport_width)),
                 BlockSizeValue::Length(FlowLength::px(viewport_height)),
             ),
+            flow: boxes.initial_flow(),
+            containing_flow: boxes.initial_flow(),
             ..BlockStyle::default()
         },
         Style {

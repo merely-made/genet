@@ -285,7 +285,6 @@ slot {
     display: contents;
 }
 
-html { width: 100%; }
 body { margin: 8px; }
 h1 { font-size: 2em; margin: 0.67em 0; font-weight: bold; }
 h2 { font-size: 1.5em; margin: 0.83em 0; font-weight: bold; }

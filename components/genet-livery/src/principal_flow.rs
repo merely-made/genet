@@ -60,6 +60,40 @@ where
     crate::box_tree::flow_axes(body_style.unwrap_or(root_style))
 }
 
+/// CSS Overflow 3 section 3.3: the root's `overflow`, or the HTML body's
+/// when the root's is `visible`, applies to the viewport, and the element it
+/// came from takes a used value of `visible`.
+pub(crate) fn propagate_viewport_overflow<D>(dom: &D, styles: &mut StylePlane<D::NodeId>)
+where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+{
+    use livery::values::Overflow;
+    let visible = |style: &livery::ComputedValues| {
+        style.overflow_x == Overflow::Visible && style.overflow_y == Overflow::Visible
+    };
+    let Some(root) = document_element(dom) else {
+        return;
+    };
+    let Some(root_style) = styles.get(root) else {
+        return;
+    };
+    let source = if !visible(root_style) {
+        Some(root)
+    } else {
+        html_body(dom, root).filter(|body| {
+            !root_style.contain.is_active()
+                && styles
+                    .get(*body)
+                    .is_some_and(|body| !body.contain.is_active() && !visible(body))
+        })
+    };
+    if let Some(style) = source.and_then(|source| styles.get_mut(source)) {
+        style.overflow_x = Overflow::Visible;
+        style.overflow_y = Overflow::Visible;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use buckram::{Direction, WritingMode};

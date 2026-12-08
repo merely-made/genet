@@ -773,8 +773,12 @@ impl AlgorithmRun<'_> {
         intrinsic_inline_padding_border(query_style)?;
         intrinsic_inline_margins(query_style)?;
         self.tree.nodes[node.index()].block_style = query_style;
-        let result = self
-            .measure_intrinsic_inline_subtree(node, Some(constraint))
+        // Fit-content counts fixed-size leaf descendants, as the
+        // shrink-to-fit query does.
+        let previous_leaves = std::mem::replace(&mut self.fixed_leaf_intrinsics_enabled, true);
+        let intrinsic = self.measure_intrinsic_inline_subtree(node, Some(constraint));
+        self.fixed_leaf_intrinsics_enabled = previous_leaves;
+        let result = intrinsic
             .map(|intrinsic| {
                 let mut sizing_style = query_style;
                 sizing_style.shrink_to_fit = true;

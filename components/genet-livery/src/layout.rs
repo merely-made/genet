@@ -1235,6 +1235,7 @@ where
         RelativeLengthEnvironment::container_fallback(viewport),
     );
     if !changed {
+        crate::principal_flow::propagate_viewport_overflow(dom, &mut fallback);
         return Ok(fallback);
     }
     let fragments = layout_impl(
@@ -1257,6 +1258,7 @@ where
         viewport,
         ContainerBases::default(),
     );
+    crate::principal_flow::propagate_viewport_overflow(dom, &mut resolved);
     Ok(resolved)
 }
 

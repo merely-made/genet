@@ -304,6 +304,15 @@ impl PositionedPlacement {
         )
     }
 
+    /// Both inline insets are set, so the positioned equation solves an
+    /// auto inline size without content measurement (CSS Position 3 section
+    /// 4.1).
+    pub(in crate::layout) fn inline_size_from_insets(self) -> bool {
+        let insets = self.containing_flow.logical_sides(self.style.inset);
+        !matches!(insets.inline_start, buckram::FlowLengthAuto::Auto)
+            && !matches!(insets.inline_end, buckram::FlowLengthAuto::Auto)
+    }
+
     /// Convert Buckram's border-box answer back into the formatter's CSS
     /// inline-size input, on the formatter's own physical axis.
     pub(in crate::layout) fn formatter_inline_size(self) -> Option<f32> {
@@ -926,7 +935,9 @@ pub(in crate::layout) fn apply_admitted_positioned_inline_sizes<Context, Source>
         // same constrained reformat so descendant-bearing roots receive it.
         let contained_root_is_admitted = placement.has_contained_intrinsic_inline
             && matches!(tree.kind(*node), AlgorithmKind::Block | AlgorithmKind::Leaf);
-        if (intrinsic_sizes.contains_key(box_id) || contained_root_is_admitted)
+        if (intrinsic_sizes.contains_key(box_id)
+            || contained_root_is_admitted
+            || placement.inline_size_from_insets())
             && let Some(size) = placement.formatter_inline_size()
         {
             if placement.style.flow.is_horizontal() {

@@ -388,3 +388,21 @@ stripped from the review copy).
   available width: the flex lane's orthogonal auto block size is the
   wrong one (W2 follow-up). Position, floats, display and contain
   unchanged. Test: `tests/vertical_block_flow.rs`.
+- 2026-12-08. W2, the root in the principal writing mode (CSS Writing
+  Modes 4 section 8, CSS Overflow 3 section 3.3). The initial containing
+  block now carries the principal flow, so a vertical-rl body makes the
+  root an orthogonal box sized by fit-content and placed at the right
+  edge. The non-standard UA rule `html { width: 100% }` is gone (it hid
+  the root's fit-content size); an absolutely positioned box whose two
+  logical inline insets are both non-auto now takes its inline size from
+  them, which restores the root-element abs/fixed flex and grid tests in
+  css-position. The root's (or body's) overflow propagates to the
+  viewport, so `overflow: hidden` on the root no longer clips a narrow
+  root box. Buckram's orthogonal auto-inline helper measures with fixed
+  leaf intrinsics on. Map 575 to 580 (background-position-vrl-018/020/022,
+  normal-flow-overconstrained-vrl-002/004), no pass-to-fail. Neighbour
+  suites: CSS2 floats +1 (`float-root`), flexbox +4
+  (`flexbox-definite-sizes-003/004`, `percentage-heights-002`,
+  `percentage-widths-001`), position, display and contain unchanged.
+  Test: `tests/principal_writing_mode.rs`. Open: wm-propagation-body
+  tests still differ by a 16px square.

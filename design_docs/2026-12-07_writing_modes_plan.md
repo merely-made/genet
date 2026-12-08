@@ -366,3 +366,25 @@ stripped from the review copy).
   (`relpos-inline-overflowing-block-vrl`), neighbour suites unchanged.
   Open: the nested-float-state deferral for an orthogonal float in its
   parent still sends that parent to Taffy.
+- 2026-12-08. W2, fit-content inline size for orthogonal boxes (section
+  7.3). Buckram's orthogonal auto-inline helper refused every vertical
+  box whose children were not a direct perpendicular block, and refused
+  vertical text leaves outright, so a vertical box in a horizontal parent
+  took the whole initial containing block's height. Both refusals predate
+  vertical text: a vertical leaf now answers whenever its formatter
+  measures height intrinsics (`vertical_leaf_intrinsics`), and the helper
+  walks same-flow wrappers. The Buckram test that pinned the refusal
+  (`orthogonal_auto_inline_rejects_a_nested_flow_boundary`) now asserts
+  the spec size and is renamed. Map 562 to 575 (thirteen sizing-orthog
+  tests, `three-levels-of-orthogonal-flows`, `text-orientation-016`,
+  `writing-mode-vertical-rl-003`). Explained pass-to-fail:
+  `text-combine-upright-rtl-001/002` and `-gen-con-001` passed only
+  because both boxes filled the viewport height and pushed the second,
+  differing box off screen; correct sizing shows the missing
+  `text-combine-upright` (W1c). css-flexbox against main: three gains and
+  `webkit-box-vertical-writing-mode`, whose test (a block here, since
+  `-webkit-box` is not mapped to flex) now sizes its width by its one
+  column while the reference's orthogonal flex container still fills the
+  available width: the flex lane's orthogonal auto block size is the
+  wrong one (W2 follow-up). Position, floats, display and contain
+  unchanged. Test: `tests/vertical_block_flow.rs`.

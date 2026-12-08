@@ -3106,7 +3106,10 @@ fn orthogonal_auto_inline_uses_intrinsic_child_block_contribution() {
 }
 
 #[test]
-fn orthogonal_auto_inline_rejects_a_nested_flow_boundary() {
+/// A vertical root's auto inline size walks through a same-flow wrapper to
+/// the horizontal line block inside it: that block's 20px height is the
+/// root's fit-content inline size (CSS Writing Modes 4 section 7.3).
+fn orthogonal_auto_inline_sizes_through_a_nested_flow_boundary() {
     use crate::{Direction, WritingMode};
 
     let horizontal = FlowAxes::HORIZONTAL_LTR;
@@ -3169,7 +3172,7 @@ fn orthogonal_auto_inline_rejects_a_nested_flow_boundary() {
     );
 
     assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
-    assert_eq!(tree.layout(root).height, 200.0);
+    assert_eq!(tree.layout(root).height, 20.0);
 }
 
 #[test]

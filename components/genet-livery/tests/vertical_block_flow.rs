@@ -85,3 +85,12 @@ fn floated_vertical_lr_children_stack_left_to_right() {
     assert_eq!(r[1][0], 0.0, "{r:?}");
     assert_eq!(r[3][0], 40.0, "{r:?}");
 }
+
+#[test]
+fn orthogonal_vertical_block_inline_size_fits_its_content() {
+    // CSS Writing Modes 4 section 7.3: an auto inline size in an orthogonal
+    // flow is fit-content within the initial containing block's height.
+    let r = rects("writing-mode: vertical-rl; height: auto;");
+    // `.a` AA, `.b` B, `.c` CCC: the longest line is 60px.
+    assert_eq!(r[0][3], 60.0, "{r:?}");
+}

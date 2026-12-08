@@ -495,7 +495,11 @@ impl AlgorithmRun<'_> {
                     IntrinsicSizes::new(0.0, 0.0).expect("zero intrinsic sizes are valid")
                 },
                 AlgorithmKind::Leaf => {
-                    if orthogonal_inline_constraint.is_some() && !style.flow.is_horizontal() {
+                    // A vertical leaf answers only once its formatter
+                    // measures intrinsic sizes on the physical height axis.
+                    if !style.flow.is_horizontal()
+                        && !self.tree.nodes[node.index()].vertical_leaf_intrinsics
+                    {
                         return Err(BlockDeferral::IntrinsicSize);
                     }
                     let min_content = self
@@ -752,21 +756,6 @@ impl AlgorithmRun<'_> {
         if !constraint.is_finite()
             || constraint < 0.0
             || style.flow.is_horizontal() == style.containing_flow.is_horizontal()
-            // The vertical-host half of this first slice sizes a direct
-            // perpendicular block contribution. Walking through same-flow
-            // wrappers can reach a nested horizontal atomic inline while an
-            // adjacent vertical text run remains unsupported, producing two
-            // different answers for otherwise equivalent subtrees.
-            || (!style.flow.is_horizontal()
-                && !self.tree.nodes[node.index()].children.iter().any(|child| {
-                    let child_kind = self.tree.nodes[child.index()].kind;
-                    let child_style = self.tree.nodes[child.index()].block_style;
-                    matches!(child_kind, AlgorithmKind::Block)
-                        && child_style.position == crate::BlockPosition::Static
-                        && child_style.float == FloatSide::None
-                        && child_style.flow.is_horizontal()
-                            != style.flow.is_horizontal()
-                }))
             || !matches!(
                 intrinsic_inline_dimension(style.size, style.flow),
                 BlockSizeValue::Auto

@@ -360,7 +360,9 @@ stripped from the review copy).
   also fails: the branch render differs from the reference by 20 rows
   (an orthogonal absolute box centred in a flex item sits 20px high),
   main's by 60, and the Buckram change alone does not move it (checked by
-  reverting it). Test: `tests/vertical_block_flow.rs`. Open: Livery's
-  `shrink_to_fit` flag still keys on physical `width: auto` rather than
-  the box's own inline size; the nested-float-state deferral for an
-  orthogonal float in its parent still sends that parent to Taffy.
+  reverting it). Test: `tests/vertical_block_flow.rs`. Livery's
+  `shrink_to_fit` flag now keys on the box's own inline size (`height`
+  in vertical modes) rather than physical `width`: map 561 to 562
+  (`relpos-inline-overflowing-block-vrl`), neighbour suites unchanged.
+  Open: the nested-float-state deferral for an orthogonal float in its
+  parent still sends that parent to Taffy.

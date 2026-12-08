@@ -1690,8 +1690,15 @@ where
             CssClear::Both => ClearSide::Both,
         },
         establishes_bfc,
-        shrink_to_fit: matches!(computed.width, CssSize::Auto)
-            && (computed.display == CssDisplay::InlineBlock || computed.float != CssFloat::None),
+        // Shrink-to-fit sizes the box's own inline axis.
+        shrink_to_fit: matches!(
+            if computed.writing_mode.is_vertical() {
+                computed.height
+            } else {
+                computed.width
+            },
+            CssSize::Auto
+        ) && (computed.display == CssDisplay::InlineBlock || computed.float != CssFloat::None),
         replaced: css_box.replaced,
         aspect_ratio: computed.aspect_ratio.preferred_ratio(),
         size_containment,

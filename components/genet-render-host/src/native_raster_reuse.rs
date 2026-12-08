@@ -17,7 +17,7 @@ impl RenderCore {
         &self,
         reuse: impl FnOnce() -> T,
     ) -> Result<T, RasterizeFailure> {
-        #[cfg(feature = "without-classic-vello")]
+        #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
         if let Some(loss) = self.device_failure() {
             return Err(RasterizeFailure::DeviceLost(loss));

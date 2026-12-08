@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The host's font ledger: fetched bytes by source URL, and explicit CSS
-//! generic bindings. Fontique cannot remove a registered blob, so any change
-//! rebuilds a fresh [`FontSet`] from the surviving ledger.
+//! generic bindings. Any change rebuilds a fresh [`FontSet`] from the
+//! surviving ledger, so a removed face cannot stay reachable through a
+//! family it shared with another. Ordered maps keep registration order, and
+//! so which of two same-named faces wins, stable across runs.
 
 use crate::{FaceFeature, FontSet, GenericFontError};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 /// One `@font-face` (or `FontFace`) asking for bytes from the ledger.
 #[derive(Debug, Clone)]
@@ -19,8 +21,8 @@ pub struct FaceRequest<'a> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FontLedger {
-    sources: HashMap<String, Vec<u8>>,
-    generics: HashMap<String, Vec<u8>>,
+    sources: BTreeMap<String, Vec<u8>>,
+    generics: BTreeMap<String, Vec<u8>>,
 }
 
 impl FontLedger {
@@ -43,7 +45,7 @@ impl FontLedger {
 
     /// Replace every source. Returns whether the ledger changed.
     pub fn replace_sources(&mut self, sources: impl IntoIterator<Item = (String, Vec<u8>)>) -> bool {
-        let next: HashMap<_, _> = sources.into_iter().collect();
+        let next: BTreeMap<_, _> = sources.into_iter().collect();
         if self.sources == next {
             return false;
         }
@@ -61,7 +63,7 @@ impl FontLedger {
         &mut self,
         generics: impl IntoIterator<Item = (String, Vec<u8>)>,
     ) -> Result<bool, GenericFontError> {
-        let next: HashMap<_, _> = generics.into_iter().collect();
+        let next: BTreeMap<_, _> = generics.into_iter().collect();
         if self.generics == next {
             return Ok(false);
         }

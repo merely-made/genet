@@ -29,7 +29,7 @@ fn a_run_reports_glyphs_advance_metrics_and_ink() {
     let m = run.metrics;
     assert_eq!((m.font_ascent, m.font_descent, m.em_ascent, m.em_descent), (8.0, 2.0, 8.0, 2.0));
     assert_eq!((m.hanging, m.ideographic), (6.4, -2.0));
-    let ink = run.ink.unwrap();
+    let ink = ink_bounds(&run).unwrap();
     let want = [0.0, -8.0, 20.0, 2.0];
     let got = [ink.x0, ink.y0, ink.x1, ink.y1];
     assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-3), "{ink:?}");
@@ -42,7 +42,7 @@ fn empty_and_blank_runs_keep_font_metrics_without_ink() {
     let empty = shaper.shape(&mut fonts, "", &style("Ahem"));
     assert_eq!((empty.advance, empty.glyphs.len(), empty.metrics.font_ascent), (0.0, 0, 8.0));
     let blank = shaper.shape(&mut fonts, "  ", &style("Ahem"));
-    assert_eq!((blank.advance, blank.ink), (20.0, None));
+    assert_eq!((blank.advance, ink_bounds(&blank)), (20.0, None));
 }
 
 #[test]
@@ -56,18 +56,69 @@ fn spacing_widens_the_run() {
 }
 
 #[test]
-fn outlines_are_y_down_at_the_run_size() {
+fn outlines_are_y_down_in_font_units_shared_across_sizes() {
     let mut fonts = ahem();
-    let run = RunShaper::new().shape(&mut fonts, "X ", &style("Ahem"));
+    let mut shaper = RunShaper::new();
+    let run = shaper.shape(&mut fonts, "X ", &style("Ahem"));
     let mut outlines = GlyphOutlines::default();
     let x = outlines.glyph(&run.fonts[0], run.glyphs[0].id).unwrap();
-    assert_eq!(x.bounding_box(), Rect::new(0.0, -8.0, 10.0, 2.0));
-    assert!(outlines.glyph(&run.fonts[0], run.glyphs[1].id).is_none_or(|p| p.elements().is_empty()));
-    assert!(Arc::ptr_eq(&x, &outlines.glyph(&run.fonts[0], run.glyphs[0].id).unwrap()));
+    assert_eq!(x.path.bounding_box(), Rect::new(0.0, -800.0, 1000.0, 200.0));
+    assert!((x.scale - 0.01).abs() < 1e-9);
+    let space = outlines.glyph(&run.fonts[0], run.glyphs[1].id);
+    assert!(space.is_none_or(|p| p.path.elements().is_empty()));
+    let big = RunStyle {
+        size: 40.0,
+        ..style("Ahem")
+    };
+    let large = shaper.shape(&mut fonts, "X", &big);
+    let again = outlines.glyph(&large.fonts[0], large.glyphs[0].id).unwrap();
+    assert!(Arc::ptr_eq(&x.path, &again.path));
+    assert!((again.scale - 0.04).abs() < 1e-9);
+    assert_eq!(outlines.len(), 2);
     let mut tiny = GlyphOutlines::new(OutlineLimits { max_entries: 1 });
     tiny.glyph(&run.fonts[0], run.glyphs[0].id);
     tiny.glyph(&run.fonts[0], run.glyphs[1].id);
     assert_eq!(tiny.len(), 1);
+}
+
+#[test]
+fn direction_sets_the_paragraph_level() {
+    let mut fonts = ahem();
+    let mut shaper = RunShaper::new();
+    let ltr = shaper.shape(&mut fonts, "a!", &style("Ahem"));
+    let bang = ltr.glyphs[1].id;
+    assert_eq!(ltr.glyphs.iter().find(|g| g.id == bang).unwrap().x, 10.0);
+    let rtl_style = RunStyle {
+        rtl: true,
+        ..style("Ahem")
+    };
+    let rtl = shaper.shape(&mut fonts, "a!", &rtl_style);
+    assert_eq!(rtl.glyphs.iter().find(|g| g.id == bang).unwrap().x, 0.0);
+}
+
+#[test]
+fn a_mandatory_break_does_not_overprint() {
+    let mut fonts = ahem();
+    let run = RunShaper::new().shape(&mut fonts, "X\u{2028}X", &style("Ahem"));
+    let last = run.glyphs.last().unwrap();
+    assert!(last.x >= 10.0, "{:?}", run.glyphs);
+    assert!(run.glyphs.iter().all(|g| g.y == 0.0));
+}
+
+#[test]
+fn metrics_come_from_the_first_listed_family_and_track_registration() {
+    let mut fonts = FontSet::without_system_fonts();
+    let mut shaper = RunShaper::new();
+    let missing = shaper.metrics(&mut fonts, &style("Ahem"));
+    assert_eq!(missing.font_ascent, 8.0);
+    assert!(fonts.register_face(AHEM.to_vec(), "Tall", &[]));
+    // The cache is keyed on the generation, so it sees the new face.
+    let tall_style = RunStyle {
+        size: 20.0,
+        ..style("Missing, Tall")
+    };
+    let tall = shaper.metrics(&mut fonts, &tall_style);
+    assert_eq!((tall.font_ascent, tall.font_descent, tall.em_ascent), (16.0, 4.0, 16.0));
 }
 
 #[test]

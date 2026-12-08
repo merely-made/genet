@@ -12,12 +12,14 @@ mod outline;
 mod run;
 
 pub use ledger::{FaceRequest, FontLedger};
-pub use outline::{GlyphOutlines, OutlineLimits};
+pub use outline::{GlyphOutline, GlyphOutlines, OutlineLimits};
 pub use parley;
-pub use run::{RunFont, RunGlyph, RunMetrics, RunShaper, RunStyle, ShapedRun};
+pub use run::{RunFont, RunGlyph, RunMetrics, RunShaper, RunStyle, ShapedRun, ink_bounds};
 
 use parley::FontContext;
-use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, GenericFamily};
+use parley::fontique::{
+    Blob, Collection, CollectionOptions, FontInfoOverride, GenericFamily, SourceCache,
+};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -28,6 +30,7 @@ pub struct FaceFeature {
     pub value: u16,
 }
 
+/// Refusal to bind a face to a CSS generic family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GenericFontError {
     InvalidGeneric,
@@ -46,7 +49,8 @@ impl std::fmt::Display for GenericFontError {
 impl std::error::Error for GenericFontError {}
 
 /// A font collection plus the per-face defaults shaping applies. Cloning is
-/// cheap: Fontique shares the system font cache between clones.
+/// cheap (Fontique shares the system font cache), but a clone is a separate
+/// set: later registrations on one do not reach the other.
 #[derive(Clone)]
 pub struct FontSet {
     context: FontContext,
@@ -78,12 +82,13 @@ impl FontSet {
     /// Registered fonts only: deterministic, for tests and hosts that opt
     /// out of system fonts.
     pub fn without_system_fonts() -> Self {
-        let mut context = FontContext::new();
-        context.collection = Collection::new(CollectionOptions {
-            shared: false,
-            system_fonts: false,
-        });
-        Self::from_context(context)
+        Self::from_context(FontContext {
+            collection: Collection::new(CollectionOptions {
+                shared: false,
+                system_fonts: false,
+            }),
+            source_cache: SourceCache::default(),
+        })
     }
 
     fn from_context(context: FontContext) -> Self {
@@ -115,7 +120,9 @@ impl FontSet {
     }
 
     /// Register font bytes under the families they name. Returns false, and
-    /// changes nothing, when the bytes are an unsupported container.
+    /// changes nothing, when the bytes are WOFF2 that OTS rejects (or any
+    /// WOFF2 on wasm32). Other unreadable bytes register nothing but still
+    /// count as a change.
     pub fn register_bytes(&mut self, bytes: Vec<u8>) -> bool {
         let Some(bytes) = normalized_font_bytes(bytes) else {
             return false;

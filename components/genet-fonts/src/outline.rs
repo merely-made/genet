@@ -1,7 +1,8 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
-//! Glyph outlines as kurbo paths, cached per font instance and size.
+//! Glyph outlines as kurbo paths, cached in font units per font instance
+//! so every size shares one entry.
 
 use crate::RunFont;
 use kurbo::BezPath;
@@ -23,11 +24,19 @@ impl Default for OutlineLimits {
     }
 }
 
-type OutlineKey = (u64, u32, u32, u32, Vec<i16>);
+/// One glyph's outline in font units, y down, origin at the glyph origin on
+/// the baseline. Scale by `scale` to reach the run's pixel size.
+#[derive(Debug, Clone)]
+pub struct GlyphOutline {
+    pub path: Arc<BezPath>,
+    pub scale: f64,
+}
+
+type OutlineKey = (u64, u32, u32, Arc<[i16]>);
 
 #[derive(Debug, Default)]
 pub struct GlyphOutlines {
-    cache: HashMap<OutlineKey, Option<Arc<BezPath>>>,
+    cache: HashMap<OutlineKey, Option<(Arc<BezPath>, f64)>>,
     limits: OutlineLimits,
 }
 
@@ -47,39 +56,44 @@ impl GlyphOutlines {
         self.cache.is_empty()
     }
 
-    /// The glyph's outline at the font's size, y down, origin at the glyph
-    /// origin on the baseline. `None` for a glyph with no outline (a space,
-    /// a bitmap-only glyph) or a font skrifa cannot read. Synthesis is the
+    /// Drop every entry, as after a font set rebuild.
+    pub fn clear(&mut self) {
+        self.cache.clear();
+    }
+
+    /// `None` for a font skrifa cannot read or a glyph with no outline
+    /// (bitmap-only). A space yields an empty path. Synthesis is the
     /// caller's to apply.
-    pub fn glyph(&mut self, font: &RunFont, glyph: u32) -> Option<Arc<BezPath>> {
-        let key = (
-            font.data.data.id(),
-            font.data.index,
-            glyph,
-            font.size.to_bits(),
-            font.coords.clone(),
-        );
-        if let Some(path) = self.cache.get(&key) {
-            return path.clone();
-        }
-        if self.cache.len() >= self.limits.max_entries {
-            self.cache.clear();
-        }
-        let path = draw(font, glyph).map(Arc::new);
-        self.cache.insert(key, path.clone());
-        path
+    pub fn glyph(&mut self, font: &RunFont, glyph: u32) -> Option<GlyphOutline> {
+        let key = (font.data.data.id(), font.data.index, glyph, font.coords.clone());
+        let entry = match self.cache.get(&key) {
+            Some(entry) => entry.clone(),
+            None => {
+                if self.cache.len() >= self.limits.max_entries {
+                    self.cache.clear();
+                }
+                let entry = draw(font, glyph).map(|(path, upem)| (Arc::new(path), upem));
+                self.cache.insert(key, entry.clone());
+                entry
+            },
+        };
+        entry.map(|(path, upem)| GlyphOutline {
+            path,
+            scale: f64::from(font.size) / upem,
+        })
     }
 }
 
-fn draw(font: &RunFont, glyph: u32) -> Option<BezPath> {
+fn draw(font: &RunFont, glyph: u32) -> Option<(BezPath, f64)> {
     let font_ref = FontRef::from_index(font.data.data.data(), font.data.index).ok()?;
+    let upem = f64::from(font_ref.metrics(Size::unscaled(), LocationRef::default()).units_per_em);
     let outline = font_ref.outline_glyphs().get(GlyphId::new(glyph))?;
     let coords: Vec<NormalizedCoord> = font.coords.iter().map(|c| NormalizedCoord::from_bits(*c)).collect();
     let mut pen = FlipPen(BezPath::new());
     outline
-        .draw(DrawSettings::unhinted(Size::new(font.size), LocationRef::new(&coords)), &mut pen)
+        .draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::new(&coords)), &mut pen)
         .ok()?;
-    Some(pen.0)
+    (upem > 0.0).then_some((pen.0, upem))
 }
 
 /// Font outlines are y up; canvas space is y down.

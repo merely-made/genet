@@ -12,9 +12,14 @@ pub(crate) struct UnbrokenText {
     pub(super) layout: parley::Layout<Brush>,
 }
 impl ShapeWorker {
+    #[cfg(test)]
     pub(super) fn new() -> Self {
+        Self::over(genet_fonts::FontSet::new())
+    }
+
+    pub(super) fn over(fonts: genet_fonts::FontSet) -> Self {
         Self {
-            fonts: genet_fonts::FontSet::new(),
+            fonts,
             layout_context: LayoutContext::new(),
         }
     }

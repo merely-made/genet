@@ -3,21 +3,22 @@
 
 //! Single-run shaping for canvas text: one line, no wrapping, positioned
 //! glyphs with the fonts that draw them, and the metrics `measureText`
-//! reports. The caller has already replaced newlines and other whitespace
-//! as the canvas text preparation algorithm requires.
+//! reports. The caller has already replaced the whitespace the canvas text
+//! preparation algorithm names.
 
 use crate::{FaceFeature, FontSet};
 use kurbo::Rect;
-use parley::fontique::Synthesis;
+use parley::fontique::{Attributes, Language, QueryFamily, QueryStatus, Synthesis};
 use parley::setting::Tag;
 use parley::{
-    FontData, FontFamily, FontFeature, FontFeatures, FontStyle, FontWeight, FontWidth, LayoutContext,
-    PositionedLayoutItem, StyleProperty,
+    FontData, FontFamily, FontFamilyName, FontFeature, FontFeatures, FontStyle, FontWeight, FontWidth,
+    LayoutContext, PositionedLayoutItem, StyleProperty,
 };
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 /// What a run is shaped with, already resolved from the canvas `font`
 /// shorthand and text attributes.
@@ -31,10 +32,15 @@ pub struct RunStyle<'a> {
     pub italic: bool,
     /// `font-stretch` as a ratio, 1.0 for normal.
     pub width: f32,
-    /// Settings applied over the face's `@font-face` defaults.
+    /// Settings applied over the face's `@font-face` defaults, after the
+    /// letter-spacing ligature rule: kerning, caps and the like.
     pub features: &'a [FaceFeature],
     pub letter_spacing: f32,
     pub word_spacing: f32,
+    /// Paragraph direction (canvas `direction`, already resolved).
+    pub rtl: bool,
+    /// BCP 47 language for glyph selection (canvas `lang`).
+    pub locale: Option<&'a str>,
 }
 
 impl Default for RunStyle<'_> {
@@ -48,6 +54,8 @@ impl Default for RunStyle<'_> {
             features: &[],
             letter_spacing: 0.0,
             word_spacing: 0.0,
+            rtl: false,
+            locale: None,
         }
     }
 }
@@ -57,9 +65,9 @@ impl Default for RunStyle<'_> {
 pub struct RunFont {
     pub data: FontData,
     pub size: f32,
-    /// Variation coordinates in F2Dot14.
-    pub coords: Vec<i16>,
-    /// Fake bold or oblique the matcher asked for.
+    /// Variation coordinates in F2Dot14, shared with the outline cache key.
+    pub coords: Arc<[i16]>,
+    /// Fake bold or oblique the matcher asked for; the caller applies it.
     pub synthesis: Synthesis,
 }
 
@@ -91,21 +99,28 @@ pub struct ShapedRun {
     pub glyphs: Vec<RunGlyph>,
     pub fonts: Vec<RunFont>,
     pub metrics: RunMetrics,
-    /// Union of glyph ink, y down, baseline at 0. `None` when nothing inks.
-    pub ink: Option<Rect>,
 }
 
-/// Owns the layout scratch shaping reuses; pair it with a [`FontSet`].
+type MetricsKey = (u64, String, [u32; 3], bool);
+
+/// Owns the layout scratch and the first-font metrics cache; pair it with
+/// one [`FontSet`]. The cache keys on the set's generation, so register
+/// fonts through `FontSet`'s methods, not through `context_mut`.
 #[derive(Default)]
 pub struct RunShaper {
     layout: LayoutContext<()>,
+    metrics: HashMap<MetricsKey, RunMetrics>,
 }
 
 impl std::fmt::Debug for RunShaper {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RunShaper").finish_non_exhaustive()
+        f.debug_struct("RunShaper")
+            .field("cached_metrics", &self.metrics.len())
+            .finish_non_exhaustive()
     }
 }
+
+const METRICS_CACHE: usize = 256;
 
 impl RunShaper {
     pub fn new() -> Self {
@@ -114,7 +129,7 @@ impl RunShaper {
 
     pub fn shape(&mut self, fonts: &mut FontSet, text: &str, style: &RunStyle<'_>) -> ShapedRun {
         let mut run = ShapedRun {
-            metrics: self.first_font_metrics(fonts, style),
+            metrics: self.metrics(fonts, style),
             ..ShapedRun::default()
         };
         if text.is_empty() {
@@ -122,82 +137,84 @@ impl RunShaper {
         }
         let mut layout = self.build(fonts, text, style);
         layout.break_all_lines(None);
-        let mut keys: Vec<(u64, u32, u32, Vec<i16>)> = Vec::new();
+        // A mandatory break the caller left in splits lines; lay them end to end.
+        let mut line_x = 0.0;
         for line in layout.lines() {
+            let mut line_advance = 0.0;
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
                     continue;
                 };
                 let source = glyph_run.run();
-                let key = (
-                    source.font().data.id(),
-                    source.font().index,
-                    source.font_size().to_bits(),
-                    source.normalized_coords().to_vec(),
-                );
-                let font = keys.iter().position(|k| *k == key).unwrap_or_else(|| {
-                    keys.push(key);
-                    run.fonts.push(RunFont {
-                        data: source.font().clone(),
-                        size: source.font_size(),
-                        coords: source.normalized_coords().to_vec(),
-                        synthesis: source.synthesis(),
+                let (data, size, coords) = (source.font(), source.font_size(), source.normalized_coords());
+                let font = run
+                    .fonts
+                    .iter()
+                    .position(|f| {
+                        f.data.data.id() == data.data.id()
+                            && f.data.index == data.index
+                            && f.size == size
+                            && *f.coords == *coords
+                    })
+                    .unwrap_or_else(|| {
+                        run.fonts.push(RunFont {
+                            data: data.clone(),
+                            size,
+                            coords: coords.into(),
+                            synthesis: source.synthesis(),
+                        });
+                        run.fonts.len() - 1
                     });
-                    run.fonts.len() - 1
-                });
                 let baseline = glyph_run.baseline();
                 for glyph in glyph_run.positioned_glyphs() {
                     run.glyphs.push(RunGlyph {
                         font,
                         id: glyph.id,
-                        x: glyph.x,
+                        x: line_x + glyph.x,
                         y: glyph.y - baseline,
                     });
                 }
-                run.advance += glyph_run.advance();
+                line_advance += glyph_run.advance();
             }
+            line_x += line_advance;
         }
-        run.ink = ink_bounds(&run);
+        run.advance = line_x;
         run
     }
 
-    /// Metrics of the first available font: shape a space and read the run.
-    fn first_font_metrics(&mut self, fonts: &mut FontSet, style: &RunStyle<'_>) -> RunMetrics {
-        let mut layout = self.build(fonts, " ", style);
-        layout.break_all_lines(None);
-        let metrics = layout.lines().find_map(|line| {
-            line.items().find_map(|item| match item {
-                PositionedLayoutItem::GlyphRun(run) => Some(*run.run().metrics()),
-                PositionedLayoutItem::InlineBox(_) => None,
-            })
-        });
-        let (ascent, descent) = metrics.map_or((style.size * 0.8, style.size * 0.2), |m| (m.ascent, m.descent));
-        let total = ascent + descent;
-        let em_ascent = if total > 0.0 { style.size * ascent / total } else { style.size };
-        RunMetrics {
-            font_ascent: ascent,
-            font_descent: descent,
-            em_ascent,
-            em_descent: style.size - em_ascent,
-            // Without BASE table support, the conventional fallbacks.
-            hanging: ascent * 0.8,
-            ideographic: -descent,
+    /// Metrics of the first available font: the first family in the list,
+    /// matched on weight, style and width, that the collection holds.
+    pub fn metrics(&mut self, fonts: &mut FontSet, style: &RunStyle<'_>) -> RunMetrics {
+        let key = (
+            fonts.generation(),
+            style.families.to_owned(),
+            [style.size.to_bits(), style.weight.to_bits(), style.width.to_bits()],
+            style.italic,
+        );
+        if let Some(metrics) = self.metrics.get(&key) {
+            return *metrics;
         }
+        let metrics = first_font_metrics(fonts, style);
+        if self.metrics.len() >= METRICS_CACHE {
+            self.metrics.clear();
+        }
+        self.metrics.insert(key, metrics);
+        metrics
     }
 
     fn build(&mut self, fonts: &mut FontSet, text: &str, style: &RunStyle<'_>) -> parley::Layout<()> {
         let features = merged_features(fonts, style);
         let mut builder = self.layout.ranged_builder(fonts.context_mut(), text, 1.0, false);
+        builder.set_base_level(Some(u8::from(style.rtl)));
         builder.push_default(StyleProperty::FontFamily(FontFamily::Source(Cow::Borrowed(style.families))));
         builder.push_default(StyleProperty::FontSize(style.size));
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(style.weight)));
-        builder.push_default(StyleProperty::FontStyle(if style.italic {
-            FontStyle::Italic
-        } else {
-            FontStyle::Normal
-        }));
+        builder.push_default(StyleProperty::FontStyle(font_style(style)));
         builder.push_default(StyleProperty::FontWidth(FontWidth::from_ratio(style.width)));
         builder.push_default(StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(features))));
+        if let Some(locale) = style.locale.and_then(|l| Language::parse(l).ok()) {
+            builder.push_default(StyleProperty::Locale(Some(locale)));
+        }
         if style.letter_spacing != 0.0 {
             builder.push_default(StyleProperty::LetterSpacing(style.letter_spacing));
         }
@@ -208,16 +225,64 @@ impl RunShaper {
     }
 }
 
-/// Face defaults of the first listed family that has them, then the run's.
+fn font_style(style: &RunStyle<'_>) -> FontStyle {
+    if style.italic { FontStyle::Italic } else { FontStyle::Normal }
+}
+
+fn families<'a>(style: &RunStyle<'a>) -> impl Iterator<Item = FontFamilyName<'a>> + 'a {
+    FontFamilyName::parse_css_list(style.families).filter_map(Result::ok)
+}
+
+fn first_font_metrics(fonts: &mut FontSet, style: &RunStyle<'_>) -> RunMetrics {
+    let mut first = None;
+    let context = fonts.context_mut();
+    let mut query = context.collection.query(&mut context.source_cache);
+    let names: Vec<_> = families(style).collect();
+    query.set_families(names.iter().map(|name| match name {
+        FontFamilyName::Named(name) => QueryFamily::Named(name),
+        FontFamilyName::Generic(generic) => QueryFamily::Generic(*generic),
+    }));
+    query.set_attributes(Attributes::new(
+        FontWidth::from_ratio(style.width),
+        font_style(style),
+        FontWeight::new(style.weight),
+    ));
+    query.matches_with(|font| {
+        first = Some((font.blob.clone(), font.index));
+        QueryStatus::Stop
+    });
+    let read = first.and_then(|(blob, index)| {
+        let font = FontRef::from_index(blob.data(), index).ok()?;
+        let m = font.metrics(Size::new(style.size), LocationRef::default());
+        Some((m.ascent, -m.descent))
+    });
+    let (ascent, descent) = read.unwrap_or((style.size * 0.8, style.size * 0.2));
+    let total = ascent + descent;
+    let em_ascent = if total > 0.0 { style.size * ascent / total } else { style.size };
+    RunMetrics {
+        font_ascent: ascent,
+        font_descent: descent,
+        em_ascent,
+        em_descent: style.size - em_ascent,
+        // Without BASE table support, the conventional fallbacks.
+        hanging: ascent * 0.8,
+        ideographic: -descent,
+    }
+}
+
+/// Face defaults of the first listed family, the letter-spacing rule (CSS
+/// turns optional ligatures off under non-zero spacing), then the run's own.
 fn merged_features(fonts: &FontSet, style: &RunStyle<'_>) -> Vec<FontFeature> {
     let mut merged = BTreeMap::<[u8; 4], u16>::new();
-    let first_family = style
-        .families
-        .split(',')
-        .next()
-        .map(|family| family.trim().trim_matches(['"', '\'']).to_ascii_lowercase());
-    if let Some(defaults) = first_family.and_then(|family| fonts.face_features().get(&family)) {
+    if let Some(FontFamilyName::Named(family)) = families(style).next()
+        && let Some(defaults) = fonts.face_features().get(&family.to_ascii_lowercase())
+    {
         merged.extend(defaults.iter().map(|f| (f.tag, f.value)));
+    }
+    if style.letter_spacing.abs() > f32::EPSILON {
+        for tag in [*b"liga", *b"clig", *b"dlig", *b"hlig", *b"calt"] {
+            merged.insert(tag, 0);
+        }
     }
     merged.extend(style.features.iter().map(|f| (f.tag, f.value)));
     merged
@@ -226,7 +291,9 @@ fn merged_features(fonts: &FontSet, style: &RunStyle<'_>) -> Vec<FontFeature> {
         .collect()
 }
 
-fn ink_bounds(run: &ShapedRun) -> Option<Rect> {
+/// Union of glyph ink, y down, baseline at 0; `None` when nothing inks.
+/// Outline fonts only: bitmap glyphs and synthesis are not included.
+pub fn ink_bounds(run: &ShapedRun) -> Option<Rect> {
     let mut ink: Option<Rect> = None;
     for (index, font) in run.fonts.iter().enumerate() {
         let Ok(font_ref) = FontRef::from_index(font.data.data.data(), font.data.index) else {

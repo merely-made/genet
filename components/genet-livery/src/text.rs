@@ -369,8 +369,12 @@ impl Default for TextSystem {
 
 impl TextSystem {
     pub fn new() -> Self {
+        Self::over(genet_fonts::FontSet::new())
+    }
+
+    fn over(fonts: genet_fonts::FontSet) -> Self {
         Self {
-            worker: shaping::ShapeWorker::new(),
+            worker: shaping::ShapeWorker::over(fonts),
             #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
             parallel: parallel::ParallelShaping::default(),
             cache: cache::ShapeCache::default(),
@@ -389,8 +393,7 @@ impl TextSystem {
 
     /// A fresh system over `fonts`, keeping counters, options and the pool.
     pub(crate) fn with_fonts(&self, fonts: genet_fonts::FontSet) -> Self {
-        let mut fresh = Self::new();
-        fresh.worker.fonts = fonts;
+        let mut fresh = Self::over(fonts);
         fresh.shape_count = self.shape_count;
         fresh.shaping_stats = self.shaping_stats;
         fresh.set_shaping_options(self.shaping_options);

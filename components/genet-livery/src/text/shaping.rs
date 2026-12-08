@@ -5,7 +5,7 @@ use super::prepared::ShapeInput;
 use super::*;
 
 pub(super) struct ShapeWorker {
-    pub font_context: FontContext,
+    pub fonts: genet_fonts::FontSet,
     pub layout_context: LayoutContext<Brush>,
 }
 pub(crate) struct UnbrokenText {
@@ -14,13 +14,13 @@ pub(crate) struct UnbrokenText {
 impl ShapeWorker {
     pub(super) fn new() -> Self {
         Self {
-            font_context: FontContext::new(),
+            fonts: genet_fonts::FontSet::new(),
             layout_context: LayoutContext::new(),
         }
     }
     pub(super) fn shape(&mut self, input: &ShapeInput) -> UnbrokenText {
         let mut builder = self.layout_context.ranged_builder(
-            &mut self.font_context,
+            self.fonts.context_mut(),
             &input.text,
             f32::from_bits(input.scale),
             input.quantize,

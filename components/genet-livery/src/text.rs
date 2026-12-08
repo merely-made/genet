@@ -55,7 +55,7 @@ use paint_list_api::{
     TransformSpec,
 };
 use parley::{
-    Alignment, AlignmentOptions, FontContext, FontFamily, FontFeature, FontFeatures, FontStyle,
+    Alignment, AlignmentOptions, FontFamily, FontFeature, FontFeatures, FontStyle,
     FontWeight, GenericFamily, IndentOptions, InlineBox, InlineBoxKind, LayoutContext,
     OverflowWrap as ParleyOverflowWrap, PositionedLayoutItem, StyleProperty,
     TextWrapMode as ParleyTextWrapMode, WordBreak as ParleyWordBreak,
@@ -318,7 +318,6 @@ pub struct TextSystem {
     ch_advances: HashMap<ChMetricKey, f32>,
     space_advances: HashMap<ChMetricKey, f32>,
     box_metrics: HashMap<ChMetricKey, FontBoxMetrics>,
-    font_face_features: HashMap<String, Box<[FontFeatureSetting]>>,
     shape_count: u64,
     shaping_stats: TextShapingStats,
     shaping_options: TextShapingOptions,
@@ -360,18 +359,7 @@ struct ChMetricKey {
 }
 
 /// Refusal to bind an explicit host face to a CSS generic family.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GenericFontError {
-    InvalidGeneric,
-    InvalidFont,
-}
-
-impl std::fmt::Display for GenericFontError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
-    }
-}
-impl std::error::Error for GenericFontError {}
+pub use genet_fonts::GenericFontError;
 
 impl Default for TextSystem {
     fn default() -> Self {
@@ -393,15 +381,16 @@ impl TextSystem {
             ch_advances: HashMap::new(),
             space_advances: HashMap::new(),
             box_metrics: HashMap::new(),
-            font_face_features: HashMap::new(),
             shape_count: 0,
             shaping_stats: TextShapingStats::default(),
             shaping_options: TextShapingOptions::default(),
         }
     }
 
-    pub(crate) fn fresh_font_context(&self) -> Self {
+    /// A fresh system over `fonts`, keeping counters, options and the pool.
+    pub(crate) fn with_fonts(&self, fonts: genet_fonts::FontSet) -> Self {
         let mut fresh = Self::new();
+        fresh.worker.fonts = fonts;
         fresh.shape_count = self.shape_count;
         fresh.shaping_stats = self.shaping_stats;
         fresh.set_shaping_options(self.shaping_options);
@@ -468,17 +457,9 @@ impl TextSystem {
     /// document owner rebuilds the system when its complete resource ledger
     /// changes, so removed faces cannot remain reachable.
     pub fn register_font_bytes(&mut self, bytes: Vec<u8>) {
-        let Some(bytes) = normalized_font_bytes(bytes) else {
-            return;
-        };
-        self.worker
-            .font_context
-            .collection
-            .register_fonts(parley::fontique::Blob::new(Arc::new(bytes)), None);
-        self.invalidate_shapes();
-        self.ch_advances.clear();
-        self.space_advances.clear();
-        self.box_metrics.clear();
+        if self.worker.fonts.register_bytes(bytes) {
+            self.fonts_changed();
+        }
     }
 
     /// Bind a host-supplied face to one CSS generic, without changing authored
@@ -489,39 +470,8 @@ impl TextSystem {
         bytes: Vec<u8>,
         generic: &str,
     ) -> Result<usize, GenericFontError> {
-        let generic = match generic {
-            "sans-serif" => GenericFamily::SansSerif,
-            "serif" => GenericFamily::Serif,
-            "monospace" => GenericFamily::Monospace,
-            "system-ui" => GenericFamily::SystemUi,
-            _ => return Err(GenericFontError::InvalidGeneric),
-        };
-        let bytes = normalized_font_bytes(bytes).ok_or(GenericFontError::InvalidFont)?;
-        let mut families = self
-            .worker
-            .font_context
-            .collection
-            .register_fonts(parley::fontique::Blob::new(Arc::new(bytes)), None);
-        if families.is_empty() {
-            return Err(GenericFontError::InvalidFont);
-        }
-        families.sort_by_key(|(id, _)| {
-            self.worker
-                .font_context
-                .collection
-                .family_name(*id)
-                .unwrap_or("")
-                .to_owned()
-        });
-        let count = families.len();
-        self.worker
-            .font_context
-            .collection
-            .set_generic_families(generic, families.into_iter().map(|(id, _)| id));
-        self.invalidate_shapes();
-        self.ch_advances.clear();
-        self.space_advances.clear();
-        self.box_metrics.clear();
+        let count = self.worker.fonts.register_generic(bytes, generic)?;
+        self.fonts_changed();
         Ok(count)
     }
 
@@ -533,20 +483,16 @@ impl TextSystem {
         family: &str,
         feature_settings: &CssFontFeatureSettings,
     ) {
-        let Some(bytes) = normalized_font_bytes(bytes) else {
-            return;
-        };
-        self.worker.font_context.collection.register_fonts(
-            parley::fontique::Blob::new(Arc::new(bytes)),
-            Some(parley::fontique::FontInfoOverride {
-                family_name: Some(family),
-                ..Default::default()
-            }),
-        );
-        self.font_face_features.insert(
-            family.to_ascii_lowercase(),
-            feature_settings.settings().into(),
-        );
+        if self
+            .worker
+            .fonts
+            .register_face(bytes, family, &face_features(feature_settings))
+        {
+            self.fonts_changed();
+        }
+    }
+
+    fn fonts_changed(&mut self) {
         self.invalidate_shapes();
         self.ch_advances.clear();
         self.space_advances.clear();
@@ -564,7 +510,7 @@ impl TextSystem {
         }
 
         let mut builder = self.worker.layout_context.ranged_builder(
-            &mut self.worker.font_context,
+            self.worker.fonts.context_mut(),
             "0",
             1.0,
             true,
@@ -609,7 +555,7 @@ impl TextSystem {
             return *metrics;
         }
         let mut builder = self.worker.layout_context.ranged_builder(
-            &mut self.worker.font_context,
+            self.worker.fonts.context_mut(),
             "x",
             1.0,
             true,
@@ -680,7 +626,7 @@ impl TextSystem {
         // Shape the space between two zeroes so font fallback cannot assign
         // an isolated whitespace run to a different face.
         let mut builder = self.worker.layout_context.ranged_builder(
-            &mut self.worker.font_context,
+            self.worker.fonts.context_mut(),
             "0 0",
             1.0,
             true,
@@ -718,9 +664,9 @@ impl TextSystem {
     fn character_advance(&mut self, character: char, style: &ComputedValues) -> f32 {
         let text = character.to_string();
         let font_size = super::paint::used_font_size(style);
-        let features = effective_font_features(&self.font_face_features, style);
+        let features = effective_font_features(self.worker.fonts.face_features(), style);
         let mut builder = self.worker.layout_context.ranged_builder(
-            &mut self.worker.font_context,
+            self.worker.fonts.context_mut(),
             &text,
             1.0,
             true,
@@ -1995,7 +1941,7 @@ impl TextSystem {
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 self.parallel.shape(
                     &misses,
-                    &self.worker.font_context,
+                    &self.worker.fonts,
                     self.shaping_options.record_timings,
                 )
             })) {
@@ -2108,13 +2054,13 @@ impl TextSystem {
         let default_style = spans.first().map_or(root_style, |span| &span.style);
         #[cfg(test)]
         ready_key_work(|w| w.0 += 1);
-        let default_features = effective_font_features(&self.font_face_features, default_style);
+        let default_features = effective_font_features(self.worker.fonts.face_features(), default_style);
         let span_features = spans
             .iter()
             .map(|span| {
                 #[cfg(test)]
                 ready_key_work(|w| w.0 += 1);
-                effective_font_features(&self.font_face_features, &span.style)
+                effective_font_features(self.worker.fonts.face_features(), &span.style)
             })
             .collect::<Vec<_>>();
         #[cfg(test)]
@@ -3140,23 +3086,16 @@ impl TextSystem {
     }
 }
 
-/// Turn a supported webfont container into the SFNT bytes consumed by
-/// Fontique. OTS owns both WOFF2 validation and decompression, so inputs it
-/// rejects never enter the retained font collection. Ordinary SFNT bytes stay
-/// byte-identical and keep their existing registration path.
-fn normalized_font_bytes(bytes: Vec<u8>) -> Option<Vec<u8>> {
-    if bytes.starts_with(b"wOF2") {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            fontsan::process(&bytes).ok()
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            None
-        }
-    } else {
-        Some(bytes)
-    }
+/// `@font-face` feature descriptors as genet-fonts face defaults.
+pub(crate) fn face_features(settings: &CssFontFeatureSettings) -> Vec<genet_fonts::FaceFeature> {
+    settings
+        .settings()
+        .iter()
+        .map(|setting: &FontFeatureSetting| genet_fonts::FaceFeature {
+            tag: setting.tag,
+            value: setting.value,
+        })
+        .collect()
 }
 
 pub(crate) struct InlineRequest<'a> {
@@ -7076,7 +7015,7 @@ fn collapse_css_whitespace(source: &str) -> String {
 }
 
 fn effective_font_features(
-    face_features: &HashMap<String, Box<[FontFeatureSetting]>>,
+    face_features: &HashMap<String, Box<[genet_fonts::FaceFeature]>>,
     style: &ComputedValues,
 ) -> Vec<FontFeature> {
     let mut features = BTreeMap::<[u8; 4], u16>::new();
@@ -7592,11 +7531,7 @@ mod tests {
     fn explicit_generic_font_shapes_without_system_and_invalid_replace_preserves_face() {
         let bytes = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec();
         let mut system = TextSystem::new();
-        system.worker.font_context.collection =
-            parley::fontique::Collection::new(parley::fontique::CollectionOptions {
-                shared: false,
-                system_fonts: false,
-            });
+        system.worker.fonts = genet_fonts::FontSet::without_system_fonts();
         assert!(system.shape_native_overlay("real text", 300.0).is_none());
         assert_eq!(
             system.register_generic_font_bytes(bytes.clone(), "sans-serif"),
@@ -7790,7 +7725,7 @@ mod tests {
             family,
             &CssFontFeatureSettings::Normal,
         );
-        let features = effective_font_features(&text_system.font_face_features, style);
+        let features = effective_font_features(text_system.worker.fonts.face_features(), style);
         let tab_stop = text_system.tab_stop(style);
         let input = prepared::ShapeInput {
             text: text.to_owned(),
@@ -9998,7 +9933,7 @@ mod tests {
 
     #[test]
     fn malformed_woff2_is_rejected_before_font_registration() {
-        assert!(normalized_font_bytes(b"wOF2not-a-font".to_vec()).is_none());
+        assert!(genet_fonts::normalized_font_bytes(b"wOF2not-a-font".to_vec()).is_none());
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -10008,7 +9943,7 @@ mod tests {
 
         let woff2 = include_bytes!("../tests/data/NotoSansNko-regular-webfont.woff2");
         assert!(woff2.starts_with(b"wOF2"));
-        let sfnt = normalized_font_bytes(woff2.to_vec()).expect("valid WOFF2 must sanitize");
+        let sfnt = genet_fonts::normalized_font_bytes(woff2.to_vec()).expect("valid WOFF2 must sanitize");
         assert!(sfnt.starts_with(b"\0\x01\0\0"));
         let font = read_fonts::FontRef::new(&sfnt).expect("sanitized SFNT must parse");
         let glyph = font
@@ -10018,19 +9953,19 @@ mod tests {
             .expect("NKo letter A must retain its glyph");
         assert_ne!(glyph.to_u32(), 0);
         assert!(glyph.to_u32() < u32::from(font.maxp().unwrap().num_glyphs()));
-        assert_eq!(normalized_font_bytes(sfnt.clone()), Some(sfnt));
+        assert_eq!(genet_fonts::normalized_font_bytes(sfnt.clone()), Some(sfnt));
     }
 
     #[cfg(target_arch = "wasm32")]
     #[test]
     fn wasm_rejects_woff2_without_native_sanitizer() {
-        assert!(normalized_font_bytes(b"wOF2opaque".to_vec()).is_none());
+        assert!(genet_fonts::normalized_font_bytes(b"wOF2opaque".to_vec()).is_none());
     }
 
     #[test]
     fn sfnt_font_bytes_keep_their_existing_identity() {
         let bytes = b"\0\x01\0\0existing-sfnt".to_vec();
-        assert_eq!(normalized_font_bytes(bytes.clone()), Some(bytes));
+        assert_eq!(genet_fonts::normalized_font_bytes(bytes.clone()), Some(bytes));
     }
 
     #[test]

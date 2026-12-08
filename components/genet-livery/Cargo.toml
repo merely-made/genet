@@ -31,6 +31,7 @@ buckram = { version = ">=0.2.0,<0.3.0", path = "../buckram" }
 cssparser.workspace = true
 data-url = { workspace = true }
 genet-document-resources = { workspace = true }
+genet-fonts = { version = ">=0.1.0,<0.2.0", path = "../genet-fonts" }
 euclid.workspace = true
 genet-scripted-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-scripted-dom", optional = true }
 image = { workspace = true, optional = true }
@@ -46,7 +47,6 @@ stacker.workspace = true
 taffy = { package = "genet-taffy", version = ">=0.16.1,<0.17.0", default-features = false, features = ["std", "block_layout", "float_layout", "flexbox", "grid", "calc"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-fontsan.workspace = true
 rayon = { workspace = true, optional = true }
 
 [dev-dependencies]

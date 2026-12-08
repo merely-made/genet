@@ -2336,6 +2336,9 @@ where
                         livery::values::WritingMode::VerticalRl
                             | livery::values::WritingMode::SidewaysRl
                     ),
+                    turned_left: context.style.writing_mode
+                        == livery::values::WritingMode::SidewaysLr,
+                    inline_size: width,
                 }),
             columns
                 .as_ref()

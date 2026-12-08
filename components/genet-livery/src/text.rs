@@ -3232,9 +3232,25 @@ impl InlineColumnPlacement<'_> {
 pub(crate) struct VerticalTextPlacement {
     pub(crate) width: f32,
     pub(crate) columns_start_on_right: bool,
+    /// Sideways-lr: lines turn counter-clockwise, line-over is the physical
+    /// left and the inline axis runs bottom to top across `inline_size`.
+    pub(crate) turned_left: bool,
+    pub(crate) inline_size: f32,
 }
 
 impl VerticalTextPlacement {
+    /// The run transform from line-relative glyph space to physical space.
+    fn run_transform(self, line: Fragment, glyph_origin: (f32, f32)) -> LayoutTransform {
+        let (turn, tx, ty) = if self.turned_left {
+            (-1.0, glyph_origin.0, glyph_origin.1 + self.inline_size)
+        } else {
+            (1.0, glyph_origin.0 + self.column_end(line), glyph_origin.1)
+        };
+        LayoutTransform::new(
+            0.0, turn, 0.0, 0.0, -turn, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, tx, ty, 0.0, 1.0,
+        )
+    }
+
     fn column_end(self, line: Fragment) -> f32 {
         if self.columns_start_on_right {
             self.width
@@ -3248,6 +3264,14 @@ impl VerticalTextPlacement {
     /// left to right while each line's content is mirrored within it, as the
     /// glyph rotation draws it.
     fn physical_rect(self, fragment: Fragment, line: Fragment) -> Fragment {
+        if self.turned_left {
+            return Fragment {
+                x: fragment.y,
+                y: self.inline_size - fragment.x - fragment.width,
+                width: fragment.height,
+                height: fragment.width,
+            };
+        }
         Fragment {
             x: if self.columns_start_on_right {
                 self.width - fragment.y - fragment.height
@@ -3481,31 +3505,14 @@ where
                             })
                             .collect::<Vec<_>>()
                     });
-                    let rotation = vertical.filter(|_| !run.upright).map(|vertical| {
-                        let inline = run.line_fragment;
-                        TransformSpec {
-                            origin: LayoutPoint::new(0.0, 0.0),
-                            transform: LayoutTransform::new(
-                                0.0,
-                                1.0,
-                                0.0,
-                                0.0,
-                                -1.0,
-                                0.0,
-                                0.0,
-                                0.0,
-                                0.0,
-                                0.0,
-                                1.0,
-                                0.0,
-                                glyph_origin.0 + vertical.column_end(inline),
-                                glyph_origin.1,
-                                0.0,
-                                1.0,
-                            ),
-                            kind: TransformKind::Standard,
-                        }
-                    });
+                    let rotation =
+                        vertical
+                            .filter(|_| !run.upright)
+                            .map(|vertical| TransformSpec {
+                                origin: LayoutPoint::new(0.0, 0.0),
+                                transform: vertical.run_transform(run.line_fragment, glyph_origin),
+                                kind: TransformKind::Standard,
+                            });
                     placement.record(source, fragment, run.line_y);
                     let Some(source_node) = node_for(source) else {
                         continue;

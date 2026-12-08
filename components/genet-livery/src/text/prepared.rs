@@ -411,13 +411,13 @@ impl PreparedInlineGroup {
             }
         }
         // Vertical lines are line-relative: Parley lays them out on the
-        // inline axis and paint maps them to physical axes. Sideways-lr
-        // turns its lines the other way and waits on that mapping.
+        // inline axis and paint maps them to physical axes.
         result.vertical_text = matches!(
             parent_style.writing_mode,
             livery::values::WritingMode::VerticalLr
                 | livery::values::WritingMode::VerticalRl
                 | livery::values::WritingMode::SidewaysRl
+                | livery::values::WritingMode::SidewaysLr
         );
         result.style_first_letter(styles, boxes, roots);
         result

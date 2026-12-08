@@ -1,0 +1,1 @@
+Also carries rustfmt-only reformatting of genet-livery files inherited from main (generated_image, build_block, build_inline, lib, paint, layout/tests, generated_content_images, k6_fragmentation_contracts); no behaviour change there.

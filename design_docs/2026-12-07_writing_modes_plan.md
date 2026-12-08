@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-07
 
-**Status (2026-12-07):** plan, forks Q1 to Q4 open. Branch `writing-modes`
+**Status (2026-12-08):** rulings R1 to R5 taken; W1 and W2 in progress as one lane. Branch `writing-modes`
 in `Code/worktrees/genet-writing-modes`.
 
 The 2026-12-07 upstream run (WPT 4683b81f, Vano on the M4) put
@@ -100,19 +100,20 @@ fragments as they do today.
 
 - `text-orientation: mixed | upright | sideways`, inherited, initial
   `mixed`.
-- `text-combine-upright: none | all | digits <integer [2,4]>?`, not
-  inherited.
-- Principal writing mode, computed once per document from root and body
-  (F5), stored beside the viewport style and fed to the ICB `FlowAxes`.
+- `text-combine-upright: none | all | digits <integer [2,4]>?`, inherited.
+- Principal writing mode, computed from root and body (F5), carried on the
+  box tree as `initial_flow` and fed to the ICB `FlowAxes`.
 
 ### Text (genet-parley and genet-livery text)
 
 - `GlyphOrientation { Upright, Sideways }` per shaped run. Itemization
   splits on it: `upright` gives Upright, `sideways` and the sideways writing
-  modes give Sideways, `mixed` resolves each character from
-  Vertical_Orientation: U upright, R sideways, Tu and Tr take the font's
-  `vert` alternate when it has one and otherwise fall back to upright (Tu)
-  or sideways (Tr).
+  modes give Sideways, `mixed` resolves each grapheme cluster from its base
+  character's Vertical_Orientation (marks follow the base): R sideways; U,
+  Tu and Tr upright, with HarfRust's `vert` and Unicode vertical-form
+  fallback choosing the glyph (R5).
+- `text-orientation: upright` makes the used `direction` `ltr` and treats
+  every character as strong LTR for bidi (Writing Modes 4 section 5.1).
 - Upright runs shape with HarfRust `Direction::TopToBottom`, which applies
   `vert` and takes advances from `vmtx` (font height when absent) and the
   vertical origin from `VORG` or `vhea`.
@@ -123,9 +124,21 @@ fragments as they do today.
 - Lines are built in line-relative coordinates
   (`line_left`, `over`, `inline_size`, `block_size`). The dominant baseline
   is `central` for vertical modes with `mixed`/`upright`, `alphabetic` for
-  sideways (CSS Inline 3 and Writing Modes 4 section 4.2).
-- `text-combine-upright` composes its run horizontally into a 1em square,
-  compressing with a horizontal scale when wider (the spec permits scaling).
+  sideways (CSS Inline 3 and Writing Modes 4 section 4.2). Parley's line
+  metrics take run ascent and descent about one baseline
+  (`line_break.rs` around 1050), so run metrics are rewritten at shape time
+  about the line's dominant baseline: upright runs split the em box half
+  each side, sideways runs in a central-baseline line shift by
+  `(ascent - descent) / 2`. Inline boxes feed their line-relative extents.
+- `text-combine-upright` is an atomic inline built by Livery: a horizontal
+  sub-layout placed on Parley's inline-box path, so it breaks, spaces and
+  decorates as one U+FFFC. Full-width characters convert to their
+  non-full-width forms first; `all` does nothing in horizontal modes; a run
+  split by a box boundary does not combine. When wider than 1em it is
+  reshaped with `hwid`/`twid`/`qwid` if the font substitutes every glyph,
+  else scaled horizontally (R3).
+- Underline and overline sides, emphasis marks and synthetic oblique
+  follow the line-relative over/under sides in vertical lines.
 - The `vertical_text` admission flag and the `physical_inline_size` swaps in
   `layout.rs` and `text.rs` are deleted; every inline context goes through
   the same path.
@@ -139,6 +152,10 @@ fragments as they do today.
 - Native lanes drop their horizontal-only gates. Float exclusions,
   line constraints and clearance run in the BFC root's logical space, so an
   exclusion area is a logical rect and a vertical BFC needs no special case.
+  `FloatLineConstraints` gives the line breaker a line-relative interval;
+  `horizontal_physical_space` goes away. This is the seam W1 and W2 share.
+- Vertical and orthogonal boxes move onto Buckram's native block lane now,
+  not onto Taffy with logical inputs (R2).
 - Orthogonal flows: one helper implements section 7.3 (available inline
   size from the containing block or ICB, whichever is smaller, when
   indefinite) and is the only place an orthogonal child gets its size.
@@ -154,8 +171,10 @@ paragraph.
 
 ## Workstreams
 
-Workstreams name their files so they can run as parallel lanes without
-touching the same code. Each starts from this branch, keeps its own target
+W1 and W2 share files (deleting the `vertical_text` flag edits the layout
+core, and the float seam belongs to both), so they run as one lane (R4). W3
+follows in its own lane once W1's Parley analysis changes land, since it
+touches the same itemization. Each starts from this branch, keeps its own target
 directory, and gates on the writing-modes map: no unexplained
 pass-to-fail.
 
@@ -203,22 +222,22 @@ Rerun `css/css-writing-modes`, `css/css-grid`, `css/css-break` and
 `css/css-multicol` upstream on the M4 with the display awake and record the
 before/after in this plan.
 
-## Open forks
+## Rulings (2026-12-08)
 
-- **Q1.** Where vertical shaping lives: in `genet-parley` (Recommended; it
-  already owns itemization and HarfRust, and the patch log records the
-  divergence) or a separate vertical line layer in genet-livery over
-  HarfRust directly.
-- **Q2.** Whether W2 removes the Taffy block route for vertical boxes by
-  moving them onto Buckram's native block lane now (Recommended; the
-  Buckram plan already rules the route a migration aid), or keeps routing
-  them through Taffy with logical inputs until Buckram B2 closes.
-- **Q3.** `text-combine-upright` compression: horizontal scale
-  (Recommended; deterministic, any font) or OpenType half/third/quarter-width
-  forms (`hwid`, `twid`, `qwid`) with scale only as fallback.
-- **Q4.** Lane shape: W1, W2 and W3 as three parallel lanes (Recommended;
-  disjoint files, at the three-task cap) or W1 and W2 in one lane because
-  `block-flow-direction` needs both.
+Mark accepted these after a Fable review of the forks (recommendations
+stripped from the review copy).
+
+- **R1.** Vertical shaping and orientation itemization live in
+  `genet-parley`, recorded in `GENET_PATCHES.md`. Parley's breaker, min/max
+  content and alignment already sum scalar advances.
+- **R2.** Vertical and orthogonal boxes move onto Buckram's native block
+  lane now; no logical-input work on the Taffy block route.
+- **R3.** `text-combine-upright` compression uses the font's
+  `hwid`/`twid`/`qwid` forms when every glyph substitutes, else horizontal
+  scaling.
+- **R4.** W1 and W2 run as one lane; W3 (bidi) is a separate lane.
+- **R5.** Vertical_Orientation Tu and Tr are treated as upright at
+  itemization; HarfRust's `vert` and vertical-form fallback choose glyphs.
 
 ## Progress
 
@@ -245,3 +264,6 @@ before/after in this plan.
   propagation (nor the canvas background's); and whether the root
   element's own used writing mode should follow `body` needs a spec check
   against the `wm-propagation-body` references.
+- 2026-12-08. Rulings R1 to R5 taken; fork review gaps folded into the
+  target model (baseline metrics, upright bidi, per-cluster orientation,
+  combine-upright as an atomic, decoration sides).

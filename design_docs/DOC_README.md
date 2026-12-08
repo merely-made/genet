@@ -43,7 +43,7 @@ landing notes and the Realms status history, is archived whole as
 ### Layout and styling
 
 - [Buckram remaining work](2026-12-07_buckram_remaining_plan.md): K6 fragmentation remainder, K7 sizing and Taffy block-dispatch deletion, Row 12 floats and shapes, fragment-plane deletion. Successor to the Buckram master and its lane program.
-- [Writing modes](2026-12-07_writing_modes_plan.md): logical layout end to end; vertical text shaping and orientation, principal writing mode, orthogonal sizing, native lanes in logical space, bidi controls. Forks Q1 to Q4 open.
+- [Writing modes](2026-12-07_writing_modes_plan.md): logical layout end to end; vertical text shaping and orientation, principal writing mode, orthogonal sizing, native lanes in logical space, bidi controls. Rulings R1 to R5.
 - [Multicolumn continuation](2026-12-02_multicolumn_continuation_plan.md): live block and inline continuations, nested column sets, vertical tracks, `box-decoration-break`; spanners, tables and decoration joins open.
 - [Flex and grid remaining](2026-11-03_flex_grid_remaining_plan.md): Row 18, mixed-writing baselines, pseudo self-edges, shared metrics, grid tracks and areas.
 - [Generated text](2026-09-26_generated_text_plan.md): Row 17. Inline strings, attr and decimal counters done; list numbering, markers, other counter styles, quotes open.

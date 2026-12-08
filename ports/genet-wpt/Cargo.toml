@@ -45,7 +45,7 @@ genet-presenter = { path = "../../components/genet-render-host" }
 paint_list_render = { workspace = true }
 paint_list_api = { workspace = true }
 paint_types = { workspace = true }
-netrender = { workspace = true }
+netrender = { workspace = true, features = ["classic-vello"] }
 wgpu = { workspace = true }
 dpi = { workspace = true }
 euclid = { workspace = true }

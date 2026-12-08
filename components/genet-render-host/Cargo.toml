@@ -16,7 +16,7 @@ path = "src/lib.rs"
 [dependencies]
 # The present stack: a netrender Renderer rasterizes genet scenes and composites
 # them onto the surface, using the workspace's immutable Netrender source.
-netrender = { workspace = true }
+netrender = { workspace = true, features = ["wgpu"] }
 wgpu = { version = "30.0.2", default-features = false, features = ["std", "wgsl"] }
 # Host-neutral diagnostics facade (P3 raster spans); the app owns the subscriber.
 tracing = "0.1"
@@ -26,13 +26,15 @@ tracing = "0.1"
 # crate without either dragging the other's dependencies into the build.
 
 [features]
+default = ["classic-vello"]
+# Classic Vello presentation. Wasm viewer artifacts that present only through
+# Netrender's WebGL2 backend turn default features off: boot then refuses and
+# every RenderCore path is unreachable, so classic Vello, wgpu boot and
+# composition drop out of the build. Required off wasm.
+classic-vello = ["netrender/classic-vello"]
 native-webgl = ["dep:genet-runtime", "dep:webgl_wgpu"]
 # Explicit actual-WebGPU acquired-surface diagnostics; ordinary hosts unchanged.
 browser-surface-readback-diagnostics = []
-# Wasm viewer artifacts that present only through Netrender's WebGL2 backend:
-# boot refuses and every RenderCore path is unreachable, so classic Vello,
-# wgpu boot and composition drop out of the build. Refused off wasm.
-without-classic-vello = ["netrender/without-classic-vello"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 genet-runtime = { version = ">=0.2.0,<0.3.0", path = "../script-runtime-api", optional = true }

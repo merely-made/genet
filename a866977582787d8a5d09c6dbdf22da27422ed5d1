@@ -1,0 +1,1 @@
+taffy_adapter/run.rs also carries rustfmt-only reformatting beyond the orthogonal shrink-to-fit admission; no behaviour change there.

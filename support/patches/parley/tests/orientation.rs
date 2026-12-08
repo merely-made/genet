@@ -160,3 +160,33 @@ fn upright_resolves_right_to_left_text_as_left_to_right() {
     }
     assert_eq!(starts, [0, 2, 4]);
 }
+
+#[test]
+fn a_sideways_span_on_a_central_line_shifts_its_alphabetic_baseline() {
+    let text = "XpX";
+    let mut font_context = FontContext::new();
+    font_context.collection.register_fonts(
+        Blob::new(Arc::new(
+            include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+        )),
+        Some(FontInfoOverride {
+            family_name: Some("ahem"),
+            ..Default::default()
+        }),
+    );
+    let mut layout_context = LayoutContext::<()>::new();
+    let mut builder = layout_context.ranged_builder(&mut font_context, text, 1.0, false);
+    builder.push_default(StyleProperty::FontSize(SIZE));
+    builder.push_default(StyleProperty::FontFamily(FontFamily::Source(
+        Cow::Borrowed("ahem"),
+    )));
+    builder.push_default(StyleProperty::TextOrientation(TextOrientation::Sideways));
+    builder.push_default(StyleProperty::CentralBaseline(Some(true)));
+    let mut layout = builder.build(text);
+    layout.break_all_lines(None);
+    let line = layout.lines().next().expect("one line");
+    let Some(PositionedLayoutItem::GlyphRun(run)) = line.items().next() else {
+        panic!("glyph run");
+    };
+    assert!((run.run().baseline_shift() - 0.3 * SIZE).abs() < 0.01);
+}

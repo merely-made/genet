@@ -54,6 +54,8 @@ pub(crate) struct ShapeInput {
     pub(super) spans: Vec<Span>,
     pub(super) slots: Vec<Slot>,
     pub(super) base_level: u8,
+    /// The line's dominant baseline is central: every span aligns on it.
+    pub(super) central_baseline: bool,
     pub(super) scale: u32,
     pub(super) quantize: bool,
 }
@@ -173,6 +175,11 @@ fn visit_properties<'a>(
     ))));
 }
 
+/// Whether `root`'s lines sit on a central dominant baseline.
+pub(crate) fn line_central_baseline(root: &ComputedValues) -> bool {
+    text_orientation(root).uses_central_baseline()
+}
+
 pub(super) fn properties(
     style: &ComputedValues,
     source_index: usize,
@@ -234,6 +241,7 @@ impl ShapeInput {
                     Direction::Ltr => 0,
                     Direction::Rtl => 1,
                 }
+            && self.central_baseline == line_central_baseline(root)
             && self.scale == 1.0f32.to_bits()
             && self.quantize
             && properties_match(
@@ -268,6 +276,7 @@ impl ShapeInput {
 impl ShapeInput {
     pub(super) fn apply(&self, builder: &mut parley::RangedBuilder<'_, Brush>) {
         builder.set_base_level(Some(self.base_level));
+        builder.push_default(StyleProperty::CentralBaseline(Some(self.central_baseline)));
         for property in &self.defaults {
             builder.push_default(property.parley());
         }

@@ -82,6 +82,7 @@ fn fixture() -> ShapeInput {
             height: 5.0f32.to_bits(),
         }],
         base_level: 0,
+        central_baseline: false,
         scale: 1.0f32.to_bits(),
         quantize: true,
     }

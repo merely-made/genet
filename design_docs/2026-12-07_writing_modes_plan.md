@@ -315,3 +315,10 @@ stripped from the review copy).
   and two horizontal-only placement paths (`place()` for positioned
   inline children and list markers) that still shape with the vertical
   policy.
+- 2026-12-08. Sideways-lr lines turn counter-clockwise (`fd2660b6ac5`,
+  map 541 to 550, `slr-alongside-vlr-floats` back to passing). Every span
+  now aligns on its line's dominant baseline: the root's policy sets Parley's
+  central flag for all spans and Livery's box metrics while those lines are
+  shaped, so a `sideways` span on a `mixed` line keeps its alphabetic offset
+  from the central baseline. Map 550 to 551 (`svg-aliasing-002` back: its
+  horizontal root no longer measures a vertical span about central).

@@ -78,6 +78,7 @@ fn cached_fixture(system: &mut super::TextSystem, text: &str) {
         spans: vec![],
         slots: vec![],
         base_level: 0,
+        central_baseline: false,
         scale: 1.0f32.to_bits(),
         quantize: true,
     };
@@ -129,6 +130,7 @@ fn retained_lru_refreshes_on_hit() {
                 spans: vec![],
                 slots: vec![],
                 base_level: 0,
+                central_baseline: false,
                 scale: 1.0f32.to_bits(),
                 quantize: true,
             },
@@ -160,6 +162,7 @@ fn prepared_batch_deduplicates_without_retention_and_rejects_stale_generation() 
         spans: vec![],
         slots: vec![],
         base_level: 0,
+        central_baseline: false,
         scale: 1.0f32.to_bits(),
         quantize: true,
     };
@@ -207,6 +210,7 @@ fn prepared_batch_keeps_evicted_results_and_order() {
                 spans: vec![],
                 slots: vec![],
                 base_level: 0,
+                central_baseline: false,
                 scale: 1.0f32.to_bits(),
                 quantize: true,
             },
@@ -255,6 +259,7 @@ fn prepared_batch_rejects_all_jobs_atomically() {
         spans: vec![],
         slots: vec![],
         base_level: 0,
+        central_baseline: false,
         scale: 1.0f32.to_bits(),
         quantize: true,
     };
@@ -316,6 +321,7 @@ fn prepared_batch_late_counter_counts_only_cache_misses() {
         spans: vec![],
         slots: vec![],
         base_level: 0,
+        central_baseline: false,
         scale: 1.0f32.to_bits(),
         quantize: true,
     };
@@ -383,6 +389,7 @@ fn parallel_shape_threshold_and_lifetime() {
                 spans: vec![],
                 slots: vec![],
                 base_level: 0,
+                central_baseline: false,
                 scale: 1f32.to_bits(),
                 quantize: true,
             },
@@ -469,6 +476,7 @@ fn fingerprint_collisions_keep_batch_and_cache_inputs_separate() {
         spans: vec![],
         slots: vec![],
         base_level: 0,
+        central_baseline: false,
         scale: 1f32.to_bits(),
         quantize: true,
     };

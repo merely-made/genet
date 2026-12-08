@@ -168,6 +168,7 @@ impl ResolveContext {
             StyleProperty::OverflowWrap(value) => OverflowWrap(*value),
             StyleProperty::TextWrapMode(value) => TextWrapMode(*value),
             StyleProperty::TextOrientation(value) => TextOrientation(*value),
+            StyleProperty::CentralBaseline(value) => CentralBaseline(*value),
         }
     }
 
@@ -207,6 +208,7 @@ impl ResolveContext {
             overflow_wrap: raw_style.overflow_wrap,
             text_wrap_mode: raw_style.text_wrap_mode,
             text_orientation: raw_style.text_orientation,
+            central_baseline: raw_style.central_baseline,
         }
     }
 
@@ -395,6 +397,7 @@ pub(crate) enum ResolvedProperty<B: Brush> {
     TextWrapMode(TextWrapMode),
     /// Glyph orientation policy in vertical typographic mode.
     TextOrientation(crate::TextOrientation),
+    CentralBaseline(Option<bool>),
 }
 
 /// Flattened group of style properties.
@@ -438,6 +441,7 @@ pub(crate) struct ResolvedStyle<B: Brush> {
     pub(crate) text_wrap_mode: TextWrapMode,
     /// Glyph orientation policy in vertical typographic mode.
     pub(crate) text_orientation: crate::TextOrientation,
+    pub(crate) central_baseline: Option<bool>,
 }
 
 impl<B: Brush> ResolvedStyle<B> {
@@ -470,6 +474,7 @@ impl<B: Brush> ResolvedStyle<B> {
             OverflowWrap(value) => self.overflow_wrap = value,
             TextWrapMode(value) => self.text_wrap_mode = value,
             TextOrientation(value) => self.text_orientation = value,
+            CentralBaseline(value) => self.central_baseline = value,
         }
     }
 
@@ -501,6 +506,7 @@ impl<B: Brush> ResolvedStyle<B> {
             OverflowWrap(value) => self.overflow_wrap == *value,
             TextWrapMode(value) => self.text_wrap_mode == *value,
             TextOrientation(value) => self.text_orientation == *value,
+            CentralBaseline(value) => self.central_baseline == *value,
         }
     }
 

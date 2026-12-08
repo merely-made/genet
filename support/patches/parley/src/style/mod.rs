@@ -121,6 +121,10 @@ pub enum StyleProperty<'a, B: Brush> {
     TextWrapMode(TextWrapMode),
     /// Glyph orientation policy in vertical typographic mode (genet patch).
     TextOrientation(crate::TextOrientation),
+    /// Whether the line's dominant baseline is central, when it differs
+    /// from what this span's own policy implies (genet patch). `None`
+    /// follows the policy.
+    CentralBaseline(Option<bool>),
 }
 
 /// Unresolved styles.
@@ -176,6 +180,9 @@ pub struct TextStyle<'family, 'settings, B: Brush> {
     pub text_wrap_mode: TextWrapMode,
     /// Glyph orientation policy in vertical typographic mode (genet patch).
     pub text_orientation: crate::TextOrientation,
+    /// The line's dominant baseline is central (genet patch); `None`
+    /// follows `text_orientation`.
+    pub central_baseline: Option<bool>,
 }
 
 impl<B: Brush> Default for TextStyle<'static, 'static, B> {
@@ -206,6 +213,7 @@ impl<B: Brush> Default for TextStyle<'static, 'static, B> {
             overflow_wrap: OverflowWrap::default(),
             text_wrap_mode: TextWrapMode::default(),
             text_orientation: crate::TextOrientation::default(),
+            central_baseline: None,
         }
     }
 }

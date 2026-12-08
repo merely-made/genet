@@ -318,6 +318,8 @@ pub struct TextSystem {
     ch_advances: HashMap<ChMetricKey, f32>,
     space_advances: HashMap<ChMetricKey, f32>,
     box_metrics: HashMap<ChMetricKey, FontBoxMetrics>,
+    /// Set while shaping lines: whether their dominant baseline is central.
+    line_central_baseline: Option<bool>,
     font_face_features: HashMap<String, Box<[FontFeatureSetting]>>,
     shape_count: u64,
     shaping_stats: TextShapingStats,
@@ -393,6 +395,7 @@ impl TextSystem {
             ch_advances: HashMap::new(),
             space_advances: HashMap::new(),
             box_metrics: HashMap::new(),
+            line_central_baseline: None,
             font_face_features: HashMap::new(),
             shape_count: 0,
             shaping_stats: TextShapingStats::default(),
@@ -607,7 +610,10 @@ impl TextSystem {
     /// upright (CSS Writing Modes 4 section 4.2).
     fn box_metrics(&mut self, style: &ComputedValues) -> FontBoxMetrics {
         let mut metrics = self.alphabetic_box_metrics(style);
-        if prepared::text_orientation(style).uses_central_baseline() {
+        if self
+            .line_central_baseline
+            .unwrap_or_else(|| prepared::line_central_baseline(style))
+        {
             let half = (metrics.ascent + metrics.descent) / 2.0;
             metrics.ascent = half;
             metrics.descent = half;
@@ -2205,6 +2211,7 @@ impl TextSystem {
                 })
                 .collect(),
             slots: prepared::slots(inline_boxes).collect(),
+            central_baseline: prepared::line_central_baseline(root_style),
             base_level: match root_style.direction {
                 Direction::Ltr => 0,
                 Direction::Rtl => 1,
@@ -2267,6 +2274,50 @@ impl TextSystem {
         reason = "one shaping transaction carries the text, source spans, inline atoms and styles, document mode, width, root policy, and optional line constraints"
     )]
     fn shape_with_result<Id>(
+        &mut self,
+        text: &str,
+        spans: &[SourceSpan<Id>],
+        inline_boxes: &[InlineAtom<Id>],
+        inline_styles: &HashMap<Id, ComputedValues>,
+        quirks: bool,
+        width: f32,
+        root_style: &ComputedValues,
+        line_constraints: Option<&FloatLineConstraints>,
+        intrinsic_kind: Option<IntrinsicSizeKind>,
+        candidates: Option<(&[ShapeResult], u64, InlineGroupId)>,
+        preselected: Option<(ShapeKey, Arc<shaping::UnbrokenText>)>,
+        positioned_offsets: &[(Id, usize)],
+    ) -> Shaped<Id>
+    where
+        Id: Copy + Eq + Hash,
+    {
+        // Every box on these lines aligns on the root's dominant baseline.
+        let outer = self
+            .line_central_baseline
+            .replace(prepared::line_central_baseline(root_style));
+        let shaped = self.shape_lines(
+            text,
+            spans,
+            inline_boxes,
+            inline_styles,
+            quirks,
+            width,
+            root_style,
+            line_constraints,
+            intrinsic_kind,
+            candidates,
+            preselected,
+            positioned_offsets,
+        );
+        self.line_central_baseline = outer;
+        shaped
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one shaping transaction carries the text, source spans, inline atoms and styles, document mode, width, root policy, and optional line constraints"
+    )]
+    fn shape_lines<Id>(
         &mut self,
         text: &str,
         spans: &[SourceSpan<Id>],
@@ -7867,6 +7918,7 @@ mod tests {
             defaults: prepared::properties(style, 0, &features, None, tab_stop),
             spans: Vec::new(),
             slots: Vec::new(),
+            central_baseline: prepared::line_central_baseline(style),
             base_level: match style.direction {
                 Direction::Ltr => 0,
                 Direction::Rtl => 1,

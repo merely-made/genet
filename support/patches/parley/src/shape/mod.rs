@@ -132,7 +132,9 @@ pub(crate) fn shape_text<'a, B: Brush>(
                 )
             })
             .unwrap_or_default(),
-        central_baseline: style.text_orientation.uses_central_baseline(),
+        central_baseline: style
+            .central_baseline
+            .unwrap_or(style.text_orientation.uses_central_baseline()),
     };
 
     let mut char_range = 0..0;
@@ -175,7 +177,9 @@ pub(crate) fn shape_text<'a, B: Brush>(
             script,
         )
         .unwrap_or(item.orientation);
-        let central_baseline = style.text_orientation.uses_central_baseline();
+        let central_baseline = style
+            .central_baseline
+            .unwrap_or(style.text_orientation.uses_central_baseline());
         if orientation != item.orientation || central_baseline != item.central_baseline {
             break_run = true;
         }

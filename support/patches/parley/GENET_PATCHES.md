@@ -82,6 +82,10 @@ maps a line onto vertical axes (CSS Writing Modes 4 section 5.1, UAX #50).
   Sideways runs under `Mixed`/`Upright` sit on the central baseline: the shift
   moves the alphabetic baseline toward line-under by half of ascent minus
   descent, and `GlyphRun::baseline()` includes it.
+- `StyleProperty::CentralBaseline(Option<bool>)` lets the caller set the
+  line's dominant baseline for every span, so a `sideways` span on a central
+  line still shifts its alphabetic baseline; `None` follows the span's
+  policy.
 - Characters in `Upright` spans resolve as strong left-to-right in bidi
   analysis: CSS makes their used direction ltr.
 

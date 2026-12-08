@@ -151,7 +151,15 @@ where
         .maybe_clamp(node_min_size, node_max_size);
     let size = Size {
         width: clamped_size.width,
-        height: f32_max(clamped_size.height, aspect_ratio.map(|ratio| clamped_size.width / ratio).unwrap_or(0.0)),
+        // The ratio relates the box-sizing box, as `style_size` above does.
+        height: f32_max(
+            clamped_size.height,
+            aspect_ratio
+                .map(|ratio| {
+                    (clamped_size.width - box_sizing_adjustment.width) / ratio + box_sizing_adjustment.height
+                })
+                .unwrap_or(0.0),
+        ),
     };
     let size = size.maybe_max(padding_border.sum_axes().map(Some));
 

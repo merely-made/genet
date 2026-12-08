@@ -429,3 +429,17 @@ stripped from the review copy).
   options out horizontally in both directions. Vertical form controls are
   a W2 follow-up. Position, floats, display, contain, flexbox, sizing and
   forms unchanged. Tests: `tests/vertical_block_flow.rs`.
+- 2026-12-08. Replaced images with padding (the references of
+  `wm-propagation-body`, `vertical-alignment`, `text-baseline`,
+  `clip-rect` and others). genet-taffy's leaf sizing raised the height to
+  the border-box width over the aspect ratio, so a 100x100 image with
+  `padding-left: 16px` was laid out 116px tall; the floor now relates the
+  box-sizing box, as the leaf's `style_size` already does. Livery painted
+  replaced content into the border box; it now paints the content box.
+  The Taffy fix is in `support/patches/taffy` and reaches the build through
+  a `[patch.crates-io]` path entry until genet-taffy 0.16.2 is published.
+  Map 576 to 634, no pass-to-fail. Neighbours: css-sizing +1
+  (`block-aspect-ratio-005`), css-backgrounds +2 (`origin-content-box`,
+  with radius), flexbox +1 (`css-flexbox-img-expand-evenly`); position,
+  floats, display, contain, forms, CSS2 visudet and css-images unchanged.
+  Test: `tests/replaced_image.rs`.

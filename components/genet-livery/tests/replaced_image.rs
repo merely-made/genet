@@ -131,3 +131,68 @@ fn authored_auto_axis_uses_the_decoded_natural_ratio_not_the_attribute_ratio() {
     assert_eq!(fragment.width, 40.0);
     assert_eq!(fragment.height, 60.0);
 }
+
+#[test]
+fn padded_image_paints_its_content_box() {
+    use base64::Engine as _;
+
+    let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 255, 255]));
+    let mut png = Vec::new();
+    image
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("encode test PNG");
+    let data_uri = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png)
+    );
+    let document = StaticDocument::parse(&format!(
+        r#"<html><body><img src="{data_uri}" width="100" height="100"></body></html>"#
+    ));
+    let styles = resolve_styles(
+        &document,
+        &StyleSet::cambium(&["body { margin: 0; } img { float: right; padding-left: 16px; }"]),
+        &Device::screen(320.0, 240.0),
+        &InteractionStates::default(),
+    );
+    let fragments = layout(&document, &styles, 320.0, 240.0).expect("layout image");
+    let img = document
+        .dom_children(document.document())
+        .flat_map(|html| document.dom_children(html))
+        .flat_map(|body| document.dom_children(body))
+        .find(|node| {
+            document
+                .element_name(*node)
+                .is_some_and(|name| name.local.as_str() == "img")
+        })
+        .expect("image node");
+    let rect = fragments.get(img).expect("image fragment");
+    assert_eq!(
+        (rect.x, rect.y, rect.width, rect.height),
+        (204.0, 0.0, 116.0, 100.0)
+    );
+    let list = emit_paint_list(
+        &document,
+        &styles,
+        &fragments,
+        DeviceIntSize::new(320, 240),
+        1,
+    );
+    let PaintCmd::DrawImage(image) = list
+        .commands()
+        .iter()
+        .find(|command| matches!(command, PaintCmd::DrawImage(_)))
+        .expect("replaced image paints")
+    else {
+        unreachable!();
+    };
+    let bounds = image.placement.bounds;
+    assert_eq!(
+        (
+            bounds.min.x,
+            bounds.min.y,
+            bounds.size().width,
+            bounds.size().height
+        ),
+        (220.0, 0.0, 100.0, 100.0)
+    );
+}

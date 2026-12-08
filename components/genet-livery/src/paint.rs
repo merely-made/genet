@@ -1461,7 +1461,7 @@ where
                 if !background_propagated && !fragments.table_paint_manages_node(id) {
                     emit_inline_element_decoration(text.frame, fragments, id, style, list);
                 }
-                emit_inline_replaced_image(dom, text.frame, fragments, id, list);
+                emit_inline_replaced_image(dom, text.frame, fragments, id, style, list);
             } else if !fragments.table_paint_manages_node(id)
                 && let Some(first) = fragments.principal_fragment(id)
             {
@@ -4375,6 +4375,7 @@ fn emit_inline_replaced_image<D>(
     frame: &TextFrame<D::NodeId>,
     fragments: &LiveryLayout<D::NodeId>,
     id: D::NodeId,
+    style: &ComputedValues,
     list: &mut PaintBuilder<'_>,
 ) where
     D: LayoutDom,
@@ -4399,8 +4400,13 @@ fn emit_inline_replaced_image<D>(
         .iter()
         .filter(|fragment| paintable_fragment(fragment))
     {
-        list.push_replaced(&source, bounds(fragment));
+        list.push_replaced(&source, replaced_content_rect(style, bounds(fragment)));
     }
+}
+
+/// Replaced content fills the content box, inside padding and border.
+fn replaced_content_rect(style: &ComputedValues, border_rect: LayoutRect) -> LayoutRect {
+    background_box_rect(style, border_rect, BackgroundBox::ContentBox)
 }
 
 fn emit_replaced_image<D>(
@@ -4429,7 +4435,7 @@ fn emit_replaced_image<D>(
             },
         }));
     }
-    list.push_replaced(&source, bounds(fragment));
+    list.push_replaced(&source, replaced_content_rect(style, bounds(fragment)));
     if !radius.is_zero() {
         list.commands.edit().push(PaintCmd::PopClip);
     }

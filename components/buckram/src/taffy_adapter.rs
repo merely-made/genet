@@ -843,8 +843,12 @@ impl AlgorithmCore {
         if cross_flow && is_root {
             style.containing_flow = style.flow;
         }
-        let measured_replaced_leaf =
-            node.kind == AlgorithmKind::Leaf && node.has_context && style.replaced;
+        // A replaced leaf counts by its formatter, or without one by a
+        // definite size on the measured axis.
+        let measured_replaced_leaf = node.kind == AlgorithmKind::Leaf
+            && style.replaced
+            && (node.has_context
+                || matches!(intrinsic_definite_inline_content_size(style), Ok(Some(_))));
         if (style.replaced || style.aspect_ratio.is_some()) && !measured_replaced_leaf {
             return false;
         }

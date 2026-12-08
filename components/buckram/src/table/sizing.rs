@@ -426,6 +426,26 @@ impl<'a> TableInlineSizingInput<'a> {
         }
     }
 
+    /// The table's own inline-start edge inside its border box: its border
+    /// and padding (separated), or its padding and the collapsed outer winner.
+    pub fn inline_offset_start(&self) -> Result<f32, TableInlineSizingError> {
+        let basis = self.table_padding_basis()?;
+        let (offsets, border) = match self.border_metrics {
+            TableInlineBorderMetrics::Separated(metrics) => {
+                (metrics.table_offsets, metrics.table_offsets.border_start)
+            },
+            TableInlineBorderMetrics::Collapsed(metrics) => {
+                (metrics.table_padding, metrics.outer_start)
+            },
+        };
+        offsets
+            .padding_start
+            .resolve(basis)
+            .map(|padding| padding + border)
+            .filter(|start| start.is_finite() && *start >= 0.0)
+            .ok_or(TableInlineSizingError::InvalidBorderMetrics)
+    }
+
     /// The table geometry outside distributable column tracks under the
     /// selected border model.
     pub fn undistributable_inline_size(&self) -> Result<f32, TableInlineSizingError> {
@@ -536,6 +556,10 @@ pub struct TableInlineSizingResult {
     /// the grid border box. Separated tables have zero spill.
     pub overflow_inline_start: f32,
     pub overflow_inline_end: f32,
+    /// The table's inline-start border and padding (separated) or padding
+    /// and outer winner (collapsed): where the first spacing interval or
+    /// column starts inside the table's border box.
+    pub inline_offset_start: f32,
     pub column_sizes: Vec<f32>,
 }
 
@@ -576,6 +600,7 @@ impl TableInlineSizingResult {
         }
         let assignable_column_inline_size = column_sizes.iter().sum::<f32>();
         let undistributable_inline_size = input.undistributable_inline_size()?;
+        let inline_offset_start = input.inline_offset_start()?;
         let expected_grid = assignable_column_inline_size + undistributable_inline_size;
         // The columns and the undistributable remainder account for the whole
         // used grid width only when the grid has tracks. A table with no
@@ -599,6 +624,7 @@ impl TableInlineSizingResult {
             undistributable_inline_size,
             overflow_inline_start,
             overflow_inline_end,
+            inline_offset_start,
             column_sizes,
         })
     }

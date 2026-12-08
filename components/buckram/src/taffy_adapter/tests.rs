@@ -3750,7 +3750,8 @@ fn buckram_admits_a_table_wrapper_as_an_opaque_block_sized_by_its_grid() {
     assert_eq!(tree.layout(root).height, 35.0);
 }
 
-/// A flow-root whose own subtree defers (a replaced child) is laid out by
+/// A flow-root whose own subtree defers (a size-contained replaced child,
+/// which the block lane does not place) is laid out by
 /// Taffy on its own, and its parent places it with margins modeled from
 /// its style: 30px below the previous sibling's margin, not deferred.
 #[test]
@@ -3760,6 +3761,7 @@ fn a_deferred_flow_root_child_does_not_defer_its_buckram_parent() {
         AlgorithmKind::Leaf,
         BlockStyle {
             replaced: true,
+            size_containment: crate::BlockDimensions::new(true, true),
             size: crate::BlockDimensions::new(
                 BlockSizeValue::Length(crate::FlowLength::px(50.0)),
                 BlockSizeValue::Length(crate::FlowLength::px(30.0)),
@@ -4002,4 +4004,57 @@ fn updating_contexts_invalidates_ancestor_layout_cache() {
     tree.compute_layout_with_measure(root, available(100.0, 200.0), measure);
     assert_eq!(tree.layout(leaf).height, 30.0);
     assert_eq!(tree.layout(root).height, 30.0);
+}
+
+/// A static replaced leaf is placed by its parent's block lane at its own
+/// size (CSS 2.1 section 10.3.4), with auto margins solved around it.
+#[test]
+fn a_replaced_block_child_is_placed_by_the_block_lane() {
+    let mut tree = AlgorithmTree::<(), u8>::new();
+    let replaced = tree.new_with_children_and_block_style(
+        AlgorithmKind::Leaf,
+        BlockStyle {
+            replaced: true,
+            size: crate::BlockDimensions::new(
+                BlockSizeValue::Length(crate::FlowLength::px(50.0)),
+                BlockSizeValue::Length(crate::FlowLength::px(30.0)),
+            ),
+            margin: PhysicalSides {
+                top: FlowLengthAuto::ZERO,
+                right: FlowLengthAuto::Auto,
+                bottom: FlowLengthAuto::ZERO,
+                left: FlowLengthAuto::Auto,
+            },
+            ..BlockStyle::default()
+        },
+        Style {
+            size: taffy::Size {
+                width: Dimension::length(50.0),
+                height: Dimension::length(30.0),
+            },
+            margin: Rect {
+                left: taffy::LengthPercentageAuto::auto(),
+                right: taffy::LengthPercentageAuto::auto(),
+                top: taffy::LengthPercentageAuto::length(0.0),
+                bottom: taffy::LengthPercentageAuto::length(0.0),
+            },
+            ..Style::default()
+        },
+        &[],
+        1,
+    );
+    let root = bfc_root_with_children(&mut tree, 200.0, &[replaced]);
+
+    tree.compute_layout_with_measure(root, available(200.0, 200.0), zero_measure);
+
+    assert_eq!(tree.block_algorithm(root), Some(BlockAlgorithm::Buckram));
+    assert_eq!(
+        tree.layout(replaced),
+        AlgorithmLayout {
+            x: 75.0,
+            y: 0.0,
+            width: 50.0,
+            height: 30.0,
+        }
+    );
 }

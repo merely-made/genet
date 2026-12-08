@@ -115,9 +115,9 @@ fn orthogonal_float_with_percentage_padding_does_not_fill_its_container() {
         "body { writing-mode: vertical-rl; }
          .v { float: left; writing-mode: horizontal-tb; padding-left: 10%; }",
     );
-    // 60px of text plus 10% padding. Layout takes the percentage from the
-    // containing block's physical width (400px); CSS Writing Modes 4 wants
-    // its inline size, a known gap shared with every other percentage edge.
+    // 60px of text plus 10% padding. An orthogonal float is not yet sized
+    // by Buckram, and its fallback takes the percentage from the containing
+    // block's physical width (400px) rather than its inline size: a pin.
     assert_eq!(r[0][2], 100.0, "{r:?}");
 }
 
@@ -183,4 +183,49 @@ fn relative_inline_block_in_a_vertical_line_is_one_column_wide() {
         &["s"],
     );
     assert_eq!(r[0], [80.0, 0.0, 20.0, 60.0], "{r:?}");
+}
+
+#[test]
+fn vertical_block_takes_its_block_image_as_its_block_size() {
+    // The image is placed by Buckram's vertical block lane: the block is as
+    // wide as the image, which sits at its block-start (right) edge.
+    let r = rects_in(
+        r#"<div class="v"><img class="i" width="50" height="30"></div>"#,
+        ".v { writing-mode: vertical-rl; } .i { display: block; }",
+        &["v", "i"],
+    );
+    assert_eq!(r, [[0.0, 0.0, 50.0, 30.0]; 2], "{r:?}");
+}
+
+#[test]
+fn block_image_with_auto_margins_centres_on_the_inline_axis() {
+    let r = rects_in(
+        r#"<div class="v"><img class="i" width="50" height="30"></div>"#,
+        ".v { writing-mode: vertical-rl; height: 100px; } .i { display: block; margin: auto; }",
+        &["v", "i"],
+    );
+    assert_eq!(r[1], [0.0, 35.0, 50.0, 30.0], "{r:?}");
+}
+
+#[test]
+fn orthogonal_box_resolves_percentage_padding_against_its_containing_inline_size() {
+    // The horizontal box's 10% padding is 10% of the vertical parent's
+    // 200px inline size (its height), not of its 400px-wide available space.
+    let r = rects_in(
+        r#"<div class="v"><div class="a">AA</div></div>"#,
+        ".v { writing-mode: vertical-rl; height: 200px; }
+         .a { writing-mode: horizontal-tb; padding-left: 10%; }",
+        &["v", "a"],
+    );
+    assert_eq!(r[1], [0.0, 0.0, 60.0, 20.0], "{r:?}");
+}
+
+#[test]
+fn vertical_block_resolves_percentage_padding_against_its_inline_size() {
+    let r = rects_in(
+        r#"<div class="v"><div class="a">AA</div></div>"#,
+        ".v { writing-mode: vertical-rl; height: 200px; } .a { padding-left: 10%; }",
+        &["v", "a"],
+    );
+    assert_eq!(r[1][2], 40.0, "{r:?}");
 }

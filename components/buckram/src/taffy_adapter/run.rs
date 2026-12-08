@@ -128,7 +128,7 @@ impl AlgorithmRun<'_> {
                         deferral,
                         BlockDeferral::ShrinkToFit | BlockDeferral::FloatShrinkToFit
                     );
-                if !admitted_shrink_to_fit {
+                if !admitted_shrink_to_fit && !admits_replaced_block_child(child_node) {
                     return Some(deferral);
                 }
             }
@@ -363,6 +363,39 @@ impl AlgorithmRun<'_> {
         .into_taffy();
         let parent_size =
             physical_optional_size(input.containing_flow, input.containing_size).into_taffy();
+        // Taffy resolves a leaf's percentage edges against the physical
+        // width; in a vertical flow the basis is the containing block's
+        // inline size, the height. Hand the replaced leaf resolved edges.
+        let logical_edges = (!input.containing_flow.is_horizontal()
+            && admits_replaced_block_child(&self.tree.nodes[child.index()]))
+        .then_some(input.containing_size.inline)
+        .flatten()
+        .map(|basis| {
+            let node = &mut self.tree.nodes[child.index()];
+            let saved = (node.style.padding, node.style.margin);
+            let resolved = with_percentage_edges_resolved(node.block_style, basis);
+            let padding = resolved
+                .padding
+                .map(|length| taffy::LengthPercentage::length(length.px));
+            let margin = resolved.margin.map(|margin| match margin {
+                FlowLengthAuto::Auto => taffy::LengthPercentageAuto::auto(),
+                FlowLengthAuto::Value(length) => taffy::LengthPercentageAuto::length(length.px),
+            });
+            node.style.padding = taffy::Rect {
+                left: padding.left,
+                right: padding.right,
+                top: padding.top,
+                bottom: padding.bottom,
+            };
+            node.style.margin = taffy::Rect {
+                left: margin.left,
+                right: margin.right,
+                top: margin.top,
+                bottom: margin.bottom,
+            };
+            node.cache.clear();
+            saved
+        });
         let output = self.compute_node(
             child.into_taffy(),
             LayoutInput {
@@ -383,6 +416,11 @@ impl AlgorithmRun<'_> {
             },
             None,
         );
+        if let Some((padding, margin)) = logical_edges {
+            let node = &mut self.tree.nodes[child.index()];
+            node.style.padding = padding;
+            node.style.margin = margin;
+        }
         self.line_constraints = previous_line_constraints;
         self.nested_float_state = previous_nested_float_state;
         self.resolved_shrink_to_fit = previous_resolved_shrink_to_fit;
@@ -752,6 +790,7 @@ impl AlgorithmRun<'_> {
         node: AlgorithmNodeId,
         style: BlockStyle,
         constraint: f32,
+        percentage_basis: f32,
     ) -> Result<f32, BlockDeferral> {
         if !constraint.is_finite()
             || constraint < 0.0
@@ -770,11 +809,12 @@ impl AlgorithmRun<'_> {
         }
 
         let original_style = self.tree.nodes[node.index()].block_style;
-        let mut query_style = style;
+        // Percentage padding and margins resolve against the containing
+        // block's inline size (CSS Writing Modes 4 section 7.3 sizes the box
+        // first; its edges keep the basis layout will use), not against the
+        // fit-content constraint on the box's own inline axis.
+        let mut query_style = with_percentage_edges_resolved(style, percentage_basis);
         query_style.containing_flow = query_style.flow;
-        // This first slice admits only absolute padding and margins. Their
-        // percentage basis differs across the sizing and positioning phases;
-        // accepting percentages here would silently choose the wrong phase.
         intrinsic_inline_padding_border(query_style)?;
         intrinsic_inline_margins(query_style)?;
         self.tree.nodes[node.index()].block_style = query_style;
@@ -1340,9 +1380,9 @@ impl AlgorithmRun<'_> {
                     (available, max) => available.or(max),
                 }
             });
-            match constraint
-                .map(|constraint| self.resolve_orthogonal_auto_inline_size(node, style, constraint))
-            {
+            match constraint.map(|constraint| {
+                self.resolve_orthogonal_auto_inline_size(node, style, constraint, containing_inline)
+            }) {
                 Some(Ok(size)) => Some(size),
                 // A shrink-to-fit root admitted only for its orthogonal
                 // fit-content size returns to its deferral rather than
@@ -1438,6 +1478,37 @@ impl AlgorithmRun<'_> {
                     child_style,
                     content_inline,
                     grid_inline_size,
+                )
+            } else if admits_replaced_block_child(&self.tree.nodes[child.index()]) {
+                // A replaced box's auto inline size is its own (CSS 2.1
+                // section 10.3.4), not the containing block's: its leaf
+                // sizes it, and the margins are solved around that size.
+                let measured = self.compute_block_child(
+                    child,
+                    BlockChildInput {
+                        containing_flow: style.flow,
+                        border_box_inline_size: None,
+                        containing_size: LogicalOptionalSize {
+                            inline: Some(content_inline),
+                            block: content_block,
+                        },
+                        available_size: AlgorithmSize::new(
+                            AlgorithmAvailableSpace::Definite(content_inline),
+                            content_block
+                                .map_or(own_available.height, AlgorithmAvailableSpace::Definite),
+                        ),
+                    },
+                    None,
+                    None,
+                );
+                let measured = PhysicalSize {
+                    width: measured.size.width,
+                    height: measured.size.height,
+                };
+                solve_in_flow_inline_size_for_border_box(
+                    child_style,
+                    content_inline,
+                    style.flow.logical_size(measured).inline,
                 )
             } else {
                 solve_in_flow_inline_size(child_style, content_inline)
@@ -2229,6 +2300,14 @@ pub(in crate::taffy_adapter) fn intrinsic_inline_style_is_admitted(
         return false;
     }
 
+    // A root's own percentage edges resolve against its containing block's
+    // inline size, which the sizing step knows; they never enter the
+    // content measure.
+    let style = if is_root {
+        with_percentage_edges_resolved(style, 0.0)
+    } else {
+        style
+    };
     let (padding_start, padding_end) = intrinsic_inline_padding(style);
     let (margin_start, margin_end) = intrinsic_inline_margin_values(style);
     intrinsic_absolute_length(padding_start).is_some()
@@ -2617,4 +2696,32 @@ impl RoundTree for AlgorithmRun<'_> {
     fn set_final_layout(&mut self, node_id: NodeId, layout: &Layout) {
         self.tree.nodes[AlgorithmNodeId::from_taffy(node_id).index()].final_layout = *layout;
     }
+}
+
+/// A static, unfloated replaced leaf whose own algorithm sizes it: the
+/// parent's block lane places it rather than deferring the whole parent.
+fn admits_replaced_block_child(node: &AlgorithmNode) -> bool {
+    let style = node.block_style;
+    node.kind == AlgorithmKind::Leaf
+        && style.replaced
+        && style.position == crate::BlockPosition::Static
+        && style.float == FloatSide::None
+        && !style.shrink_to_fit
+        && !style.size_containment.width
+        && !style.size_containment.height
+        && !style.has_nonlinear_lengths
+}
+
+/// `style` with percentage padding and margins resolved against `basis`.
+pub(in crate::taffy_adapter) fn with_percentage_edges_resolved(
+    mut style: BlockStyle,
+    basis: f32,
+) -> BlockStyle {
+    let resolve = |length: FlowLength| FlowLength::px(length.px + length.percentage * basis);
+    style.padding = style.padding.map(resolve);
+    style.margin = style.margin.map(|margin| match margin {
+        FlowLengthAuto::Auto => FlowLengthAuto::Auto,
+        FlowLengthAuto::Value(length) => FlowLengthAuto::Value(resolve(length)),
+    });
+    style
 }

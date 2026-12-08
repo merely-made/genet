@@ -266,7 +266,7 @@ pub fn emit_table_fragments(
     // Column groups and columns. Their rectangles come from the track model,
     // so a column exists even where no cell occupies it.
     let mut inline_offsets = Vec::with_capacity(grid.columns.len());
-    let mut cursor = inline_spacing;
+    let mut cursor = input.inline.inline_offset_start + inline_spacing;
     for size in &input.inline.column_sizes {
         inline_offsets.push(cursor);
         cursor += size + inline_spacing;

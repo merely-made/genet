@@ -4454,9 +4454,9 @@ fn replaced_content_rect(
     )
 }
 
-/// Padding percentages resolve against the parent's content-box width, the
-/// same physical basis layout uses. CSS Writing Modes 4 asks for the
-/// containing block's inline size; layout and paint must move together.
+/// Padding percentages resolve against the containing block's inline size
+/// (CSS Writing Modes 4): the parent's content box on its inline axis, the
+/// basis Buckram's block lane lays the box out with.
 fn padding_percentage_basis<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -4469,20 +4469,36 @@ where
 {
     let parent = dom.parent(id)?;
     let style = styles.get(parent)?;
-    let outer = fragments.principal_fragment(parent)?.width;
+    let rect = fragments.principal_fragment(parent)?;
+    let vertical = style.writing_mode.is_vertical();
+    let outer = if vertical { rect.height } else { rect.width };
     let em = used_font_size(style);
+    // The parent's own percentage edges take the same basis from its
+    // containing block; its border box is the closest known stand-in.
     let edge = |border_style, border_width, padding: livery::values::LengthPercentage| {
         border_width_px(border_style, border_width, em) + length_percentage_px(padding, em, outer)
     };
-    let edges = edge(
-        style.border_left_style,
-        style.border_left_width,
-        style.padding_left.0,
-    ) + edge(
-        style.border_right_style,
-        style.border_right_width,
-        style.padding_right.0,
-    );
+    let edges = if vertical {
+        edge(
+            style.border_top_style,
+            style.border_top_width,
+            style.padding_top.0,
+        ) + edge(
+            style.border_bottom_style,
+            style.border_bottom_width,
+            style.padding_bottom.0,
+        )
+    } else {
+        edge(
+            style.border_left_style,
+            style.border_left_width,
+            style.padding_left.0,
+        ) + edge(
+            style.border_right_style,
+            style.border_right_width,
+            style.padding_right.0,
+        )
+    };
     Some((outer - edges).max(0.0))
 }
 

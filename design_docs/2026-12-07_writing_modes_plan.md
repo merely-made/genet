@@ -508,3 +508,40 @@ stripped from the review copy).
   that Buckram does not admit measures the widest child, not the sum.
   Tests: `principal_flow` unit tests, `tests/principal_writing_mode.rs`,
   `tests/replaced_image.rs`, `tests/vertical_block_flow.rs`.
+- 2026-12-08. genet-taffy 0.16.2 published (the replaced leaf height
+  floor); Buckram and Genet-Livery take `>=0.16.2` from crates.io and the
+  root path patch is gone. The complete fork delta was regenerated against
+  pristine taffy 0.15.1 and reproduces the vendored `src/` byte for byte
+  (`support/patches/taffy/GENET_PATCHES.md`).
+- 2026-12-08. Table padding, ruled into this lane by Mark. Buckram placed
+  a separated table's first column at its border edge plus spacing, so the
+  table's own inline border and padding (and a collapsed table's padding
+  and outer winner) never offset the cells, while the block axis already
+  counted them. `TableInlineSizingResult::inline_offset_start` now starts
+  both the cell and column cursors. CSS2 tables +4
+  (`border-collapse-006`, `collapsing-border-model-007`,
+  `fixed-table-layout-002a`, `separated-border-model-004e`), no
+  pass-to-fail. The `sizing-orthog-htb-in-vrl/vlr` references still fail;
+  they need script or differ elsewhere. Test: `tests/table_edges.rs`.
+- 2026-12-08. W2 gaps from the previous entry. A static, unfloated
+  replaced leaf no longer defers its parent to Taffy: Buckram's block lane
+  sizes it with its own leaf (auto inline size is its own, CSS 2.1 section
+  10.3.4) and solves the margins around it, so a vertical block with a
+  block-level image is as wide as the image instead of its container. The
+  orthogonal admission walk counts a context-free replaced leaf by its
+  definite size. Percentage padding and margins: Buckram's block lane
+  already resolved them against the containing block's inline size, but
+  shrink-to-fit roots and orthogonal fit-content roots refused them and
+  fell back to paths that use the physical width. Those roots now resolve
+  their own percentage edges against the containing block's inline size
+  (`with_percentage_edges_resolved`); a replaced leaf in a vertical flow
+  hands Taffy resolved edges; image paint takes its basis from the
+  parent's inline axis. Map 642 to 652 (`percent-padding-vlr-007`,
+  `-vrl-006`, `sizing-orthogonal-percentage-margin-001` to `-008`),
+  CSS2 margin-padding-clear +5 (`padding-applies-to-001` to `-003`,
+  `padding-left-applies-to-013/014`); position, floats, display, contain,
+  flexbox, sizing, forms, inline, both table suites, backgrounds, images,
+  visudet, normal-flow and css-box unchanged. Still physical: an
+  orthogonal float, and anything a vertical BFC hands to Taffy (a vertical
+  block whose children include floats). Tests: `tests/vertical_block_flow.rs`,
+  `tests/replaced_image.rs`, Buckram `a_replaced_block_child_is_placed_by_the_block_lane`.

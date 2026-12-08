@@ -134,7 +134,7 @@ fn authored_auto_axis_uses_the_decoded_natural_ratio_not_the_attribute_ratio() {
 
 #[test]
 fn padded_image_paints_its_content_box() {
-    let (fragment, image) = padded_image_rects("padding-left: 16px;");
+    let (fragment, image) = padded_image_rects("img { float: right; padding-left: 16px; }");
     assert_eq!(fragment, (204.0, 0.0, 116.0, 100.0));
     assert_eq!(image, (220.0, 0.0, 100.0, 100.0));
 }
@@ -142,14 +142,24 @@ fn padded_image_paints_its_content_box() {
 #[test]
 fn percentage_padding_on_an_image_resolves_against_its_container() {
     // 10% of the 320px body, not of the image's own border box.
-    let (fragment, image) = padded_image_rects("padding-left: 10%;");
+    let (fragment, image) = padded_image_rects("img { float: right; padding-left: 10%; }");
     assert_eq!(fragment, (188.0, 0.0, 132.0, 100.0));
     assert_eq!(image, (220.0, 0.0, 100.0, 100.0));
 }
 
+#[test]
+fn percentage_padding_in_a_vertical_flow_resolves_against_its_height() {
+    // The body's inline size is the 240px viewport height: 10% is 24px.
+    let (fragment, image) = padded_image_rects(
+        "body { writing-mode: vertical-lr; } img { display: block; padding-top: 10%; }",
+    );
+    assert_eq!(fragment, (0.0, 0.0, 100.0, 124.0));
+    assert_eq!(image, (0.0, 24.0, 100.0, 100.0));
+}
+
 type Rect = (f32, f32, f32, f32);
 
-fn padded_image_rects(padding: &str) -> (Rect, Rect) {
+fn padded_image_rects(css: &str) -> (Rect, Rect) {
     use base64::Engine as _;
 
     let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 255, 255]));
@@ -164,7 +174,7 @@ fn padded_image_rects(padding: &str) -> (Rect, Rect) {
     let document = StaticDocument::parse(&format!(
         r#"<html><body><img src="{data_uri}" width="100" height="100"></body></html>"#
     ));
-    let rule = format!("body {{ margin: 0; }} img {{ float: right; {padding} }}");
+    let rule = format!("body {{ margin: 0; }} {css}");
     let styles = resolve_styles(
         &document,
         &StyleSet::cambium(&[rule.as_str()]),

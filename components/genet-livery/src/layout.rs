@@ -1700,7 +1700,8 @@ where
                 computed.width
             },
             CssSize::Auto
-        ) && (computed.display == CssDisplay::InlineBlock || computed.float != CssFloat::None),
+        ) && (computed.display == CssDisplay::InlineBlock
+            || computed.float != CssFloat::None),
         replaced: css_box.replaced,
         aspect_ratio: computed.aspect_ratio.preferred_ratio(),
         size_containment,
@@ -1911,8 +1912,7 @@ fn supports_intrinsic_shrink_to_fit<Id, Context, Source>(
         && block_style.position == BuckramBlockPosition::Static
         && block_style.shrink_to_fit
         && computed.vertical_align == VerticalAlign::Baseline
-        && block_style.flow.is_horizontal()
-        && block_style.containing_flow.is_horizontal()
+        && block_style.flow.is_horizontal() == block_style.containing_flow.is_horizontal()
         && (float_root || (atomic_inline_root && !direct_flex_item))
         && tree.supports_intrinsic_shrink_to_fit(node)
 }

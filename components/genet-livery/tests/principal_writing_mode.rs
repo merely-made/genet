@@ -11,8 +11,7 @@
 use std::collections::HashMap;
 
 use genet_livery::{
-    InteractionStates, StyleSet, TextSystem, ViewportSizes, layout_with_text_system,
-    resolve_styles,
+    InteractionStates, StyleSet, TextSystem, ViewportSizes, layout_with_text_system, resolve_styles,
 };
 use genet_static_dom::StaticDocument;
 use layout_dom_api::LayoutDom;

@@ -798,20 +798,52 @@ impl AlgorithmCore {
     }
 
     fn intrinsic_inline_subtree_is_admitted(&self, id: AlgorithmNodeId, is_root: bool) -> bool {
+        self.intrinsic_subtree_admitted(id, is_root, false)
+    }
+
+    /// Admission for an orthogonal fit-content query: the root measures in
+    /// its own flow, and a perpendicular descendant is admitted as the root
+    /// of its own nested query (CSS Writing Modes 4 section 7.3).
+    pub(in crate::taffy_adapter) fn orthogonal_intrinsic_subtree_is_admitted(
+        &self,
+        id: AlgorithmNodeId,
+    ) -> bool {
+        self.intrinsic_subtree_admitted(id, true, true)
+    }
+
+    fn intrinsic_subtree_admitted(
+        &self,
+        id: AlgorithmNodeId,
+        is_root: bool,
+        cross_flow: bool,
+    ) -> bool {
         let node = &self.nodes[id.index()];
         // An absolute or fixed child adds nothing to its parent's intrinsic
         // sizes, and the measurement skips it, so it cannot refuse the query.
         if !is_root && node.block_style.is_out_of_flow() {
             return true;
         }
-        let measured_replaced_leaf =
-            node.kind == AlgorithmKind::Leaf && node.has_context && node.block_style.replaced;
-        if (node.block_style.replaced || node.block_style.aspect_ratio.is_some())
-            && !measured_replaced_leaf
+        let mut style = node.block_style;
+        if cross_flow
+            && !is_root
+            && style.flow.is_horizontal() != style.containing_flow.is_horizontal()
         {
+            // The orthogonal contribution measures only static, unfloated
+            // blocks and leaves.
+            return matches!(node.kind, AlgorithmKind::Block | AlgorithmKind::Leaf)
+                && style.position == crate::BlockPosition::Static
+                && style.float == FloatSide::None
+                && self.intrinsic_subtree_admitted(id, true, true);
+        }
+        if cross_flow && is_root {
+            style.containing_flow = style.flow;
+        }
+        let measured_replaced_leaf =
+            node.kind == AlgorithmKind::Leaf && node.has_context && style.replaced;
+        if (style.replaced || style.aspect_ratio.is_some()) && !measured_replaced_leaf {
             return false;
         }
-        if !intrinsic_inline_style_is_admitted(node.block_style, is_root) {
+        if !intrinsic_inline_style_is_admitted(style, is_root) {
             return false;
         }
         // A vertical measured leaf must explicitly support height queries.
@@ -819,7 +851,11 @@ impl AlgorithmCore {
             && (matches!(node.kind, AlgorithmKind::Flex | AlgorithmKind::Grid)
                 || (node.kind == AlgorithmKind::Leaf
                     && node.has_context
-                    && !node.vertical_leaf_intrinsics))
+                    && !node.vertical_leaf_intrinsics
+                    // The orthogonal query counts a fixed-size leaf by its
+                    // definite size without asking the formatter.
+                    && !(cross_flow
+                        && matches!(intrinsic_definite_inline_content_size(style), Ok(Some(_))))))
         {
             return false;
         }
@@ -834,7 +870,7 @@ impl AlgorithmCore {
                 .children
                 .iter()
                 .copied()
-                .all(|child| self.intrinsic_inline_subtree_is_admitted(child, false)),
+                .all(|child| self.intrinsic_subtree_admitted(child, false, cross_flow)),
             // K4d owns table intrinsic admission when live dispatch lands.
             AlgorithmKind::Table => false,
         };
@@ -1143,7 +1179,9 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             let lines = if record {
                 read_lines
                     .zip(context.as_ref())
-                    .map_or_else(crate::ColumnLineMeasure::default, |(read, ctx)| read(ctx, size))
+                    .map_or_else(crate::ColumnLineMeasure::default, |(read, ctx)| {
+                        read(ctx, size)
+                    })
             } else {
                 crate::ColumnLineMeasure::default()
             };

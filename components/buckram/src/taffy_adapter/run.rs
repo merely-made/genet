@@ -763,6 +763,11 @@ impl AlgorithmRun<'_> {
         {
             return Err(BlockDeferral::IntrinsicSize);
         }
+        // Tables, vertical flex or grid, and unmeasurable leaves have no
+        // admitted inline intrinsic answer yet.
+        if !self.tree.orthogonal_intrinsic_subtree_is_admitted(node) {
+            return Err(BlockDeferral::IntrinsicSize);
+        }
 
         let original_style = self.tree.nodes[node.index()].block_style;
         let mut query_style = style;
@@ -778,12 +783,11 @@ impl AlgorithmRun<'_> {
         let previous_leaves = std::mem::replace(&mut self.fixed_leaf_intrinsics_enabled, true);
         let intrinsic = self.measure_intrinsic_inline_subtree(node, Some(constraint));
         self.fixed_leaf_intrinsics_enabled = previous_leaves;
-        let result = intrinsic
-            .map(|intrinsic| {
-                let mut sizing_style = query_style;
-                sizing_style.shrink_to_fit = true;
-                solve_shrink_to_fit_inline_size(sizing_style, constraint, intrinsic).border_box
-            });
+        let result = intrinsic.map(|intrinsic| {
+            let mut sizing_style = query_style;
+            sizing_style.shrink_to_fit = true;
+            solve_shrink_to_fit_inline_size(sizing_style, constraint, intrinsic).border_box
+        });
         self.tree.nodes[node.index()].block_style = original_style;
         result
     }
@@ -1198,6 +1202,7 @@ impl AlgorithmRun<'_> {
         // the narrow Buckram route above.
         style.establishes_bfc |= measured_content_flex_item;
         let is_layout_root = self.tree.nodes[node_index].parent.is_none();
+        let mut orthogonal_shrink_to_fit_root = None;
         if let Some(deferral) = style.deferral() {
             let resolved_shrink_to_fit = self.resolved_shrink_to_fit == Some(node)
                 && matches!(
@@ -1215,6 +1220,17 @@ impl AlgorithmRun<'_> {
                 != style.containing_flow.is_horizontal();
             if !resolved_shrink_to_fit && !orthogonal_shrink_to_fit {
                 return Err(deferral);
+            }
+            // The orthogonal admission covers shrink-to-fit only; any later
+            // deferral still belongs to its own algorithm.
+            if orthogonal_shrink_to_fit && !resolved_shrink_to_fit {
+                let mut rest = style;
+                rest.shrink_to_fit = false;
+                rest.float = FloatSide::None;
+                if let Some(rest) = rest.deferral() {
+                    return Err(rest);
+                }
+                orthogonal_shrink_to_fit_root = Some(deferral);
             }
         }
         let parent_physical = PhysicalOptionalSize::from_taffy(inputs.parent_size);
@@ -1294,10 +1310,18 @@ impl AlgorithmRun<'_> {
                 AlgorithmAvailableSpace::Definite(size) => Some(size),
                 AlgorithmAvailableSpace::MinContent | AlgorithmAvailableSpace::MaxContent => None,
             });
-            constraint.and_then(|constraint| {
-                self.resolve_orthogonal_auto_inline_size(node, style, constraint)
-                    .ok()
-            })
+            match constraint
+                .map(|constraint| self.resolve_orthogonal_auto_inline_size(node, style, constraint))
+            {
+                Some(Ok(size)) => Some(size),
+                // A shrink-to-fit root admitted only for its orthogonal
+                // fit-content size returns to its deferral rather than
+                // stretching to the available size.
+                _ => match orthogonal_shrink_to_fit_root {
+                    Some(deferral) => return Err(deferral),
+                    None => None,
+                },
+            }
         } else {
             None
         };

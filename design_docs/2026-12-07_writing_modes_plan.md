@@ -406,3 +406,26 @@ stripped from the review copy).
   `percentage-widths-001`), position, display and contain unchanged.
   Test: `tests/principal_writing_mode.rs`. Open: wm-propagation-body
   tests still differ by a 16px square.
+- 2026-12-08. W2, Fable's review of the orthogonal sizing commits.
+  (1) The orthogonal fit-content query now runs an admission walk first
+  (`orthogonal_intrinsic_subtree_is_admitted`): the root measures in its
+  own flow, a perpendicular descendant is admitted as the root of its own
+  nested query, and tables, vertical flex or grid, and vertical leaves
+  without height intrinsics (unless their inline size is definite) refuse.
+  (2) An orthogonal shrink-to-fit root admitted to the native lane still
+  returns any later deferral (aspect ratio, size containment, nonlinear
+  lengths, replaced). (3) When its fit-content query fails it returns to
+  its shrink-to-fit deferral instead of stretching to the available size.
+  (4) Livery's resolved shrink-to-fit lane now takes a vertical box in a
+  vertical flow as well as a horizontal one in a horizontal flow.
+  (5) Checked and kept: the atomic-basis fallback keys on physical width,
+  but that is the containing flow's inline axis in a horizontal parent and
+  the box's block size in a vertical one; gating it on writing mode broke
+  four vertical textarea tests and `relpos-inline-overflowing-block-vrl`.
+  Map 580 to 576: four `select-multiple-appearance-*-vlr/vrl.optional`
+  mismatch tests passed only through the stretch in (3). A vertical select
+  holds a measured leaf with no height intrinsics, and Livery's form
+  control sizing is physical, so it now returns to Taffy, which lays the
+  options out horizontally in both directions. Vertical form controls are
+  a W2 follow-up. Position, floats, display, contain, flexbox, sizing and
+  forms unchanged. Tests: `tests/vertical_block_flow.rs`.

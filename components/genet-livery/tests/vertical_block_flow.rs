@@ -28,13 +28,17 @@ fn ahem_text_system() -> TextSystem {
 
 /// Physical rects of `.v` and its children `.a`, `.b`, `.c`.
 fn rects(container: &str) -> Vec<[f32; 4]> {
+    rects_with(&format!(".v {{ height: 160px; {container} }}"))
+}
+
+fn rects_with(rules: &str) -> Vec<[f32; 4]> {
     let dom = StaticDocument::parse(
         r#"<html><body><div class="v"><div class="a">AA</div><div class="b">B</div><div class="c">CCC</div></div></body></html>"#,
     );
     let css = format!(
         "html, body {{ margin: 0; }}
          body {{ font: 20px/1 monospace; }}
-         .v {{ height: 160px; {container} }}"
+         {rules}"
     );
     let styles = resolve_styles(
         &dom,
@@ -92,5 +96,28 @@ fn orthogonal_vertical_block_inline_size_fits_its_content() {
     // flow is fit-content within the initial containing block's height.
     let r = rects("writing-mode: vertical-rl; height: auto;");
     // `.a` AA, `.b` B, `.c` CCC: the longest line is 60px.
+    assert_eq!(r[0][3], 60.0, "{r:?}");
+}
+
+#[test]
+fn orthogonal_float_with_percentage_padding_does_not_fill_its_container() {
+    // The orthogonal fit-content query refuses percentage padding; the
+    // float then keeps its shrink-to-fit deferral instead of stretching to
+    // the vertical body's height.
+    let r = rects_with(
+        "body { writing-mode: vertical-rl; }
+         .v { float: left; writing-mode: horizontal-tb; padding-left: 10%; }",
+    );
+    assert!(r[0][2] < 300.0, "{r:?}");
+}
+
+#[test]
+fn vertical_inline_block_in_a_vertical_flow_shrinks_to_fit() {
+    // A vertical inline-block with auto height in a vertical parent shrinks
+    // its own inline axis (CSS 2.1 section 10.3.9 in logical terms).
+    let r = rects_with(
+        "body { writing-mode: vertical-rl; height: 300px; }
+         .v { display: inline-block; }",
+    );
     assert_eq!(r[0][3], 60.0, "{r:?}");
 }

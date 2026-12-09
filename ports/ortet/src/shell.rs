@@ -38,7 +38,6 @@ use genet_winit_host::{AccessKitBridge, BridgeStatus, wheel_delta_from_winit};
 use netrender::{ExternalTexturePlacement, NetrenderOptions, Scene};
 use winit::application::ApplicationHandler;
 use winit::event::{ButtonSource, ElementState, MouseButton, PointerSource, WindowEvent};
-use winit::event_loop::run_on_demand::EventLoopExtRunOnDemand;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowAttributes, WindowId};
@@ -302,6 +301,8 @@ pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
         )?);
     }
     event_loop
+        .run_on_demand_ext()
+        .ok_or("this platform's winit cannot return from its event loop")?
         .run_app_on_demand(&mut app)
         .map_err(|error| format!("the ortet event loop failed: {error}"))?;
     // The timing receipt is written even for a failed run: a run that died

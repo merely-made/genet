@@ -281,7 +281,7 @@ pub(super) fn run_target_probe(engine: &str) {
         evidence,
         scripted,
     };
-    event_loop.run_app_on_demand(&mut probe).unwrap();
+    event_loop.run_on_demand_ext().expect("x11 runs on demand").run_app_on_demand(&mut probe).unwrap();
     assert_eq!(probe.app.failure, None);
     assert!(probe.steady_frames >= 3);
     assert_eq!(probe.resized_frames, 3);

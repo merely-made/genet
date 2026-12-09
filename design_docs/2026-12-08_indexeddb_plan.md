@@ -206,7 +206,7 @@ versionchange events, and `idb_webworkers` and
 Done when a persistent backend (Q2) reopens committed data after a runtime
 restart, an aborted transaction leaves nothing behind, a second storage key
 cannot read the first's databases, deletion removes the data on disk, and
-Ortet runs a page that persists across launches. The `idb-partitioned-*` and
+the restart test passes (Ortet stays in memory, per Q6). The `idb-partitioned-*` and
 opaque-origin files pass in a served WPT run.
 
 ## Residuals named now
@@ -248,6 +248,11 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
   Vano itself.
 - 2026-12-09 (Mark): the microtask checkpoint after each listener
   (`transaction-deactivation-timing`) is its own lane, outside this one.
+- 2026-12-09 (Mark, Q5): framed storage is partitioned by top-level site,
+  as a per-runtime setting (`StoragePartitioning`) that defaults to on.
+- 2026-12-09 (Mark, Q6): Ortet stays in memory, per its charter. The
+  `genet-idb` redb restart test stands as the persistence proof, and Mere
+  wires `RedbProvider` into its profiles.
 
 ## Findings
 
@@ -286,8 +291,8 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
   ancestor is not (A in B in A). Sites come from the PSL (`psl`), ancestors
   from the context tree unmasked (`ancestorOrigins` masking by referrer
   policy must not move a frame's storage). `Runtime::set_storage_partitioning`
-  chooses `ByTopLevelSite` (default) or `ByOrigin`; the default awaits Mark's
-  answer to Q5. A worker uses its owner's key.
+  chooses `ByTopLevelSite` (default) or `ByOrigin`; the default is on
+  (Q5). A worker uses its owner's key.
 - 2026-12-09: `redb_store` (feature `redb`): one file per profile, one table
   per database named by hex storage key and hex UTF-16 name, so lone
   surrogates and any key survive; `Provider::names` lets `databases()` list
@@ -324,8 +329,8 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
   `-persistence` need `window.open`; `-coverage` needs `fetch_tests_from_window`
   across a cross-site frame (harness timeout in a served run); the
   opaque-origin files' SharedWorker cases need `SharedWorker`;
-  `worker-termination-aborts-upgrade` needs blob URLs. Ortet persistence
-  awaits Q6 (Ortet's charter rules persistence out).
+  `worker-termination-aborts-upgrade` needs blob URLs. Ortet stays in
+  memory (Q6).
 - 2026-12-09: second-run fixes worth keeping in mind: a transaction stays
   active through the microtasks its creating task or delivering listener
   queued, and goes inactive at that task's checkpoint (`__idbCleanup`, run by

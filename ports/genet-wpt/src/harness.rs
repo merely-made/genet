@@ -144,6 +144,16 @@ pub fn set_canvas_gpu(on: bool) {
     CANVAS_GPU.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Boots the GPU on the first canvas that asks, so tests without one pay
+/// nothing.
+struct LazyCanvasGpu;
+
+impl script_runtime_api::SurfaceFactory for LazyCanvasGpu {
+    fn gpu(&self, width: u32, height: u32) -> Option<Box<dyn script_runtime_api::CanvasSurface>> {
+        script_runtime_api::SurfaceFactory::gpu(&canvas_gpu_host()?, width, height)
+    }
+}
+
 fn canvas_gpu_host() -> Option<genet_render_host::canvas2d::Canvas2dGpuHost> {
     static HOST: std::sync::OnceLock<Option<genet_render_host::canvas2d::Canvas2dGpuHost>> =
         std::sync::OnceLock::new();
@@ -916,10 +926,10 @@ fn prepare_runtime<E: ScriptEngine>(
     if let Some(factory) = webgl {
         rt.set_webgl_factory(factory);
     }
-    if let Some(host) = canvas_gpu_host() {
+    if CANVAS_GPU.load(std::sync::atomic::Ordering::Relaxed) {
         rt.host().borrow_mut().set_canvas_backend(
             script_runtime_api::CanvasBackendPolicy::PreferGpu,
-            Some(std::sync::Arc::new(host)),
+            Some(std::sync::Arc::new(LazyCanvasGpu)),
         );
     }
 }

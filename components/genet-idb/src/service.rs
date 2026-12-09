@@ -272,14 +272,18 @@ impl Registry {
 
     /// The command's database is in the caller's storage key, and its
     /// connection, transaction, store and index are the caller's to use.
-    fn permitted(&mut self, agent: AgentId, key: &str, a: &Args) -> Result<bool, Error> {
+    fn permitted(&self, agent: AgentId, key: &str, a: &Args) -> Result<bool, Error> {
         let names = Names {
             conn: a.opt_id("conn")?,
             txn: a.opt_id("txn")?,
             store: a.opt_id("store")?,
             index: a.opt_id("index")?,
         };
-        let entry = self.entry(a.id("db")?)?;
+        // A database already gone has nothing to protect; the command
+        // itself answers (a late ack is a no-op).
+        let Some(entry) = self.entries.get(&a.id("db")?) else {
+            return Ok(true);
+        };
         Ok(entry.key == key && entry.schedule.permits(agent, names))
     }
 

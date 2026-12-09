@@ -253,4 +253,7 @@ fn guessed_handles_are_refused() {
     // A connection's own late commands after close() still go through.
     owner.ok(&format!(r#"{{"op":"close","db":{db},"conn":{conn}}}"#));
     owner.ok(&format!(r#"{{"op":"ack","db":{db},"conn":{conn}}}"#));
+    // And after the database itself is deleted and its entry gone.
+    stranger.ok(r#"{"op":"delete","name":"db","req":9}"#);
+    owner.ok(&format!(r#"{{"op":"ack","db":{db},"conn":{conn}}}"#));
 }

@@ -382,7 +382,9 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     if (scheme === 'http:' || scheme === 'ws:') scheme = 'ws';
     else if (scheme === 'https:' || scheme === 'wss:') scheme = 'wss';
     else throw syntaxError('The URL\'s scheme must be either ws or wss');
-    if (u.hash !== '') throw syntaxError('The URL contains a fragment identifier');
+    // A null fragment only: `hash` is '' for an empty one too, but `href`
+    // keeps its '#' (WPT Create-invalid-urls: origin + "/#").
+    if (u.hash !== '' || u.href.indexOf('#') >= 0) throw syntaxError('The URL contains a fragment identifier');
     if (u.protocol !== scheme + ':') {
       var re = __url_with(u.href, 'protocol', scheme);
       if (!re) throw syntaxError('Invalid WebSocket URL');

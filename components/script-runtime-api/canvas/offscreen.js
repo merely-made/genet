@@ -22,7 +22,7 @@
   var domError = c2d.domError, method = c2d.method, attribute = c2d.attribute;
   var enumValue = c2d.enumValue, Q = c2d.Q, imageOp = c2d.imageOp;
   var IMG = { FROM_DATA: 0, CROP: 1, ENCODE: 2, DECODE: 3, PLACEHOLDER: 10 };
-  var scratch = new F64(2), scratchBytes = new U8(scratch.buffer);
+  var scratch = new F64(3), scratchBytes = new U8(scratch.buffer);
   function illegal() { throw new TypeError('Illegal constructor'); }
   function needs(args, count, name) {
     if (args.length < count)
@@ -261,7 +261,7 @@
         if (!image.width || !image.height) throw domError('InvalidStateError', 'The image source has no pixels.');
         return null;
       }
-      return { id: +id, width: scratch[0], height: scratch[1], temp: true };
+      return { id: +id, width: scratch[0], height: scratch[1], temp: true, clean: scratch[2] !== 0 };
     });
     var getContextMethod = HTMLCanvas.prototype.getContext;
     method(HTMLCanvas.prototype, 'getContext', function getContext(contextId) {

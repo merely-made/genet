@@ -38,6 +38,8 @@ pub(crate) struct CanvasEntry {
     placeholder: Option<u64>,
     committed: Option<u64>,
     loss: loss::Loss,
+    /// The size a resize asked for while the context was lost.
+    lost_size: Option<(u32, u32)>,
     /// An element canvas without `willReadFrequently`: the policy may put
     /// its bitmap on the GPU.
     gpu: bool,
@@ -101,6 +103,7 @@ impl CanvasRegistry {
                 placeholder,
                 committed: None,
                 loss: loss::Loss::Live,
+                lost_size: None,
                 gpu: false,
             },
         );
@@ -118,7 +121,7 @@ impl CanvasRegistry {
         };
         entry.gpu = true;
         let (width, height) = entry.context.size();
-        if policy != CanvasBackendPolicy::PreferGpu {
+        if policy != CanvasBackendPolicy::PreferGpu || !admissible(width, height) {
             return;
         }
         if let Some(surface) = gpu.as_deref().and_then(|f| f.gpu(width, height)) {
@@ -146,6 +149,13 @@ impl CanvasRegistry {
     pub(crate) fn resize(&mut self, id: u32, (width, height): (u32, u32)) {
         let (policy, gpu) = (self.policy, self.gpu.clone());
         if let Some(entry) = self.entry_mut(id) {
+            // A lost context stays lost through a resize; restoration makes
+            // the bitmap at the size the canvas has then.
+            if entry.loss != loss::Loss::Live {
+                entry.context.reset();
+                entry.lost_size = Some((width, height));
+                return;
+            }
             let factory = gpu.as_deref().filter(|_| entry.gpu);
             let surface = admissible(width, height)
                 .then(|| make_surface(policy, factory, width, height))

@@ -33,19 +33,22 @@ impl CanvasRegistry {
                     lost.push(*id);
                 },
                 Loss::Restoring => {
-                    let (width, height) = entry.context.size();
+                    let (width, height) = entry.lost_size.unwrap_or_else(|| entry.context.size());
                     // Wait for the GPU while the policy wants it; a CPU
                     // bitmap is a valid backing store otherwise.
                     let factory = gpu.as_deref().filter(|_| entry.gpu);
-                    let surface = if policy == CanvasBackendPolicy::PreferGpu {
+                    let surface = if !admissible(width, height) {
+                        None
+                    } else if policy == CanvasBackendPolicy::PreferGpu {
                         factory.and_then(|f| f.gpu(width, height))
                     } else {
-                        admissible(width, height)
-                            .then(|| make_surface(policy, None, width, height))
-                            .flatten()
+                        make_surface(policy, None, width, height)
                     };
                     if let Some(surface) = surface {
-                        entry.context.replace_surface(Some(surface));
+                        // The context was reset when it was lost; state set
+                        // since then stands (HTML resets once, at loss).
+                        entry.context.restore_surface(surface);
+                        entry.lost_size = None;
                         entry.bitmap = None;
                         entry.loss = Loss::Live;
                         restored.push(*id);
@@ -97,12 +100,9 @@ impl<E: ScriptEngine> crate::Runtime<E> {
             }
             work += lost.len() + restored.len();
             let list = |ids: &[u32]| ids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
-            let source = format!(
-                "globalThis.__canvas2dLoss && __canvas2dLoss([{}], [{}])",
-                list(&lost),
-                list(&restored)
-            );
-            let _ = self.eval_in_realm(realm, &source);
+            // The hook captured at realm setup: a page cannot swallow or
+            // spoof loss events by replacing the global.
+            let _ = self.call_task(realm, "__canvas2dLoss", &[&list(&lost), &list(&restored)]);
         }
         if work > 0 {
             self.perform_microtask_checkpoint();

@@ -325,6 +325,10 @@ pub struct ScriptedDom {
     /// detached subtrees) survives only via reachability from here or the host's
     /// pins, so a dropped secondary document collects like any other orphan.
     root: NodeId,
+    /// HTML `img` elements made since the script layer last looked, however
+    /// they were made (parser, clone, markup insertion), so each gets its
+    /// image request.
+    image_births: Vec<NodeId>,
     mutations: Vec<DomMutation<NodeId>>,
     /// Absolute sequence number of the first pending mutation. A second
     /// observer can pair this base with [`Self::pending_mutations`] to read new
@@ -530,6 +534,7 @@ impl ScriptedDom {
             // Placeholder; overwritten by the `push` below so the root id
             // carries this document's tag like every other node.
             root: NodeId(0),
+            image_births: Vec::new(),
             mutations: Vec::new(),
             mutation_base: 0,
             observed: Vec::new(),
@@ -736,6 +741,16 @@ impl ScriptedDom {
         }
         node.set_name_key(name);
         self.try_push(node)
+    }
+
+    /// Whether `img` elements were made since the last [`Self::take_image_births`].
+    pub fn has_image_births(&self) -> bool {
+        !self.image_births.is_empty()
+    }
+
+    /// The `img` elements made since the last call.
+    pub fn take_image_births(&mut self) -> Vec<NodeId> {
+        std::mem::take(&mut self.image_births)
     }
 
     pub fn try_create_text(&mut self, data: &str) -> Result<NodeId, NodeIdentityError> {
@@ -1524,10 +1539,18 @@ impl ScriptedDom {
         }
         let id = self.pack(self.next_id);
         self.next_id += 1;
+        // Every allocation path (create, clone, import) passes here.
+        let image = node
+            .name
+            .as_ref()
+            .is_some_and(|name| name.ns == markup5ever::ns!(html) && &*name.local == "img");
         assert!(
             self.nodes.insert(id.raw(), node).is_none(),
             "node identity reuse"
         );
+        if image {
+            self.image_births.push(id);
+        }
         Ok(id)
     }
 

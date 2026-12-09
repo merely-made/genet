@@ -1440,7 +1440,6 @@
       var newChildren = this.childNodes;
       for (var j = 0; j < newChildren.length; j++) upgradeCustomElementTree(newChildren[j]);
       __refreshNamedProperties();
-      if (globalThis.__imgScan) globalThis.__imgScan();
     }
   });
   Object.defineProperty(Element.prototype, 'outerHTML', {

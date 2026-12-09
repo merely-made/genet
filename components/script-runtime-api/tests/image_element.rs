@@ -146,11 +146,60 @@ fn errors_decode_and_taint<E: ScriptEngine>() {
     );
 }
 
+fn review_fixes<E: ScriptEngine>() {
+    let mut rt = page::<E>("<body><div id=d></div></body>");
+    rt.eval(
+        "var log = [];
+         var i = new Image();
+         i.onload = function() { log.push('first'); };
+         i.src = 'red.png';
+         // A page sweeping its timers must not cancel the image's tasks.
+         for (var t = 0; t < 2000; t++) clearTimeout(t);
+         var opaque = new Image(); opaque.src = 'https://b.test/red.png';
+         var seen = 'pending';
+         fetch('https://b.test/red.png', { mode: 'no-cors' }).then(function(r) {
+           seen = r.type + ':' + (r.body === null) + ':' + Array.from(r.headers.keys()).length;
+         });",
+    )
+    .unwrap();
+    rt.run_event_loop(100).unwrap();
+    check(&mut rt, "log.join() === 'first'");
+    // Script sees an opaque response with no body or headers.
+    check(&mut rt, "seen === 'opaque:true:0'");
+    // Natively made images get requests: clones, markup, detached subtrees.
+    rt.eval(
+        "var births = [];
+         function watch(img, name) { img.onload = function() { births.push(name); }; }
+         var clone = i.cloneNode(); watch(clone, 'clone');
+         document.getElementById('d').innerHTML = '<img id=adj src=red.png>';
+         watch(document.getElementById('adj'), 'markup');
+         var detached = document.createElement('div');
+         detached.innerHTML = '<img src=red.png>';
+         watch(detached.firstChild, 'detached');",
+    )
+    .unwrap();
+    rt.run_event_loop(100).unwrap();
+    check(&mut rt, "births.sort().join() === 'clone,detached,markup'");
+    check(&mut rt, "clone.complete && clone.naturalWidth === 2");
+    // A non-origin-clean bitmap is neither cloneable nor transferable.
+    rt.eval(
+        "var cloned = 'pending';
+         createImageBitmap(opaque).then(function(b) {
+           try { structuredClone(b); cloned = 'cloned'; } catch (e) { cloned = e.name; }
+           try { structuredClone(b, { transfer: [b] }); cloned += ',moved'; } catch (e) { cloned += ',' + e.name; }
+         }, function(e) { cloned = 'rejected:' + e.name; });",
+    )
+    .unwrap();
+    rt.run_event_loop(100).unwrap();
+    check(&mut rt, "cloned === 'DataCloneError,DataCloneError'");
+}
+
 macro_rules! both { ($($f:ident => ($b:ident,$n:ident)),*) => { $(
     #[test] fn $b() { $f::<script_engine_boa::BoaEngine>(); }
     #[cfg(target_pointer_width="64")] #[test] fn $n() { $f::<script_engine_nova::NovaEngine>(); }
 )* }; }
 both! {
     load_delay_and_drawing => (load_delay_and_drawing_boa, load_delay_and_drawing_nova),
-    errors_decode_and_taint => (errors_decode_and_taint_boa, errors_decode_and_taint_nova)
+    errors_decode_and_taint => (errors_decode_and_taint_boa, errors_decode_and_taint_nova),
+    review_fixes => (review_fixes_boa, review_fixes_nova)
 }

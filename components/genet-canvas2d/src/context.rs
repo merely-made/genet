@@ -39,6 +39,9 @@ pub struct Context2d {
     pub refused: usize,
     /// Times a read moved the bitmap off the GPU.
     pub demotions: usize,
+    /// HTML's origin-clean flag. Once cleared it stays cleared: a resize or a
+    /// new surface does not clean the bitmap's history.
+    pub origin_clean: bool,
 }
 
 fn finite(values: &[f64]) -> bool {
@@ -58,6 +61,7 @@ impl Context2d {
             opaque,
             refused: 0,
             demotions: 0,
+            origin_clean: true,
         };
         context.clear_bitmap();
         context
@@ -104,6 +108,13 @@ impl Context2d {
         self.pending.clear();
         self.states.reset();
         self.path.clear();
+        self.clear_bitmap();
+    }
+
+    /// A new bitmap after device loss: the state (reset at loss) stays.
+    pub fn restore_surface(&mut self, surface: Box<dyn CanvasSurface>) {
+        self.surface = Some(surface);
+        self.pending.clear();
         self.clear_bitmap();
     }
 

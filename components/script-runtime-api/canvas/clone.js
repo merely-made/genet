@@ -64,6 +64,8 @@
   function bitmapSlot(v) {
     var slot = images.bitmaps.get(v);
     if (slot.closed) throw dataClone('A closed ImageBitmap');
+    // HTML: a bitmap that is not origin-clean is neither serializable nor transferable.
+    if (slot.clean === false) throw dataClone('A non-origin-clean ImageBitmap');
     return slot;
   }
   function bitmapRecord(slot, wire) {

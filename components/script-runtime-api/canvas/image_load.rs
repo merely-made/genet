@@ -22,6 +22,14 @@ impl super::CanvasRegistry {
     }
 }
 
+impl<E: ScriptEngine> crate::Runtime<E> {
+    /// Start image requests for `img` elements made natively (parser, clone,
+    /// markup insertion) since the last pump, in each realm that made them.
+    pub(crate) fn pump_image_births(&mut self) {
+        crate::checkpoint::image_births(&mut crate::checkpoint::RuntimeSite(self));
+    }
+}
+
 /// `__imgDelayLoad(delta)`: an image request starts (+1) or settles (-1).
 pub(crate) struct DelayLoad;
 
@@ -32,6 +40,16 @@ impl<E: ScriptEngine> NativeFn<E> for DelayLoad {
         let Some(host) = crate::dom::adoption::current_host(cx) else {
             return Ok(cx.undefined());
         };
+        // Only the top document's load waits on its images here; a nested
+        // document's load belongs to the frame load walk.
+        let top = host
+            .borrow()
+            .agent
+            .upgrade()
+            .map(|agent| agent.borrow().frames.top_realm());
+        if top != Some(cx.current_realm()) {
+            return Ok(cx.undefined());
+        }
         let finish = {
             let mut h = host.borrow_mut();
             let load = &mut h.canvas.load;

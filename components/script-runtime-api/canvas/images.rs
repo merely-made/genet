@@ -247,15 +247,16 @@ impl<E: ScriptEngine> NativeFn<E> for ImageOp {
             },
             image_op::PLACEHOLDER => {
                 // A placeholder canvas's latest committed frame, as an image;
-                // its size is written to the scratch as two f64.
+                // its size and origin-clean flag are written to the scratch
+                // as three f64.
                 let placeholder = number(cx, 1)?;
                 let image = (placeholder.is_finite() && placeholder >= 1.0)
                     .then(|| host.borrow().canvas.placeholder_image(placeholder as u64))
                     .flatten();
-                let Some(image) = image else {
+                let Some((image, clean)) = image else {
                     return Ok(cx.make_null());
                 };
-                let size: Vec<u8> = [image.width(), image.height()]
+                let size: Vec<u8> = [image.width(), image.height(), u16::from(clean)]
                     .iter()
                     .flat_map(|v| f64::from(*v).to_ne_bytes())
                     .collect();

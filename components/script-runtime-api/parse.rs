@@ -388,9 +388,8 @@ impl<E: ScriptEngine> Runtime<E> {
         // The final tokenizer stretch may contain frames without a following
         // blocking script. Discover their contexts and queue document loads
         // before handing the completed parse back to the host event loop.
-        let _ = self.eval_top(
-            "globalThis.__refreshNamedProperties && __refreshNamedProperties();globalThis.__imgScan && __imgScan()",
-        );
+        let _ = self.eval_top("globalThis.__refreshNamedProperties && __refreshNamedProperties()");
+        self.pump_image_births();
 
         // HTML, "the end". Readiness first, then the tasks already queued (the
         // async scripts, whose fetches completed while the parser ran), then
@@ -622,9 +621,8 @@ impl<E: ScriptEngine> Runtime<E> {
         // grew: a script that names an element parsed since the last pause
         // (`ordinarytemplate.innerHTML = ...`) must find it. Images parsed
         // since then start their requests.
-        let _ = self.eval_top(
-            "globalThis.__refreshNamedProperties && __refreshNamedProperties();globalThis.__imgScan && __imgScan()",
-        );
+        let _ = self.eval_top("globalThis.__refreshNamedProperties && __refreshNamedProperties()");
+        self.pump_image_births();
         let previous = self.host.borrow_mut().markup.current_script.replace(node);
         let result = self.eval_top(&source);
         self.flush_host_trace_events();

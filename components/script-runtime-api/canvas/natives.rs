@@ -43,6 +43,7 @@ mod query {
     pub const SNAPSHOT: u32 = 7;
     pub const RELEASE: u32 = 8;
     pub const CLEAR: u32 = 9;
+    pub const TAINT: u32 = 10;
 }
 
 /// The bitmap size a canvas element's attributes ask for.
@@ -152,6 +153,7 @@ enum Query {
     Snapshot,
     Release,
     Clear,
+    Taint,
 }
 
 fn int(value: f64) -> i64 {
@@ -213,6 +215,7 @@ fn read_query<C: CallCx + ?Sized>(cx: &mut C, code: u32) -> Result<Query, C::Err
         query::SNAPSHOT => Query::Snapshot,
         query::RELEASE => Query::Release,
         query::CLEAR => Query::Clear,
+        query::TAINT => Query::Taint,
         query::NONE => Query::None,
         _ => return Err(cx.error("unknown canvas query")),
     })
@@ -288,6 +291,12 @@ fn answer(
         registry.clear_bitmap(id);
         return Answer::Nothing;
     }
+    if matches!(query, Query::Taint) {
+        if let Some(entry) = registry.entry_mut(id) {
+            entry.context.origin_clean = false;
+        }
+        return Answer::Nothing;
+    }
     if matches!(query, Query::Snapshot) {
         let image = registry.entry_mut(id).and_then(|entry| entry.context.snapshot());
         return match image {
@@ -326,7 +335,12 @@ fn answer(
         Query::PointInStroke { point, path } => {
             Answer::Bool(ctx.is_point_in_stroke(path.as_ref(), point.0, point.1))
         }
-        Query::None | Query::Resize(_) | Query::Snapshot | Query::Release | Query::Clear => {
+        Query::None
+        | Query::Resize(_)
+        | Query::Snapshot
+        | Query::Release
+        | Query::Clear
+        | Query::Taint => {
             Answer::Nothing
         },
     }

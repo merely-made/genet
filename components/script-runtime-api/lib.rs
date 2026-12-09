@@ -698,6 +698,8 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__webglDeviceTransition",
     "__idbCleanup",
     "__idbPoll",
+    "__canvas2dLoss",
+    "__imgBirths",
 ];
 const AGENT_TASK_HOOKS: &[&str] = &[
     "__runTimers", "__nextTimerDelay", "__runOneAnimationFrameCallback",
@@ -3271,6 +3273,12 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
     method('__lookupGetter__', lookup('get'));
     method('__lookupSetter__', lookup('set'));
   })();
+  // A user-agent task: queued with the timers, but under an id no page
+  // clearTimeout can name. The first private consumer captures and deletes it.
+  Object.defineProperty(globalThis, '__queueTask', { configurable: true, value: function(cb) {
+    var seq = state.nextId++;
+    apply(push, timers, [{ id: {}, cb: cb, global: ownerGlobal, delay: 0, at: state.now, seq: seq, realm: realm, repeat: false }]);
+  } });
   // Legacy escape() / unescape() (ECMAScript Annex B): percent-escape bytes
   // (%XX) and code units > 255 (%uXXXX). Some WPT tests build byte sequences
   // with escape(); provide them if the engine doesn't.
@@ -3349,7 +3357,7 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       // timer must still fire while a fetch is outstanding — an XHR `timeout`
       // and `AbortSignal.timeout` exist precisely to interrupt one.
       var pending = globalThis.__pending;
-      if (!realtime && pending && Object.keys(pending).length > 0) break;
+      if (!realtime && ((pending && Object.keys(pending).length > 0) || state.rawInFlight > 0)) break;
       var idx = -1, bestKey = 0, bestSeq = 0;
       for (var i = 0; i < timers.length; i++) {
         var t = timers[i];
@@ -3372,7 +3380,7 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       // the host drive loop can settle it before later timers (e.g. the harness
       // timeout) fire. No-op when nothing is pending (the disk path).
       var p = globalThis.__pending;
-      if (p && Object.keys(p).length > 0) break;
+      if ((p && Object.keys(p).length > 0) || state.rawInFlight > 0) break;
     }
     return fired;
   };

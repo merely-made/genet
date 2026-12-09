@@ -20,6 +20,8 @@ pub struct CanvasFrame {
     pub height: u32,
     pub generation: u64,
     pub pixels: Arc<[u8]>,
+    /// The committing context's origin-clean flag.
+    pub origin_clean: bool,
 }
 
 pub fn premultiply(px: &mut [u8]) {
@@ -135,6 +137,7 @@ impl Context2d {
             height,
             generation: surface.generation(),
             pixels: pixels.into(),
+            origin_clean: self.origin_clean,
         })
     }
 

@@ -12,6 +12,8 @@
   Reflect.deleteProperty(globalThis, '__fetchRaw');
   var delayLoad = globalThis.__imgDelayLoad;
   Reflect.deleteProperty(globalThis, '__imgDelayLoad');
+  var queueTask = globalThis.__queueTask;
+  Reflect.deleteProperty(globalThis, '__queueTask');
   var Img = globalThis.HTMLImageElement;
   var agent = globalThis.__agentTimers || {};
   var c2d = agent.canvas2d;
@@ -20,6 +22,8 @@
   var wmGet = WeakMap.prototype.get, wmSet = WeakMap.prototype.set;
   function get(map, key) { return apply(wmGet, map, [key]); }
   function set(map, key, value) { apply(wmSet, map, [key, value]); return value; }
+  // Opaque bytes and origin-clean flags pass only through captured built-ins.
+  var mapGet = Map.prototype.get, mapSet = Map.prototype.set, charCodeAt = String.prototype.charCodeAt;
   var domError = c2d.domError, imageOp = c2d.imageOp, bridge = c2d.bridge;
   var NativePromise = Promise, U8 = Uint8Array, F64 = Float64Array, URLCtor = URL;
   var EventCtor = globalThis.Event, dispatch = EventTarget.prototype.dispatchEvent;
@@ -40,7 +44,7 @@
     return r;
   }
 
-  function task(f) { setTimer(f, 0); }
+  function task(f) { if (queueTask) queueTask(f); else setTimer(f, 0); }
   function fire(img, type) { apply(dispatch, img, [new EventCtor(type)]); }
   // Each request in flight before the document completes delays its load
   // event; `held` says whether this one does.
@@ -71,17 +75,18 @@
       r.state = 'broken'; r.id = -1; r.width = 0; r.height = 0;
     }
     task(function() {
-      if (r.token === token) {
-        settleDecodes(r);
-        fire(img, image ? 'load' : 'error');
-      }
-      release(held);
+      try {
+        if (r.token === token) {
+          settleDecodes(r);
+          fire(img, image ? 'load' : 'error');
+        }
+      } finally { release(held); }
     });
   }
   function decode(o, cors) {
     if (!o || (cors !== null && o.type === 'opaque')) return null;
     var body = o.body || '', bytes = new U8(body.length);
-    for (var i = 0; i < body.length; i++) bytes[i] = body.charCodeAt(i) & 0xff;
+    for (var i = 0; i < body.length; i++) bytes[i] = apply(charCodeAt, body, [i]) & 0xff;
     var id = imageOp(DECODE, bytes, scratchBytes);
     if (id === null) return null;
     return { id: +id, width: scratch[0], height: scratch[1], clean: o.type !== 'opaque' };
@@ -103,7 +108,7 @@
     }
     r.url = url === null ? '' : url;
     var key = (cors || 'none') + ' ' + r.url;
-    var known = url !== null ? available.get(key) : undefined;
+    var known = url !== null ? apply(mapGet, available, [key]) : undefined;
     if (known) {
       r.state = 'complete'; r.id = known.id; r.width = known.width; r.height = known.height;
       r.clean = known.clean;
@@ -114,8 +119,9 @@
     if (url === null) {
       r.state = 'broken'; r.id = -1; r.width = r.height = 0;
       task(function() {
-        if (r.token === token) { settleDecodes(r); fire(img, 'error'); }
-        release(held);
+        try {
+          if (r.token === token) { settleDecodes(r); fire(img, 'error'); }
+        } finally { release(held); }
       });
       return;
     }
@@ -127,7 +133,7 @@
       if (policy) init.referrerPolicy = String(policy).toLowerCase();
       fetchRaw(url, init, function(o) {
         var image = decode(o, cors);
-        if (image) available.set(key, image);
+        if (image) apply(mapSet, available, [key, image]);
         if (r.token !== token) { release(held); return; }
         finish(img, r, token, image, held);
       });
@@ -138,12 +144,15 @@
     if (WATCHED[name] === 1 && element instanceof Img) update(element);
   }
   if (bridge) bridge.imageAttributeChanged = attributeChanged;
-  // Images the parser (or markup insertion) made: start their requests.
-  define(globalThis, '__imgScan', { configurable: true, value: function() {
-    var images = document.getElementsByTagName('img');
-    for (var i = 0; i < images.length; i++) {
-      var img = images[i];
-      if (!get(requests, img) && apply(hasAttr, img, ['src'])) update(img);
+  // `img` elements made natively (parser, clone, markup insertion), by
+  // node id from the host: those with a source start their requests.
+  var elementById = globalThis.__frameElementById;
+  define(globalThis, '__imgBirths', { configurable: true, value: function(ids) {
+    if (!ids || typeof elementById !== 'function') return;
+    var list = ids.split(',');
+    for (var i = 0; i < list.length; i++) {
+      var img = elementById(list[i]);
+      if (img instanceof Img && !get(requests, img) && apply(hasAttr, img, ['src'])) update(img);
     }
   } });
 

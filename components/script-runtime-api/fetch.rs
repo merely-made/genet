@@ -1853,6 +1853,11 @@ const FETCH_BOOTSTRAP: &str = concat!(
   // Single authority, delete-once: every terminal removes the entry exactly once.
   var __pending = Object.create(null);
   globalThis.__pending = __pending;          // Object.keys count drives the host's quiescence probe
+  // User-agent fetches (image requests) live only here: their outcomes are
+  // unfiltered, so nothing a page can reach may hold or redirect them.
+  var rawPending = Object.create(null);
+  function entryAt(id) { var r = rawPending[id]; return r ? r.entry : __pending[id]; }
+  function rawDone(id, e) { var r = rawPending[id]; return r && r.entry === e ? r.done : null; }
   var fetchTypeError = TypeError;
   globalThis.__fetchPendingCount = function() {
     var count = 0;
@@ -1860,6 +1865,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
       var entry = __pending[id];
       if (entry && (!entry.settled || entry.awaiting)) count++;
     }
+    for (var rid in rawPending) count++;
     return count;
   };
   globalThis.__fetchFailAll = function(message) {
@@ -1875,6 +1881,11 @@ const FETCH_BOOTSTRAP: &str = concat!(
         entry.reject(new fetchTypeError(message));
       }
     }
+    for (var rid in rawPending) {
+      var raw = rawPending[rid];
+      removeEntry(rid, raw.entry);
+      raw.done(null);
+    }
   };
   var fetchIds = globalThis.__agentTimers;
   if (!fetchIds.nextFetchId) fetchIds.nextFetchId = 1;
@@ -1886,11 +1897,15 @@ const FETCH_BOOTSTRAP: &str = concat!(
     entry.awaiting = false;
   }
   function removeEntry(id, entry) {
-    delete __pending[id];
+    var raw = rawPending[id];
+    if (raw && raw.entry === entry) { delete rawPending[id]; fetchIds.rawInFlight--; }
+    else if (__pending[id] === entry) delete __pending[id];
     removeAbortAlgorithm(entry.signal, entry.abortToken);
   }
-  function settleEntry(e, o) {
-    if (e.raw) { e.raw(o.networkError ? null : o); return; }
+  function settleEntry(id, e, o) {
+    var done = rawDone(id, e);
+    if (done) { removeEntry(id, e); done(o.networkError ? null : o); return; }
+    removeEntry(id, e);
     if (o.networkError) e.reject(new TypeError('Failed to fetch'));
     else {
       var response = responseFromOutcome(o);
@@ -1910,7 +1925,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
 
   function startNativeFetch(req, body, id, entry, bytes) {
     entry.uploadReader = undefined;
-    if (__pending[id] !== entry) return;
+    if (entryAt(id) !== entry) return;
     try {
       var docHref = (typeof location !== 'undefined' && location && location.href) ? location.href : '';
       var referrer = req.referrer;
@@ -1923,12 +1938,12 @@ const FETCH_BOOTSTRAP: &str = concat!(
         bytesToBinaryString(bytes), req.cache || 'default', req.redirect || 'follow',
         req.mode || 'cors', referrer, req.referrerPolicy || '',
         req.credentials || 'same-origin', req.integrity || '', body.stream !== null ? '1' : '0']);
-      if (inline && __pending[id] === entry && !entry.settled) {
-        entry.settled = true; removeEntry(id, entry);
-        settleEntry(entry, Core.call(nativeJsonParse, undefined, [inline]));
+      if (inline && entryAt(id) === entry && !entry.settled) {
+        entry.settled = true;
+        settleEntry(id, entry, Core.call(nativeJsonParse, undefined, [inline]));
       }
     } catch (e) {
-      if (__pending[id] === entry) { removeEntry(id, entry); entry.settled = true; entry.reject(e); }
+      if (entryAt(id) === entry) { removeEntry(id, entry); entry.settled = true; entry.reject(e); }
     }
   }
 
@@ -1986,34 +2001,36 @@ const FETCH_BOOTSTRAP: &str = concat!(
     try { req = new Request(url, init); } catch (_) { done(null); return; }
     var body = bodyRecord(req);
     var id = fetchIds.nextFetchId++, entry = Core.record();
-    entry.raw = done;
     entry.resolve = function () {};
     entry.reject = function () { done(null); };
     entry.signal = body.signal; entry.stream = null;
     entry.pull = undefined; entry.uploadReader = undefined;
     entry.settled = false; entry.started = false; entry.awaiting = false; entry.method = req.method;
-    __pending[id] = entry;
+    var raw = Core.record(); raw.entry = entry; raw.done = done; raw.body = '';
+    rawPending[id] = raw;
+    fetchIds.rawInFlight = (fetchIds.rawInFlight | 0) + 1;
     startNativeFetch(req, body, id, entry, new Core.Uint8Array(0));
   } });
 
   // Rust invokes these existing hooks. Response delivery remains headers-first
   // and demand-driven; Streams changes the private controller implementation.
   globalThis.__fetchSettle = function(id, ojson) {
-    var e = __pending[id]; if (!e || e.settled) return;
-    e.settled = true; removeEntry(id, e);
-    settleEntry(e, Core.call(nativeJsonParse, undefined, [ojson]));
+    var e = entryAt(id); if (!e || e.settled) return;
+    e.settled = true;
+    settleEntry(id, e, Core.call(nativeJsonParse, undefined, [ojson]));
   };
   globalThis.__fetchFail = function(id, msg) {
-    var e = __pending[id]; if (!e || e.settled) return;
+    var e = entryAt(id); if (!e || e.settled) return;
     e.settled = true; removeEntry(id, e); e.reject(new TypeError(msg || 'Failed to fetch'));
   };
   globalThis.__fetchStartStream = function(id, ojson) {
-    var e = __pending[id]; if (!e || e.settled) return; e.settled = true;
+    var e = entryAt(id); if (!e || e.settled) return; e.settled = true;
     var o = Core.call(nativeJsonParse, undefined, [ojson]);
-    if (e.raw) {
-      if (o.networkError) { removeEntry(id, e); e.raw(null); return; }
-      e.rawMeta = o; e.rawBody = '';
-      try { Core.call(nativeFetchPull, undefined, [id]); } catch (_) { removeEntry(id, e); e.raw(null); }
+    var done = rawDone(id, e);
+    if (done) {
+      if (o.networkError) { removeEntry(id, e); done(null); return; }
+      rawPending[id].meta = o;
+      try { Core.call(nativeFetchPull, undefined, [id]); } catch (_) { removeEntry(id, e); done(null); }
       return;
     }
     if (o.networkError) { removeEntry(id, e); e.reject(new TypeError('Failed to fetch')); return; }
@@ -2021,7 +2038,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
     r.headers = new Headers(isOpaque(o) ? [] : o.headers); r.headers._guard = 'response';
     r.type = o.type || 'default'; r.url = o.url || ''; r.redirected = !!o.redirected;
     if (isNullBodyStatus(r.status) || e.method === 'HEAD' || isOpaque(o)) {
+      // Nothing will read the host's stream: release it and the entry.
       setBody(r, 'response', null, null);
+      removeEntry(id, e);
+      try { Core.call(nativeFetchAbort, undefined, [id]); } catch (_) {}
     } else {
       var algorithms = Core.record();
       algorithms.pull = function () {
@@ -2050,10 +2070,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
     e.resolve(r);
   };
   globalThis.__fetchPushChunk = function(id, arr) {
-    var e = __pending[id];
-    if (e && e.raw) {
-      e.rawBody += arr;
-      try { Core.call(nativeFetchPull, undefined, [id]); } catch (_) { removeEntry(id, e); e.raw(null); }
+    var e = entryAt(id), done = rawDone(id, e);
+    if (done) {
+      rawPending[id].body += arr;
+      try { Core.call(nativeFetchPull, undefined, [id]); } catch (_) { removeEntry(id, e); done(null); }
       return;
     }
     if (!e || e.stream === null) return;
@@ -2063,16 +2083,18 @@ const FETCH_BOOTSTRAP: &str = concat!(
     finally { finishPull(e); }
   };
   globalThis.__fetchClose = function(id) {
-    var e = __pending[id]; if (!e) return;
+    var e = entryAt(id); if (!e) return;
+    var raw = rawPending[id], done = rawDone(id, e);
     removeEntry(id, e);
-    if (e.raw) { e.rawMeta.body = e.rawBody; e.raw(e.rawMeta); return; }
+    if (done) { raw.meta.body = raw.body; done(raw.meta); return; }
     if (e.stream !== null) ReadableOps.close(e.stream);
     finishPull(e);
   };
   globalThis.__fetchError = function(id) {
-    var e = __pending[id]; if (!e) return;
+    var e = entryAt(id); if (!e) return;
+    var done = rawDone(id, e);
     removeEntry(id, e);
-    if (e.raw) { e.raw(null); return; }
+    if (done) { done(null); return; }
     if (e.stream !== null) ReadableOps.error(e.stream, new TypeError('Failed to read response body'));
     finishPull(e);
   };

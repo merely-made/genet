@@ -14,11 +14,18 @@
   }
   // Before a draw that paints with fill or stroke: send a gradient or
   // pattern whose contents changed since the host last saw it.
+  // Clear the origin-clean flag here and on the host, which carries it on
+  // committed frames.
+  function taint(rec) {
+    if (rec.tainted) return;
+    rec.tainted = true;
+    flush(rec, Q.TAINT);
+  }
   function syncStyle(rec, stroke) {
     var s = rec.state, style = stroke ? s.stroke : s.fill, key = stroke ? 'strokeSent' : 'fillSent';
     var g = style.gradient && get(gradients, style.gradient);
     var p = style.pattern && get(patterns, style.pattern);
-    if (p && !p.clean) rec.tainted = true;
+    if (p && !p.clean) taint(rec);
     var source = g || p;
     if (!source || s[key] === source.version) return;
     s[key] = source.version;
@@ -393,7 +400,7 @@
     for (var i = 1; i < n; i++) v.push(num(arguments[i]));
     var source = imageSource(image);
     if (!allFinite(v) || !source) return;
-    if (source.clean === false) rec.tainted = true;
+    if (source.clean === false) taint(rec);
     var w = source.width, h = source.height, rect;
     if (n === 3) rect = [0, 0, w, h, v[0], v[1], w, h];
     else if (n === 5) rect = [0, 0, w, h, v[0], v[1], v[2], v[3]];
@@ -499,8 +506,11 @@
       return rec.canvas.dispatchEvent(new globalThis.Event(type, { cancelable: cancelable }));
     }
     Object.defineProperty(globalThis, '__canvas2dLoss', { configurable: true, value: function(lost, restored) {
-      function each(ids, f) {
-        ids.forEach(function(id) {
+      // Comma-separated registry ids, from the host.
+      function each(text, f) {
+        if (!text) return;
+        text.split(',').forEach(function(item) {
+          var id = +item;
           var ref = byId.get(id), context = ref && (Ref ? ref.deref() : ref);
           if (context) f(id, context, get(records, context)); else byId.delete(id);
         });

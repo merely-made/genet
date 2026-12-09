@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use script_engine_api::{RealmId, ScriptEngine, MAIN_REALM};
+use script_engine_api::{MAIN_REALM, RealmId, ScriptEngine};
 
 use crate::{AgentState, PendingTraceEvent, Runtime, SharedHost};
 
@@ -23,6 +23,13 @@ pub(crate) trait CheckpointSite {
     fn hosts(&self) -> Vec<(RealmId, SharedHost)>;
     /// Run a realm's private task hook with no arguments.
     fn call_hook(&mut self, realm: RealmId, name: &'static str) -> Result<(), String>;
+    /// Run a realm's private task hook with one string argument.
+    fn call_hook_with(
+        &mut self,
+        realm: RealmId,
+        name: &'static str,
+        arg: &str,
+    ) -> Result<(), String>;
     /// Run the job queue to quiescence; the first uncatchable error, if any.
     fn pump(&mut self) -> Option<String>;
     fn report(&mut self, message: &str);
@@ -43,6 +50,7 @@ pub(crate) fn perform(agent: &RefCell<AgentState>, site: &mut impl CheckpointSit
             site.report(&format!("custom element reactions: {error}"));
         }
     }
+    image_births(site);
     // MutationObserver: hand the arena's pending record to the registry before
     // the queue is pumped, so "notify mutation observers" is a microtask of
     // *this* checkpoint. Costs nothing until something observes.
@@ -76,6 +84,27 @@ pub(crate) fn perform(agent: &RefCell<AgentState>, site: &mut impl CheckpointSit
     agent.borrow().performing_microtask_checkpoint.set(false);
 }
 
+/// Start the request of every `img` a document's store allocated since the
+/// last pass (parser, clone, markup insertion), in that document's realm.
+pub(crate) fn image_births(site: &mut impl CheckpointSite) {
+    for (realm, host) in site.hosts() {
+        let births = {
+            let mut host = host.borrow_mut();
+            if !host.dom.has_image_births() {
+                continue;
+            }
+            host.dom.take_image_births()
+        };
+        let ids = births
+            .iter()
+            .map(|id| id.raw().to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        // A realm without image requests (no window) has no hook.
+        let _ = site.call_hook_with(realm, "__imgBirths", &ids);
+    }
+}
+
 fn realms_where(
     site: &impl CheckpointSite,
     test: impl Fn(&crate::HostState) -> bool,
@@ -96,7 +125,21 @@ impl<E: ScriptEngine> CheckpointSite for RuntimeSite<'_, E> {
             .collect()
     }
     fn call_hook(&mut self, realm: RealmId, name: &'static str) -> Result<(), String> {
-        self.0.call_task(realm, name, &[]).map(drop).map_err(|error| error.to_string())
+        self.0
+            .call_task(realm, name, &[])
+            .map(drop)
+            .map_err(|error| error.to_string())
+    }
+    fn call_hook_with(
+        &mut self,
+        realm: RealmId,
+        name: &'static str,
+        arg: &str,
+    ) -> Result<(), String> {
+        self.0
+            .call_task(realm, name, &[arg])
+            .map(drop)
+            .map_err(|error| error.to_string())
     }
     fn pump(&mut self) -> Option<String> {
         self.0.engine.pump_microtasks();
@@ -158,6 +201,14 @@ impl<'cx, E: ScriptEngine + 'cx> CheckpointSite for CallSite<'_, 'cx, E> {
     fn call_hook(&mut self, realm: RealmId, name: &'static str) -> Result<(), String> {
         self.call(realm, name, &[])
     }
+    fn call_hook_with(
+        &mut self,
+        realm: RealmId,
+        name: &'static str,
+        arg: &str,
+    ) -> Result<(), String> {
+        self.call(realm, name, &[arg])
+    }
     fn pump(&mut self) -> Option<String> {
         E::pump_microtasks_from_call(self.cx).unwrap_or_else(|error| Some(error.to_string()))
     }
@@ -166,9 +217,9 @@ impl<'cx, E: ScriptEngine + 'cx> CheckpointSite for CallSite<'_, 'cx, E> {
         if let Err(error) = self.call(top, "__reportScriptException", &[message, ""]) {
             let host = self.agent.borrow().hosts.get(&top).cloned();
             if let Some(host) = host {
-                host.borrow_mut()
-                    .console
-                    .push(format!("Uncaught: {message} (error reporting failed: {error})"));
+                host.borrow_mut().console.push(format!(
+                    "Uncaught: {message} (error reporting failed: {error})"
+                ));
             }
         }
     }

@@ -33,8 +33,14 @@ struct Slot {
     generation: u64,
 }
 
+/// Queued operations a canvas may hold before they are drawn without
+/// waiting for a frame (R11's admission bound).
+pub const DEFAULT_QUEUE_LIMIT: usize = 256;
+
 struct Shared {
-    renderer: GpuSurfaceRenderer,
+    /// `None` once the device is lost: its pipelines and textures go with it.
+    renderer: Option<GpuSurfaceRenderer>,
+    queue_limit: usize,
     slots: HashMap<u64, Slot>,
     lost: bool,
     /// Times script made the GPU wait: reads and demotions (R11 asks for
@@ -49,15 +55,15 @@ impl Shared {
             return;
         };
         let ops = std::mem::take(&mut slot.ops);
-        let Some(surface) = slot.surface.as_mut() else {
+        let (Some(surface), Some(renderer)) = (slot.surface.as_mut(), self.renderer.as_mut()) else {
             return;
         };
         for op in ops {
             let ok = match op {
-                Op::Apply(batch) => surface.apply(&mut self.renderer, &batch).is_ok(),
-                Op::Write(region, pixels) => surface.write(&self.renderer, region, &pixels).is_ok(),
+                Op::Apply(batch) => surface.apply(renderer, &batch).is_ok(),
+                Op::Write(region, pixels) => surface.write(renderer, region, &pixels).is_ok(),
                 Op::Clear => {
-                    surface.clear(&self.renderer);
+                    surface.clear(renderer);
                     true
                 },
             };
@@ -81,7 +87,8 @@ impl Canvas2dGpuHost {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
         Self {
             shared: Arc::new(Mutex::new(Shared {
-                renderer: GpuSurfaceRenderer::new(&device, &queue),
+                renderer: Some(GpuSurfaceRenderer::new(&device, &queue)),
+                queue_limit: DEFAULT_QUEUE_LIMIT,
                 slots: HashMap::new(),
                 lost: false,
                 sync_waits: 0,
@@ -113,6 +120,16 @@ impl Canvas2dGpuHost {
         self.lock().sync_waits
     }
 
+    /// How many operations a canvas queues before drawing them at once.
+    pub fn set_queue_limit(&self, limit: usize) {
+        self.lock().queue_limit = limit.max(1);
+    }
+
+    /// Batches the GPU refused when drawn, across live canvases.
+    pub fn failed_batches(&self) -> usize {
+        self.lock().slots.values().map(|slot| slot.failed).sum()
+    }
+
     /// Live GPU canvases.
     pub fn live_canvases(&self) -> usize {
         self.lock().slots.len()
@@ -127,6 +144,7 @@ impl Canvas2dGpuHost {
             slot.surface = None;
             slot.ops.clear();
         }
+        shared.renderer = None;
     }
 
     /// Draw every canvas's queued batches; the frame stages after this.
@@ -145,7 +163,7 @@ impl genet_canvas2d::SurfaceFactory for Canvas2dGpuHost {
         if shared.lost {
             return None;
         }
-        let surface = GpuSurface::new(&shared.renderer, width, height).ok()?;
+        let surface = GpuSurface::new(shared.renderer.as_ref()?, width, height).ok()?;
         let key = crate::next_texture_key();
         shared.slots.insert(
             key,
@@ -212,9 +230,19 @@ struct GpuCanvas {
 impl GpuCanvas {
     fn queue(&mut self, op: Op) {
         self.generation = self.generation.wrapping_add(1);
-        if let Some(slot) = self.host.lock().slots.get_mut(&self.key) {
-            slot.ops.push(op);
-            slot.generation = self.generation;
+        let mut shared = self.host.lock();
+        let limit = shared.queue_limit;
+        let Some(slot) = shared.slots.get_mut(&self.key) else {
+            return;
+        };
+        // A lost canvas draws nothing; nothing will drain it.
+        if slot.surface.is_none() {
+            return;
+        }
+        slot.ops.push(op);
+        slot.generation = self.generation;
+        if slot.ops.len() >= limit {
+            shared.drain(self.key);
         }
     }
 }
@@ -242,12 +270,15 @@ impl CanvasSurface for GpuCanvas {
     fn read(&self, region: [u32; 4], out: &mut [u8]) -> Result<(), SurfaceError> {
         let mut shared = self.host.lock();
         shared.drain(self.key);
-        shared.sync_waits += 1;
-        let shared = &*shared;
-        match shared.slots.get(&self.key).and_then(|s| s.surface.as_ref()) {
-            Some(surface) => surface.read(&shared.renderer, region, out),
+        let shared = &mut *shared;
+        let live = shared.slots.get(&self.key).and_then(|s| s.surface.as_ref());
+        match (live, shared.renderer.as_ref()) {
+            (Some(surface), Some(renderer)) => {
+                shared.sync_waits += 1;
+                surface.read(renderer, region, out)
+            },
             // Lost: transparent black.
-            None => {
+            _ => {
                 out.fill(0);
                 Ok(())
             },
@@ -270,11 +301,14 @@ impl CanvasSurface for GpuCanvas {
     fn download(&self) -> Option<CpuSurface> {
         let mut shared = self.host.lock();
         shared.drain(self.key);
-        shared.sync_waits += 1;
-        let shared = &*shared;
-        match shared.slots.get(&self.key)?.surface.as_ref() {
-            Some(surface) => surface.download(&shared.renderer).ok(),
-            None => CpuSurface::new(self.size.0, self.size.1).ok(),
+        let shared = &mut *shared;
+        let live = shared.slots.get(&self.key)?.surface.as_ref();
+        match (live, shared.renderer.as_ref()) {
+            (Some(surface), Some(renderer)) => {
+                shared.sync_waits += 1;
+                surface.download(renderer).ok()
+            },
+            _ => CpuSurface::new(self.size.0, self.size.1).ok(),
         }
     }
 
@@ -320,8 +354,13 @@ impl Canvas2dImages {
         if !host.matches_device(&core.device, &core.queue) {
             return Err("GPU canvases belong to a different render device");
         }
-        host.draw_pending();
-        let shared = host.lock();
+        // Draw and stage under one lock, so a staged generation is never
+        // newer than the pixels drawn.
+        let mut shared = host.lock();
+        let all: Vec<u64> = shared.slots.keys().copied().collect();
+        for key in all {
+            shared.drain(key);
+        }
         let mut desired = HashSet::new();
         for key in keys {
             let Some(slot) = shared.slots.get(&key) else {

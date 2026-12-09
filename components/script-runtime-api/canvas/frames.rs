@@ -139,8 +139,9 @@ impl CanvasRegistry {
         }
     }
 
-    /// The latest frame of a placeholder, as a premultiplied image.
-    pub(super) fn placeholder_image(&self, placeholder: u64) -> Option<Arc<SurfacePixmap>> {
+    /// The latest frame of a placeholder, as a premultiplied image, and
+    /// whether it is origin-clean.
+    pub(super) fn placeholder_image(&self, placeholder: u64) -> Option<(Arc<SurfacePixmap>, bool)> {
         let frame = self.placeholders.get(&placeholder)?.frame.as_ref()?;
         let (w, h) = (
             u16::try_from(frame.width).ok()?,
@@ -148,7 +149,7 @@ impl CanvasRegistry {
         );
         premultiplied_pixmap(frame.pixels.to_vec(), w, h)
             .ok()
-            .map(Arc::new)
+            .map(|image| (Arc::new(image), frame.origin_clean))
     }
 
     pub(super) fn placeholder_bitmap(&self, node: NodeId) -> Option<(u32, u32, Arc<Vec<u8>>)> {

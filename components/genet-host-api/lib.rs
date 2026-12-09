@@ -187,6 +187,17 @@ impl ResourceRequest {
             && !self.upgrade_insecure_requests
             && !self.block_all_mixed_content
     }
+
+    /// A GET a local file source can answer by URL alone: no body, headers or
+    /// integrity. Mode, credentials and referrer carry nothing for a local
+    /// file, so a user-agent request (an image's no-cors fetch) qualifies.
+    pub fn is_url_only_get(&self) -> bool {
+        self.method == "GET"
+            && self.body.is_none()
+            && self.headers.is_empty()
+            && self.redirect == "follow"
+            && self.integrity.is_empty()
+    }
 }
 
 /// One host-owned resource response. Engines receive the final identity and a

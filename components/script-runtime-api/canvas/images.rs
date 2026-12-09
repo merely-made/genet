@@ -135,6 +135,7 @@ mod image_op {
     pub const ENCODE: u32 = 2;
     pub const DECODE: u32 = 3;
     pub const READ: u32 = 4;
+    pub const PLACEHOLDER: u32 = 10;
 }
 
 use crate::dom::adoption::current_host;
@@ -166,8 +167,8 @@ impl<E: ScriptEngine> NativeFn<E> for ImageOp {
                 if Some(bytes.len() as u64) != u64::from(size.0).checked_mul(u64::from(size.1) * 4) {
                     return Ok(cx.make_null());
                 }
-                // A non-zero fifth argument: the bytes are already premultiplied.
-                let image = if number(cx, 4)? != 0.0 {
+                // A fifth argument of 1: the bytes are already premultiplied.
+                let image = if number(cx, 4)? == 1.0 {
                     let (w, h) = (u16::try_from(size.0).ok(), u16::try_from(size.1).ok());
                     w.zip(h)
                         .and_then(|(w, h)| premultiplied_pixmap(bytes, w, h).ok())
@@ -244,7 +245,26 @@ impl<E: ScriptEngine> NativeFn<E> for ImageOp {
                 cx.write_byte_array(&target, image.data_as_u8_slice())?;
                 Ok(cx.undefined())
             },
-            _ => Err(cx.error("unknown canvas image operation")),
+            image_op::PLACEHOLDER => {
+                // A placeholder canvas's latest committed frame, as an image;
+                // its size is written to the scratch as two f64.
+                let placeholder = number(cx, 1)?;
+                let image = (placeholder.is_finite() && placeholder >= 1.0)
+                    .then(|| host.borrow().canvas.placeholder_image(placeholder as u64))
+                    .flatten();
+                let Some(image) = image else {
+                    return Ok(cx.make_null());
+                };
+                let size: Vec<u8> = [image.width(), image.height()]
+                    .iter()
+                    .flat_map(|v| f64::from(*v).to_ne_bytes())
+                    .collect();
+                let scratch = cx.arg(2);
+                cx.write_byte_array(&scratch, &size)?;
+                let id = host.borrow_mut().canvas.add_image(image);
+                id_value(cx, Some(id))
+            },
+            op => super::wire::call(cx, &host, op),
         }
     }
 }

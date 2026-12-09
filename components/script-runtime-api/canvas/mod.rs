@@ -5,8 +5,12 @@
 //! a registry id the bootstrap keeps on each context object. Drawing is
 //! recorded in script and decoded here at flush points (`genet-canvas2d`).
 
+mod frames;
 mod images;
 mod natives;
+mod wire;
+
+pub(crate) use frames::FrameSlots;
 
 pub(crate) use natives::install;
 
@@ -27,6 +31,10 @@ pub(crate) struct CanvasEntry {
     pub(crate) node: Option<NodeId>,
     /// Straight-alpha pixels for paint, with the generation they show.
     bitmap: Option<(u64, Arc<Vec<u8>>)>,
+    /// The placeholder an `OffscreenCanvas` from `transferControlToOffscreen`
+    /// commits to, and the generation it last committed.
+    placeholder: Option<u64>,
+    committed: Option<u64>,
 }
 
 #[derive(Default)]
@@ -42,6 +50,9 @@ pub(crate) struct CanvasRegistry {
     pub(crate) policy: CanvasBackendPolicy,
     /// Bumped whenever any canvas's pixels may have changed.
     generation: u64,
+    placeholders: HashMap<u64, frames::Placeholder>,
+    placeholder_nodes: HashMap<NodeId, u64>,
+    next_placeholder: u64,
 }
 
 #[derive(Default)]
@@ -60,7 +71,13 @@ pub(crate) fn admissible(width: u32, height: u32) -> bool {
 
 impl CanvasRegistry {
     /// A new context with a `width` x `height` bitmap.
-    pub(crate) fn create(&mut self, node: Option<NodeId>, (width, height): (u32, u32), opaque: bool) -> u32 {
+    pub(crate) fn create(
+        &mut self,
+        node: Option<NodeId>,
+        (width, height): (u32, u32),
+        opaque: bool,
+        placeholder: Option<u64>,
+    ) -> u32 {
         let surface = admissible(width, height)
             .then(|| make_surface(self.policy, None, width, height))
             .flatten();
@@ -73,6 +90,8 @@ impl CanvasRegistry {
                 context: Context2d::new(surface, fonts, opaque),
                 node,
                 bitmap: None,
+                placeholder,
+                committed: None,
             },
         );
         if let Some(node) = node {
@@ -142,10 +161,12 @@ impl CanvasRegistry {
         for id in dead {
             self.release(id);
         }
+        self.retain_placeholders(&live);
     }
 
     /// Apply pending drawing everywhere and refresh paint bitmaps that changed.
     pub(crate) fn flush_for_paint(&mut self) {
+        self.refresh_placeholders();
         for entry in self.entries.values_mut().filter(|e| e.node.is_some()) {
             entry.context.flush();
             let current = entry.context.generation();
@@ -166,7 +187,9 @@ impl CanvasRegistry {
 
     /// The straight-alpha bitmap paint shows for a canvas element.
     pub(crate) fn bitmap(&self, node: NodeId) -> Option<(u32, u32, Arc<Vec<u8>>)> {
-        let entry = self.entries.get(self.by_node.get(&node)?)?;
+        let Some(entry) = self.by_node.get(&node).and_then(|id| self.entries.get(id)) else {
+            return self.placeholder_bitmap(node);
+        };
         let (width, height) = entry.context.size();
         let (_, pixels) = entry.bitmap.as_ref()?;
         Some((width, height, Arc::clone(pixels)))

@@ -21,7 +21,7 @@
   function set(map, key, value) { apply(wmSet, map, [key, value]); return value; }
   var domError = c2d.domError, method = c2d.method, attribute = c2d.attribute;
   var enumValue = c2d.enumValue, Q = c2d.Q, imageOp = c2d.imageOp;
-  var IMG = { FROM_DATA: 0, CROP: 1, ENCODE: 2, DECODE: 3 };
+  var IMG = { FROM_DATA: 0, CROP: 1, ENCODE: 2, DECODE: 3, PLACEHOLDER: 10 };
   var scratch = new F64(2), scratchBytes = new U8(scratch.buffer);
   function illegal() { throw new TypeError('Illegal constructor'); }
   function needs(args, count, name) {
@@ -98,7 +98,7 @@
     needs(arguments, 2, 'OffscreenCanvas');
     var w = enforceRange(width, MAX_LONG_LONG, 'width'), h = enforceRange(height, MAX_LONG_LONG, 'height');
     var self = Reflect.construct(EventTargetCtor, [], new.target);
-    set(canvases, self, { width: w, height: h, mode: 'none', context: null, detached: false, handlers: create(null) });
+    set(canvases, self, { width: w, height: h, mode: 'none', context: null, detached: false, placeholder: 0, handlers: create(null) });
     return self;
   }
   OffscreenCanvas.prototype = create(EventTargetCtor.prototype, {
@@ -122,7 +122,7 @@
     if (slot.mode !== 'none') return slot.mode === kind ? slot.context : null;
     if (kind !== '2d') return null;
     var attributes = c2d.attributes(arguments[1]);
-    var context = c2d.makeContext(c2d.OffscreenContext, this, null, [slot.width, slot.height], attributes);
+    var context = c2d.makeContext(c2d.OffscreenContext, this, null, [slot.width, slot.height], attributes, slot.placeholder);
     if (!context) return null;
     slot.mode = '2d';
     slot.context = context;
@@ -174,9 +174,6 @@
     if (!slot) return undefined;
     if (slot.detached) throw domError('InvalidStateError', 'The OffscreenCanvas has been detached.');
     return c2d.snapshot(contextRecord(slot), slot.width, slot.height);
-  });
-  define(c2d.OffscreenContext.prototype, 'commit', {
-    configurable: true, enumerable: true, writable: true, value: function commit() {}
   });
 
   // ----- Encoding ----------------------------------------------------------
@@ -234,6 +231,50 @@
         blob = encodeBlob(canvasImage(elementRecord(this), w, h), type, +arguments[2]);
       }
       setTimer(function() { callback(blob); }, 0);
+    });
+
+    // transferControlToOffscreen: the element becomes a placeholder that
+    // shows the frames the returned OffscreenCanvas commits, in this agent
+    // or in whichever worker it is transferred to.
+    var placeholders = new WeakMap();
+    var isPlaceholder = function(canvas) { return get(placeholders, canvas) !== undefined; };
+    method(HTMLCanvas.prototype, 'transferControlToOffscreen', function transferControlToOffscreen() {
+      if (!(this instanceof HTMLCanvas)) throw new TypeError('Illegal invocation');
+      var id = isPlaceholder(this) ? null : c2d.placeholder(this.__ref);
+      if (id === null) throw domError('InvalidStateError', 'The canvas already has a rendering context or was transferred.');
+      set(placeholders, this, +id);
+      var offscreen = new OffscreenCanvas(this.width, this.height);
+      canvasSlot(offscreen).placeholder = +id;
+      return offscreen;
+    });
+    // As an image source, a placeholder shows its latest committed frame.
+    c2d.sourceHooks.unshift(function(image) {
+      if (!(image instanceof HTMLCanvas) || !isPlaceholder(image)) return undefined;
+      var id = imageOp(IMG.PLACEHOLDER, get(placeholders, image), scratchBytes);
+      if (id === null) {
+        if (!image.width || !image.height) throw domError('InvalidStateError', 'The image source has no pixels.');
+        return null;
+      }
+      return { id: +id, width: scratch[0], height: scratch[1], temp: true };
+    });
+    var getContextMethod = HTMLCanvas.prototype.getContext;
+    method(HTMLCanvas.prototype, 'getContext', function getContext(contextId) {
+      if (this instanceof HTMLCanvas && isPlaceholder(this)) {
+        if (!arguments.length) throw new TypeError('Canvas context identifier required');
+        throw domError('InvalidStateError', 'The canvas has transferred control to an OffscreenCanvas.');
+      }
+      return apply(getContextMethod, this, arguments);
+    });
+    ['width', 'height'].forEach(function(name) {
+      var d = O.getOwnPropertyDescriptor(HTMLCanvas.prototype, name);
+      if (!d || !d.set) return;
+      var setter = d.set, guarded = function(v) {
+        if (this instanceof HTMLCanvas && isPlaceholder(this))
+          throw domError('InvalidStateError', 'The canvas has transferred control to an OffscreenCanvas.');
+        apply(setter, this, [v]);
+      };
+      define(guarded, 'name', { configurable: true, value: 'set ' + name });
+      attribute(HTMLCanvas.prototype, name, d.get, guarded);
     });
   }
 
@@ -316,8 +357,13 @@
       }
       var source = bitmapSource(image);
       if (source === null) throw domError('InvalidStateError', 'The image source has no pixels.');
-      if (source instanceof NativePromise) resolve(source.then(function(s) { return cropped(s, rect, options); }));
-      else resolve(cropped(source, rect, options));
+      if (source instanceof NativePromise) {
+        resolve(source.then(function(s) { return cropped(s, rect, options); }));
+        return;
+      }
+      // The bitmap is made now; the promise settles in a later task.
+      var bitmap = cropped(source, rect, options);
+      setTimer(function() { resolve(bitmap); }, 0);
     });
   }
   define(globalThis, 'createImageBitmap', {
@@ -329,6 +375,7 @@
     return { has: function(v) { return v !== null && typeof v === 'object' && apply(wmHas, map, [v]); },
       get: function(v) { return get(map, v); } };
   }
-  agent.canvasImages = { bitmaps: view(bitmaps), makeBitmap: makeBitmap, canvases: view(canvases),
+  agent.canvasImages = {
+    canvasSlot: canvasSlot, bitmaps: view(bitmaps), makeBitmap: makeBitmap, canvases: view(canvases),
     imageData: view(c2d.imageData), newImageData: c2d.newImageData, c2d: c2d };
 })();

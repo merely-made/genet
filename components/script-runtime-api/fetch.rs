@@ -192,6 +192,13 @@ fn read_request<E: ScriptEngine>(
     })
 }
 
+/// A `blob:` request answered from this host's blob URL store.
+fn blob_url<C: CallCx + ?Sized>(cx: &C, request: &FetchRequest) -> Option<FetchOutcome> {
+    let host = cx.host_data()?.downcast::<RefCell<HostState>>().ok()?;
+    let store = host.borrow().blob_urls.clone();
+    store.resolve(request)
+}
+
 impl<E: ScriptEngine> NativeFn<E> for FetchStart {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let a0 = cx.arg(0);
@@ -199,9 +206,10 @@ impl<E: ScriptEngine> NativeFn<E> for FetchStart {
         let request = read_request::<E>(cx, 1)?;
 
         // Clone the handler before calling it (no borrow held across `start`).
-        let outcome = match host_handler::<E>(cx) {
-            Some(handler) => handler.start(id, request),
-            None => Some(FetchOutcome::network_error()),
+        let outcome = match (blob_url(cx, &request), host_handler::<E>(cx)) {
+            (Some(outcome), _) => Some(outcome),
+            (None, Some(handler)) => handler.start(id, request),
+            (None, None) => Some(FetchOutcome::network_error()),
         };
         if outcome.is_none() {
             if let Some(data) = cx.host_data() {
@@ -231,9 +239,10 @@ pub(crate) struct FetchSync;
 impl<E: ScriptEngine> NativeFn<E> for FetchSync {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let request = read_request::<E>(cx, 0)?;
-        let outcome = match host_handler::<E>(cx) {
-            Some(handler) => handler.fetch_blocking(request),
-            None => FetchOutcome::network_error(),
+        let outcome = match (blob_url(cx, &request), host_handler::<E>(cx)) {
+            (Some(outcome), _) => outcome,
+            (None, Some(handler)) => handler.fetch_blocking(request),
+            (None, None) => FetchOutcome::network_error(),
         };
         cx.make_string(&encode_outcome(&outcome))
     }

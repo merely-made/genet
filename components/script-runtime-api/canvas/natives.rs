@@ -19,7 +19,8 @@ use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 pub(crate) fn install<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
-    engine.set_function::<Create>("__canvas2dCreate", 4)?;
+    engine.set_function::<Create>("__canvas2dCreate", 5)?;
+    engine.set_function::<super::frames::MakePlaceholder>("__canvas2dPlaceholder", 1)?;
     engine.set_function::<Run>("__canvas2dRun", 12)?;
     engine.set_function::<ParseColor>("__canvas2dColor", 2)?;
     engine.set_function::<ParseFont>("__canvas2dFont", 1)?;
@@ -57,7 +58,7 @@ pub(crate) fn dimensions(dom: &ScriptedDom, node: NodeId) -> (u32, u32) {
     (dimension("width", 300), dimension("height", 150))
 }
 
-fn is_canvas(dom: &ScriptedDom, node: NodeId) -> bool {
+pub(super) fn is_canvas(dom: &ScriptedDom, node: NodeId) -> bool {
     dom.element_name(node)
         .is_some_and(|name| name.ns.as_str() == XHTML_NS && name.local.as_str() == "canvas")
 }
@@ -99,6 +100,11 @@ impl<E: ScriptEngine> NativeFn<E> for Create {
             let value = cx.arg(3);
             cx.value_to_number(&value)? != 0.0
         };
+        let placeholder = {
+            let value = cx.arg(4);
+            let n = cx.value_to_number(&value)?;
+            (n.is_finite() && n >= 1.0).then_some(n as u64)
+        };
         let id = {
             let mut host = host.borrow_mut();
             match node {
@@ -113,10 +119,10 @@ impl<E: ScriptEngine> NativeFn<E> for Create {
                     } else {
                         let size = dimensions(&host.dom, node);
                         host.canvas_contexts.insert(node.raw());
-                        Some(host.canvas.create(Some(node), size, opaque))
+                        Some(host.canvas.create(Some(node), size, opaque, None))
                     }
                 }
-                None => Some(host.canvas.create(None, size, opaque)),
+                None => Some(host.canvas.create(None, size, opaque, placeholder)),
             }
         };
         match id {

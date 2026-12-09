@@ -101,6 +101,8 @@ mod subtle;
 mod text_encoding;
 mod timing;
 mod webgl;
+mod attachments;
+mod blob_url;
 mod canvas;
 mod websocket;
 mod webrtc;
@@ -108,6 +110,8 @@ pub use webrtc::{WebRtcError, WebRtcFactory, WebRtcOperation, WebRtcPeer};
 mod worker;
 #[cfg(not(target_arch = "wasm32"))]
 mod worker_process;
+#[cfg(not(target_arch = "wasm32"))]
+mod worker_wire;
 
 pub use crypto::RandomSource;
 pub use dom::markup_insertion::{MarkupState, ReadyState};
@@ -186,6 +190,7 @@ impl<'cx, E: ScriptEngine + 'cx> Surface<'_, 'cx, E> {
         let setup_only = name.starts_with("__webgl_")
             || name.starts_with("__rtc_")
             || name.starts_with("__canvas2d")
+            || name.starts_with("__blobUrl")
             || matches!(
                 name,
                 "__formFileAllocate"
@@ -379,6 +384,10 @@ pub struct HostState {
     /// asked for a context carries nothing and adopts like any other element.
     pub canvas_contexts: std::collections::HashSet<u64>,
     pub(crate) canvas: canvas::CanvasRegistry,
+    /// Binary payloads staged for, or held from, the worker wire.
+    pub(crate) attachments: attachments::AttachmentTable,
+    /// `blob:` URLs, shared with same-agent frames and thread workers.
+    pub(crate) blob_urls: blob_url::BlobUrlStore,
     /// The host's cryptographically secure random source for `crypto`. `None` =
     /// the operating system's CSPRNG through `getrandom` on native targets, and
     /// no source at all on wasm. Installed by
@@ -1273,6 +1282,7 @@ impl<E: ScriptEngine> Runtime<E> {
                 host.script_loader = parent.script_loader.clone();
             }
             host.worker_policy = parent.worker_policy;
+            host.blob_urls = parent.blob_urls.clone();
             #[cfg(not(target_arch = "wasm32"))]
             { host.worker_process_launcher = parent.worker_process_launcher.clone(); }
             if host.worker_wake.is_none() {
@@ -2477,6 +2487,11 @@ impl<E: ScriptEngine> Runtime<E> {
         for realm in self.child_hosts().keys().copied().collect::<Vec<_>>() {
             work += worker::pump_in_realm(self, realm);
         }
+        // Each delivery is a task: its reactions run now, at this turn's time,
+        // before the drive loop can judge the agent quiescent and jump a clock.
+        if work > 0 {
+            self.perform_microtask_checkpoint();
+        }
         work
     }
 
@@ -3078,7 +3093,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     // Geometry interfaces, then Canvas 2D (window and worker): natives and the
     // shared script layer. After structured clone, whose registries they join,
     // and before the forms private surface (Blob) is withdrawn.
-    engine.eval(concat!(include_str!("geometry.js"), include_str!("geometry_matrix.js")))?;
+    engine.eval(concat!(include_str!("geometry/geometry.js"), include_str!("geometry/matrix.js")))?;
     canvas::install(engine)?;
     engine.eval(concat!(
         include_str!("canvas/canvas2d.js"),
@@ -3087,6 +3102,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     ))?;
     engine.eval(include_str!("canvas/offscreen.js"))?;
     engine.eval(include_str!("canvas/clone.js"))?;
+    blob_url::install(engine)?;
     engine.eval("delete globalThis.__formsPrivate")?;
     streams::finish_streams_install(engine)?;
     // `performance` (hr-time, user timing) + `PerformanceObserver`.

@@ -123,7 +123,7 @@ const MESSAGING_BOOTSTRAP: &str = r#"
     if (peer && peer._remote !== null) {
       // The entangled endpoint lives in another agent: serialize to the wire
       // and let the host route it by port id.
-      var payload = globalThis.__scSerialize(message, transfer);
+      var payload = globalThis.__scSerialize(message, transfer, true);
       var minted = globalThis.__portTakePending();
       if (globalThis.__portForward(peer._remote, payload, minted.join(',')) === '0') {
         throw new DOMException('Worker message queue is full or closed.', 'QuotaExceededError');
@@ -189,14 +189,20 @@ const MESSAGING_BOOTSTRAP: &str = r#"
     return ids;
   };
   // A message arriving from the other agent for port `id`.
-  globalThis.__portDeliver = function(id, payload) {
+  globalThis.__portDeliver = function(id, payload, token) {
     var stub = remoteStubs[id];
     if (!stub) return;
     var target = stub._peer;
     if (!target || target._closed) return;
+    // Both ends left this agent (two workers sharing a channel): relay the
+    // record, attachments included, toward the agent holding the peer.
+    if (target._remote !== null) {
+      globalThis.__portForward(target._remote, payload, '', token === undefined ? '' : String(token));
+      return;
+    }
     var event;
     try {
-      event = internalMessageEvent(globalThis.__scDeserialize(payload), { origin: '' });
+      event = internalMessageEvent(globalThis.__scDeserialize(payload, token), { origin: '' });
     } catch (e) {
       event = new MessageEvent('messageerror', { origin: '' });
     }

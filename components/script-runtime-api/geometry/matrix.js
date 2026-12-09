@@ -1,7 +1,7 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
-// Part two of the geometry.js script (concatenated in lib.rs): DOMMatrix,
+// Part two of the geometry script (concatenated in lib.rs): DOMMatrix,
 // the CSS transform-list parser, and structured serialization.
 
   // ----- DOMMatrixReadOnly / DOMMatrix ----------------------------------------

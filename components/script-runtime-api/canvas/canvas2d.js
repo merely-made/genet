@@ -23,7 +23,7 @@
   function domError(name, message) { return new DOMExceptionCtor(message, name); }
 
   var native = create(null);
-  ['Create', 'Run', 'Color', 'Font', 'ReleaseImage', 'Image'].forEach(function(name) {
+  ['Create', 'Run', 'Color', 'Font', 'ReleaseImage', 'Image', 'Placeholder'].forEach(function(name) {
     var key = '__canvas2d' + name;
     native[name] = globalThis[key];
     if (typeof native[name] !== 'function' || !delete globalThis[key])
@@ -46,7 +46,7 @@
     CLEAR_RECT: 55, FILL_TEXT: 56, STROKE_TEXT: 57, DRAW_IMAGE: 58
   };
   var Q = { NONE: 0, GET_IMAGE_DATA: 1, PUT_IMAGE_DATA: 2, MEASURE: 3, POINT_IN_PATH: 4,
-    POINT_IN_STROKE: 5, RESIZE: 6, SNAPSHOT: 7, RELEASE: 8 };
+    POINT_IN_STROKE: 5, RESIZE: 6, SNAPSHOT: 7, RELEASE: 8, CLEAR: 9 };
   var COMPOSITE = ['source-over', 'source-in', 'source-out', 'source-atop', 'destination-over',
     'destination-in', 'destination-out', 'destination-atop', 'lighter', 'copy', 'xor',
     'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn',

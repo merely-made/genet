@@ -440,7 +440,7 @@
   // ----- Interfaces over the shared members ---------------------------------
   // OffscreenCanvasRenderingContext2D has no CanvasSettings or
   // CanvasUserInterface members.
-  var WINDOW_ONLY = { getContextAttributes: true, drawFocusIfNeeded: true };
+  var WINDOW_ONLY = { drawFocusIfNeeded: true };
   function install(ctor, windowContext) {
     O.keys(proto).forEach(function(name) {
       if (!windowContext && WINDOW_ONLY[name]) return;
@@ -464,8 +464,10 @@
       willReadFrequently: o.willReadFrequently === undefined ? false : !!o.willReadFrequently };
   }
   // A context over a new host bitmap; null when the host refuses one.
-  function makeContext(ctor, canvas, ref, size, attributes) {
-    var id = native.Create(ref, size[0], size[1], attributes.alpha ? 0 : 1);
+  // `placeholder`: the element an OffscreenCanvas from
+  // transferControlToOffscreen commits its frames to, or 0.
+  function makeContext(ctor, canvas, ref, size, attributes, placeholder) {
+    var id = native.Create(ref, size[0], size[1], attributes.alpha ? 0 : 1, placeholder || 0);
     if (id === null) return null;
     var context = create(ctor.prototype);
     set(records, context, newRecord(canvas, ref, +id, attributes));
@@ -510,6 +512,7 @@
     makeContext: makeContext, resize: resizeRecord, attributes: contextAttributes,
     snapshot: snapshotSource, sourceHooks: sourceHooks, records: records, query: flush, Q: Q,
     imageOp: native.Image, releaseImage: native.ReleaseImage, imageSource: imageSource,
+    placeholder: native.Placeholder,
     OffscreenContext: OffscreenCanvasRenderingContext2D, imageData: imageData,
     newImageData: newImageData, domError: domError, enforceUnsignedLong: enforceUnsignedLong,
     enumValue: enumValue, exposeInterface: exposeInterface, method: method, attribute: attribute,

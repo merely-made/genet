@@ -3,7 +3,7 @@ rust-version = "1.97.1"
 name = "buckram"
 version = "0.2.0"
 edition = "2024"
-license = "MPL-2.0"
+license = "MPL-2.0 AND MIT"
 repository = "https://github.com/merely-made/genet"
 description = "Standards-owned CSS box and fragment models for Genet."
 publish = true
@@ -19,7 +19,7 @@ experimental-fragmentation-kernel = []
 css-flow = { package = "genet-flow", version = ">=0.1.0,<0.2.0", path = "../shared/css-flow" }
 # Grows the box-tree descent's stack on demand; see `box_tree::with_box_tree_stack`.
 stacker = "0.1.21"
-taffy = { package = "genet-taffy", version = ">=0.16.2,<0.17.0", default-features = false, features = ["std", "block_layout", "float_layout", "flexbox", "grid", "calc", "detailed_layout_info"] }
+taffy = { package = "genet-taffy", version = ">=0.16.2,<0.17.0", default-features = false, features = ["std", "block_layout", "float_layout", "flexbox", "calc", "detailed_layout_info"] }
 
 [lints]
 workspace = true

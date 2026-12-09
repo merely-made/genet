@@ -6,7 +6,7 @@
 
 use taffy::{
     geometry::Rect,
-    prelude::{Dimension, Display, Position, Style, fr, length, line},
+    prelude::{Dimension, Display, Position, Style, length},
     style::{AlignItems, JustifyContent},
 };
 
@@ -325,416 +325,6 @@ fn vertical_positioned_block_intrinsic_and_inline_size_follow_height() {
 }
 
 #[test]
-fn grid_static_layout_uses_content_box_before_insets() {
-    let mut tree = AlgorithmTree::<(), u8>::new();
-    let positioned = tree.new_with_children_and_block_style(
-        AlgorithmKind::Leaf,
-        BlockStyle {
-            position: crate::BlockPosition::Absolute,
-            ..BlockStyle::default()
-        },
-        Style {
-            inset: Rect {
-                left: length(18.0_f32),
-                top: length(9.0_f32),
-                ..Rect::auto()
-            },
-            size: taffy::Size {
-                width: Dimension::length(30.0),
-                height: Dimension::length(20.0),
-            },
-            grid_column: taffy::Line {
-                start: line(2),
-                end: line(3),
-            },
-            grid_row: taffy::Line {
-                start: line(2),
-                end: line(3),
-            },
-            ..Style::default()
-        },
-        &[],
-        1,
-    );
-    let root = tree.new_with_children(
-        AlgorithmKind::Grid,
-        Style {
-            display: Display::Grid,
-            size: taffy::Size {
-                width: Dimension::length(200.0),
-                height: Dimension::length(100.0),
-            },
-            grid_template_columns: vec![length(80.0_f32), length(120.0_f32)],
-            grid_template_rows: vec![length(40.0_f32), length(60.0_f32)],
-            ..Style::default()
-        },
-        &[positioned],
-        0,
-    );
-    tree.enable_flex_grid_static_position_provider(positioned);
-
-    tree.compute_layout_with_measure(root, available(200.0, 100.0), zero_measure);
-
-    assert_eq!(tree.layout(positioned).x, 98.0);
-    assert_eq!(tree.layout(positioned).y, 49.0);
-    assert_eq!(tree.static_layout(positioned).x, 0.0);
-    assert_eq!(tree.static_layout(positioned).y, 0.0);
-    assert_eq!(
-        tree.grid_positioned_area(positioned),
-        Some(PhysicalRect {
-            x: 80.0,
-            y: 40.0,
-            width: 120.0,
-            height: 60.0,
-        }),
-        "the grid area remains available to the positioned containing-block route"
-    );
-}
-
-#[test]
-fn grid_static_layout_uses_the_grid_area_when_the_grid_is_the_containing_block() {
-    let mut tree = AlgorithmTree::<(), u8>::new();
-    let positioned = tree.new_with_children_and_block_style(
-        AlgorithmKind::Leaf,
-        BlockStyle {
-            position: crate::BlockPosition::Absolute,
-            ..BlockStyle::default()
-        },
-        Style {
-            size: taffy::Size {
-                width: Dimension::length(30.0),
-                height: Dimension::length(20.0),
-            },
-            grid_column: taffy::Line {
-                start: line(2),
-                end: line(3),
-            },
-            grid_row: taffy::Line {
-                start: line(2),
-                end: line(3),
-            },
-            ..Style::default()
-        },
-        &[],
-        1,
-    );
-    let root = tree.new_with_children(
-        AlgorithmKind::Grid,
-        Style {
-            display: Display::Grid,
-            size: taffy::Size {
-                width: Dimension::length(200.0),
-                height: Dimension::length(100.0),
-            },
-            padding: Rect {
-                left: length(10.0_f32),
-                right: length(30.0_f32),
-                top: length(5.0_f32),
-                bottom: length(25.0_f32),
-            },
-            grid_template_columns: vec![length(80.0_f32), length(80.0_f32)],
-            grid_template_rows: vec![length(40.0_f32), length(30.0_f32)],
-            ..Style::default()
-        },
-        &[positioned],
-        0,
-    );
-    tree.enable_flex_grid_static_position_provider(positioned);
-    tree.use_grid_area_for_static_position(positioned);
-
-    tree.compute_layout_with_measure(root, available(200.0, 100.0), zero_measure);
-
-    // Column 2 starts at padding 10 + 80 and row 2 at padding 5 + 40: the
-    // static location is the start of the placed area, not the content
-    // origin (10, 5) the unselected provider would report.
-    assert_eq!(
-        (
-            tree.static_layout(positioned).x,
-            tree.static_layout(positioned).y
-        ),
-        (90.0, 45.0)
-    );
-    assert_eq!(
-        tree.grid_positioned_area(positioned),
-        Some(PhysicalRect {
-            x: 90.0,
-            y: 45.0,
-            width: 80.0,
-            height: 30.0,
-        })
-    );
-}
-
-#[test]
-fn grid_static_layout_auto_lines_align_in_the_padding_box_when_selected() {
-    let mut tree = AlgorithmTree::<(), u8>::new();
-    let positioned = tree.new_with_children_and_block_style(
-        AlgorithmKind::Leaf,
-        BlockStyle {
-            position: crate::BlockPosition::Absolute,
-            ..BlockStyle::default()
-        },
-        Style {
-            size: taffy::Size {
-                width: Dimension::length(30.0),
-                height: Dimension::length(20.0),
-            },
-            align_self: Some(AlignItems::CENTER),
-            justify_self: Some(AlignItems::CENTER),
-            ..Style::default()
-        },
-        &[],
-        1,
-    );
-    let root = tree.new_with_children(
-        AlgorithmKind::Grid,
-        Style {
-            display: Display::Grid,
-            size: taffy::Size {
-                width: Dimension::length(200.0),
-                height: Dimension::length(100.0),
-            },
-            padding: Rect {
-                left: length(10.0_f32),
-                right: length(30.0_f32),
-                top: length(5.0_f32),
-                bottom: length(25.0_f32),
-            },
-            ..Style::default()
-        },
-        &[positioned],
-        0,
-    );
-    tree.enable_flex_grid_static_position_provider(positioned);
-    tree.use_grid_area_for_static_position(positioned);
-
-    tree.compute_layout_with_measure(root, available(200.0, 100.0), zero_measure);
-
-    // `auto` lines bound the area at the padding edges, so centering uses
-    // the 200 x 100 padding box: (85, 40). Centering in the asymmetric
-    // 160 x 70 content box would give (75, 30).
-    assert_eq!(
-        (
-            tree.static_layout(positioned).x,
-            tree.static_layout(positioned).y
-        ),
-        (85.0, 40.0)
-    );
-}
-
-#[test]
-fn fractional_grid_area_uses_the_resolved_container_size() {
-    let mut tree = AlgorithmTree::<(), u8>::new();
-    let item = tree.new_with_children(
-        AlgorithmKind::Leaf,
-        Style {
-            size: taffy::Size {
-                width: length(200.0),
-                height: length(200.0),
-            },
-            ..Style::default()
-        },
-        &[],
-        1,
-    );
-    let placement = taffy::Line {
-        start: line(1),
-        end: line(2),
-    };
-    let positioned = tree.new_with_children_and_block_style(
-        AlgorithmKind::Leaf,
-        BlockStyle {
-            position: crate::BlockPosition::Absolute,
-            ..BlockStyle::default()
-        },
-        Style {
-            position: Position::Absolute,
-            grid_column: placement.clone(),
-            grid_row: placement,
-            ..Style::default()
-        },
-        &[],
-        2,
-    );
-    let root = tree.new_with_children(
-        AlgorithmKind::Grid,
-        Style {
-            display: Display::Grid,
-            grid_template_columns: vec![taffy::style_helpers::flex(0.5)],
-            grid_template_rows: vec![taffy::style_helpers::flex(0.5)],
-            ..Style::default()
-        },
-        &[item, positioned],
-        0,
-    );
-    tree.enable_flex_grid_static_position_provider(positioned);
-    tree.compute_layout_with_measure(
-        root,
-        AlgorithmSize::new(
-            AlgorithmAvailableSpace::MaxContent,
-            AlgorithmAvailableSpace::MaxContent,
-        ),
-        zero_measure,
-    );
-    let grid = tree.layout(root);
-    let area = tree.grid_positioned_area(positioned).expect("grid area");
-    assert_eq!(
-        (grid.width, grid.height, area.width, area.height),
-        (100.0, 100.0, 50.0, 50.0)
-    );
-}
-
-#[test]
-fn grid_positioned_area_keeps_the_final_explicit_track_rectangle() {
-    let mut tree = AlgorithmTree::<(), u8>::new();
-    let positioned = tree.new_with_children_and_block_style(
-        AlgorithmKind::Leaf,
-        BlockStyle {
-            position: crate::BlockPosition::Absolute,
-            ..BlockStyle::default()
-        },
-        Style {
-            position: Position::Absolute,
-            grid_column: taffy::Line {
-                start: line(2),
-                end: line(3),
-            },
-            grid_row: taffy::Line {
-                start: line(2),
-                end: line(3),
-            },
-            ..Style::default()
-        },
-        &[],
-        1,
-    );
-    let root = tree.new_with_children(
-        AlgorithmKind::Grid,
-        Style {
-            display: Display::Grid,
-            size: taffy::Size {
-                width: Dimension::length(500.0),
-                height: Dimension::length(250.0),
-            },
-            grid_template_columns: vec![length(200.0_f32), length(300.0_f32)],
-            grid_template_rows: vec![length(150.0_f32), length(100.0_f32)],
-            ..Style::default()
-        },
-        &[positioned],
-        0,
-    );
-    tree.enable_flex_grid_static_position_provider(positioned);
-
-    tree.compute_layout_with_measure(root, available(500.0, 250.0), zero_measure);
-
-    assert_eq!(
-        tree.grid_positioned_area(positioned),
-        Some(PhysicalRect {
-            x: 200.0,
-            y: 150.0,
-            width: 300.0,
-            height: 100.0,
-        })
-    );
-}
-
-#[test]
-fn grid_positioned_area_projects_track_axes_through_container_flow() {
-    use crate::{Direction, WritingMode};
-
-    for (flow, expected) in [
-        (
-            FlowAxes::new(WritingMode::VerticalRl, Direction::Ltr),
-            PhysicalRect {
-                x: 0.0,
-                y: 20.0,
-                width: 70.0,
-                height: 60.0,
-            },
-        ),
-        (
-            FlowAxes::new(WritingMode::VerticalLr, Direction::Ltr),
-            PhysicalRect {
-                x: 30.0,
-                y: 20.0,
-                width: 70.0,
-                height: 60.0,
-            },
-        ),
-        (
-            FlowAxes::new(WritingMode::VerticalRl, Direction::Rtl),
-            PhysicalRect {
-                x: 0.0,
-                y: 0.0,
-                width: 70.0,
-                height: 60.0,
-            },
-        ),
-        (
-            FlowAxes::new(WritingMode::VerticalLr, Direction::Rtl),
-            PhysicalRect {
-                x: 30.0,
-                y: 0.0,
-                width: 70.0,
-                height: 60.0,
-            },
-        ),
-    ] {
-        let mut tree = AlgorithmTree::<(), u8>::new();
-        let positioned = tree.new_with_children_and_block_style(
-            AlgorithmKind::Leaf,
-            BlockStyle {
-                position: crate::BlockPosition::Absolute,
-                ..BlockStyle::default()
-            },
-            Style {
-                position: Position::Absolute,
-                grid_column: taffy::Line {
-                    start: line(2),
-                    end: line(3),
-                },
-                grid_row: taffy::Line {
-                    start: line(2),
-                    end: line(3),
-                },
-                ..Style::default()
-            },
-            &[],
-            1,
-        );
-        let root = tree.new_with_children_and_block_style(
-            AlgorithmKind::Grid,
-            BlockStyle {
-                flow,
-                containing_flow: flow,
-                establishes_bfc: true,
-                ..BlockStyle::default()
-            },
-            Style {
-                display: Display::Grid,
-                size: taffy::Size {
-                    width: Dimension::length(100.0),
-                    height: Dimension::length(80.0),
-                },
-                grid_template_columns: vec![length(20.0_f32), length(60.0_f32)],
-                grid_template_rows: vec![length(30.0_f32), length(70.0_f32)],
-                ..Style::default()
-            },
-            &[positioned],
-            0,
-        );
-        tree.enable_flex_grid_static_position_provider(positioned);
-        tree.compute_layout_with_measure(root, available(100.0, 80.0), zero_measure);
-
-        assert_eq!(
-            tree.grid_positioned_area(positioned),
-            Some(expected),
-            "{flow:?}: track coordinates project through the grid flow"
-        );
-    }
-}
-
-#[test]
 fn flex_static_layout_keeps_alignment_when_insets_place_the_item() {
     let mut tree = AlgorithmTree::<(), u8>::new();
     let positioned = tree.new_with_children_and_block_style(
@@ -787,48 +377,6 @@ fn flex_static_layout_keeps_alignment_when_insets_place_the_item() {
             tree.static_layout(positioned).y
         ),
         (85.0, 80.0)
-    );
-}
-
-#[test]
-fn grid_dispatch_preserves_exact_track_geometry() {
-    let mut tree = AlgorithmTree::<(), u8>::new();
-    let children = (0..4)
-        .map(|source| tree.new_with_children(AlgorithmKind::Leaf, Style::default(), &[], source))
-        .collect::<Vec<_>>();
-    let root = tree.new_with_children(
-        AlgorithmKind::Grid,
-        Style {
-            display: Display::Grid,
-            size: taffy::Size {
-                width: Dimension::length(200.0),
-                height: Dimension::length(100.0),
-            },
-            grid_template_columns: vec![length(100.0_f32), fr(1.0_f32)],
-            grid_template_rows: vec![length(50.0_f32), length(50.0_f32)],
-            ..Style::default()
-        },
-        &children,
-        9,
-    );
-
-    tree.compute_layout_with_measure(root, available(200.0, 100.0), zero_measure);
-
-    assert_eq!(
-        (tree.layout(children[0]).x, tree.layout(children[0]).y),
-        (0.0, 0.0)
-    );
-    assert_eq!(
-        (tree.layout(children[1]).x, tree.layout(children[1]).y),
-        (100.0, 0.0)
-    );
-    assert_eq!(
-        (tree.layout(children[2]).x, tree.layout(children[2]).y),
-        (0.0, 50.0)
-    );
-    assert_eq!(
-        (tree.layout(children[3]).x, tree.layout(children[3]).y),
-        (100.0, 50.0)
     );
 }
 
@@ -1753,8 +1301,15 @@ fn buckram_places_flex_and_grid_algorithms_around_a_float() {
         3,
     );
     tree.enable_float_avoidance(flex);
-    let grid_child = tree.new_with_children(
+    let grid_child = tree.new_with_children_and_block_style(
         AlgorithmKind::Leaf,
+        BlockStyle {
+            size: crate::BlockDimensions::new(
+                BlockSizeValue::Length(crate::FlowLength::px(20.0)),
+                BlockSizeValue::Length(crate::FlowLength::px(10.0)),
+            ),
+            ..BlockStyle::default()
+        },
         Style {
             size: taffy::Size {
                 width: Dimension::length(20.0),
@@ -1776,16 +1331,30 @@ fn buckram_places_flex_and_grid_algorithms_around_a_float() {
             ..BlockStyle::default()
         },
         Style {
-            display: Display::Grid,
+            display: Display::FlowRoot,
             size: taffy::Size {
                 width: Dimension::length(70.0),
                 height: Dimension::length(20.0),
             },
-            grid_template_columns: vec![length(20.0_f32)],
             ..Style::default()
         },
         &[grid_child],
         5,
+    );
+    tree.set_grid_container(
+        grid,
+        crate::GridContainerInput {
+            templates: crate::PerAxis::new(
+                crate::GridTemplate {
+                    entries: Box::new([crate::TemplateEntry::Track(crate::TrackSize::fixed(
+                        crate::GridLength::Px(20.0),
+                    ))]),
+                    line_names: Box::new([]),
+                },
+                crate::GridTemplate::default(),
+            ),
+            ..crate::GridContainerInput::default()
+        },
     );
     tree.enable_float_avoidance(grid);
     let root = tree.new_with_children_and_block_style(
@@ -2621,7 +2190,7 @@ fn adapter_propagates_declared_bfc_baselines_without_backend_child_walks() {
             ..BlockStyle::default()
         },
         Style {
-            display: Display::Grid,
+            display: Display::FlowRoot,
             size: taffy::Size {
                 width: Dimension::length(80.0),
                 height: Dimension::length(30.0),

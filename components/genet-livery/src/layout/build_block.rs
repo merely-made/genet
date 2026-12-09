@@ -1254,7 +1254,7 @@ where
                         &children,
                         Some(box_id),
                     );
-                    if let Some(width) = wrapper_grid_width.and_then(Dimension::into_option) {
+                    if let Some(width) = wrapper_grid_width.and_then(definite_px) {
                         self.tree.set_table_wrapper_inline_size(node, width);
                     }
                     enable_flex_grid_static_position_provider(

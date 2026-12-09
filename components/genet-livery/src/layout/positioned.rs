@@ -35,7 +35,9 @@ where
         let source = source_fragment?;
         let fragment = fragments.get(source)?;
         let rect = fragment.physical_rect();
-        Some(fragment.flow().logical_rect(
+        // The area lies in the grid's own axes, which the K5d equation reads
+        // back; the fragment's flow is the one its parent placed it in.
+        Some(boxes[fragment.box_id()].flow.logical_rect(
             area,
             PhysicalSize {
                 width: rect.width,

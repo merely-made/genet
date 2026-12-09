@@ -13,12 +13,11 @@
 use std::slice;
 
 use taffy::{
-    BlockContext, Cache, CacheTree, DetailedGridInfo, DetailedLayoutInfo, Layout,
-    LayoutBlockContainer, LayoutContainingBlock, LayoutFlexboxContainer, LayoutGridContainer,
-    LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, RoundTree, RunMode, SizingMode, Style,
-    TraversePartialTree, TraverseTree, compute_block_layout, compute_cached_layout,
-    compute_flexbox_layout, compute_grid_layout, compute_hidden_layout, compute_leaf_layout,
-    compute_oof_layout, compute_root_layout, round_layout,
+    BlockContext, Cache, CacheTree, DetailedLayoutInfo, Layout, LayoutBlockContainer,
+    LayoutContainingBlock, LayoutFlexboxContainer, LayoutInput, LayoutOutput, LayoutPartialTree,
+    NodeId, RoundTree, RunMode, SizingMode, Style, TraversePartialTree, TraverseTree,
+    compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_hidden_layout,
+    compute_leaf_layout, compute_oof_layout, compute_root_layout, round_layout,
 };
 
 use crate::block::FloatContextState;
@@ -33,6 +32,10 @@ use crate::{
 };
 
 mod grid_geometry;
+mod grid_items;
+mod grid_run;
+#[cfg(test)]
+mod grid_tests;
 mod run;
 #[cfg(test)]
 mod tests;
@@ -166,6 +169,13 @@ struct AlgorithmNode {
     /// area applies. The renderer sets this from the K5a box graph; the
     /// adapter never derives it from backend positioning.
     grid_static_position_uses_grid_area: bool,
+    /// Grid properties of a grid container, read by Buckram's grid.
+    grid_container: Option<Box<crate::GridContainerInput>>,
+    /// Grid placement and self-alignment, for a grid item or an absolutely
+    /// positioned box; `None` is all `auto`.
+    grid_item: Option<Box<crate::GridItemInput>>,
+    /// A grid container's last layout.
+    grid_layout: Option<Box<crate::GridLayout>>,
     baselines: Baselines,
     sequential_multicol: Option<SequentialMulticolInput>,
     columns: Option<crate::BlockColumnInput>,
@@ -313,6 +323,9 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             detailed_info: DetailedLayoutInfo::None,
             hoisted_children: Vec::new(),
             grid_static_position_uses_grid_area: false,
+            grid_container: None,
+            grid_item: None,
+            grid_layout: None,
             baselines: Baselines::default(),
             sequential_multicol: None,
             columns: None,
@@ -912,40 +925,6 @@ impl AlgorithmCore {
             width: layout.size.width,
             height: layout.size.height,
         }
-    }
-
-    /// The grid area Taffy finalized for this direct absolutely positioned
-    /// child before it applied the child's insets and self-alignment. Taffy
-    /// reports its grid-column and grid-row axes as horizontal X/Y; project
-    /// those track coordinates through the container flow before exposing the
-    /// physical rectangle that the K5 route consumes.
-    pub fn grid_positioned_area(&self, id: AlgorithmNodeId) -> Option<PhysicalRect> {
-        let parent = self.nodes[id.index()].parent?;
-        if self.nodes[parent.index()].kind != AlgorithmKind::Grid {
-            return None;
-        }
-        let DetailedLayoutInfo::Grid(info) = &self.nodes[parent.index()].detailed_info else {
-            return None;
-        };
-        let area = info
-            .positioned_items
-            .iter()
-            .find(|item| item.node == id.into_taffy())?
-            .grid_area;
-        let track_area = LogicalRect::from_horizontal_physical(PhysicalRect {
-            x: area.left,
-            y: area.top,
-            width: (area.right - area.left).max(0.0),
-            height: (area.bottom - area.top).max(0.0),
-        });
-        let container = &self.nodes[parent.index()];
-        Some(container.block_style.flow.physical_rect(
-            track_area,
-            PhysicalSize {
-                width: container.final_layout.size.width,
-                height: container.final_layout.size.height,
-            },
-        ))
     }
 
     /// The rectangle an algorithm wrote, before the backend's rounding pass.

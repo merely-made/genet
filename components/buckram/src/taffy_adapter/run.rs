@@ -2202,7 +2202,7 @@ impl AlgorithmRun<'_> {
                     })
                 },
                 AlgorithmKind::Flex => compute_flexbox_layout(tree, node_id, inputs),
-                AlgorithmKind::Grid => compute_grid_layout(tree, node_id, inputs),
+                AlgorithmKind::Grid => tree.compute_owned_grid_layout(node_id, inputs),
                 // Buckram owns table layout outright. The caller computed the
                 // grid and every cell rectangle before this walk began and
                 // wrote them through `set_layout`, so this arm reports the
@@ -2247,7 +2247,11 @@ impl AlgorithmRun<'_> {
             };
             if inputs.run_mode == RunMode::PerformLayout {
                 tree.clear_hoisted_children(node_id);
-                compute_oof_layout(tree, node_id, &mut output);
+                if kind == AlgorithmKind::Grid {
+                    tree.compute_grid_oof_layout(node_id, &mut output);
+                } else {
+                    compute_oof_layout(tree, node_id, &mut output);
+                }
             }
             output
         })
@@ -2566,113 +2570,6 @@ impl LayoutFlexboxContainer for AlgorithmRun<'_> {
 
     fn get_flexbox_child_style(&self, child_node_id: NodeId) -> Self::FlexboxItemStyle<'_> {
         self.style(child_node_id)
-    }
-}
-
-impl LayoutGridContainer for AlgorithmRun<'_> {
-    type GridContainerStyle<'a>
-        = &'a Style
-    where
-        Self: 'a;
-    type GridItemStyle<'a>
-        = &'a Style
-    where
-        Self: 'a;
-
-    fn get_grid_container_style(&self, node_id: NodeId) -> Self::GridContainerStyle<'_> {
-        self.style(node_id)
-    }
-
-    fn get_grid_child_style(&self, child_node_id: NodeId) -> Self::GridItemStyle<'_> {
-        self.style(child_node_id)
-    }
-
-    fn grid_child_static_position_area(
-        &self,
-        container_node_id: NodeId,
-        child_node_id: NodeId,
-        grid_area: taffy::geometry::Rect<f32>,
-        content_box: taffy::geometry::Rect<f32>,
-        grid_area_auto: taffy::geometry::Rect<bool>,
-        container_border: taffy::geometry::Rect<f32>,
-        container_border_box: taffy::Size<f32>,
-    ) -> taffy::geometry::Rect<f32> {
-        // CSS Grid §9.2 aligns the direct absolute child as the sole grid item
-        // in an area formed by the grid container's content edges, unless the
-        // grid container also generates the child's containing block; then
-        // the §9.1 grid area applies, an `auto` line being the padding edge.
-        // The renderer records that K5a relationship through
-        // `use_grid_area_for_static_position`. Either way the placement area
-        // stays available to the containing-block route in
-        // `grid_positioned_area`.
-        if self.tree.nodes[AlgorithmNodeId::from_taffy(child_node_id).index()]
-            .grid_static_position_uses_grid_area
-        {
-            let container =
-                &self.tree.nodes[AlgorithmNodeId::from_taffy(container_node_id).index()];
-            let container_size = PhysicalSize {
-                width: container_border_box.width,
-                height: container_border_box.height,
-            };
-            let logical_padding_box = container.block_style.flow.logical_rect(
-                PhysicalRect {
-                    x: container_border.left,
-                    y: container_border.top,
-                    width: (container_border_box.width
-                        - container_border.left
-                        - container_border.right)
-                        .max(0.0),
-                    height: (container_border_box.height
-                        - container_border.top
-                        - container_border.bottom)
-                        .max(0.0),
-                },
-                container_size,
-            );
-            let inline_start = if grid_area_auto.left {
-                logical_padding_box.inline_start
-            } else {
-                grid_area.left
-            };
-            let inline_end = if grid_area_auto.right {
-                logical_padding_box.inline_start + logical_padding_box.inline_size
-            } else {
-                grid_area.right
-            };
-            let block_start = if grid_area_auto.top {
-                logical_padding_box.block_start
-            } else {
-                grid_area.top
-            };
-            let block_end = if grid_area_auto.bottom {
-                logical_padding_box.block_start + logical_padding_box.block_size
-            } else {
-                grid_area.bottom
-            };
-            let track_area = LogicalRect {
-                inline_start,
-                block_start,
-                inline_size: (inline_end - inline_start).max(0.0),
-                block_size: (block_end - block_start).max(0.0),
-            };
-            let physical = container
-                .block_style
-                .flow
-                .physical_rect(track_area, container_size);
-            taffy::geometry::Rect {
-                left: physical.x,
-                right: physical.x + physical.width,
-                top: physical.y,
-                bottom: physical.y + physical.height,
-            }
-        } else {
-            content_box
-        }
-    }
-
-    fn set_detailed_grid_info(&mut self, node_id: NodeId, detailed_grid_info: DetailedGridInfo) {
-        self.tree.nodes[AlgorithmNodeId::from_taffy(node_id).index()].detailed_info =
-            DetailedLayoutInfo::Grid(Box::new(detailed_grid_info));
     }
 }
 

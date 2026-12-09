@@ -226,6 +226,61 @@ as a non-empty one already did (G3); `grid-template` and `grid` still
 report computed values; `record_boxes` stamps every source box of a node,
 harmless while each grid node has one.
 
+**F16. Fifteen reftests lost at G1 were vacuous (2026-12-09).** The local
+reftest map after `ex` (`8e241a3265f`): 367 pass, 776 fail, 37 gained and 15
+lost against the baseline. A G1 runner built at `41e1932cd1f` fails all 15,
+so each was lost at G1. Every one uses syntax Livery rejected before G1
+(named lines in `repeat(auto-fill, …)`, `subgrid`, `display: grid-lanes`
+with auto-repeat), so test and reference both fell back to the same
+layout. They now reach layout and fail on its gaps: two
+`grid-auto-repeat-multiple-values` files (G3 placement), six `subgrid`
+files (G4), seven `grid-lanes` files (G5).
+
+**F17. What G3 faces (2026-12-09, after `ex`).** Reftest reds in the G3
+directories: 225 (`alignment` 87, `abspos` 55, `grid-items` 55, `grid-model`
+17, `grid-definition` 9, `layout-algorithm` 1, `placement` 1). Bole
+testharness files with a failing subtest there: 367, carrying 5,358
+failing subtests (`abspos` 2,881, `alignment` 1,246, `grid-items` 597,
+`layout-algorithm` 375). Feature scan of the 225 (regex upper bound):
+abspos 105, baseline 100, vertical or sideways writing mode 44,
+percentages 36, overflow 30, images or aspect ratio 27, `rtl` 25, intrinsic
+keywords 15, auto-repeat 14; 30 name none of these, mostly painting order
+of `order`-reordered inline grids and gutters. Taffy's grid is physical
+(F4), sizes rows with no baseline pass (`TODO: Support baseline alignment
+in the vertical axis`), and reaches items through its own trait set.
+
+**F18. Inline grids and grid items before the port (2026-12-09, G3).**
+Livery's line builder treated only inline flow-roots as atoms, so it walked
+into every inline grid and laid its items out as atoms of the outer line;
+the grid's fragment then came from those atoms, not from the grid. Ten
+reftests and two subgrid testharness files passed through that by
+coincidence (receipts, G3) and fail once the inline grid is one atom. The
+two non-subgrid files probed fail on a second gap: grid items never reach
+Buckram's block formatter, whose admission takes only block and flex
+parents (`BlockDeferral::BackendSizingMode`). Taffy's block fallback lays
+them out instead, blind to the item's writing mode, with percentages
+pre-resolved by Livery's Taffy style. Admitting grid items to Buckram's
+block formatter, with the grid area as their containing block, is G3 work.
+Replaced items: the port lets `normal` act as `start` for every replaced
+item, where the spec says only for one with a natural ratio or a natural
+size in that axis (a broken image stretches).
+
+**F19. Fable review of the G3 port (2026-12-09).** Nothing serious; no
+behaviour lost from Taffy's grid. Fixed before commit: a grid container's
+percentage padding resolved against the physical width rather than the
+containing block's inline size; names after an empty auto-repeat landed one
+line late; the unused relative-inset path (the host applies relative
+offsets) and a second `resolve_self` removed; `buckram` declares
+`MPL-2.0 AND MIT`, and `LICENSE-TAFFY` matches upstream verbatim. Open:
+vertical grids export and use no item baselines (the adapter drops them);
+the out-of-flow scratch pass resolves areas for bubbled candidates that
+are not direct children, which only the K5 result should do; `lower_grid`
+never clears a node's grid inputs; keyword-size space is computed twice
+with different answers for a percentage `fit-content()` on an indefinite
+basis; `grid_input.rs` copies `taffy_style.rs`'s length lowering with its
+literal 16px root em; `finish_grid` finds each child by linear search;
+Livery produces no `safe` or `last baseline` alignment.
+
 ## Target model
 
 ### Style (Livery)
@@ -427,3 +482,12 @@ landing, critique recorded in Findings.
   relative calc slots widen to 6 bits for the 33rd relative unit.
   `css-grid/parsing` 1434 to 1442 on both engines (the F12 `ex` cases);
   Bole css-grid 4918 to 4926 and Vano css-flexbox 2962 to 2963, none lost.
+- 2026-12-09. G3, first step: Taffy's grid ported (MIT, `LICENSE-TAFFY`)
+  into `buckram/src/grid/` in logical axes, driven by an adapter that maps
+  through the container's flow; Livery fills Buckram's grid inputs
+  (`grid_input.rs`), `taffy_grid.rs` is gone and Taffy's `grid` feature is
+  off. Abspos areas come from the grid per box; inline grids are one atom
+  on their line (F18). Local css-grid: Bole 4926 to 5823, reftests 367 to
+  411; Vano css-flexbox 2963, css-align 1672 to 1674, css-writing-modes
+  184. Losses in F18 and the receipts. Fable reviewed it (F19). Q1 to Q3
+  carried out on the recommended answers, unconfirmed.

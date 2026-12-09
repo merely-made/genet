@@ -6239,9 +6239,16 @@ where
                     push_forced_break_span(self.spans, self.owners, &style, start..self.text.len());
                     return;
                 }
+                // An inline-level formatting root (inline-block, inline-grid)
+                // occupies line space as a unit, laid out in the atomic plane.
                 let atomic = css_box.replaced
                     || (css_box.display.outside == Some(DisplayOutside::Inline)
-                        && css_box.display.inside == Some(DisplayInside::FlowRoot));
+                        && matches!(
+                            css_box.display.inside,
+                            Some(
+                                DisplayInside::FlowRoot | DisplayInside::Flex | DisplayInside::Grid
+                            )
+                        ));
                 if atomic {
                     self.events.push(prepared::GeometryEvent::Atomic {
                         source: box_id,

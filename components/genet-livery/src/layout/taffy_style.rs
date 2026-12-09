@@ -17,7 +17,9 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
     let display = match computed.display {
         CssDisplay::None => Display::None,
         CssDisplay::Flex => Display::Flex,
-        CssDisplay::Grid | CssDisplay::InlineGrid => Display::Grid,
+        // Buckram's grid dispatches on the node's kind; to the backend a
+        // grid container is an independent formatting context.
+        CssDisplay::Grid | CssDisplay::InlineGrid => Display::FlowRoot,
         // Buckram commits the table grid before backend dispatch. Its table
         // parts are structural fragments, while cell contents keep their
         // ordinary local formatting contexts.
@@ -36,7 +38,7 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
         CssFloat::Left => TaffyFloat::Left,
         CssFloat::Right => TaffyFloat::Right,
     };
-    let mut style = Style {
+    Style {
         display,
         float,
         box_sizing: match computed.box_sizing {
@@ -162,9 +164,7 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
         )),
         justify_content: physical_flex_justify_content(computed, flex_flow),
         ..Style::default()
-    };
-    super::taffy_grid::apply_grid_style(&mut style, computed, font_size);
-    style
+    }
 }
 
 pub(in crate::layout) fn flex_flow_axes(computed: &ComputedValues) -> FlowAxes {
@@ -362,6 +362,9 @@ pub(in crate::layout) fn enable_flex_grid_static_position_provider<Id, Context, 
         .then(|| element_origin_node(boxes[container].origin).and_then(|node| styles.get(node)))
         .flatten();
     let grid_flow = (inside == Some(DisplayInside::Grid)).then_some(boxes[container].flow);
+    if grid_flow.is_some() {
+        super::grid_input::lower_grid(tree, styles, boxes, container, container_node);
+    }
     let children = tree.children(container_node).to_vec();
     for child in children {
         let direct_child = tree.source(child).direct_box();
@@ -382,29 +385,6 @@ pub(in crate::layout) fn enable_flex_grid_static_position_provider<Id, Context, 
             tree.block_style(child).position,
             BuckramBlockPosition::Absolute | BuckramBlockPosition::Fixed
         ) {
-            if let Some(container_flow) = grid_flow {
-                let subject_alignment = tree.source(child).direct_box().and_then(|box_id| {
-                    let css_box = &boxes[box_id];
-                    css_box.origin.node().and_then(|node| {
-                        styles.get(node).map(|computed| {
-                            (css_box.flow, computed.align_self, computed.justify_self)
-                        })
-                    })
-                });
-                let style = tree.style_mut(child);
-                if !container_flow.is_horizontal() {
-                    map_vertical_grid_static_alignment(style, container_flow);
-                }
-                if let Some((subject_flow, align_self, justify_self)) = subject_alignment {
-                    map_grid_static_self_alignment(
-                        style,
-                        container_flow,
-                        subject_flow,
-                        align_self,
-                        justify_self,
-                    );
-                }
-            }
             tree.enable_flex_grid_static_position_provider(child);
             // CSS Grid §9.2: the static position is aligned in the grid's
             // content box unless the grid container also generates the
@@ -549,66 +529,6 @@ impl DirectBoxSource for Vec<BoxId> {
     }
 }
 
-/// Taffy's grid static-position hook has physical horizontal/vertical axes.
-/// A vertical CSS grid therefore has to trade its block-axis self-alignment
-/// onto Taffy's horizontal self-alignment before it supplies the K5b rectangle.
-/// This is deliberately limited to direct out-of-flow grid children. The
-/// `self-*` repair below supplies the distinct subject-writing-mode rule.
-/// Normal vertical grid layout remains its own formatting work.
-pub(in crate::layout) fn map_vertical_grid_static_alignment(style: &mut Style, flow: FlowAxes) {
-    let align_self = style.align_self.take();
-    let justify_self = style.justify_self.take();
-    style.align_self = if flow.inline_start() == PhysicalSide::Bottom {
-        reverse_self_alignment(justify_self)
-    } else {
-        justify_self
-    };
-    style.justify_self = if flow.block_start() == PhysicalSide::Right {
-        reverse_self_alignment(align_self)
-    } else {
-        align_self
-    };
-}
-
-/// CSS Align gives `self-start` and `self-end` the subject's start and end
-/// sides, while `start` and `end` use the containing block's writing mode.
-/// Taffy's static-position hook has only physical axes, so repair the two
-/// explicit `self-*` values after the ordinary vertical-grid axis mapping.
-pub(in crate::layout) fn map_grid_static_self_alignment(
-    style: &mut Style,
-    container_flow: FlowAxes,
-    subject_flow: FlowAxes,
-    align_self: CssAlignment,
-    justify_self: CssAlignment,
-) {
-    if let Some(alignment) =
-        self_alignment_for_axis(align_self, subject_flow, container_flow.block_start())
-    {
-        set_physical_self_alignment(style, container_flow.block_start(), alignment);
-    }
-    if let Some(alignment) =
-        self_alignment_for_axis(justify_self, subject_flow, container_flow.inline_start())
-    {
-        set_physical_self_alignment(style, container_flow.inline_start(), alignment);
-    }
-}
-
-pub(in crate::layout) fn self_alignment_for_axis(
-    alignment: CssAlignment,
-    subject_flow: FlowAxes,
-    axis_side: PhysicalSide,
-) -> Option<AlignItems> {
-    let subject_side = match alignment {
-        CssAlignment::SelfStart => subject_side_on_axis(subject_flow, axis_side, true),
-        CssAlignment::SelfEnd => subject_side_on_axis(subject_flow, axis_side, false),
-        _ => return None,
-    };
-    Some(align_items(match subject_side {
-        PhysicalSide::Top | PhysicalSide::Left => CssAlignment::Start,
-        PhysicalSide::Right | PhysicalSide::Bottom => CssAlignment::End,
-    }))
-}
-
 pub(in crate::layout) fn subject_side_on_axis(
     subject_flow: FlowAxes,
     axis_side: PhysicalSide,
@@ -633,42 +553,6 @@ pub(in crate::layout) fn subject_side_on_axis(
 pub(in crate::layout) fn same_physical_axis(first: PhysicalSide, second: PhysicalSide) -> bool {
     matches!(first, PhysicalSide::Left | PhysicalSide::Right)
         == matches!(second, PhysicalSide::Left | PhysicalSide::Right)
-}
-
-pub(in crate::layout) fn set_physical_self_alignment(
-    style: &mut Style,
-    axis_side: PhysicalSide,
-    alignment: AlignItems,
-) {
-    match axis_side {
-        PhysicalSide::Left | PhysicalSide::Right => style.justify_self = Some(alignment),
-        PhysicalSide::Top | PhysicalSide::Bottom => style.align_self = Some(alignment),
-    }
-}
-
-pub(in crate::layout) fn reverse_self_alignment(
-    alignment: Option<AlignItems>,
-) -> Option<AlignItems> {
-    alignment.map(|mut alignment| {
-        alignment.keyword = match alignment.keyword {
-            AlignItemsKeyword::Start => AlignItemsKeyword::End,
-            AlignItemsKeyword::End => AlignItemsKeyword::Start,
-            AlignItemsKeyword::FlexStart => AlignItemsKeyword::FlexEnd,
-            AlignItemsKeyword::FlexEnd => AlignItemsKeyword::FlexStart,
-            // Reversing an axis swaps its self-relative ends too. These reach
-            // here only when the subject's own flow has not already resolved
-            // them to a physical side; taffy resolves the pair against an
-            // Ltr/Rtl `direction` alone, so the flow-aware resolution above
-            // stays responsible for vertical writing modes.
-            AlignItemsKeyword::SelfStart => AlignItemsKeyword::SelfEnd,
-            AlignItemsKeyword::SelfEnd => AlignItemsKeyword::SelfStart,
-            AlignItemsKeyword::Normal
-            | AlignItemsKeyword::Center
-            | AlignItemsKeyword::Baseline
-            | AlignItemsKeyword::Stretch => alignment.keyword,
-        };
-        alignment
-    })
 }
 
 /// The taffy self-alignment for one axis.

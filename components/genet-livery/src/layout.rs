@@ -77,6 +77,7 @@ mod build_block;
 mod build_inline;
 mod generated_image;
 mod grid_geometry;
+mod grid_input;
 mod hit_testing;
 mod multicol;
 mod positioned;
@@ -92,10 +93,12 @@ mod scroll_batch_shape;
 #[cfg(test)]
 mod scroll_batch_tests;
 mod tables;
-mod taffy_grid;
 mod taffy_style;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod grid_tests;
 mod text_batch;
 #[cfg(test)]
 pub(crate) use text_batch::{FIXTURE_FAULT, FIXTURE_GATE, FIXTURE_UPDATES, INPUT_OWNERSHIP};
@@ -1985,7 +1988,7 @@ fn anonymous_table_style(
 /// guessing at it, but that runs after the tree is built, and a flex item's
 /// style has to be right before it.
 fn wrapper_width_from_grid(grid: &Style) -> Option<Dimension> {
-    let width = grid.size.width.into_option()?;
+    let width = definite_px(grid.size.width)?;
     if grid.box_sizing == BoxSizing::BorderBox {
         return Some(Dimension::length(width));
     }
@@ -1996,9 +1999,14 @@ fn wrapper_width_from_grid(grid: &Style) -> Option<Dimension> {
         grid.border.right,
     ]
     .into_iter()
-    .map(|edge| Dimension::from(edge).into_option())
+    .map(|edge| definite_px(Dimension::from(edge)))
     .sum::<Option<f32>>()?;
     Some(Dimension::length(width + outside))
+}
+
+/// A plain length, or `None` for anything else.
+fn definite_px(dimension: Dimension) -> Option<f32> {
+    (dimension.tag() == taffy::style::CompactLength::LENGTH_TAG).then(|| dimension.value())
 }
 
 /// The wrapper's children in the order they are laid out.
@@ -2095,7 +2103,7 @@ where
 fn anonymous_taffy_style<Id>(css_box: &CssBox<Id>) -> Style {
     let display = match (css_box.formatting_context, css_box.display.internal_table) {
         (Some(FormattingContextKind::Flex), _) => Display::Flex,
-        (Some(FormattingContextKind::Grid), _) => Display::Grid,
+        (Some(FormattingContextKind::Grid), _) => Display::FlowRoot,
         _ => Display::Block,
     };
     Style {

@@ -1615,13 +1615,15 @@ fn grid_static_self_alignment_uses_the_subject_writing_mode() {
             "vertical grid, vertical rtl subject justify self-start",
             "writing-mode: vertical-rl;",
             "writing-mode: vertical-rl; direction: rtl; justify-self: self-start;",
-            (0.0, 70.0),
+            // `align-self: normal` starts at the vertical-rl grid's
+            // block-start edge, its right side.
+            (80.0, 70.0),
         ),
         (
             "vertical grid, vertical rtl subject justify self-end",
             "writing-mode: vertical-rl;",
             "writing-mode: vertical-rl; direction: rtl; justify-self: self-end;",
-            (0.0, 0.0),
+            (80.0, 0.0),
         ),
     ];
 

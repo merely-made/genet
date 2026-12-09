@@ -23,10 +23,12 @@ impl Schedule {
     /// Whether `agent` may use what a command names: its own connection and
     /// transaction, and only stores (and stores' indexes) in that
     /// transaction's scope. Ids are small integers, so a global must not reach
-    /// another's by guessing.
+    /// another's by guessing. A connection or transaction that is already
+    /// gone is left to the command itself (a late versionchange ack after
+    /// `close()` is ordinary).
     pub fn permits(&self, agent: AgentId, names: Names) -> bool {
         if let Some(conn) = names.conn
-            && self.conns.get(&conn).is_none_or(|c| c.agent != agent)
+            && self.conns.get(&conn).is_some_and(|c| c.agent != agent)
         {
             return false;
         }
@@ -34,7 +36,7 @@ impl Schedule {
             return names.store.is_none() && names.index.is_none();
         };
         let Some(t) = self.txns.iter().find(|t| t.id == txn) else {
-            return false;
+            return true;
         };
         if t.agent != agent {
             return false;

@@ -250,4 +250,7 @@ fn guessed_handles_are_refused() {
     // The owner, outside the transaction's scope.
     refused(owner.send(&format!(r#"{{"op":"count","db":{db},"txn":{read},"store":{t}}}"#)));
     owner.ok(&format!(r#"{{"op":"count","db":{db},"txn":{read},"store":{s}}}"#));
+    // A connection's own late commands after close() still go through.
+    owner.ok(&format!(r#"{{"op":"close","db":{db},"conn":{conn}}}"#));
+    owner.ok(&format!(r#"{{"op":"ack","db":{db},"conn":{conn}}}"#));
 }

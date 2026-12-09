@@ -124,13 +124,17 @@ the baked dictionaries do. `icu_provider`'s `sync` feature keeps
 
 ## One font stack with netrender
 
-harfrust and skrifa are capped to one minor (harfrust 0.16, skrifa 0.50) and
-read-fonts is a lower bound (0.47), matching netrender's skrifa 0.50 row and
-the published Vello fork crates (`netrender-vello` 0.12.1 and later,
-`netrender-glifo` 0.5.1 and later), so a consumer linking Genet and
-netrender (Knot, through genet-livery, and Graphshell) carries one skrifa and
-one read-fonts. Moving one of these rows means moving the others with it
-(2026-12-09: unifying them took about 52 KB gzip off the Graphshell viewer).
+harfrust and skrifa are capped to one minor (harfrust 0.16, skrifa 0.50), as
+is netrender's skrifa row; read-fonts is a lower bound (0.47) that skrifa 0.50
+and harfrust 0.16 hold to one minor. The published Vello fork crates
+(`netrender-vello` and `netrender-vello-encoding` 0.12.1 and later,
+`netrender-glifo` 0.5.1 and later) require skrifa 0.49 or later with no cap, so
+a consumer linking Genet and netrender (Knot, through genet-livery, and
+Graphshell) carries one skrifa and one read-fonts while 0.50 is the newest
+skrifa. When a newer skrifa or read-fonts minor is published, the forks take
+it and the caps here and in netrender have to move with it, or two copies come
+back (2026-12-09: removing the second copy took about 52 KB gzip off the
+Graphshell viewer).
 
 harfrust 0.13 replaced `ShaperData`, `ShaperInstance`, `UnicodeBuffer` and
 `GlyphBuffer` with read-fonts' `Font` (built per variation instance through

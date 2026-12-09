@@ -87,6 +87,7 @@ mod form_submission;
 pub use form_submission::FormKeyModifiers;
 mod frames;
 mod harness;
+mod indexeddb;
 mod messaging;
 mod window_geometry;
 pub use window_geometry::{SharedWindowMetrics, WindowMetrics};
@@ -3088,6 +3089,9 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     messaging::install_messaging_surface(engine)?;
     // `crypto.getRandomValues` / `crypto.randomUUID` over the host random source.
     crypto::install_crypto_surface(engine)?;
+    // IndexedDB, in window and worker scopes. After `structured_clone`, which
+    // stores values, and the event target its requests dispatch through.
+    indexeddb::install_indexeddb_surface(engine)?;
     // `Worker`: a second agent of the same engine on its own thread. After
     // `messaging` so the transfer-list helpers and `MessageEvent` exist.
     worker::install_worker_surface(engine)?;

@@ -1,0 +1,255 @@
+# IndexedDB
+
+**Status (2026-12-08):** plan; design questions Q1 to Q4 put to Mark. Lane
+worktree `Code/worktrees/genet-indexeddb`, branch `indexeddb`, cut from
+`origin/main` at `f6e6c6dd7fb`.
+
+Carries the IndexedDB half of the
+[deferred lanes scoping](2026-09-07_deferred_web_platform_lanes_scoping.md#indexeddb-and-storage)
+"IndexedDB and storage" section. Cache API, `navigator.storage` and cookie
+persistence stay there; this plan fixes the storage-key and provider contract
+they will share (scoping: "agree storage identity ... before a backend is
+selected").
+
+## Baseline
+
+- 2026-12-06 census (`Code/testing/genet/wpt-census-fe59211e404/scorecard.csv`):
+  `IndexedDB` 813 manifest entries, 445 observed, 2 files pass, 10 of 1,706
+  assertions on Bole and 10 of 1,700 on Vano. The 2026-12-07 upstream run
+  (WPT `4683b81f`) scored 0%.
+- No IndexedDB interface exists. `indexedDB` is undefined in every global.
+- WPT corpus: 231 entries in `tests/wpt/tests/IndexedDB`, most `.any.js`
+  (window and dedicated-worker variants), helpers in `resources/support.js`.
+
+## What exists to build on (verified 2026-12-08)
+
+- **Binding convention.** Web APIs live in `components/script-runtime-api`
+  (package `genet-runtime`), generic over `ScriptEngine`, as a JS bootstrap that
+  owns WebIDL conversions, errors and events plus Rust natives that own
+  authority (`subtle.rs` header states the split). The engine API passes only
+  strings, numbers and opaque values across; bytes cross as Latin-1 binary
+  strings (`subtle.rs`, `__crypto_random`).
+- **Structured clone.** `structured_clone.rs` serializes a value into a
+  detached record `{ r, h }` (`__scSerializeRecord`) and rebuilds it in any
+  realm (`__scDeserializeRecord`); `__scSerialize` / `__scDeserialize` carry it
+  as JSON text. Workers already use that text on their link. IndexedDB values
+  are this record.
+- **Microtask checkpoint.** `Runtime::perform_microtask_checkpoint`
+  (`lib.rs:1476`) already runs the custom-element and MutationObserver pumps
+  around `pump_microtasks`. HTML's checkpoint step "cleanup Indexed Database
+  transactions" lands here as one more pump.
+- **Provider pattern.** `StorageProvider` (`platform.rs:376`) and
+  `CookieProvider` are per-runtime host traits installed through `Runtime`
+  setters. Neither carries a storage key; localStorage is not origin-keyed at
+  the contract.
+- **Workers.** `worker.rs`: a worker is its own `Runtime` in a supervised
+  process (default) or a thread (trusted policy). Only strings cross. Resource
+  loads are synchronous requests back to the page. IndexedDB from a worker
+  takes the same route.
+- **Origins.** `frames.rs:448` answers a realm's serialized origin; `"null"`
+  for opaque.
+- **Family storage.** `eidetic/crates/muniment` is the family persistence crate:
+  an async, `?Send`, string-keyed `Backend` with redb and fjall realizations.
+  It is an application store, not an ordered transactional byte store, and its
+  own browser backend sits on IndexedDB.
+
+## Architecture
+
+Three layers, each testable alone.
+
+### 1. `components/genet-idb`: the database engine (new crate)
+
+Engine-free, no script or DOM dependency, `Send`. Owns every observable
+semantic that is not a JS-value conversion.
+
+- **`key`.** `enum Key { Number(f64), Date(f64), String(Vec<u16>),
+  Binary(Vec<u8>), Array(Vec<Key>) }`. Strings are UTF-16 code units so lone
+  surrogates survive and order is code-unit order.
+  `KeyBytes(Vec<u8>)` is an order-preserving, prefix-free encoding:
+  type tag (`Number 0x10 < Date 0x20 < String 0x30 < Binary 0x40 < Array 0x50`),
+  numbers as sign-flipped big-endian `f64` bits, strings as big-endian code
+  units and binary as raw bytes, both escaped `0x00 -> 0x00 0xFF` and ended
+  by `0x00`; arrays as their elements' encodings followed by `0x00`.
+  **Invariant:** `encode(a).cmp(encode(b)) == idb_compare(a, b)` for all valid
+  keys, and decoding is exact. Because the encoding is prefix-free, a
+  concatenation `index key ‖ primary key` orders by index key then primary key.
+- **`range`.** `KeyRange { lower: Bound, upper: Bound }` over `KeyBytes`.
+- **`keypath`.** `KeyPath { Null, String(Vec<u16>), Sequence(Vec<Vec<u16>>) }`
+  with validity (identifier grammar), evaluation and key injection over a
+  clone record (see `value`). Spec evaluation uses own properties of the
+  clone plus the special identifiers (`length` on String and Array, `size`
+  and `type` on Blob, `name` and `lastModified` on File), so evaluating on the
+  record is exact and runs no author code.
+- **`value`.** `CloneRecord`: a typed view of the structured-clone record
+  (the `{ r, h }` heap with explicit back-references), parsed from the JSON
+  the bootstrap emits and written back for reads.
+- **`schema`.** `DatabaseMeta { name, version: u64, stores }`,
+  `StoreMeta { id, name, key_path, auto_increment, next_key: u64 }`,
+  `IndexMeta { id, store, name, key_path, unique, multi_entry }`. Ids are
+  never reused within a database so a stale handle cannot name a successor.
+- **`backend`.** The persistence seam:
+  `trait Backend: Send { fn begin(&mut self) -> Box<dyn BackendTxn + '_>; }`,
+  `BackendTxn { get, range(lo, hi, dir) -> iterator, put, delete,
+  delete_range, commit, abort }` over plain ordered bytes. Keyspace per
+  database: `meta`, `0x02 ‖ store id ‖ key` to value,
+  `0x03 ‖ index id ‖ index key ‖ primary key` to empty. `MemoryBackend`
+  (a `BTreeMap` with an undo log) ships in the crate and is what WPT runs use.
+- **`ops`.** Store and index operations against a `BackendTxn`: add/put with
+  key generator, unique-index constraint checks and multiEntry fan-out; get,
+  getKey, getAll, getAllKeys, getAllRecords, count, delete, clear; schema
+  changes (create, delete, rename stores and indexes; index creation
+  populates and reports a constraint failure). Cursors are stateless
+  positions `(key, primary key, direction, range)` so a cursor survives
+  writes interleaved with its iteration, as the spec requires.
+- **`schedule`.** A pure state machine per storage key and database name:
+  the connection queue (open and delete requests in order), versionchange
+  and blocked delivery, upgrade transactions, and transaction start rules
+  (readwrite waits for earlier overlapping transactions; readonly waits only
+  for earlier overlapping readwrite). Input commands, output events. No
+  threads, no clocks.
+- **`service`.** `IdbService`: `Arc`-shared, `Send + Sync`, keyed by
+  `StorageKey { origin, top_level_site }`. Hosts hand one service to every
+  agent of a profile; a host trait `BackendProvider` chooses the backend per
+  storage key (memory by default). Commands and replies are serde types so
+  they cross the worker link unchanged. Events for an agent (versionchange,
+  blocked, transaction start) wait in that agent's outbox until its drive
+  loop drains them.
+
+### 2. `components/script-runtime-api/indexeddb*`: the binding
+
+- **Bootstrap (JS).** The WebIDL surface: `IDBFactory`, `IDBOpenDBRequest`,
+  `IDBRequest`, `IDBDatabase`, `IDBTransaction`, `IDBObjectStore`, `IDBIndex`,
+  `IDBCursor`, `IDBCursorWithValue`, `IDBKeyRange`, `IDBRecord`,
+  `IDBVersionChangeEvent`, `DOMStringList` use. It owns JS-value-to-key
+  conversion (observable getter order, cycles, detached buffers), the
+  exception order of every method, `[SameObject]` identity, request queues
+  per transaction, the active flag, and event dispatch with the spec's
+  exception handling (an exception in a success handler aborts).
+- **Natives (Rust).** Thin: each forwards a command to the service and turns
+  the reply into a string. Keys cross as Latin-1 `KeyBytes`; values as the
+  clone record's JSON.
+- **Timing.** Requests on a running transaction execute in order; each
+  result is delivered by a task. Transactions created during a task are
+  deactivated at the end of its microtask checkpoint (`__idbCleanup`, added
+  beside `__moPump`), and a transaction with no pending requests and no
+  active flag autocommits there.
+- **Workers.** A worker runtime's natives send the same commands over the
+  worker link to the page that owns the service, the route resource loads
+  already take.
+
+### 3. Hosts
+
+Ortet and the WPT port create one `IdbService` per profile and install it on
+every runtime they make. A persistent backend is a host choice (Q2).
+
+## Edge cases the design carries
+
+- Names and key-path strings are DOMStrings with possible lone surrogates:
+  carried as UTF-16, never through lossy `String`.
+- Key generator overflow at 2^53 fails the add with `ConstraintError`; an
+  explicit numeric key above the current number bumps it (floored, capped).
+- Aborting an upgrade transaction reverts schema, store and index names, and
+  `objectStoreNames` on the live JS objects; key generators revert with the
+  data.
+- A connection closed while an upgrade runs aborts it with `AbortError` on the
+  open request.
+- Opaque origins throw `SecurityError` from `open`, `deleteDatabase` and
+  `databases`.
+- Worker termination aborts that worker's transactions and closes its
+  connections (`worker-termination-aborts-upgrade`).
+
+## Phases
+
+### P1. Keys and ranges
+
+Done when `genet-idb::key` round-trips every key kind, a property test holds
+the ordering invariant over generated keys including lone surrogates, `-0`,
+infinities and nested arrays, and on both engines `IDBKeyRange` and
+`indexedDB.cmp` pass `idbfactory_cmp`, `idbkeyrange`, `idbkeyrange_incorrect`,
+`idbkeyrange-includes`, `key_valid`, `key_invalid`, `keyorder`,
+`idb_binary_key_conversion` and `key-conversion-exceptions` (window
+variants).
+
+### P2. Engine core
+
+Done when `genet-idb` unit tests cover add/put/get/delete/clear/count/getAll*
+over the memory backend, unique and multiEntry indexes, key generators
+(explicit keys, overflow, revert on abort), cursor positioning under
+interleaved writes, and schema create/delete/rename with abort restoring
+the previous schema exactly.
+
+### P3. Scheduler
+
+Done when spec scenarios run as unit tests against `schedule` with no
+runtime: open queueing across names, versionchange then blocked, upgrade
+after close, delete waiting on open connections, and the transaction start
+rules of the `transaction-scheduling-*` files expressed as command traces.
+
+### P4. Binding on both engines
+
+Done when the window variants of the `idbfactory_*`, `idbdatabase_*`,
+`idbobjectstore_*`, `idbindex_*`, `idbcursor*`, `idbrequest*`,
+`idbtransaction*`, `transaction-*`, `upgrade-transaction-*`, `keypath*`,
+`keygenerator`, `value*`, `structured-clone*`, `nested-cloning-*`,
+`request-event-ordering-*` and exception-order files pass on Vano and Bole,
+each failing subtest named in Findings with its cause.
+
+### P5. Agents
+
+Done when the `.any.worker` variants of the P4 files pass, two windows (or a
+window and an iframe) of one origin see each other's commits and
+versionchange events, and `idb_webworkers` and
+`worker-termination-aborts-upgrade` pass.
+
+### P6. Persistence and storage keys
+
+Done when a persistent backend (Q2) reopens committed data after a runtime
+restart, an aborted transaction leaves nothing behind, a second storage key
+cannot read the first's databases, deletion removes the data on disk, and
+Ortet runs a page that persists across launches. The `idb-partitioned-*` and
+opaque-origin files pass in a served WPT run.
+
+## Residuals named now
+
+`back-forward-cache-*` (no bfcache), `storage-buckets.https` (Storage Buckets
+API), `serialize-sharedarraybuffer-throws.https` (no SharedArrayBuffer),
+`blob-*` reads that need FileReader over stored blobs until the clone
+record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
+
+## Questions for Mark (2026-12-08)
+
+- **Q1. Where the engine lives.** Recommended: the new `genet-idb` crate
+  above. Alternatives: a module inside `script-runtime-api` (no new crate;
+  the engine then carries the runtime's dependency cone), or all in a JS
+  bootstrap like structured clone (quickest; no persistence seam, no Rust
+  tests, workers cannot share it).
+- **Q2. Persistent backend in Genet.** Recommended: a `redb` backend behind an
+  optional `genet-idb` feature (sync, transactional, ordered byte keys; redb 4
+  is already in the family through muniment). Alternatives: Genet ships memory
+  only and Mere adapts muniment's `Backend` (async and string-keyed, so it
+  needs hex keys and a blocking bridge), or SQLite through `rusqlite`.
+- **Q3. Values at rest.** Recommended: postcard of the typed `CloneRecord`
+  behind a version byte (the family data-format rule; one JSON re-encode per
+  read). Alternative: the clone record's JSON text verbatim (no conversion
+  on reads; the at-rest format is then whatever the JS bootstrap emits).
+- **Q4. Where key paths are evaluated.** Recommended: in Rust on the clone
+  record, so primary-key extraction, generated-key injection and every index
+  update happen inside the engine in one place. Alternative: in the JS
+  bootstrap over the deserialized clone, with the engine receiving finished
+  keys (closer to how Servo and Gecko bind it; index maintenance then needs
+  JS per index per write).
+
+## Decisions
+
+None yet.
+
+## Findings
+
+- 2026-12-08: `IndexedDB/file_support.sub.html` panicked Vano's backing-object
+  setter in the September census
+  ([census](2026-09-06_web_platform_wpt_census.md)); recheck once `File`
+  values are stored.
+
+## Progress
+
+- 2026-12-08: plan written; worktree cut.

@@ -1,0 +1,20 @@
+[package]
+rust-version = "1.97.1"
+name = "genet-idb"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository = "https://github.com/merely-made/genet"
+description = "Genet's IndexedDB engine: keys, schema, records, indexes, cursors and transaction scheduling over an ordered byte store, with no script engine dependency"
+
+[dependencies]
+# Values at rest: a version byte and postcard of the clone record's tree.
+serde = { workspace = true, features = ["derive"] }
+postcard = { workspace = true }
+# Buffer bytes travel base64 inside the clone record.
+base64 = { workspace = true }
+# ECMAScript IdentifierName for key path validity.
+unicode-ident = "1"
+
+[lints]
+workspace = true

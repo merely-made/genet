@@ -7327,49 +7327,20 @@
     globalThis.customElements = new CustomElementRegistry();
   })();
 
-  // ---- Event-handler IDL attributes (HTML §event-handler-idl-attributes) ----
+  // ---- Event handlers (HTML §8.1.8) ----
   //
-  // `el.onclick = fn`, `window.onload = fn`, `document.body.onload = fn`: a
-  // getter/setter pair per handler name managing a single event listener. The
-  // listener is a stable wrapper registered once (on the first non-null
-  // assignment) that calls the *current* handler value, so reassigning the
-  // handler keeps its listener registration order (per spec, an event handler
-  // interleaves with addEventListener listeners by first-set position) and
-  // setting it to null makes the wrapper a no-op. Only the IDL attribute is
-  // implemented; the content-attribute form (`<body onload="...">` parsed as a
-  // function body) is a separate compile step, deferred.
+  // One slot per (target, type): its value is null, a callback, or an
+  // uncompiled content attribute `{ source, element }`. A non-null slot owns
+  // one listener, a stable wrapper registered when the slot activates, so the
+  // handler keeps the place its first activation took among addEventListener
+  // listeners. Setting null (by the IDL attribute or by removing the content
+  // attribute) deactivates: the listener goes, and a later value takes a new
+  // place. Content attributes reach here through the arena's change queue,
+  // drained before any listener is added, handler read or event dispatched.
   (function() {
-    function defineHandler(proto, type, resolveTarget) {
-      Object.defineProperty(proto, 'on' + type, {
-        configurable: true,
-        get: function() {
-          var t = resolveTarget ? resolveTarget(this) : this;
-          return (t && t.__handlers && t.__handlers[type]) || null;
-        },
-        set: function(v) {
-          var t = resolveTarget ? resolveTarget(this) : this;
-          if (!t) return;
-          if (!t.__handlers) t.__handlers = {};
-          t.__handlers[type] = (typeof v === 'function') ? v : null;
-          if (t.__handlers[type] && !(t.__handlerWrappers && t.__handlerWrappers[type])) {
-            if (!t.__handlerWrappers) t.__handlerWrappers = {};
-            var wrapper = function(event) {
-              var h = t.__handlers[type];
-              if (typeof h === 'function') { return h.call(this, event); }
-            };
-            t.__handlerWrappers[type] = wrapper;
-            t.addEventListener(type, wrapper);
-          }
-        },
-      });
-    }
-    // WindowEventHandlers reflect from <body>/<frameset> onto the Window; on any
-    // other element (or on the Window itself) they are ordinary node handlers.
-    function bodyReflectsToWindow(node) {
-      var nm = node.nodeName;
-      if (nm === 'BODY' || nm === 'FRAMESET') { return globalThis.window || globalThis; }
-      return node;
-    }
+    var ehTake = globalThis.__ehTake;
+    delete globalThis.__ehTake;
+    var ehDefine = Object.defineProperty, ehApply = Reflect.apply, ehString = String;
     var WINDOW_REFLECTING = [
       'load', 'unload', 'resize', 'scroll', 'blur', 'focus', 'error',
       'hashchange', 'popstate', 'beforeunload', 'pagehide', 'pageshow',
@@ -7389,20 +7360,168 @@
       // addEventListener; only the on* reflection is gated. The TouchEvent
       // *interface* object stays defined (H8b).
       'wheel',
-      'input', 'change', 'beforeinput', 'submit', 'reset', 'select',
-      'focusin', 'focusout',
+      'input', 'change', 'beforeinput', 'submit', 'reset', 'select', 'invalid',
+      'focusin', 'focusout', 'abort', 'cancel', 'close',
       'drag', 'dragstart', 'dragend', 'dragenter', 'dragover', 'dragleave', 'drop',
       'copy', 'cut', 'paste',
       'selectionchange', 'selectstart',
       'animationstart', 'animationiteration', 'animationend', 'animationcancel',
       'transitionstart', 'transitionrun', 'transitionend', 'transitioncancel',
-      'toggle',
+      'toggle', 'beforetoggle',
     ];
+    var windowReflecting = Object.create(null), handlerTypes = Object.create(null);
+    for (var w = 0; w < WINDOW_REFLECTING.length; w++) {
+      windowReflecting[WINDOW_REFLECTING[w]] = true; handlerTypes[WINDOW_REFLECTING[w]] = true;
+    }
+    for (var e = 0; e < ELEMENT_HANDLERS.length; e++) handlerTypes[ELEMENT_HANDLERS[e]] = true;
+    // `with` builds the content attribute's scope (element, form owner,
+    // document). An engine whose `with` does not bind the object (Vano, as of
+    // 2026-12-09) compiles against the global scope only.
+    var scopedCompile = (function() {
+      try { return new Function('o', 'with(o){return a}')(Object.create({ a: 1 })) === 1; }
+      catch (ex) { return false; }
+    })();
+    var reportCompileError = globalThis.__agentTimers && globalThis.__agentTimers.reportException;
+
+    function reflectsToWindow(node, type) {
+      if (!windowReflecting[type] || !node || node.nodeType !== 1) return false;
+      var nm = node.nodeName;
+      return (nm === 'BODY' || nm === 'FRAMESET') && node.namespaceURI === 'http://www.w3.org/1999/xhtml';
+    }
+    function handlerTarget(node, type) {
+      return reflectsToWindow(node, type) ? (globalThis.window || globalThis) : node;
+    }
+    // An uncompiled content attribute value; script cannot mint one.
+    function RawHandler(source, element) { this.source = source; this.element = element; }
+    function slots(t, create) {
+      var s = t.__handlers;
+      if (!s && create) {
+        s = Object.create(null);
+        ehDefine(t, '__handlers', { configurable: true, writable: true, enumerable: false, value: s });
+      }
+      return s;
+    }
+    function wrappers(t) {
+      var s = t.__handlerWrappers;
+      if (!s) {
+        s = Object.create(null);
+        ehDefine(t, '__handlerWrappers', { configurable: true, writable: true, enumerable: false, value: s });
+      }
+      return s;
+    }
+    function isWindowError(t, type) {
+      return type === 'error' && (t === globalThis || t === globalThis.window);
+    }
+    function compile(t, type, raw) {
+      var params = isWindowError(t, type) ? 'event, source, lineno, colno, error' : 'event';
+      var el = raw.element;
+      try {
+        // Parse alone first: a body that closes the wrapper's braces must fail.
+        var plain = new Function(params, raw.source);
+        if (!scopedCompile) return plain;
+        var form = (el && el.form && el.form.nodeType === 1) ? el.form : null;
+        var factory = new Function('__genetScope',
+          'with(__genetScope[0]){with(__genetScope[1]){with(__genetScope[2]){' +
+          'return function on' + type + '(' + params + '){\n' + raw.source + '\n};}}}');
+        return factory([(el && el.ownerDocument) || {}, form || {}, el || {}]);
+      } catch (ex) {
+        if (reportCompileError) reportCompileError(ex);
+        return null;
+      }
+    }
+    // HTML "getting the current value of the event handler".
+    function currentValue(t, type) {
+      var s = slots(t, false);
+      var v = s ? s[type] : null;
+      if (v instanceof RawHandler) {
+        var fn = compile(t, type, v);
+        if (fn === null) { s[type] = null; return null; }
+        s[type] = fn;
+        return fn;
+      }
+      return v || null;
+    }
+    function activate(t, type) {
+      var ws = wrappers(t);
+      if (ws[type]) return;
+      var wrapper = function(event) {
+        var h = currentValue(t, type);
+        if (typeof h !== 'function') return;
+        var ret;
+        if (isWindowError(t, type) && event && event.message !== undefined) {
+          ret = ehApply(h, this, [event.message, event.filename, event.lineno, event.colno, event.error]);
+          if (ret === true && event.cancelable) event.preventDefault();
+          return;
+        }
+        ret = ehApply(h, this, [event]);
+        if (ret === false && event && event.cancelable) event.preventDefault();
+      };
+      ws[type] = wrapper;
+      t.addEventListener(type, wrapper);
+    }
+    function deactivate(t, type) {
+      var s = slots(t, false);
+      if (s) s[type] = null;
+      var ws = t.__handlerWrappers;
+      if (ws && ws[type]) {
+        var wrapper = ws[type];
+        ws[type] = null;
+        t.removeEventListener(type, wrapper);
+      }
+    }
+    function setValue(t, type, value) {
+      if (value === null) { deactivate(t, type); return; }
+      slots(t, true)[type] = value;
+      activate(t, type);
+    }
+
+    // The arena's queue: `<raw node id>\t<local name>` per line.
+    var draining = false;
+    function drain() {
+      if (draining || !ehTake) return;
+      draining = true;
+      try {
+        var blob = ehTake();
+        if (!blob) return;
+        var lines = ehString(blob).split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          var tab = lines[i].indexOf('\t');
+          var local = lines[i].slice(tab + 1);
+          var type = local.slice(2);
+          if (!handlerTypes[type]) continue;
+          var el = nodeByRawId(lines[i].slice(0, tab));
+          if (!el || !el.getAttributeNS) continue;
+          var source = el.getAttributeNS(null, local);
+          var t = handlerTarget(el, type);
+          setValue(t, type, source === null ? null : new RawHandler(source, el));
+        }
+      } finally {
+        draining = false;
+      }
+    }
+    eventCore.setHandlerSync(drain);
+
+    function defineHandler(proto, type, resolveTarget) {
+      ehDefine(proto, 'on' + type, {
+        configurable: true,
+        get: function() {
+          drain();
+          var t = resolveTarget ? resolveTarget(this, type) : this;
+          return t ? currentValue(t, type) : null;
+        },
+        set: function(v) {
+          drain();
+          var t = resolveTarget ? resolveTarget(this, type) : this;
+          if (!t) return;
+          setValue(t, type, (typeof v === 'function' || (v && typeof v === 'object')) ? v : null);
+        },
+      });
+    }
     for (var i = 0; i < ELEMENT_HANDLERS.length; i++) {
       defineHandler(Node.prototype, ELEMENT_HANDLERS[i], null);
     }
     for (var j = 0; j < WINDOW_REFLECTING.length; j++) {
-      defineHandler(Node.prototype, WINDOW_REFLECTING[j], bodyReflectsToWindow);
+      defineHandler(Node.prototype, WINDOW_REFLECTING[j], handlerTarget);
     }
     // The Window: every handler registers on the global EventTarget seam
     // (globalThis.addEventListener delegates to it).

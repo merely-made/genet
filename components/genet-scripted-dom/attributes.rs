@@ -204,6 +204,7 @@ impl ScriptedDom {
             old_value: old_value.as_deref().map(|s| crate::key_projection(s).into_owned()),
         });
         self.record_attribute_reaction(element, &name, old_value.clone(), value);
+        self.record_handler_attribute(element, &name);
         self.record_attribute(element, name.clone(), old_value);
         self.form_control_attribute_changed(element, &name, old_type.as_deref());
         self.reassign_for_attribute(element, &name);

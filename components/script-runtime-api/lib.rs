@@ -3082,6 +3082,9 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     // natives) and after timing (the clock its entries are stamped from).
     if scope == GlobalScopeKind::Window {
         engine.eval(include_str!("intersection_observer.js"))?;
+        // `FontFace`, `FontFaceSet`, `document.fonts`: after `dom` (Document,
+        // `document.styleSheets` and CSSFontFaceRule).
+        engine.eval(include_str!("font_loading.js"))?;
     }
     // `MessageChannel` / `MessagePort` / `BroadcastChannel` / `MessageEvent`.
     // After `structured_clone` so `postMessage` can clone its argument.
@@ -3378,7 +3381,13 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
   }
   // `ref` is a node wrapper's reflector (the registry keys nodes by it); other
   // targets are keyed through `keyOf`.
+  // The DOM bootstrap's event handler content attribute drain: run before a
+  // listener is added or an event dispatched, so a parser-set `onload` holds
+  // its place ahead of listeners script adds later.
+  var handlerSync = null;
+  function syncHandlers() { if (handlerSync !== null) handlerSync(); }
   function addListener(target, ref, type, callback, options) {
+    syncHandlers();
     type = evString(type);
     if (callback === null || callback === undefined) return;
     if (typeof callback !== 'function' && typeof callback !== 'object') {
@@ -3443,6 +3452,7 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
     return '';
   }
   function dispatchTo(target, ref, event, windowKey, activation) {
+    syncHandlers();
     event.__dispatch = true;
     var flags = (event.bubbles ? 'b' : '') + (event.composed ? 'c' : '') + (event.__stop ? 's' : '') +
       (event.__stopImmediate ? 'i' : '') + (event.__canceled ? 'x' : '') + (activation ? 'a' : '');
@@ -3479,7 +3489,8 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
     initializeEventState: initializeEventState,
     windowKey: function() { return windowKey().slice(1); },
     hasNonPassive: function(ref, type, windowKey) { return evNonPassive(ref, evString(type), windowKey || '') === '1'; },
-    setNodeOps: function(ops) { nodeOps = ops; }
+    setNodeOps: function(ops) { nodeOps = ops; },
+    setHandlerSync: function(fn) { handlerSync = fn; }
   } });
   function EventTarget() {}
   EventTarget.prototype.addEventListener = function(type, cb, opts) {

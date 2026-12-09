@@ -39,6 +39,8 @@ use fragment_strings::{
 };
 mod custom_elements;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
+mod event_handler_attributes;
+pub use event_handler_attributes::HandlerAttributeChange;
 
 mod forms;
 pub use forms::FormControlValueError;
@@ -408,6 +410,8 @@ pub struct ScriptedDom {
     reaction_recording: bool,
     /// Pending custom element reaction candidates, in mutation order.
     reaction_candidates: Vec<ReactionCandidate>,
+    /// Pending `on*` content attribute changes for the script binding.
+    handler_attribute_changes: Vec<HandlerAttributeChange>,
     /// Unique allocation namespace. Storage may later accept identities born elsewhere.
     arena_id: u32,
 }
@@ -549,6 +553,7 @@ impl ScriptedDom {
             slot_changes: Vec::new(),
             reaction_recording: false,
             reaction_candidates: Vec::new(),
+            handler_attribute_changes: Vec::new(),
             template_contents: std::collections::HashMap::new(),
             template_content_owners: std::collections::HashMap::new(),
             template_document: None,

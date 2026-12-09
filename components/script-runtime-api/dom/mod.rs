@@ -185,6 +185,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     shadow::install(engine)?;
     custom_elements::install(engine)?;
+    event_handlers::install(engine)?;
     markup_insertion::install(engine)?;
     engine.set_function::<MakeHtmlDdaProxy>("__domMakeHtmlDdaProxy", 2)?;
     engine.set_function::<MakeNodeListLengthGetter>("__domMakeNodeListLengthGetter", 2)?;
@@ -1349,6 +1350,7 @@ mod attributes;
 mod custom_elements;
 mod geometry;
 pub use geometry::{ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest};
+mod event_handlers;
 mod html_interfaces;
 mod html_interfaces_generated;
 pub(crate) mod markup_insertion;

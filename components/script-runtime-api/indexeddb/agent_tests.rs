@@ -37,8 +37,8 @@ fn drive<E: ScriptEngine>(rts: &mut [&mut Runtime<E>], done: &str) -> bool {
 /// window asks for a newer version, without itself calling into IndexedDB.
 fn versionchange_crosses_windows<E: ScriptEngine>() {
     let service = IdbService::default();
-    let mut a = Runtime::<E>::new().expect("runtime");
-    let mut b = Runtime::<E>::new().expect("runtime");
+    let mut a = super::page::<E>();
+    let mut b = super::page::<E>();
     a.set_indexeddb_service(service.clone());
     b.set_indexeddb_service(service);
     a.eval(
@@ -94,7 +94,7 @@ impl ScriptResourceLoader for Scripts {
 /// A worker's database is its page's: the worker writes, the page reads, and a
 /// worker terminated mid-upgrade leaves the old version in place.
 fn worker_shares_the_page_database<E: ScriptEngine>() {
-    let mut rt = Runtime::<E>::new().expect("runtime");
+    let mut rt = super::page::<E>();
     rt.set_worker_policy(WorkerPolicy::TrustedCooperative {
         resource_timeout: Duration::from_secs(30),
         shutdown_grace: Duration::from_millis(500),
@@ -148,4 +148,41 @@ fn worker_shares_the_page_database_on_boa() {
 #[test]
 fn worker_shares_the_page_database_on_nova() {
     worker_shares_the_page_database::<script_engine_nova::NovaEngine>();
+}
+
+/// A `data:` worker's origin is opaque, so it has no databases.
+fn data_url_worker_is_refused<E: ScriptEngine>() {
+    let mut rt = super::page::<E>();
+    rt.set_worker_policy(WorkerPolicy::TrustedCooperative {
+        resource_timeout: Duration::from_secs(30),
+        shutdown_grace: Duration::from_millis(500),
+    });
+    rt.eval(
+        r#"
+        globalThis.log = [];
+        var src = 'var reply = self.postMessage;' +
+                  'self.addEventListener("message", function() {' +
+                  '  try { indexedDB.deleteDatabase("x"); } catch (e) {}' +
+                  '  try { indexedDB.open("x"); reply("none"); } catch (e) { reply(e.name); }' +
+                  '});';
+        var w = new Worker('data:,' + encodeURIComponent(src));
+        w.onmessage = function(e) { log.push(e.source === null ? e.data : 'source'); w.terminate(); };
+        w.onerror = function(e) { log.push('error:' + e.message); };
+        w.postMessage({});
+        "#,
+    )
+    .expect("page");
+    assert!(drive(&mut [&mut rt], "log.length === 1"));
+    assert_eq!(eval_string(&mut rt, "log.join('|')"), "SecurityError");
+}
+
+#[test]
+fn data_url_worker_is_refused_on_boa() {
+    data_url_worker_is_refused::<script_engine_boa::BoaEngine>();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn data_url_worker_is_refused_on_nova() {
+    data_url_worker_is_refused::<script_engine_nova::NovaEngine>();
 }

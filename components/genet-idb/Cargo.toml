@@ -15,6 +15,11 @@ postcard = { workspace = true }
 base64 = { workspace = true }
 # ECMAScript IdentifierName for key path validity.
 unicode-ident = "1"
+# The on-disk backend (`redb_store`), a host choice.
+redb = { version = "4", optional = true }
+
+[features]
+redb = ["dep:redb"]
 
 [lints]
 workspace = true

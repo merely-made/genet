@@ -88,6 +88,7 @@ pub use form_submission::FormKeyModifiers;
 mod frames;
 mod harness;
 mod indexeddb;
+pub use indexeddb::StoragePartitioning;
 mod messaging;
 mod window_geometry;
 pub use window_geometry::{SharedWindowMetrics, WindowMetrics};
@@ -810,6 +811,8 @@ pub(crate) struct AgentState {
     pub(crate) opaque_roots: std::collections::BTreeMap<RealmId, OpaqueRootState>,
     /// The IndexedDB service every global of this agent talks to.
     pub(crate) idb: Option<genet_idb::IdbService>,
+    /// Whether a framed global's databases are keyed by its top-level site.
+    pub(crate) storage_partitioning: crate::indexeddb::StoragePartitioning,
 }
 
 impl AgentState {

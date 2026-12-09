@@ -278,6 +278,26 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
   database task source can replace it without touching the bootstraps.
 - 2026-12-08: the storage key is the global's origin serialization; an opaque
   origin is keyed `"null"` and is not yet refused with `SecurityError` (P6).
+  Superseded 2026-12-09: an opaque origin (sandboxed frame, `data:` worker, a
+  global with no URL) has no storage key and every IndexedDB entry point throws
+  or rejects with `SecurityError`.
+- 2026-12-09: a framed global's key is its origin plus `^top=<site>` when the
+  top-level site differs, or `^cross` when the top is same-site but an
+  ancestor is not (A in B in A). Sites come from the PSL (`psl`), ancestors
+  from the context tree unmasked (`ancestorOrigins` masking by referrer
+  policy must not move a frame's storage). `Runtime::set_storage_partitioning`
+  chooses `ByTopLevelSite` (default) or `ByOrigin`; the default awaits Mark's
+  answer to Q5. A worker uses its owner's key.
+- 2026-12-09: `redb_store` (feature `redb`): one file per profile, one table
+  per database named by hex storage key and hex UTF-16 name, so lone
+  surrogates and any key survive; `Provider::names` lets `databases()` list
+  stored databases that no agent has opened.
+- 2026-12-09: P6 residuals outside IndexedDB: `idb-partitioned-basic` and
+  `-persistence` need `window.open`; `-coverage` needs `fetch_tests_from_window`
+  across a cross-site frame (harness timeout in a served run); the
+  opaque-origin files' SharedWorker cases need `SharedWorker`;
+  `worker-termination-aborts-upgrade` needs blob URLs. Ortet persistence
+  awaits Q6 (Ortet's charter rules persistence out).
 - 2026-12-09: second-run fixes worth keeping in mind: a transaction stays
   active through the microtasks its creating task or delivering listener
   queued, and goes inactive at that task's checkpoint (`__idbCleanup`, run by
@@ -359,3 +379,11 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
   subtests (from 1,112 of 1,168), 13 files fixed, among them the renames,
   `getAll`, `request-event-ordering-*` and the `objectStoreNames` panic; Bole
   1,254 of 1,304. Bole's `keyorder` passes after the codec change.
+- 2026-12-09: P5 committed (`784122fdcbc`): agents wake each other, workers
+  reach the page's service over their link, departing agents detach. WPT run 6:
+  Vano 2,318 of 2,453 subtests, Bole 2,307 of 2,441 (the worker-process binary
+  predated the closing-flag fix; Bole's three deadline misses pass alone).
+- 2026-12-09: P6: redb backend with restart, isolation, abort and delete tests;
+  `SecurityError` for opaque origins (every non-SharedWorker case of the three
+  opaque-origin files passes); top-level-site partitioning with Boa and Nova
+  tests (`tests/indexeddb_partitioning.rs`).

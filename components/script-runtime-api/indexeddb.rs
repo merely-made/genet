@@ -79,11 +79,83 @@ fn unavailable() -> Vec<u16> {
         .collect()
 }
 
-/// The storage key a global's databases live under: its origin.
+/// The origin of a URL, `null` when opaque.
 fn storage_key(base_url: Option<&str>) -> String {
     base_url
         .and_then(|u| url::Url::parse(u).ok())
         .map_or_else(|| "null".to_owned(), |u| u.origin().ascii_serialization())
+}
+
+/// How a framed global's storage key relates to the page around it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StoragePartitioning {
+    /// Keyed by origin and top-level site, with a mark for a cross-site
+    /// ancestor, so a third-party frame cannot see what its origin stored as
+    /// a first party (what Chrome, Firefox and Safari ship).
+    #[default]
+    ByTopLevelSite,
+    /// Keyed by origin alone, wherever the global is framed.
+    ByOrigin,
+}
+
+/// The site of a serialized origin: its scheme and registrable domain.
+fn site(origin: &str) -> String {
+    let Ok(url) = url::Url::parse(origin) else {
+        return origin.to_owned();
+    };
+    let host = url.host_str().unwrap_or_default();
+    let domain = psl::domain_str(host).unwrap_or(host);
+    format!("{}://{domain}", url.scheme())
+}
+
+/// The storage key the global `realm` keeps its databases under: its
+/// environment's origin, which a sandboxed frame or a `data:` worker makes
+/// opaque, partitioned by its top-level site. An opaque origin has no storage
+/// key (`None`).
+fn storage_key_of(host: &SharedHost, realm: script_engine_api::RealmId) -> Option<String> {
+    let state = host.borrow();
+    let agent = state.agent.upgrade();
+    let agent = agent.as_ref().map(|agent| agent.borrow());
+    let framed = agent.as_ref().and_then(|a| a.frames.environment_origin(realm));
+    let origin = framed.unwrap_or_else(|| storage_key(state.base_url.as_deref()));
+    if origin == "null" {
+        return None;
+    }
+    let Some(agent) = agent else {
+        return Some(origin);
+    };
+    let ancestors = agent.frames.ancestor_document_origins(realm);
+    let (Some(top), StoragePartitioning::ByTopLevelSite) =
+        (ancestors.last(), agent.storage_partitioning)
+    else {
+        return Some(origin);
+    };
+    let own = site(&origin);
+    let top = site(top);
+    Some(if top != own {
+        format!("{origin}^top={top}")
+    } else if ancestors.iter().any(|a| site(a) != own) {
+        format!("{origin}^cross")
+    } else {
+        origin
+    })
+}
+
+/// The realm `host` is the global of.
+fn realm_of(host: &SharedHost) -> Option<script_engine_api::RealmId> {
+    let agent = host.borrow().agent.upgrade()?;
+    let agent = agent.borrow();
+    agent
+        .hosts
+        .iter()
+        .find(|(_, h)| std::rc::Rc::ptr_eq(h, host))
+        .map(|(realm, _)| *realm)
+}
+
+fn opaque() -> Vec<u16> {
+    r#"{"err":"SecurityError","msg":"IndexedDB is not available to an opaque origin","ev":[]}"#
+        .encode_utf16()
+        .collect()
 }
 
 /// `__idbCall(command)` → the reply, both JSON (`genet_idb::service`).
@@ -100,12 +172,15 @@ impl<E: ScriptEngine> NativeFn<E> for IdbCall {
         if command.is_empty() {
             return Ok(cx.undefined());
         }
+        let realm = cx.current_realm();
+        let Some(key) = storage_key_of(&host, realm) else {
+            return cx.make_dom_string(&opaque());
+        };
         let link = host.borrow().worker_link.clone();
         let reply = if let Some(link) = link {
             let reply = link.borrow_mut().idb_call(command);
             reply.unwrap_or_else(unavailable)
         } else if let Some((service, agent)) = attach(&host) {
-            let key = storage_key(host.borrow().base_url.as_deref());
             service.call(agent, &key, &command)
         } else {
             unavailable()
@@ -131,6 +206,12 @@ impl<E: ScriptEngine> crate::Runtime<E> {
     /// set, the runtime makes its own in-memory service at first use.
     pub fn set_indexeddb_service(&mut self, service: IdbService) {
         self.agent.borrow_mut().idb = Some(service);
+    }
+
+    /// Choose how framed globals' storage is keyed (partitioned by top-level
+    /// site unless set).
+    pub fn set_storage_partitioning(&mut self, partitioning: StoragePartitioning) {
+        self.agent.borrow_mut().storage_partitioning = partitioning;
     }
 
     /// A worker's closing flag: `close()` ran or the owner terminated it.
@@ -200,7 +281,7 @@ pub(crate) fn serve_worker(host: &SharedHost, worker: usize, command: &[u16]) ->
     let Some((service, _)) = attach(host) else {
         return unavailable();
     };
-    let (agent, key) = {
+    let agent = {
         let mut state = host.borrow_mut();
         let wake = state.worker_wake.clone();
         let entry = state
@@ -210,7 +291,15 @@ pub(crate) fn serve_worker(host: &SharedHost, worker: usize, command: &[u16]) ->
             .or_insert_with(|| (service.attach_with(wake), false));
         // The reply carries the worker's waiting events.
         entry.1 = false;
-        (entry.0, storage_key(state.base_url.as_deref()))
+        entry.0
+    };
+    // A worker keeps its databases where its owner does.
+    let key = match realm_of(host) {
+        Some(realm) => storage_key_of(host, realm),
+        None => Some(storage_key(host.borrow().base_url.as_deref())).filter(|k| k != "null"),
+    };
+    let Some(key) = key else {
+        return opaque();
     };
     service.call(agent, &key, command)
 }

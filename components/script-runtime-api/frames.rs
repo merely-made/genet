@@ -462,6 +462,19 @@ impl FrameState {
             .map(|context| context.document().origin.serialize())
             .or_else(|| self.last_origins.get(&realm).cloned())
     }
+
+    /// The origins of `realm`'s ancestors, parent first and unmasked: what
+    /// partitions its storage, unlike what `ancestorOrigins` shows.
+    pub(crate) fn ancestor_document_origins(&self, realm: RealmId) -> Vec<String> {
+        let (Some(tree), Some(&id)) = (self.tree.as_ref(), self.contexts.get(&realm)) else {
+            return Vec::new();
+        };
+        let parent = |id| tree.get(id).and_then(|context| context.parent());
+        std::iter::successors(parent(id), |&id| parent(id))
+            .filter_map(|id| tree.get(id))
+            .map(|context| context.document().origin.serialize())
+            .collect()
+    }
 }
 
 fn host<E: ScriptEngine>(cx: &E::CallCx<'_>) -> Option<SharedHost> {

@@ -33,6 +33,14 @@ pub trait Provider: Send {
     ///
     /// Fails when the store does.
     fn delete(&mut self, key: &str, name: &[u16]) -> Result<(), Error>;
+    /// The names of the databases stored under `key`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store does.
+    fn names(&mut self, _key: &str) -> Result<Vec<Vec<u16>>, Error> {
+        Ok(Vec::new())
+    }
 }
 
 /// Databases that last as long as the service.
@@ -222,7 +230,7 @@ impl Registry {
                 self.drive(handle, |s, p, out| s.request(ask, p, out));
                 Ok(Json::Null)
             },
-            "databases" => Ok(self.databases(key)),
+            "databases" => self.databases(key),
             "poll" => Ok(Json::Null),
             "ack" => {
                 let conn = a.id("conn")?;
@@ -324,24 +332,41 @@ impl Registry {
         result
     }
 
-    /// `databases()`: name and version of each database in `key`.
-    fn databases(&self, key: &str) -> Json {
-        Json::Array(
-            self.entries
-                .values()
-                .filter(|e| e.key == key)
-                .filter_map(|e| e.schedule.database())
+    /// `databases()`: name and version of each database in `key`, open or
+    /// only stored.
+    fn databases(&mut self, key: &str) -> Result<Json, Error> {
+        let mut found: BTreeMap<Vec<u16>, u64> = self
+            .entries
+            .values()
+            .filter(|e| e.key == key)
+            .filter_map(|e| e.schedule.database())
+            .map(|db| (db.name.clone(), db.version()))
+            .collect();
+        for name in self.provider.names(key)? {
+            if found.contains_key(&name) || self.loaded(key, &name) {
+                continue;
+            }
+            if let Some(backend) = self.provider.existing(key, &name)? {
+                let version = crate::Database::open(name.clone(), backend)?.version();
+                found.insert(name, version);
+            }
+        }
+        Ok(Json::Array(
+            found
+                .into_iter()
                 // Committed versions only: a first upgrade still running has
                 // not created the database yet.
-                .filter(|db| db.version() > 0)
-                .map(|db| {
-                    object(vec![
-                        ("name", Json::String(db.name.clone())),
-                        ("version", number(db.version())),
-                    ])
+                .filter(|&(_, version)| version > 0)
+                .map(|(name, version)| {
+                    object(vec![("name", Json::String(name)), ("version", number(version))])
                 })
                 .collect(),
-        )
+        ))
+    }
+
+    /// An entry for `name` exists, so its schedule is the authority.
+    fn loaded(&self, key: &str, name: &[u16]) -> bool {
+        self.entries.values().any(|e| e.key == key && e.name == name)
     }
 }
 

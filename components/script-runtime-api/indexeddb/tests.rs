@@ -7,6 +7,13 @@ use script_engine_api::ScriptEngine;
 
 use crate::Runtime;
 
+/// A runtime showing a page of a tuple origin: an opaque one has no storage.
+pub(super) fn page<E: ScriptEngine>() -> Runtime<E> {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_base_url("https://idb.test/").expect("base URL");
+    rt
+}
+
 fn s(text: &str) -> Key {
     Key::String(text.encode_utf16().collect())
 }
@@ -55,7 +62,7 @@ fn eval_string<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) -> String {
 
 /// The JS codec writes the same bytes as `genet-idb`.
 fn codec_matches_rust<E: ScriptEngine>() {
-    let mut rt = Runtime::<E>::new().expect("runtime");
+    let mut rt = page::<E>();
     // The bootstrap's private namespace is deleted at install; evaluate the
     // keys file again to reach its codec.
     rt.eval(include_str!("keys.js")).expect("keys bootstrap");
@@ -74,7 +81,7 @@ fn codec_matches_rust<E: ScriptEngine>() {
 
 /// `indexedDB.cmp` orders the corpus as `genet-idb` does.
 fn cmp_matches_rust<E: ScriptEngine>() {
-    let mut rt = Runtime::<E>::new().expect("runtime");
+    let mut rt = page::<E>();
     let keys = corpus();
     for (a_src, a) in &keys {
         for (b_src, b) in &keys {
@@ -87,7 +94,7 @@ fn cmp_matches_rust<E: ScriptEngine>() {
 
 /// Invalid keys throw DataError; author getters rethrow; ranges check bounds.
 fn invalid_keys_and_ranges<E: ScriptEngine>() {
-    let mut rt = Runtime::<E>::new().expect("runtime");
+    let mut rt = page::<E>();
     let probe = r#"
       (function() {
         function name(f) { try { f(); return 'none'; } catch (e) { return e.name; } }
@@ -164,7 +171,7 @@ fn settle<E: ScriptEngine>(rt: &mut Runtime<E>) -> String {
 /// Open with an upgrade, write through a key path and an index, read back
 /// through get, count and an index cursor, then autocommit.
 fn open_write_read<E: ScriptEngine>() {
-    let mut rt = Runtime::<E>::new().expect("runtime");
+    let mut rt = page::<E>();
     rt.eval(
         r#"
         globalThis.log = [];
@@ -216,7 +223,7 @@ fn open_write_read_on_nova() {
 
 /// Binary values cross the clone record without a per-byte script loop.
 fn binary_round_trip<E: ScriptEngine>() {
-    let mut rt = Runtime::<E>::new().expect("runtime");
+    let mut rt = page::<E>();
     rt.eval(
         r#"
         globalThis.log = [];
@@ -253,6 +260,37 @@ fn binary_round_trip_on_boa() {
 #[test]
 fn binary_round_trip_on_nova() {
     binary_round_trip::<script_engine_nova::NovaEngine>();
+}
+
+/// A global whose origin is opaque has no storage key: `open` and
+/// `deleteDatabase` throw SecurityError and `databases()` rejects with it.
+fn opaque_origin_is_refused<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_base_url("data:text/html,x").expect("base URL");
+    rt.eval(
+        r#"
+        globalThis.log = [];
+        function name(f) { try { f(); return 'none'; } catch (e) { return e.name; } }
+        log.push(name(function() { indexedDB.open('x'); }));
+        log.push(name(function() { indexedDB.deleteDatabase('x'); }));
+        log.push(String(indexedDB.cmp(1, 2)));
+        indexedDB.databases().then(function() { log.push('resolved'); },
+                                   function(e) { log.push(e.name); });
+        "#,
+    )
+    .expect("script");
+    assert_eq!(settle(&mut rt), "SecurityError|SecurityError|-1|SecurityError");
+}
+
+#[test]
+fn opaque_origin_is_refused_on_boa() {
+    opaque_origin_is_refused::<script_engine_boa::BoaEngine>();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn opaque_origin_is_refused_on_nova() {
+    opaque_origin_is_refused::<script_engine_nova::NovaEngine>();
 }
 
 #[path = "agent_tests.rs"]

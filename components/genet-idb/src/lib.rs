@@ -15,6 +15,8 @@ pub mod key;
 pub mod keypath;
 mod ops;
 pub mod range;
+#[cfg(feature = "redb")]
+pub mod redb_store;
 pub mod schedule;
 pub mod schema;
 pub mod service;

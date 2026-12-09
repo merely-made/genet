@@ -270,12 +270,15 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
             );
         }
         let doc_url = test.disk_doc_url();
+        let files = || -> Option<Box<dyn script_runtime_api::FetchHandler>> {
+            Some(Box::new(crate::disk_fetch::DiskFetch { tests_root: tests_root.into() }))
+        };
         if let Some(template) = ctx.nova_template.as_mut() {
             return template.run_test_with_encoding_and_style(
                 &html,
                 &disk,
                 Some(&doc_url),
-                None,
+                files(),
                 None,
                 None,
                 None,
@@ -288,7 +291,7 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
             &html,
             &disk,
             Some(&doc_url),
-            None,
+            files(),
             None,
             None,
             None,

@@ -136,7 +136,10 @@
 
   function newRecord(canvas, ref, id, attributes) {
     return { canvas: canvas, ref: ref, id: id, attributes: attributes, buf: new F64(256), len: 0,
-      strs: [], strLen: 0, state: defaultState(), stack: [], queued: false, temp: [], lost: false };
+      strs: [], strLen: 0, state: defaultState(), stack: [], queued: false, temp: [], lost: false,
+      // The bitmap's origin-clean flag, cleared for good by drawing a
+      // non-origin-clean image or pattern.
+      tainted: false };
   }
   function record(context) {
     var rec = get(records, context);

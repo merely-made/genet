@@ -18,6 +18,7 @@
     var s = rec.state, style = stroke ? s.stroke : s.fill, key = stroke ? 'strokeSent' : 'fillSent';
     var g = style.gradient && get(gradients, style.gradient);
     var p = style.pattern && get(patterns, style.pattern);
+    if (p && !p.clean) rec.tainted = true;
     var source = g || p;
     if (!source || s[key] === source.version) return;
     s[key] = source.version;
@@ -196,7 +197,8 @@
     if (REPETITION.indexOf(rep) === -1) throw domError('SyntaxError', "'" + rep + "' is not a valid repetition.");
     if (!source) return null;
     var object = create(CanvasPattern.prototype);
-    set(patterns, object, { id: source.id, repetition: rep, matrix: [1, 0, 0, 1, 0, 0], version: ++styleVersion });
+    set(patterns, object, { id: source.id, repetition: rep, matrix: [1, 0, 0, 1, 0, 0], version: ++styleVersion,
+      clean: source.clean !== false });
     if (source.temp && releaseImages) releaseImages.register(object, source.id);
     return object;
   });
@@ -391,6 +393,7 @@
     for (var i = 1; i < n; i++) v.push(num(arguments[i]));
     var source = imageSource(image);
     if (!allFinite(v) || !source) return;
+    if (source.clean === false) rec.tainted = true;
     var w = source.width, h = source.height, rect;
     if (n === 3) rect = [0, 0, w, h, v[0], v[1], w, h];
     else if (n === 5) rect = [0, 0, w, h, v[0], v[1], v[2], v[3]];
@@ -416,6 +419,7 @@
     var rec = record(this); needs(arguments, 4, 'getImageData');
     var rect = [enforceLong(sx, 'sx'), enforceLong(sy, 'sy'), enforceLong(sw, 'sw'), enforceLong(sh, 'sh')];
     if (!rect[2] || !rect[3]) throw domError('IndexSizeError', 'The source width or height is zero.');
+    if (rec.tainted) throw domError('SecurityError', 'The canvas has been tainted by cross-origin data.');
     var space = settingsSpace(arguments[4]);
     var w = abs(rect[2]), h = abs(rect[3]), data = blankData(w, h);
     flush(rec, Q.GET_IMAGE_DATA, rect[0], rect[1], rect[2], rect[3], data);
@@ -541,7 +545,7 @@
   agent.canvas2d = {
     makeContext: makeContext, resize: resizeRecord, attributes: contextAttributes,
     snapshot: snapshotSource, sourceHooks: sourceHooks, records: records, query: flush, Q: Q,
-    imageOp: native.Image, releaseImage: native.ReleaseImage, imageSource: imageSource,
+    imageOp: native.Image, releaseImage: native.ReleaseImage, imageSource: imageSource, bridge: bridge,
     placeholder: native.Placeholder,
     OffscreenContext: OffscreenCanvasRenderingContext2D, imageData: imageData,
     newImageData: newImageData, domError: domError, enforceUnsignedLong: enforceUnsignedLong,

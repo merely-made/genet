@@ -21,6 +21,7 @@ pub(crate) fn install<E: ScriptEngine>(
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.set_function::<Create>("__canvas2dCreate", 5)?;
     engine.set_function::<super::loss::Restore>("__canvas2dRestore", 1)?;
+    engine.set_function::<super::image_load::DelayLoad>("__imgDelayLoad", 1)?;
     engine.set_function::<super::frames::MakePlaceholder>("__canvas2dPlaceholder", 1)?;
     engine.set_function::<Run>("__canvas2dRun", 12)?;
     engine.set_function::<ParseColor>("__canvas2dColor", 2)?;

@@ -6,6 +6,7 @@
 //! recorded in script and decoded here at flush points (`genet-canvas2d`).
 
 mod frames;
+mod image_load;
 mod images;
 mod loss;
 mod natives;
@@ -55,6 +56,8 @@ pub(crate) struct CanvasRegistry {
     pub(crate) policy: CanvasBackendPolicy,
     /// The host's GPU surfaces, for element canvases the policy promotes.
     pub(crate) gpu: Option<Arc<dyn SurfaceFactory>>,
+    /// Image requests delaying the document's load event.
+    load: image_load::LoadDelay,
     placeholders: HashMap<u64, frames::Placeholder>,
     placeholder_nodes: HashMap<NodeId, u64>,
     next_placeholder: u64,

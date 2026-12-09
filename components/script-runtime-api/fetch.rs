@@ -1828,12 +1828,16 @@ const FETCH_BOOTSTRAP: &str = concat!(
   // A null-body status (WHATWG): the response's body is null regardless of any
   // bytes on the wire, so Response.body reads as null.
   function isNullBodyStatus(s) { return s === 204 || s === 205 || s === 304; }
+  function isOpaque(o) { return o.type === 'opaque' || o.type === 'opaqueredirect'; }
   function responseFromOutcome(o) {
     var r = makeFilteredShell(o);
     // Network headers are set with the guard bypassed (a real response keeps
     // set-cookie, readable via getSetCookie); the guard only blocks later writes.
-    r.headers = new Headers(o.headers); r.headers._guard = 'response';
-    setBody(r, 'response', isNullBodyStatus(r.status) ? null : binaryStringToBytes(o.body != null ? o.body : ""), null);
+    // An opaque filtered response exposes no headers and a null body; a
+    // host may still carry the internal body for user-agent consumers.
+    var hidden = isOpaque(o);
+    r.headers = new Headers(hidden ? [] : o.headers); r.headers._guard = 'response';
+    setBody(r, 'response', isNullBodyStatus(r.status) || hidden ? null : binaryStringToBytes(o.body != null ? o.body : ""), null);
     r.type = o.type || "default"; r.url = o.url || ""; r.redirected = !!o.redirected; return r;
   }
   function headersFlat(h) {
@@ -1887,6 +1891,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     removeAbortAlgorithm(entry.signal, entry.abortToken);
   }
   function settleEntry(e, o) {
+    if (e.raw) { e.raw(o.networkError ? null : o); return; }
     if (o.networkError) e.reject(new TypeError('Failed to fetch'));
     else {
       var response = responseFromOutcome(o);
@@ -1974,6 +1979,24 @@ const FETCH_BOOTSTRAP: &str = concat!(
     return result.promise;
   };
 
+  // A user-agent fetch (an image request): `done` gets the unfiltered outcome
+  // record, body included even when the response is opaque, or null for a
+  // network error. Streamed bodies are pulled to the end first.
+  Object.defineProperty(globalThis, '__fetchRaw', { configurable: true, value: function(url, init, done) {
+    var req;
+    try { req = new Request(url, init); } catch (_) { done(null); return; }
+    var body = bodyRecord(req);
+    var id = fetchIds.nextFetchId++, entry = Core.record();
+    entry.raw = done;
+    entry.resolve = function () {};
+    entry.reject = function () { done(null); };
+    entry.signal = body.signal; entry.stream = null;
+    entry.pull = undefined; entry.uploadReader = undefined;
+    entry.settled = false; entry.started = false; entry.awaiting = false; entry.method = req.method;
+    __pending[id] = entry;
+    startNativeFetch(req, body, id, entry, new Core.Uint8Array(0));
+  } });
+
   // Rust invokes these existing hooks. Response delivery remains headers-first
   // and demand-driven; Streams changes the private controller implementation.
   globalThis.__fetchSettle = function(id, ojson) {
@@ -1988,11 +2011,17 @@ const FETCH_BOOTSTRAP: &str = concat!(
   globalThis.__fetchStartStream = function(id, ojson) {
     var e = __pending[id]; if (!e || e.settled) return; e.settled = true;
     var o = Core.call(nativeJsonParse, undefined, [ojson]);
+    if (e.raw) {
+      if (o.networkError) { removeEntry(id, e); e.raw(null); return; }
+      e.rawMeta = o; e.rawBody = '';
+      try { Core.call(nativeFetchPull, undefined, [id]); } catch (_) { removeEntry(id, e); e.raw(null); }
+      return;
+    }
     if (o.networkError) { removeEntry(id, e); e.reject(new TypeError('Failed to fetch')); return; }
     var r = makeFilteredShell(o);
-    r.headers = new Headers(o.headers); r.headers._guard = 'response';
+    r.headers = new Headers(isOpaque(o) ? [] : o.headers); r.headers._guard = 'response';
     r.type = o.type || 'default'; r.url = o.url || ''; r.redirected = !!o.redirected;
-    if (isNullBodyStatus(r.status) || e.method === 'HEAD') {
+    if (isNullBodyStatus(r.status) || e.method === 'HEAD' || isOpaque(o)) {
       setBody(r, 'response', null, null);
     } else {
       var algorithms = Core.record();
@@ -2022,7 +2051,13 @@ const FETCH_BOOTSTRAP: &str = concat!(
     e.resolve(r);
   };
   globalThis.__fetchPushChunk = function(id, arr) {
-    var e = __pending[id]; if (!e || e.stream === null) return;
+    var e = __pending[id];
+    if (e && e.raw) {
+      e.rawBody += arr;
+      try { Core.call(nativeFetchPull, undefined, [id]); } catch (_) { removeEntry(id, e); e.raw(null); }
+      return;
+    }
+    if (!e || e.stream === null) return;
     var u8 = new Uint8Array(arr.length);
     for (var i = 0; i < arr.length; i++) u8[i] = arr.charCodeAt(i) & 0xFF;
     try { if (arr.length !== 0) ReadableOps.enqueue(e.stream, u8); }
@@ -2031,12 +2066,14 @@ const FETCH_BOOTSTRAP: &str = concat!(
   globalThis.__fetchClose = function(id) {
     var e = __pending[id]; if (!e) return;
     removeEntry(id, e);
+    if (e.raw) { e.rawMeta.body = e.rawBody; e.raw(e.rawMeta); return; }
     if (e.stream !== null) ReadableOps.close(e.stream);
     finishPull(e);
   };
   globalThis.__fetchError = function(id) {
     var e = __pending[id]; if (!e) return;
     removeEntry(id, e);
+    if (e.raw) { e.raw(null); return; }
     if (e.stream !== null) ReadableOps.error(e.stream, new TypeError('Failed to read response body'));
     finishPull(e);
   };

@@ -1868,6 +1868,7 @@ mod shutdown_tests {
             idle: false,
             alive: true,
             sent: Arc::new(AtomicU64::new(0)),
+            frames: FrameSlots::default(),
             shutdown_grace: Duration::ZERO,
             pump_limit: usize::MAX,
         });
@@ -1920,6 +1921,7 @@ mod shutdown_tests {
                 idle: false,
                 alive: true,
                 sent: Arc::new(AtomicU64::new(0)),
+                frames: FrameSlots::default(),
                 shutdown_grace: Duration::ZERO,
                 pump_limit: usize::MAX,
             });
@@ -1941,6 +1943,7 @@ mod shutdown_tests {
             idle: false,
             alive: true,
             sent: Arc::new(AtomicU64::new(0)),
+            frames: FrameSlots::default(),
             shutdown_grace: Duration::from_secs(2),
             pump_limit: usize::MAX,
         });

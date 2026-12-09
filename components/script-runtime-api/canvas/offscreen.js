@@ -48,8 +48,9 @@
   }
   var finalizer = typeof FinalizationRegistry === 'function'
     ? new FinalizationRegistry(function(id) { release(id); }) : null;
-  function makeBitmap(id, width, height) {
-    var object = create(ImageBitmap.prototype), slot = { id: id, width: width, height: height, closed: false };
+  function makeBitmap(id, width, height, clean) {
+    var object = create(ImageBitmap.prototype),
+      slot = { id: id, width: width, height: height, closed: false, clean: clean !== false };
     set(bitmaps, object, slot);
     if (id >= 0) {
       retain(id);
@@ -77,7 +78,7 @@
     var slot = get(bitmaps, image);
     if (!slot) return undefined;
     if (slot.closed) throw domError('InvalidStateError', 'The ImageBitmap has been closed.');
-    return slot.id < 0 ? null : { id: slot.id, width: slot.width, height: slot.height, temp: false };
+    return slot.id < 0 ? null : { id: slot.id, width: slot.width, height: slot.height, temp: false, clean: slot.clean };
   });
 
   // ----- OffscreenCanvas ---------------------------------------------------
@@ -135,7 +136,7 @@
     if (!rec || !slot.width || !slot.height) return makeBitmap(-1, slot.width, slot.height);
     var id = c2d.query(rec, Q.SNAPSHOT);
     c2d.query(rec, Q.CLEAR);
-    return id === null ? makeBitmap(-1, slot.width, slot.height) : makeBitmap(+id, slot.width, slot.height);
+    return id === null ? makeBitmap(-1, slot.width, slot.height) : makeBitmap(+id, slot.width, slot.height, !rec.tainted);
   });
   method(OffscreenCanvas.prototype, 'convertToBlob', function convertToBlob() {
     var self = this, options = arguments[0];
@@ -144,7 +145,9 @@
       var type = options && options.type !== undefined ? String(options.type) : 'image/png';
       var quality = options && options.quality !== undefined ? +options.quality : NaN;
       if (!slot.width || !slot.height) throw domError('IndexSizeError', 'The canvas has no pixels.');
-      var image = canvasImage(contextRecord(slot), slot.width, slot.height);
+      var rec = contextRecord(slot);
+      if (rec && rec.tainted) throw domError('SecurityError', 'The canvas has been tainted by cross-origin data.');
+      var image = canvasImage(rec, slot.width, slot.height);
       var blob = encodeBlob(image, type, quality);
       if (!blob) throw domError('EncodingError', 'The image could not be encoded.');
       setTimer(function() { resolve(blob); }, 0);
@@ -215,20 +218,23 @@
     };
     method(HTMLCanvas.prototype, 'toDataURL', function toDataURL() {
       if (!(this instanceof HTMLCanvas)) throw new TypeError('Illegal invocation');
-      var w = this.width, h = this.height;
+      var w = this.width, h = this.height, rec = elementRecord(this);
+      if (rec && rec.tainted) throw domError('SecurityError', 'The canvas has been tainted by cross-origin data.');
       if (!w || !h) return 'data:,';
       var type = arguments.length ? String(arguments[0]) : 'image/png';
-      var out = encode(canvasImage(elementRecord(this), w, h), type, +arguments[1]);
+      var out = encode(canvasImage(rec, w, h), type, +arguments[1]);
       return out ? 'data:' + out[0] + ';base64,' + base64(out[1]) : 'data:,';
     });
     method(HTMLCanvas.prototype, 'toBlob', function toBlob(callback) {
       if (!(this instanceof HTMLCanvas)) throw new TypeError('Illegal invocation');
       needs(arguments, 1, 'toBlob');
       if (typeof callback !== 'function') throw new TypeError("parameter 1 is not of type 'BlobCallback'.");
+      var rec = elementRecord(this);
+      if (rec && rec.tainted) throw domError('SecurityError', 'The canvas has been tainted by cross-origin data.');
       var w = this.width, h = this.height, blob = null;
       if (w && h) {
         var type = arguments[1] === undefined ? 'image/png' : String(arguments[1]);
-        blob = encodeBlob(canvasImage(elementRecord(this), w, h), type, +arguments[2]);
+        blob = encodeBlob(canvasImage(rec, w, h), type, +arguments[2]);
       }
       setTimer(function() { callback(blob); }, 0);
     });
@@ -339,7 +345,7 @@
     var id = imageOp(IMG.CROP, source.id, sx, sy, sw, sh, w, h, quality, options.orientation === 'flipY' ? 1 : 0);
     if (source.temp) c2d.releaseImage(source.id);
     if (id === null) throw domError('InvalidStateError', 'The ImageBitmap could not be allocated.');
-    return makeBitmap(+id, w, h);
+    return makeBitmap(+id, w, h, source.clean);
   }
   function createImageBitmap(image) {
     var args = arguments;

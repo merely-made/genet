@@ -3101,6 +3101,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
         include_str!("canvas/canvas2d_paint.js"),
         include_str!("canvas/canvas2d_context.js"),
     ))?;
+    engine.eval(include_str!("canvas/image_element.js"))?;
     engine.eval(include_str!("canvas/offscreen.js"))?;
     engine.eval(include_str!("canvas/clone.js"))?;
     blob_url::install(engine)?;

@@ -336,5 +336,5 @@
     if (!width || !height) throw domError('InvalidStateError', 'The image source has no pixels.');
     if (!rec) return null;
     var id = flush(rec, Q.SNAPSHOT);
-    return id === null ? null : { id: +id, width: width, height: height, temp: true };
+    return id === null ? null : { id: +id, width: width, height: height, temp: true, clean: !rec.tainted };
   }

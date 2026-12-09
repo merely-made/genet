@@ -1387,7 +1387,8 @@
   function Element() {}
   Element.prototype = Object.create(Node.prototype);
   // Filled by canvas/canvas2d.js, which owns the 2D context.
-  var canvas2dBridge = globalThis.__agentTimers.canvas2dBridge = { getContext: null, has: null, resized: null };
+  var canvas2dBridge = globalThis.__agentTimers.canvas2dBridge = { getContext: null, has: null, resized: null,
+    imageAttributeChanged: null };
   function resizeCanvas(element, name) {
     if (name !== 'width' && name !== 'height') return;
     if (canvas2dBridge.resized) canvas2dBridge.resized(element);
@@ -1422,6 +1423,7 @@
   function afterSetContentAttribute(element, name, oldValue, newValue) {
     if (name === 'style') inlineStyleStates.delete(element);
     resizeCanvas(element, name);
+    if (canvas2dBridge.imageAttributeChanged) canvas2dBridge.imageAttributeChanged(element, name);
     frameSourceChanged(element, name, oldValue, newValue);
     // The third re-preparation trigger: a connected script element gains a
     // `src` it did not have.
@@ -1438,6 +1440,7 @@
       var newChildren = this.childNodes;
       for (var j = 0; j < newChildren.length; j++) upgradeCustomElementTree(newChildren[j]);
       __refreshNamedProperties();
+      if (globalThis.__imgScan) globalThis.__imgScan();
     }
   });
   Object.defineProperty(Element.prototype, 'outerHTML', {
@@ -1496,6 +1499,7 @@
     if (!ns) {
       if (local === 'style') inlineStyleStates.delete(this);
       resizeCanvas(this, local);
+      if (canvas2dBridge.imageAttributeChanged) canvas2dBridge.imageAttributeChanged(this, local);
     }
   };
   Element.prototype.hasAttribute = function(name) { return __getAttribute(this.__ref, attributeName(this, String(name))) !== null; };
@@ -1510,6 +1514,7 @@
     moRemoveAttribute(this.__ref, name);
     if (name === 'style') inlineStyleStates.delete(this);
     if (hadCanvasDimension) resizeCanvas(this, name);
+    if (canvas2dBridge.imageAttributeChanged) canvas2dBridge.imageAttributeChanged(this, name);
   };
   Element.prototype.toggleAttribute = function(name, force) {
     name = String(name);

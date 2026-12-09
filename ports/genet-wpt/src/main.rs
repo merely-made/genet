@@ -29,6 +29,7 @@ use layout_dom_api::{LayoutDom, LocalName};
 use script_engine_api::ScriptEngine;
 
 mod args;
+mod disk_fetch;
 mod expectations;
 #[cfg(feature = "netfetch")]
 mod net;

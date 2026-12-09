@@ -415,10 +415,16 @@ not. The runtime used to checkpoint once after the whole dispatch.
   worker message pumps). A task the bootstrap queues itself opens one with
   `__agentTimers.eventTask(fn)` (postMessage, MessagePort, BroadcastChannel,
   history traversal events); IndexedDB delivery should use the same.
-- `evHook` keeps what a listener threw (bit 8) and reports it through a
-  `report` op after the checkpoint, so `error` follows the listener's
-  microtasks, as in DOM "inner invoke".
+- When Rust will checkpoint after a listener it passes a `k` flag. `evHook`
+  then keeps what the listener threw (bit 8) and leaves the passive flag set;
+  a `finish` op after the checkpoint reports the exception, clears the passive
+  flag and returns the event's flags again, since the listener's microtasks
+  may have cancelled or stopped it. This is DOM "inner invoke" order: the
+  callback's cleanup, then the report, then the passive flag.
 - Limit: author code that UA code calls at depth 0 inside an open task (a
   custom element reaction during host input, an author override of a target's
   `dispatchEvent` a bootstrap site calls) is not counted as a listener, so its
   own dispatches would checkpoint per listener.
+- Still divergent: timer and rAF callbacks report their exceptions inside the
+  hook, before the checkpoint that follows them, and an `error` event the
+  runtime reports between tasks gets one checkpoint after all its listeners.

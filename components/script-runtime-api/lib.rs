@@ -3446,10 +3446,14 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
   }
   // Rust-initiated callbacks. `invoke` runs one listener and reports the event's
   // flags back as a bitmask (1 stop, 2 stop-immediate, 4 canceled, 8 threw).
-  // What a listener threw waits here for `report`, which Rust calls after the
-  // listener's microtask checkpoint. Passed to every native dispatch: Rust calls
+  // A `k` flag means Rust checkpoints after the listener: what it threw waits
+  // here and the passive flag stays set until `finish`, which reports, clears
+  // and returns the flags again. Passed to every native dispatch: Rust calls
   // back through the realm's own code.
   var thrown = evCreate(null), thrownCount = 0;
+  function eventBits(c) {
+    return (c.__stop ? 1 : 0) + (c.__stopImmediate ? 2 : 0) + (c.__canceled ? 4 : 0);
+  }
   function evHook(op, a, b, c, d, e, f, g) {
     if (op === 'invoke') {
       var current = resolveKey(a, g);
@@ -3458,7 +3462,8 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
             if (callback === undefined || callback === null) return '0';
       var target = d ? resolveKey(d, g) : null;
       c.target = target; c.srcElement = target; c.currentTarget = current;
-      c.eventPhase = +e.charAt(0); c.__inPassive = e.length > 1; c.__eid = +f;
+      var keep = e.indexOf('k') > 0;
+      c.eventPhase = +e.charAt(0); c.__inPassive = e.indexOf('p') > 0; c.__eid = +f;
       var threw = 0;
       try {
         if (typeof callback === 'function') {
@@ -3468,15 +3473,21 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
           if (typeof handler !== 'function') throw new evTypeError('EventListener.handleEvent is not callable');
           evApply(handler, callback, [c]);
         }
-      } catch (ex) { thrown[thrownCount++] = ex; threw = 8; }
-      c.__inPassive = false;
-      return evString((c.__stop ? 1 : 0) + (c.__stopImmediate ? 2 : 0) + (c.__canceled ? 4 : 0) + threw);
+      } catch (ex) {
+        if (keep) { thrown[thrownCount++] = ex; threw = 8; }
+        else reportException(ex, '', 'Uncaught (in listener): ');
+      }
+      if (!keep) c.__inPassive = false;
+      return evString(eventBits(c) + threw);
     }
-    if (op === 'report') {
-      var ex = thrown[--thrownCount];
-      delete thrown[thrownCount];
-      reportException(ex, '', 'Uncaught (in listener): ');
-      return '';
+    if (op === 'finish') {
+      if (a) {
+        var ex = thrown[--thrownCount];
+        delete thrown[thrownCount];
+        reportException(ex, '', 'Uncaught (in listener): ');
+      }
+      b.__inPassive = false;
+      return evString(eventBits(b));
     }
     if (op === 'activationTarget') return nodeOps && nodeOps.activationTarget(resolveKey(a)) ? '1' : '0';
     if (op === 'activate') { if (nodeOps) nodeOps.activate(resolveKey(a), b); return ''; }

@@ -141,6 +141,80 @@ fn mutation_records_deliver_between_listeners<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "log.join(',')"), "a,observed,b");
 }
 
+/// Flags a listener's microtask sets reach the dispatch: stop-immediate skips
+/// the next listener and a cancel reaches the host.
+fn microtask_flags_reach_the_dispatch<E: ScriptEngine>() {
+    let (mut rt, document) = runtime::<E>();
+    rt.eval(
+        r#"
+        globalThis.log = [];
+        document.addEventListener('ping', function(e) {
+          log.push('a');
+          Promise.resolve().then(function() { e.preventDefault(); e.stopImmediatePropagation(); });
+        });
+        document.addEventListener('ping', function() { log.push('b'); });
+    "#,
+    )
+    .expect("listeners");
+    let proceed = rt.dispatch_event(document, "ping").expect("dispatch");
+    assert_eq!(read(&mut rt, "log.join(',')"), "a");
+    assert!(!proceed, "a cancel from the listener's microtask reaches the host");
+}
+
+/// The passive flag holds through the listener's cleanup, so its microtask
+/// cannot cancel the event.
+fn passive_listener_microtask_cannot_cancel<E: ScriptEngine>() {
+    let (mut rt, document) = runtime::<E>();
+    rt.eval(
+        r#"
+        globalThis.log = [];
+        document.addEventListener('ping', function(e) {
+          Promise.resolve().then(function() { e.preventDefault(); });
+        }, {passive: true});
+        document.addEventListener('ping', function(e) { log.push(String(e.defaultPrevented)); });
+    "#,
+    )
+    .expect("listeners");
+    assert!(rt.dispatch_event(document, "ping").expect("dispatch"));
+    assert_eq!(read(&mut rt, "log.join(',')"), "false");
+}
+
+/// A message is delivered by a task: each listener gets its checkpoint.
+fn message_delivery_checkpoints_after_each_listener<E: ScriptEngine>() {
+    let (mut rt, _) = runtime::<E>();
+    rt.eval(
+        r#"
+        globalThis.log = [];
+        var mc = new MessageChannel();
+        ['a', 'b'].forEach(function(name) {
+          mc.port2.addEventListener('message', function() {
+            log.push(name);
+            Promise.resolve().then(function() { log.push(name + '-micro'); });
+          });
+        });
+        mc.port2.start();
+        mc.port1.postMessage(1);
+    "#,
+    )
+    .expect("listeners");
+    rt.run_event_loop(10).expect("drain");
+    assert_eq!(read(&mut rt, "log.join(',')"), "a,a-micro,b,b-micro");
+}
+
+/// A timer callback is script: a dispatch it makes keeps its microtasks.
+fn timer_dispatch_keeps_microtasks_for_the_timer<E: ScriptEngine>() {
+    let (mut rt, _) = runtime::<E>();
+    rt.eval(LISTENERS).expect("listeners");
+    rt.eval("setTimeout(function() { document.dispatchEvent(new Event('ping', {bubbles: true})); log.push('after'); }, 0);")
+        .expect("timer");
+    rt.run_timers(1, 1.0).expect("timers");
+    rt.run_microtasks();
+    assert_eq!(
+        read(&mut rt, "log.join(',')"),
+        "a,b,w,after,a-micro,b-micro,w-micro"
+    );
+}
+
 macro_rules! backend {
     ($module:ident, $engine:ty) => {
         mod $module {
@@ -167,6 +241,22 @@ macro_rules! backend {
             #[test]
             fn mutation_records_deliver_between_listeners() {
                 super::mutation_records_deliver_between_listeners::<$engine>();
+            }
+            #[test]
+            fn microtask_flags_reach_the_dispatch() {
+                super::microtask_flags_reach_the_dispatch::<$engine>();
+            }
+            #[test]
+            fn passive_listener_microtask_cannot_cancel() {
+                super::passive_listener_microtask_cannot_cancel::<$engine>();
+            }
+            #[test]
+            fn message_delivery_checkpoints_after_each_listener() {
+                super::message_delivery_checkpoints_after_each_listener::<$engine>();
+            }
+            #[test]
+            fn timer_dispatch_keeps_microtasks_for_the_timer() {
+                super::timer_dispatch_keeps_microtasks_for_the_timer::<$engine>();
             }
         }
     };

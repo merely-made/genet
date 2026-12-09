@@ -261,11 +261,10 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
     fn string(&mut self, text: &str) -> Option<E::Value> {
         self.cx.make_string(text).ok()
     }
-    /// Count a script listener in or out; `true` when the last one returns.
-    fn listener_depth(&self, delta: i32) -> bool {
+    /// Count a script listener in or out.
+    fn listener_depth(&self, delta: i32) {
         let depth = &self.agent.borrow().listener_depth;
         depth.set(depth.get().saturating_add_signed(delta));
-        depth.get() == 0
     }
 }
 
@@ -280,10 +279,14 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
                 .and_then(|foreign| foreign.try_borrow_mut().ok())
                 .map_or_else(InvokeResult::default, |mut foreign| foreign.invoke(call));
         }
+        // The listener returns to an empty stack only from the outermost
+        // invocation of a task's dispatch; then its cleanup checkpoints.
+        let checkpoint = self.from_task && self.agent.borrow().listener_depth.get() == 0;
         let flags = format!(
-            "{}{}",
+            "{}{}{}",
             call.phase as u8,
-            if call.in_passive { "p" } else { "" }
+            if call.in_passive { "p" } else { "" },
+            if checkpoint { "k" } else { "" }
         );
         let target = call.target.map(key_string).unwrap_or_default();
         let (Some(op), Some(current), Some(token), Some(target), Some(flags), Some(id)) = (
@@ -298,18 +301,24 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
         };
         let args = vec![op, current, token, self.cx.arg(1), target, flags, id, self.cx.arg(2)];
         self.listener_depth(1);
-        let bits = self
+        let mut bits = self
             .call(args)
             .and_then(|text| text.parse::<u8>().ok())
             .unwrap_or(0);
-        if self.listener_depth(-1) && self.from_task && self.failure.is_none() {
-            perform_from_call::<E>(self.cx, &self.agent);
-        }
-        // "Report the exception" follows the callback's cleanup: the hook kept
-        // what the listener threw (bit 8) until the checkpoint ran.
-        if bits & 8 != 0 {
-            if let Some(op) = self.string("report") {
-                self.call(vec![op]);
+        self.listener_depth(-1);
+        if checkpoint {
+            if self.failure.is_none() {
+                perform_from_call::<E>(self.cx, &self.agent);
+            }
+            // The callback's cleanup is over: "report the exception" follows
+            // it, and the passive flag clears only now. Microtasks may have
+            // changed the event's flags, so read them again.
+            if let (Some(op), Some(threw)) = (self.string("finish"), self.string(if bits & 8 != 0 { "1" } else { "" })) {
+                let args = vec![op, threw, self.cx.arg(1)];
+                bits = self
+                    .call(args)
+                    .and_then(|text| text.parse::<u8>().ok())
+                    .unwrap_or(bits & 7);
             }
         }
         InvokeResult {

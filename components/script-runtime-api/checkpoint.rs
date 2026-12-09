@@ -187,6 +187,10 @@ pub(crate) fn perform_from_call<'cx, E: ScriptEngine + 'cx>(
     cx: &mut E::CallCx<'cx>,
     agent: &Rc<RefCell<AgentState>>,
 ) {
+    // A dispatch started inside a checkpoint has nothing to do here.
+    if agent.borrow().performing_microtask_checkpoint.get() {
+        return;
+    }
     trace(agent, "start");
     perform(agent, &mut CallSite::<E> { cx, agent });
     trace(agent, "end");

@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-08
 
-**Status (2026-12-09):** in progress; rulings D1 to D4 taken, G0 started. Branch `grid` in
+**Status (2026-12-09):** in progress; rulings D1 to D4 taken, G0 landed locally, G1 next. Branch `grid` in
 `Code/worktrees/genet-grid`, cut from the `writing-modes` tip `9f000fe8e7b`
 with `main` `f6e6c6dd7fb` merged (the branch alone no longer resolves: Didgeridoo
 renamed its package and Netrender dropped a feature it asked for).
@@ -94,6 +94,38 @@ retains it.
 switch in CSS Grid 3 (Working Draft 2026-01-21). WPT 4683b81f tests
 `grid-lanes-direction`, `grid-lanes-pack`, `flow-tolerance` and a
 `grid-lanes` shorthand; parts of the syntax were still moving in early 2026.
+
+**F7. Two engine gaps shape content-attribute handlers (2026-12-09).** Vano's
+`with` statement does not bind its object (`with({b:2}){b}` resolves past
+it), so on Vano handlers compile against the global scope; the bootstrap
+probes for this (`scopedCompile` in `dom/bootstrap.js`) and the scope test is
+Bole only. Bole's `new Function(params, body)` does not parse the body
+alone, so a body that closes the wrapper's braces would escape it; the
+bootstrap parses each body in a plain `Function` first. Both are engine
+work outside this lane.
+
+**F8. Disk mode refused module imports (2026-12-09).** A module script's
+`import` resolves against the document URL to `http://web-platform.test/...`;
+the disk loader refused absolute URLs for document scripts, though the
+worker route already mapped that origin (`ports/genet-wpt/src/harness.rs`,
+`disk_origin_path`). The 32 `css-grid/abspos/*positioned-grid-descendants-*`
+files reach `document.fonts.ready` only through such an import.
+
+**F9. Left open by the G0 review (2026-12-09).** Every `addEventListener`
+and dispatch makes one native `__ehTake` call, empty or not. The
+`beforeunload` return-value case is not implemented. An arena with no
+script binding never drains its handler queue. `FontFace` descriptors are
+stored unparsed; there are no `loading*` events; `@import`ed sheets are not
+walked for faces. `insertAdjacentHTML` does not exist in Genet.
+
+**F10. What G0 leaves in the css-grid error column (2026-12-09).** Four
+`grid-lanes/items/*intrinsic*` files load
+`../../../grid-definition/support/testing-utils.js`, a path that does not
+exist at WPT 4683b81f, so they fail in any browser. On Vano, abspos and
+`animation/*-interpolation` files exceed the 30-second process cap under
+load, a different handful each run; Bole finishes all of them.
+`css-align/gaps/grid-gap-parsing-001` and `grid-column-gap-parsing-001`
+fail their `vw` cases in style resolution, which is G1's ground.
 
 ## Target model
 
@@ -258,3 +290,14 @@ landing, critique recorded in Findings.
 - 2026-12-08. Plan cut; census maps classified; harness probes run.
 - 2026-12-09. Local baseline at `b0fba8d539c`: reftest 345 pass, 798 fail;
   Vano testharness 16 pass, 125 fail, 465 error. Rulings D1 to D4.
+- 2026-12-09. G0 landed (`d083e1c69dc`, review fixes `5c2927bcecf`): event
+  handler content attributes and `document.fonts`; the disk runner loads
+  module imports. Local css-grid testharness: 36 all-pass files on both
+  engines, Bole 1443/12561 subtests, Vano 1265 to 1443 by run, 4 to 14
+  errored files left (F10). Neighbour maps against the fe59211e404 census:
+  css-flexbox 578 to 2873 passing subtests, css-align 1298 to 1611,
+  css-writing-modes 116 to 182, no file losing a pass except F10's `vw`
+  gaps. Milestone review (Opus, since Fable subagents are off the table
+  for this workspace) found two high and six medium issues; all fixed
+  except those in F9. `ortet` moved to winit 0.31.0-beta.5's
+  `run_on_demand_ext` (`65fd91d5d30`), which blocked every commit.

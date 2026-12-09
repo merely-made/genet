@@ -844,6 +844,23 @@ impl CallCx for BoaCallCx<'_> {
         JsUint8Array::from_object(object.clone())?.to_vec(self.ctx)
     }
 
+    fn fill_uint8_array(&mut self, target: &JsValue, bytes: &[u8]) -> Result<(), JsError> {
+        let object = target.as_object().ok_or_else(|| JsNativeError::typ().with_message("Uint8Array required"))?;
+        let array = JsUint8Array::from_object(object.clone())?;
+        if array.length(self.ctx)? != bytes.len() {
+            return Err(JsNativeError::range().with_message("Uint8Array length differs").into());
+        }
+        let offset = array.byte_offset(self.ctx)?;
+        let buffer = array.buffer(self.ctx)?;
+        let buffer = buffer.as_object().ok_or_else(|| JsNativeError::typ().with_message("no ArrayBuffer"))?;
+        let buffer = boa_engine::object::builtins::JsArrayBuffer::from_object(buffer.clone())?;
+        let mut data = buffer.data_mut().ok_or_else(|| JsNativeError::typ().with_message("detached Uint8Array"))?;
+        data.get_mut(offset..offset + bytes.len())
+            .ok_or_else(|| JsNativeError::range().with_message("out-of-bounds Uint8Array"))?
+            .copy_from_slice(bytes);
+        Ok(())
+    }
+
     fn reflector_data(&mut self, value: &JsValue) -> Option<ReflectorData> {
         value
             .as_object()

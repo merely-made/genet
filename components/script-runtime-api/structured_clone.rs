@@ -5,7 +5,8 @@
 //! The structured serialize / deserialize algorithm, and `structuredClone()`.
 //!
 //! Engine-neutral by construction: a value walk written in JS over the VM's own
-//! object model, with no native sink at all. It is its own module because it is
+//! object model. Its only natives move bytes between a `Uint8Array` and the
+//! base64 text a clone record carries, so binary data costs no script loop. It is its own module because it is
 //! substrate — `MessagePort.postMessage`, `BroadcastChannel` and (later) `Worker`
 //! all clone through the same walker, and a transferable registers itself with
 //! [`__sc_registerTransferable`](STRUCTURED_CLONE_BOOTSTRAP) rather than being
@@ -21,12 +22,46 @@
 //! serializable platform objects that do not exist here yet, and true detachment
 //! of a transferred `ArrayBuffer` on a backend without `ArrayBuffer.prototype.transfer`.
 
-use script_engine_api::ScriptEngine;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use script_engine_api::{CallCx, NativeFn, ScriptEngine};
+
+/// `__scBytesToBase64(uint8Array)` → base64 text.
+struct BytesToBase64;
+impl<E: ScriptEngine> NativeFn<E> for BytesToBase64 {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let array = cx.arg(0);
+        let bytes = cx.copy_uint8_array(&array)?;
+        cx.make_string(&STANDARD.encode(bytes))
+    }
+}
+
+/// `__scBase64Into(text, uint8Array)`: decode into an array of the decoded
+/// length.
+struct Base64Into;
+impl<E: ScriptEngine> NativeFn<E> for Base64Into {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let (arg, target) = (cx.arg(0), cx.arg(1));
+        let text = cx.value_to_string(&arg)?;
+        let bytes = STANDARD
+            .decode(text)
+            .map_err(|e| format!("clone record bytes: {e}"));
+        let bytes = match bytes {
+            Ok(bytes) => bytes,
+            Err(message) => return Err(cx.error(&message)),
+        };
+        cx.fill_uint8_array(&target, &bytes)?;
+        Ok(cx.undefined())
+    }
+}
 
 pub(crate) fn install_structured_clone_surface<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
+    engine.set_function::<BytesToBase64>("__scBytesToBase64", 1)?;
+    engine.set_function::<Base64Into>("__scBase64Into", 2)?;
     engine.eval(STRUCTURED_CLONE_BOOTSTRAP)?;
+    engine.eval("delete globalThis.__scBytesToBase64; delete globalThis.__scBase64Into;")?;
     Ok(())
 }
 
@@ -54,8 +89,7 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
   var NativeBlob = FormOps.Blob, NativeFile = FormOps.File;
   var NativeBigInt = globalThis.BigInt, NativeDOMException = DOMException;
   var jsonParse = JSON.parse, jsonStringify = JSON.stringify;
-  var decodeBase64 = atob, encodeBase64 = btoa, fromCharCode = String.fromCharCode;
-  var charCodeAt = String.prototype.charCodeAt;
+  var bytesToBase64 = globalThis.__scBytesToBase64, base64Into = globalThis.__scBase64Into;
   var isStream;
   function defineData(target, key, value, writable, configurable) {
     var descriptor = objectCreate(null);
@@ -369,19 +403,14 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     return NaN;
   }
   // Bytes travel base64: JSON strings are UTF-16 and would mangle lone bytes.
-  // Built in chunks: a unit-at-a-time append is quadratic on some engines.
-  function b64(u8) {
-    var s = '', n = u8.length;
-    for (var at = 0; at < n; at += 8192) {
-      var chunk = [], end = at + 8192 < n ? at + 8192 : n;
-      for (var i = at; i < end; i++) chunk[i - at] = u8[i];
-      s += apply(fromCharCode, undefined, chunk);
-    }
-    return encodeBase64(s);
+  // The conversion is native; a byte loop in script costs seconds per 64 KB.
+  function b64(bytes) {
+    return bytesToBase64(bytes instanceof NativeUint8Array ? bytes : new NativeUint8Array(bytes));
   }
   function unb64(s) {
-    var bin = decodeBase64(s), u = new NativeUint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) u[i] = apply(charCodeAt, bin, [i]);
+    var n = s.length, pad = n && s[n - 1] === '=' ? (s[n - 2] === '=' ? 2 : 1) : 0;
+    var u = new NativeUint8Array((n >> 2) * 3 - pad);
+    base64Into(s, u);
     return u;
   }
 

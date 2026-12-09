@@ -988,6 +988,10 @@ pub trait CallCx {
     /// Copy a genuine Uint8Array view, honoring its offset and length.
     fn copy_uint8_array(&mut self, value: &Self::Value) -> Result<Vec<u8>, Self::Error>;
 
+    /// Write `bytes` into a genuine Uint8Array view of exactly that length,
+    /// so binary data reaches script without a per-byte script loop.
+    fn fill_uint8_array(&mut self, target: &Self::Value, bytes: &[u8]) -> Result<(), Self::Error>;
+
     /// Recover reflector native data (the JS → host bridge), or `None` if `value`
     /// is not a reflector.
     fn reflector_data(&mut self, value: &Self::Value) -> Option<ReflectorData>;

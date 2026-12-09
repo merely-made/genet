@@ -213,3 +213,44 @@ fn open_write_read_on_boa() {
 fn open_write_read_on_nova() {
     open_write_read::<script_engine_nova::NovaEngine>();
 }
+
+/// Binary values cross the clone record without a per-byte script loop.
+fn binary_round_trip<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.eval(
+        r#"
+        globalThis.log = [];
+        var size = 65537, buf = new Uint8Array(size);
+        for (var i = 0; i < size; i++) buf[i] = (i * 7) & 255;
+        var req = indexedDB.open('bytes', 1);
+        req.onupgradeneeded = function() {
+          var store = req.result.createObjectStore('s');
+          store.put(buf, 1);
+          store.put(buf.buffer.slice(1, 4), 2);
+        };
+        req.onsuccess = function() {
+          var store = req.result.transaction('s').objectStore('s');
+          var a = store.get(1), b = store.get(2);
+          b.onsuccess = function() {
+            var got = a.result, ok = got instanceof Uint8Array && got.length === size;
+            for (var i = 0; ok && i < size; i++) ok = got[i] === ((i * 7) & 255);
+            var small = new Uint8Array(b.result);
+            log.push(ok + ':' + (b.result instanceof ArrayBuffer) + ':' + small.join(','));
+          };
+        };
+        "#,
+    )
+    .expect("script");
+    assert_eq!(settle(&mut rt), "true:true:7,14,21");
+}
+
+#[test]
+fn binary_round_trip_on_boa() {
+    binary_round_trip::<script_engine_boa::BoaEngine>();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn binary_round_trip_on_nova() {
+    binary_round_trip::<script_engine_nova::NovaEngine>();
+}

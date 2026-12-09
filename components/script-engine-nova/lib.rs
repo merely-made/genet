@@ -710,6 +710,28 @@ mod native {
             Ok(bytes[offset..end].to_vec())
         }
 
+        fn fill_uint8_array(&mut self, target: &Self::Value, bytes: &[u8]) -> Result<(), Self::Error> {
+            let Value::Uint8Array(array) = target.get(self.agent, self.gc.nogc()) else {
+                return Err("Uint8Array required".to_string());
+            };
+            let typed = TypedArray::from(array);
+            let buffer = typed.get_viewed_array_buffer(self.agent);
+            if buffer.is_detached(self.agent) {
+                return Err("detached Uint8Array".to_string());
+            }
+            let offset = typed.byte_offset(self.agent);
+            let length = typed.array_length(self.agent)
+                .unwrap_or_else(|| buffer.as_slice(self.agent).len().saturating_sub(offset));
+            if length != bytes.len() {
+                return Err("Uint8Array length differs".to_string());
+            }
+            buffer.as_mut_slice(self.agent)
+                .get_mut(offset..offset + length)
+                .ok_or_else(|| "out-of-bounds Uint8Array".to_string())?
+                .copy_from_slice(bytes);
+            Ok(())
+        }
+
         fn reflector_data(&mut self, value: &Self::Value) -> Option<ReflectorData> {
             match value.get(self.agent, self.gc.nogc()) {
                 Value::EmbedderObject(eo) => Some(eo.embedder_data(self.agent)),

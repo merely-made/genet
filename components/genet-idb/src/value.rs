@@ -57,7 +57,15 @@ impl CloneRecord {
     ///
     /// [`ValueError`] for malformed or unknown-version input.
     pub fn from_units(text: &[u16]) -> Result<Self, ValueError> {
-        let json = Json::parse(text).map_err(|_| ValueError::Malformed)?;
+        Self::from_json(&Json::parse(text).map_err(|_| ValueError::Malformed)?)
+    }
+
+    /// The record from its parsed JSON (`{r, h}`).
+    ///
+    /// # Errors
+    ///
+    /// [`ValueError`] for malformed input.
+    pub fn from_json(json: &Json) -> Result<Self, ValueError> {
         let root = json.get("r").cloned().ok_or(ValueError::Malformed)?;
         let Some(Json::Array(heap)) = json.get("h").cloned() else {
             return Err(ValueError::Malformed);
@@ -67,12 +75,15 @@ impl CloneRecord {
         Ok(record)
     }
 
-    pub fn to_units(&self) -> Vec<u16> {
+    pub fn to_json(&self) -> Json {
         Json::Object(vec![
             (units("r"), self.root.clone()),
             (units("h"), Json::Array(self.heap.clone())),
         ])
-        .to_units()
+    }
+
+    pub fn to_units(&self) -> Vec<u16> {
+        self.to_json().to_units()
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {

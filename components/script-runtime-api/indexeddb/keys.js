@@ -156,6 +156,21 @@
     return key;
   }
 
+  // Add to an array the script will see, without running Array.prototype
+  // setters (which an assignment to a missing index would).
+  function append(list, item) {
+    defineProperty(list, list.length, { value: item, writable: true, enumerable: true, configurable: true });
+  }
+  // "Potentially valid key range" types its input: a key-like type that is
+  // not a valid key is a query that throws, not an options dictionary.
+  function keyLikeType(input) {
+    if (typeof input === 'number' || typeof input === 'string') return true;
+    if (!isObject(input)) return false;
+    if (isArray(input)) return true;
+    try { call(dateGetTime, input); return true; } catch (notDate) {}
+    return bufferSourceKind(input) !== null;
+  }
+
   // "Convert a key to a value".
   function fromKey(encoded) {
     var at = { i: 0 };
@@ -194,7 +209,7 @@
       return buffer;
     }
     var items = [];
-    while (call(charCodeAt, encoded, at.i) !== 0) items[items.length] = readKey(encoded, at);
+    while (call(charCodeAt, encoded, at.i) !== 0) append(items, readKey(encoded, at));
     at.i++;
     return items;
   }
@@ -289,7 +304,8 @@
       call: call, isObject: isObject, dom: dom, dataError: dataError, requireArgs: requireArgs,
       method: method, getter: getter, toKey: toKey, requireKey: requireKey, fromKey: fromKey,
       compare: compare, toRange: toRange, inRange: inRange, rangeOf: rangeOf, makeRange: makeRange,
-      bufferSourceKind: bufferSourceKind
+      isRange: function(value) { return isObject(value) && call(weakGet, ranges, value) !== undefined; },
+      bufferSourceKind: bufferSourceKind, append: append, keyLikeType: keyLikeType
     },
     writable: false, enumerable: false, configurable: true
   });

@@ -182,18 +182,22 @@ impl<E: ScriptEngine> NativeFn<E> for EvComposedPath {
 fn path_for<C: CallCx + ?Sized>(
     cx: &mut C,
     target: TargetKey,
+    parents: &[TargetKey],
     window: Option<u64>,
     event_type: &str,
     composed: bool,
 ) -> Result<Option<EventPath>, C::Error> {
     let TargetKey::Node(id) = target else {
+        let item = |target, adjusted| PathItem {
+            target,
+            adjusted,
+            root_of_closed_tree: false,
+            slot_in_closed_tree: false,
+        };
+        let mut items = vec![item(target, Some(target))];
+        items.extend(parents.iter().map(|&parent| item(parent, None)));
         return Ok(Some(EventPath {
-            items: vec![PathItem {
-                target,
-                adjusted: Some(target),
-                root_of_closed_tree: false,
-                slot_in_closed_tree: false,
-            }],
+            items,
             clear_targets: false,
         }));
     };
@@ -219,7 +223,7 @@ impl<E: ScriptEngine> NativeFn<E> for EvHasNonPassive {
         };
         let event_type = string_arg(cx, 1)?;
         let window = window_arg(cx, 2)?;
-        let Some(path) = path_for(cx, target, window, &event_type, true)? else {
+        let Some(path) = path_for(cx, target, &[], window, &event_type, true)? else {
             return cx.make_string("0");
         };
         let keys: Vec<TargetKey> = path.items.iter().map(|item| item.target).collect();
@@ -340,7 +344,12 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
         if !event.activation_event && !registry.borrow().has_type(&event_type) {
             return cx.make_string(if event.canceled { "10" } else { "00" });
         }
-        let Some(path) = path_for(cx, target, window, &event_type, has('c'))? else {
+        // Arg 7: the object keys a non-node target's event propagates to.
+        let parents: Vec<TargetKey> = string_arg(cx, 7)?
+            .split(',')
+            .filter_map(parse_key_string)
+            .collect();
+        let Some(path) = path_for(cx, target, &parents, window, &event_type, has('c'))? else {
             return cx.make_string("00");
         };
         let hook = cx.arg(6);
@@ -370,7 +379,7 @@ pub(crate) fn install<E: ScriptEngine>(
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.set_function::<EvAdd>("__evAdd", 4)?;
     engine.set_function::<EvRemove>("__evRemove", 4)?;
-    engine.set_function::<EvDispatch>("__evDispatch", 7)?;
+    engine.set_function::<EvDispatch>("__evDispatch", 8)?;
     engine.set_function::<EvComposedPath>("__evComposedPath", 1)?;
     engine.set_function::<EvHasNonPassive>("__evHasNonPassive", 3)?;
     engine.set_function::<EvHasListeners>("__evHasListeners", 1)?;

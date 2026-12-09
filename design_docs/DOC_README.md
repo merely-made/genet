@@ -75,6 +75,7 @@ landing notes and the Realms status history, is archived whole as
 
 - [Fetch and request security](2026-10-20_fetch_request_security_plan.md): P0 and P1 landed; P2 iframe request policy in progress.
 - [XMLHttpRequest](2026-09-07_xhr_plan.md): upload progress and a fresh worker/navigation census open.
+- [IndexedDB](2026-12-08_indexeddb_plan.md): the `genet-idb` engine and the binding on both engines; P1 to P4 in the lane worktree, workers and persistence next.
 - [Streams](2026-11-03_streams_frontier_plan.md): byte streams and BYOB owner.
 - [WebCrypto SubtleCrypto](2026-10-20_webcrypto_subtle_plan.md): P1 and P2 on main; P3 AES ciphers and wrap/unwrap next.
 - [WebAssembly in pages](2026-11-25_webassembly_pages_plan.md): P1 to P6 landed on both engines; streaming reads whole bodies.

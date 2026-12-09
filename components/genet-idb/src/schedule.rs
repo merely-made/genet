@@ -104,9 +104,19 @@ pub enum Out {
 /// Opens, creates and deletes the backing store of one database name.
 pub trait Provision {
     /// The stored database, or `None` if it does not exist.
+    ///
+    /// # Errors
+    /// The backend could not be read.
     fn existing(&mut self) -> Result<Option<Box<dyn Backend>>, Error>;
     /// A new, empty backing store.
+    ///
+    /// # Errors
+    /// The backend could not be created.
     fn create(&mut self) -> Result<Box<dyn Backend>, Error>;
+    /// Remove the backing store.
+    ///
+    /// # Errors
+    /// The backend could not be removed.
     fn delete(&mut self) -> Result<(), Error>;
 }
 
@@ -430,6 +440,9 @@ impl Schedule {
     // ---- transactions ----
 
     /// `IDBDatabase.transaction()`, after the binding's own checks.
+    ///
+    /// # Errors
+    /// `InvalidState` for an unknown or closing connection, or no database.
     pub fn create_transaction(
         &mut self,
         conn: ConnId,
@@ -483,6 +496,9 @@ impl Schedule {
     }
 
     /// The database and a running transaction's state, for its requests.
+    ///
+    /// # Errors
+    /// `InvalidState` for an unknown or unstarted transaction.
     pub fn transaction(&mut self, txn: TxnId) -> Result<(&Database, &mut Transaction), Error> {
         let db = self.db.as_ref().ok_or(Error::InvalidState)?;
         let t = self
@@ -493,9 +509,27 @@ impl Schedule {
         Ok((db, t.state.as_mut().ok_or(Error::InvalidState)?))
     }
 
+    /// A transaction that may not have started, for checks that only read the
+    /// schema it sees.
+    ///
+    /// # Errors
+    /// `InvalidState` for an unknown transaction.
+    pub fn peek(&self, txn: TxnId) -> Result<(&Database, &Transaction), Error> {
+        let db = self.db.as_ref().ok_or(Error::InvalidState)?;
+        let t = self
+            .txns
+            .iter()
+            .find(|t| t.id == txn)
+            .ok_or(Error::InvalidState)?;
+        Ok((db, t.state.as_ref().ok_or(Error::InvalidState)?))
+    }
+
     /// Commit or abort a transaction; later transactions may then start, a
     /// closing connection may close, and a finished upgrade answers its open
     /// request.
+    ///
+    /// # Errors
+    /// `InvalidState` for an unknown transaction, or the backend's commit error.
     pub fn finish_transaction(
         &mut self,
         txn: TxnId,

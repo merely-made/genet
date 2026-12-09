@@ -90,15 +90,25 @@ fn push_ascii(out: &mut Vec<u16>, text: &str) {
     out.extend(text.bytes().map(u16::from));
 }
 
+/// Well-formed output, as `JSON.stringify` writes it: a lone surrogate is
+/// escaped, so an engine whose `JSON.parse` wants valid UTF-16 accepts it.
 fn write_string(out: &mut Vec<u16>, units: &[u16]) {
     out.push(u16::from(b'"'));
-    for &unit in units {
+    let mut i = 0;
+    while i < units.len() {
+        let unit = units[i];
         match unit {
             0x22 => push_ascii(out, "\\\""),
             0x5C => push_ascii(out, "\\\\"),
             0..=0x1F => push_ascii(out, &format!("\\u{unit:04x}")),
+            0xD800..=0xDBFF if matches!(units.get(i + 1), Some(0xDC00..=0xDFFF)) => {
+                out.extend_from_slice(&units[i..i + 2]);
+                i += 1;
+            },
+            0xD800..=0xDFFF => push_ascii(out, &format!("\\u{unit:04x}")),
             _ => out.push(unit),
         }
+        i += 1;
     }
     out.push(u16::from(b'"'));
 }
@@ -268,6 +278,13 @@ mod tests {
         };
         assert_eq!(items[4], Json::String(vec![0x78, 0xD800, 0x22, 0x5C, 0x0A]));
         assert_eq!(Json::parse(&value.to_units()).unwrap(), value);
+    }
+
+    #[test]
+    fn output_is_well_formed_utf16() {
+        let pair = Json::String(vec![0xD834, 0xDD1E, 0xDC00, 0xD800]).to_units();
+        let text = String::from_utf16(&pair).expect("well-formed");
+        assert_eq!(text, "\"\u{1D11E}\\udc00\\ud800\"");
     }
 
     #[test]

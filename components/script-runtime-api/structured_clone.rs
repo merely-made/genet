@@ -39,6 +39,8 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
   // Outgoing records must not retain any source-realm object prototype.
   var objectCreate = Object.create, objectDefine = Object.defineProperty;
   var ownDescriptor = Object.getOwnPropertyDescriptor, ownNames = Reflect.ownKeys;
+  var isEnumerable = Object.prototype.propertyIsEnumerable;
+  function ownEnumerable(o, key) { return Reflect.apply(isEnumerable, o, [key]); }
   var setPrototype = Object.setPrototypeOf, freezeObject = Object.freeze;
   var hasOwn = Object.prototype.hasOwnProperty, apply = Reflect.apply;
   var NativeArray = Array, isArray = Array.isArray, NativeMap = Map;
@@ -202,7 +204,7 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
       out = new Array(v.length);
       memo.set(v, out);
       for (var i = 0; i < v.length; i++) {
-        if (i in v) out[i] = clone(v[i], memo, moved);   // holes stay holes
+        if (ownEnumerable(v, i)) out[i] = clone(v[i], memo, moved);   // holes stay holes
       }
       copyExtraProps(v, out, memo, moved, /^(?:0|[1-9][0-9]*)$/);
       return out;
@@ -367,9 +369,14 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     return NaN;
   }
   // Bytes travel base64: JSON strings are UTF-16 and would mangle lone bytes.
+  // Built in chunks: a unit-at-a-time append is quadratic on some engines.
   function b64(u8) {
-    var s = '';
-    for (var i = 0; i < u8.length; i++) s += apply(fromCharCode, undefined, [u8[i]]);
+    var s = '', n = u8.length;
+    for (var at = 0; at < n; at += 8192) {
+      var chunk = [], end = at + 8192 < n ? at + 8192 : n;
+      for (var i = at; i < end; i++) chunk[i - at] = u8[i];
+      s += apply(fromCharCode, undefined, chunk);
+    }
     return encodeBase64(s);
   }
   function unb64(s) {
@@ -460,7 +467,8 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     if (Array.isArray(v)) {
       var items = [];
       for (var i = 0; i < v.length; i++) {
-        if (i in v) items.push([String(i), ser(v[i], h, memo, moved)]);   // holes stay holes
+        // Own enumerable elements only (holes stay holes; inherited ones are skipped).
+        if (ownEnumerable(v, i)) items.push([String(i), ser(v[i], h, memo, moved)]);
       }
       return { t: 'A', n: v.length, p: items.concat(serProps(v, h, memo, moved, /^(?:0|[1-9][0-9]*)$/)) };
     }

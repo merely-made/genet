@@ -598,7 +598,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var addEventListener = NativeEventTarget.prototype.addEventListener;
   var removeEventListener = NativeEventTarget.prototype.removeEventListener;
   var eventTrust = globalThis.__agentTimers.domEventTrust;
-  delete globalThis.__eventCore;
   var nativeArrayBufferIsView = ArrayBuffer.isView;
   var nativeU8Set = Uint8Array.prototype.set;
   var nativeJsonParse = JSON.parse;

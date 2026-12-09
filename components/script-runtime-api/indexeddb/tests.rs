@@ -147,3 +147,69 @@ fn invalid_keys_and_ranges_on_boa() {
 fn invalid_keys_and_ranges_on_nova() {
     invalid_keys_and_ranges::<script_engine_nova::NovaEngine>();
 }
+
+/// Run tasks until `globalThis.log` is final or nothing is left to run.
+fn settle<E: ScriptEngine>(rt: &mut Runtime<E>) -> String {
+    rt.run_microtasks();
+    let mut now = 0.0;
+    for _ in 0..200 {
+        now += 1.0;
+        if rt.run_timers(64, now).expect("timers") == 0 {
+            break;
+        }
+    }
+    eval_string(rt, "globalThis.log.join('|')")
+}
+
+/// Open with an upgrade, write through a key path and an index, read back
+/// through get, count and an index cursor, then autocommit.
+fn open_write_read<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.eval(
+        r#"
+        globalThis.log = [];
+        var req = indexedDB.open('t', 1);
+        req.onupgradeneeded = function(e) {
+          log.push('upgrade:' + e.oldVersion + '>' + e.newVersion);
+          var store = req.result.createObjectStore('s', { keyPath: 'id' });
+          store.createIndex('by_tag', 'tag');
+          store.put({ id: 1, tag: 'b' });
+          store.put({ id: 2, tag: 'a' });
+          store.add({ id: 1, tag: 'dup' }).onerror = function(ev) {
+            log.push('dup:' + ev.target.error.name);
+            ev.preventDefault();
+          };
+        };
+        req.onsuccess = function() {
+          var db = req.result;
+          log.push('opened:' + db.version + ':' + db.objectStoreNames[0]);
+          var tx = db.transaction('s');
+          var keys = [];
+          tx.objectStore('s').index('by_tag').openCursor().onsuccess = function(e) {
+            var c = e.target.result;
+            if (c) { keys.push(c.primaryKey + '=' + c.value.tag); c.continue(); }
+            else log.push('cursor:' + keys.join());
+          };
+          tx.objectStore('s').get(2).onsuccess = function(e) { log.push('get:' + e.target.result.tag); };
+          tx.objectStore('s').count().onsuccess = function(e) { log.push('count:' + e.target.result); };
+          tx.oncomplete = function() { log.push('complete'); };
+        };
+        req.onerror = function() { log.push('error:' + req.error.name); };
+        "#,
+    )
+    .expect("script");
+    assert_eq!(
+        settle(&mut rt),
+        "upgrade:0>1|dup:ConstraintError|opened:1:s|get:a|count:2|cursor:2=a,1=b|complete"
+    );
+}
+
+#[test]
+fn open_write_read_on_boa() {
+    open_write_read::<script_engine_boa::BoaEngine>();
+}
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn open_write_read_on_nova() {
+    open_write_read::<script_engine_nova::NovaEngine>();
+}

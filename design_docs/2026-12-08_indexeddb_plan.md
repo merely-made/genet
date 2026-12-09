@@ -259,6 +259,56 @@ None yet.
   so the clippy hook fails on a lockless checkout. The lane builds with the main
   checkout's lock (beta.4). Not IndexedDB work; reported to Mark.
 
+- 2026-12-08: a request's operation runs against the service as soon as its
+  transaction has started, in request order, and only its result waits for a
+  task. Abort drops the transaction's overlay, so running early is not
+  observable; requests issued later still see earlier writes.
+- 2026-12-08: "if an exception was propagated" needs the event dispatch to say
+  a listener threw. The shared `evHook` now marks the event
+  (`__listenerThrew`) as it reports the exception; IndexedDB reads the mark.
+- 2026-12-08: IndexedDB tasks ride the agent timer queue (`setTimeout(0)`,
+  captured at install), which runs a microtask checkpoint after each callback
+  and has no nesting clamp, so delivery order is request order. A dedicated
+  database task source can replace it without touching the bootstraps.
+- 2026-12-08: the storage key is the global's origin serialization; an opaque
+  origin is keyed `"null"` and is not yet refused with `SecurityError` (P6).
+- 2026-12-09: second-run fixes worth keeping in mind: a transaction stays
+  active through the microtasks its creating task or delivering listener
+  queued, and goes inactive at that task's checkpoint (`__idbCleanup`, run by
+  the runtime after `pump_microtasks`); `commit()` waits for every queued
+  result to be delivered; a failed request of a committing transaction aborts
+  it before its event; the connection's upgrade transaction is cleared as its
+  `complete` or `abort` task begins, and the open request's after the event.
+- 2026-12-09: results handed to script (array keys, `getAll` lists) are built
+  with `defineProperty`, and the clone walk copies own enumerable elements
+  only, so prototype setters and getters never run (`bindings-inject-keys-bypass`,
+  `keypath-exceptions`). The clone fix is in the shared `structured_clone.rs`.
+- 2026-12-09: the service writes well-formed UTF-16 JSON (lone surrogates
+  escaped, as `JSON.stringify` does), because Bole's `JSON.parse` rejects lone
+  surrogates in the text. Vano's `JSON.parse` (sonic-rs over UTF-8) rejects
+  the escaped form too, which is a Vano spec bug: `idbindex-rename`,
+  `idbobjectstore-rename-store`, `idbtransaction_objectStoreNames` (a Vano
+  panic) and `string-list-ordering` fail on Vano for it.
+- 2026-12-09: Vano has no `__defineSetter__` (Annex B), which WPT's
+  `support.js` uses in 59 files. The runtime now supplies the four legacy
+  accessor methods where the engine lacks them, next to its `escape` and
+  `unescape` fallbacks.
+- 2026-12-09: binary values are slow. A clone record carries bytes as base64
+  built in script (byte loop, `btoa`, and the reverse on reads), which costs
+  seconds per 64 KB on Vano and is superlinear there. The `getAll`, cursor,
+  `nested-cloning-*`, `request-event-ordering-*` and `interleaved-cursors-*`
+  timeouts on Vano, and the large ones on Bole, are this cost. Moving the
+  conversion into Rust needs a byte-array seam the engine API lacks today
+  (it can copy a `Uint8Array` out, not fill one).
+- 2026-12-09: remaining window failures on both engines after the third run:
+  `key_invalid` (a Proxy of an array must be invalid; script cannot tell a
+  Proxy from an Array exotic object), `transaction-deactivation-timing` (HTML
+  runs a microtask checkpoint after each listener of an event dispatched from
+  a task; the runtime checkpoints after the whole dispatch), `nested-cloning-basic`
+  blob case (no `FileReader`), `idb-binary-key-roundtrip` on Vano (one
+  subtest, not yet traced), `structured-clone.any` (no `DOMMatrix`, the test
+  file throws at load), `idlharness` and the `*-cross-realm-methods` files
+  (not traced), and the named residuals and P5/P6 files.
 - 2026-12-08: `IndexedDB/file_support.sub.html` panicked Vano's backing-object
   setter in the September census
   ([census](2026-09-06_web_platform_wpt_census.md)); recheck once `File`
@@ -273,5 +323,13 @@ None yet.
 - 2026-12-08: P2 landed (`26c0fc95616`): clone record view, key paths, schema,
   `Backend` with per-transaction overlays and `MemoryBackend`, store writes,
   stateless cursors; 34 unit tests.
-- 2026-12-08: P3 landed: `schedule.rs`, the connection queue, versionchange,
-  blocked, upgrades and transaction start rules; 9 scenario tests.
+- 2026-12-08: P3 landed (`e86aac7e566`): `schedule.rs`, the connection queue,
+  versionchange, blocked, upgrades and transaction start rules; 9 scenario tests.
+- 2026-12-09: P4 binding on both engines: `genet-idb::service` (registry,
+  provider seam, per-agent outboxes, UTF-16 JSON command wire), and the
+  `IDBFactory`, `IDBOpenDBRequest`, `IDBDatabase`, `IDBTransaction`,
+  `IDBObjectStore`, `IDBIndex`, `IDBCursor` and `IDBRecord` surface. WPT
+  `IndexedDB` window and worker variants (worker variants error without the
+  worker helper): Bole 1,254 of 1,304 subtests, Vano 1,112 of 1,168, against
+  10 of about 1,700 on 2026-12-07. Not yet done: the failures named in
+  Findings.

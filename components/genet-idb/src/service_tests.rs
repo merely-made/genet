@@ -1,0 +1,167 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+use super::*;
+
+fn u(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
+}
+
+struct Agent {
+    service: IdbService,
+    id: AgentId,
+}
+
+impl Agent {
+    fn send(&self, command: &str) -> Json {
+        Json::parse(&self.service.call(self.id, "https://a.test", &u(command))).unwrap()
+    }
+
+    fn ok(&self, command: &str) -> Json {
+        let reply = self.send(command);
+        assert!(reply.get("err").is_none(), "{command}: {reply:?}");
+        reply
+    }
+}
+
+fn event_types(reply: &Json) -> Vec<String> {
+    let Some(Json::Array(events)) = reply.get("ev") else {
+        return Vec::new();
+    };
+    events
+        .iter()
+        .map(|e| match e.get("t") {
+            Some(Json::String(t)) => String::from_utf16_lossy(t),
+            _ => String::new(),
+        })
+        .collect()
+}
+
+fn num(json: &Json, field: &str) -> u64 {
+    match json.get(field) {
+        Some(Json::Number(n)) => *n as u64,
+        other => panic!("{field}: {other:?}"),
+    }
+}
+
+fn first_event(reply: &Json) -> &Json {
+    let Some(Json::Array(events)) = reply.get("ev") else {
+        panic!("no events: {reply:?}");
+    };
+    &events[0]
+}
+
+const RECORD: &str = r#"{"r":["r",0],"h":[{"t":"O","p":[["id",["d",7]],["tag",["s","x"]]]}]}"#;
+
+#[test]
+fn open_upgrade_put_get_reopen() {
+    let service = IdbService::default();
+    let agent = Agent {
+        id: service.attach(),
+        service: service.clone(),
+    };
+    let reply = agent.ok(r#"{"op":"open","name":"db","version":1,"req":1}"#);
+    assert_eq!(event_types(&reply), ["upgrade"]);
+    let upgrade = first_event(&reply);
+    let (db, txn) = (num(upgrade, "db"), num(upgrade, "txn"));
+    let store = agent.ok(&format!(
+        r#"{{"op":"createStore","db":{db},"txn":{txn},"name":"s","keyPath":"id"}}"#
+    ));
+    let store = num(&store, "ok");
+    let put = agent.ok(&format!(
+        r#"{{"op":"put","db":{db},"txn":{txn},"store":{store},"value":{RECORD}}}"#
+    ));
+    assert!(matches!(put.get("ok"), Some(Json::String(_))));
+    // A second add of the same key fails with ConstraintError.
+    let again = agent.send(&format!(
+        r#"{{"op":"put","db":{db},"txn":{txn},"store":{store},"value":{RECORD},"add":true}}"#
+    ));
+    assert_eq!(again.get("err"), Some(&Json::String(u("ConstraintError"))));
+    let done = agent.ok(&format!(
+        r#"{{"op":"finish","db":{db},"txn":{txn},"commit":true}}"#
+    ));
+    assert_eq!(event_types(&done), ["opened"]);
+    let conn = num(first_event(&done), "conn");
+
+    let begin = agent.ok(&format!(
+        r#"{{"op":"begin","db":{db},"conn":{conn},"stores":[{store}]}}"#
+    ));
+    assert_eq!(event_types(&begin), ["started"]);
+    let read = num(&begin, "ok");
+    let got = agent.ok(&format!(
+        r#"{{"op":"get","db":{db},"txn":{read},"store":{store},"range":{{"lo":"\u0010À\u001c\u0000\u0000\u0000\u0000\u0000\u0000","hi":"\u0010À\u001c\u0000\u0000\u0000\u0000\u0000\u0000"}}}}"#
+    ));
+    let value = got.get("ok").unwrap();
+    assert_eq!(
+        crate::value::CloneRecord::from_json(value)
+            .unwrap()
+            .to_units(),
+        u(RECORD)
+    );
+    let count = agent.ok(&format!(
+        r#"{{"op":"count","db":{db},"txn":{read},"store":{store}}}"#
+    ));
+    assert_eq!(count.get("ok"), Some(&Json::Number(1.0)));
+    agent.ok(&format!(
+        r#"{{"op":"finish","db":{db},"txn":{read},"commit":true}}"#
+    ));
+
+    let listed = agent.ok(r#"{"op":"databases"}"#);
+    assert_eq!(
+        listed.get("ok"),
+        Some(&Json::Array(vec![object(vec![
+            ("name", Json::String(u("db"))),
+            ("version", Json::Number(1.0)),
+        ])]))
+    );
+}
+
+#[test]
+fn versionchange_reaches_the_other_agent() {
+    let service = IdbService::default();
+    let a = Agent {
+        id: service.attach(),
+        service: service.clone(),
+    };
+    let b = Agent {
+        id: service.attach(),
+        service: service.clone(),
+    };
+    let reply = a.ok(r#"{"op":"open","name":"db","version":1,"req":1}"#);
+    let upgrade = first_event(&reply);
+    let (db, txn) = (num(upgrade, "db"), num(upgrade, "txn"));
+    let opened = a.ok(&format!(
+        r#"{{"op":"finish","db":{db},"txn":{txn},"commit":true}}"#
+    ));
+    let conn = num(first_event(&opened), "conn");
+
+    // B asks for version 2; A's connection hears versionchange, B waits.
+    let reply = b.ok(r#"{"op":"open","name":"db","version":2,"req":1}"#);
+    assert!(event_types(&reply).is_empty());
+    let reply = a.ok(r#"{"op":"databases"}"#);
+    assert_eq!(event_types(&reply), ["versionchange"]);
+    a.ok(&format!(r#"{{"op":"ack","db":{db},"conn":{conn}}}"#));
+    let reply = b.ok(r#"{"op":"databases"}"#);
+    assert_eq!(event_types(&reply), ["blocked"]);
+    a.ok(&format!(r#"{{"op":"close","db":{db},"conn":{conn}}}"#));
+    let reply = b.ok(r#"{"op":"databases"}"#);
+    assert_eq!(event_types(&reply), ["upgrade"]);
+    assert_eq!(num(first_event(&reply), "old"), 1);
+}
+
+#[test]
+fn malformed_commands_fail_without_panicking() {
+    let service = IdbService::default();
+    let id = service.attach();
+    for command in [
+        "",
+        "{",
+        r#"{"op":"put"}"#,
+        r#"{"op":"nope","db":1,"txn":1}"#,
+        r#"{"op":"get","db":99,"txn":1}"#,
+    ] {
+        let reply = Json::parse(&service.call(id, "k", &u(command))).unwrap();
+        assert!(reply.get("err").is_some(), "{command}");
+    }
+}

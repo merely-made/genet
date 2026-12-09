@@ -231,6 +231,8 @@ impl<'cx, E: ScriptEngine + 'cx> Surface<'_, 'cx, E> {
 #[derive(Default)]
 pub struct HostState {
     pub(crate) agent: std::rc::Weak<RefCell<AgentState>>,
+    /// This global's IndexedDB agent id and checkpoint flag.
+    pub(crate) idb: crate::indexeddb::IdbHost,
     /// Native `reportValidity()` feedback, drained by the owning user agent.
     pub(crate) pending_validation_reports: VecDeque<PendingValidationReport>,
     /// `console.log` / `console.error` output, in call order.
@@ -650,15 +652,38 @@ pub struct Runtime<E: ScriptEngine> {
 }
 
 const REALM_TASK_HOOKS: &[&str] = &[
-    "__dispatchHostEvent", "__dispatchTransition", "__dispatchTouch",
-    "__dispatchWheel", "__dispatchAnimation", "__dispatchScriptLoadError", "__dispatchFrameLoad",
-    "__reportListenerException", "__reportScriptException", "__fetchSettle", "__fetchFail",
-    "__fetchStartStream", "__fetchPushChunk", "__fetchClose", "__fetchError",
-    "__fetchPendingCount", "__fetchFailAll",
-    "__moPump", "__ioUpdate", "__websocketOpen", "__websocketMessageText",
-    "__websocketMessageBinary", "__websocketFlushed", "__websocketError",
-    "__websocketClose", "__websocketPending", "__websocketFailAll",
-    "__subtleExposure", "__rtcDeliver", "__rtcDiscard", "__webglDeviceTransition",
+    "__dispatchHostEvent",
+    "__dispatchTransition",
+    "__dispatchTouch",
+    "__dispatchWheel",
+    "__dispatchAnimation",
+    "__dispatchScriptLoadError",
+    "__dispatchFrameLoad",
+    "__reportListenerException",
+    "__reportScriptException",
+    "__fetchSettle",
+    "__fetchFail",
+    "__fetchStartStream",
+    "__fetchPushChunk",
+    "__fetchClose",
+    "__fetchError",
+    "__fetchPendingCount",
+    "__fetchFailAll",
+    "__moPump",
+    "__ioUpdate",
+    "__websocketOpen",
+    "__websocketMessageText",
+    "__websocketMessageBinary",
+    "__websocketFlushed",
+    "__websocketError",
+    "__websocketClose",
+    "__websocketPending",
+    "__websocketFailAll",
+    "__subtleExposure",
+    "__rtcDeliver",
+    "__rtcDiscard",
+    "__webglDeviceTransition",
+    "__idbCleanup",
 ];
 const AGENT_TASK_HOOKS: &[&str] = &[
     "__runTimers", "__nextTimerDelay", "__runOneAnimationFrameCallback",
@@ -782,6 +807,8 @@ pub(crate) struct AgentState {
     pub(crate) fetch_realms: std::collections::HashMap<u64, RealmId>,
     pending_trace: Vec<PendingTraceEvent>,
     pub(crate) opaque_roots: std::collections::BTreeMap<RealmId, OpaqueRootState>,
+    /// The IndexedDB service every global of this agent talks to.
+    pub(crate) idb: Option<genet_idb::IdbService>,
 }
 
 impl AgentState {
@@ -1503,6 +1530,7 @@ impl<E: ScriptEngine> Runtime<E> {
             }
         }
         self.engine.pump_microtasks();
+        self.cleanup_indexeddb_transactions();
         // An error the engine could not throw (a limit, say) would otherwise cost
         // the page its work without a trace: report it like any script failure.
         if let Some(error) = self.engine.take_pump_error() {
@@ -3089,9 +3117,6 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     messaging::install_messaging_surface(engine)?;
     // `crypto.getRandomValues` / `crypto.randomUUID` over the host random source.
     crypto::install_crypto_surface(engine)?;
-    // IndexedDB, in window and worker scopes. After `structured_clone`, which
-    // stores values, and the event target its requests dispatch through.
-    indexeddb::install_indexeddb_surface(engine)?;
     // `Worker`: a second agent of the same engine on its own thread. After
     // `messaging` so the transfer-list helpers and `MessageEvent` exist.
     worker::install_worker_surface(engine)?;
@@ -3099,6 +3124,11 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     // Window platform services: `location` (reflecting the document URL), plus
     // `localStorage` / `history` as they land. After `dom` so `document` exists.
     platform::install_platform_surface(engine)?;
+    // IndexedDB, in window and worker scopes. After `structured_clone`, which
+    // stores values, and `platform`, whose `DOMStringList` it returns.
+    indexeddb::install_indexeddb_surface(engine)?;
+    // The private dispatch core, read by the surfaces above at install.
+    engine.eval("delete globalThis.__eventCore")?;
 
     if scope == GlobalScopeKind::Window {
         frames::install_frame_surface(engine)?;
@@ -3156,6 +3186,41 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
     }
   };
   globalThis.clearInterval = globalThis.clearTimeout;
+  // Legacy accessor methods (ECMAScript Annex B.2.2.2 to B.2.2.5), for an
+  // engine without them. WPT's IndexedDB support.js uses __defineSetter__.
+  (function() {
+    var OP = Object.prototype, define = Object.defineProperty;
+    var getDesc = Object.getOwnPropertyDescriptor, getProto = Object.getPrototypeOf;
+    function key(p) { return typeof p === 'symbol' ? p : String(p); }
+    function method(name, fn) {
+      if (typeof OP[name] !== 'function') define(OP, name, { value: fn, writable: true, enumerable: false, configurable: true });
+    }
+    function definer(slot) {
+      return function(p, fn) {
+        if (this === null || this === undefined) throw new TypeError('Cannot convert undefined or null to object');
+        var o = Object(this);
+        if (typeof fn !== 'function') throw new TypeError('Accessor must be a function');
+        var desc = { enumerable: true, configurable: true };
+        desc[slot] = fn;
+        define(o, key(p), desc);
+      };
+    }
+    function lookup(slot) {
+      return function(p) {
+        if (this === null || this === undefined) throw new TypeError('Cannot convert undefined or null to object');
+        var k = key(p);
+        for (var o = Object(this); o !== null; o = getProto(o)) {
+          var d = getDesc(o, k);
+          if (d) return d[slot];
+        }
+        return undefined;
+      };
+    }
+    method('__defineGetter__', definer('get'));
+    method('__defineSetter__', definer('set'));
+    method('__lookupGetter__', lookup('get'));
+    method('__lookupSetter__', lookup('set'));
+  })();
   // Legacy escape() / unescape() (ECMAScript Annex B): percent-escape bytes
   // (%XX) and code units > 255 (%uXXXX). Some WPT tests build byte sequences
   // with escape(); provide them if the engine doesn't.
@@ -3412,10 +3477,14 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
   // The DOM bootstrap supplies what only it can: wrapping a node key and the
   // form activation behaviours.
   var nodeOps = null;
+  // Platform objects on the current dispatch's path past its target (an
+  // IndexedDB request's transaction and database), by key.
+  var pathObjects = null;
   function resolveKey(key, objectTarget) {
     var kind = key.charAt(0), rest = key.slice(1);
     if (kind === 'n') return nodeOps ? nodeOps.resolve(rest) : null;
     if (kind === 'w') return windows[rest] || null;
+    if (pathObjects && pathObjects[key]) return pathObjects[key];
     return objectTarget;
   }
   // Rust-initiated callbacks. `invoke` runs one listener and reports the event's
@@ -3438,7 +3507,11 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
           if (typeof handler !== 'function') throw new evTypeError('EventListener.handleEvent is not callable');
           evApply(handler, callback, [c]);
         }
-      } catch (ex) { reportException(ex, '', 'Uncaught (in listener): '); }
+      } catch (ex) {
+        // IndexedDB aborts a transaction whose request listener threw.
+        c.__listenerThrew = true;
+        reportException(ex, '', 'Uncaught (in listener): ');
+      }
       c.__inPassive = false;
       return evString((c.__stop ? 1 : 0) + (c.__stopImmediate ? 2 : 0) + (c.__canceled ? 4 : 0));
     }
@@ -3446,14 +3519,25 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
     if (op === 'activate') { if (nodeOps) nodeOps.activate(resolveKey(a), b); return ''; }
     return '';
   }
-  function dispatchTo(target, ref, event, windowKey, activation) {
+  // `parents`: for a non-node target, the objects its event propagates to,
+  // nearest first ("get the parent" of an IDBRequest is its transaction).
+  function dispatchTo(target, ref, event, windowKey, activation, parents) {
     event.__dispatch = true;
     var flags = (event.bubbles ? 'b' : '') + (event.composed ? 'c' : '') + (event.__stop ? 's' : '') +
       (event.__stopImmediate ? 'i' : '') + (event.__canceled ? 'x' : '') + (activation ? 'a' : '');
-    var out = '00';
+    var out = '00', savedPath = pathObjects, parentKeys = '';
+    if (parents && parents.length) {
+      pathObjects = evCreate(null);
+      for (var p = 0; p < parents.length; p++) {
+        var parentKey = keyOf(parents[p]);
+        pathObjects[parentKey] = parents[p];
+        parentKeys += (p ? ',' : '') + parentKey;
+      }
+    }
     try {
-      out = evDispatch(ref !== undefined ? ref : keyOf(target), event, target, windowKey || '', evString(event.type), flags, evHook);
+      out = evDispatch(ref !== undefined ? ref : keyOf(target), event, target, windowKey || '', evString(event.type), flags, evHook, parentKeys);
     } finally {
+      pathObjects = savedPath;
       // DOM clears the transient state after dispatch; `clearTargets` also
       // nulls the target of an event that ended inside a shadow tree.
       event.__dispatch = false; event.currentTarget = null; event.eventPhase = 0;

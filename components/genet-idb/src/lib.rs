@@ -14,6 +14,7 @@ pub mod json;
 pub mod key;
 pub mod keypath;
 pub mod range;
+pub mod schedule;
 pub mod schema;
 pub mod store;
 pub mod value;

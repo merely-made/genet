@@ -1,6 +1,6 @@
 # IndexedDB
 
-**Status (2026-12-08):** plan; design questions Q1 to Q4 put to Mark. Lane
+**Status (2026-12-08):** in progress; P1 to P3 landed on the lane branch, P4 next. Q1 to Q4 put to Mark; work follows the recommended answers until he rules. Lane
 worktree `Code/worktrees/genet-indexeddb`, branch `indexeddb`, cut from
 `origin/main` at `f6e6c6dd7fb`.
 
@@ -245,6 +245,20 @@ None yet.
 
 ## Findings
 
+- 2026-12-08: a transaction's writes wait in an overlay and commit as one
+  batch (`backend.rs`), so no backend needs undo and a single-writer store
+  serves concurrent transactions on disjoint scopes. Range deletes are per-key
+  tombstones today; `deleteObjectStore` and `clear` on a large store cost one
+  tombstone per record until the overlay gains range tombstones.
+- 2026-12-08: injecting a generated key into a value whose key path runs
+  through a date, blob or buffer is refused (`keypath::can_inject`), because
+  the clone record carries no own properties for those objects. The spec would
+  inject; no WPT file is known to depend on it.
+- 2026-12-08: a fresh resolve of `origin/main` picks `winit 0.31.0-beta.5`,
+  which removed `EventLoop::run_app_on_demand` (`ports/ortet/src/shell.rs:305`),
+  so the clippy hook fails on a lockless checkout. The lane builds with the main
+  checkout's lock (beta.4). Not IndexedDB work; reported to Mark.
+
 - 2026-12-08: `IndexedDB/file_support.sub.html` panicked Vano's backing-object
   setter in the September census
   ([census](2026-09-06_web_platform_wpt_census.md)); recheck once `File`
@@ -253,3 +267,11 @@ None yet.
 ## Progress
 
 - 2026-12-08: plan written; worktree cut.
+- 2026-12-08: P1 landed (`26c0fc95616`): `genet-idb::key` and `range`; the JS
+  key codec, `IDBKeyRange` and `indexedDB.cmp`, matching the Rust codec byte for
+  byte on Vano and Bole (`indexeddb/tests.rs`).
+- 2026-12-08: P2 landed (`26c0fc95616`): clone record view, key paths, schema,
+  `Backend` with per-transaction overlays and `MemoryBackend`, store writes,
+  stateless cursors; 34 unit tests.
+- 2026-12-08: P3 landed: `schedule.rs`, the connection queue, versionchange,
+  blocked, upgrades and transaction start rules; 9 scenario tests.

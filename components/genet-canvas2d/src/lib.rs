@@ -5,6 +5,7 @@
 //! links neither a script engine nor wgpu: drawing lowers to netrender
 //! surface batches applied to a `CanvasSurface`.
 
+pub mod cmd;
 pub mod color;
 pub mod context;
 pub mod font;

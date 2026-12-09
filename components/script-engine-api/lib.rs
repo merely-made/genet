@@ -988,6 +988,23 @@ pub trait CallCx {
     /// Copy a genuine Uint8Array view, honoring its offset and length.
     fn copy_uint8_array(&mut self, value: &Self::Value) -> Result<Vec<u8>, Self::Error>;
 
+    /// Copy a genuine Float64Array view, honoring its offset and length.
+    fn copy_float64_array(&mut self, _value: &Self::Value) -> Result<Vec<f64>, Self::Error> {
+        Err(self.error("Float64Array is unavailable in this engine"))
+    }
+
+    /// Copy a Uint8Array or Uint8ClampedArray view, honoring its offset and
+    /// length.
+    fn copy_byte_array(&mut self, value: &Self::Value) -> Result<Vec<u8>, Self::Error> {
+        self.copy_uint8_array(value)
+    }
+
+    /// Overwrite the start of a Uint8Array or Uint8ClampedArray view with
+    /// `bytes`; an error when the view is shorter or detached.
+    fn write_byte_array(&mut self, _target: &Self::Value, _bytes: &[u8]) -> Result<(), Self::Error> {
+        Err(self.error("writing typed arrays is unavailable in this engine"))
+    }
+
     /// Recover reflector native data (the JS → host bridge), or `None` if `value`
     /// is not a reflector.
     fn reflector_data(&mut self, value: &Self::Value) -> Option<ReflectorData>;

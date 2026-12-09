@@ -18,11 +18,15 @@ use boa_engine::{
     job::SimpleJobExecutor,
     builtins::promise::PromiseState,
     builtins::error::ErrorKind as BoaErrorKind,
+    builtins::typed_array::TypedArrayKind,
     class::{Class, ClassBuilder},
     module::{Module, ModuleLoader, ModuleRequest, Referrer},
     object::{
         FunctionObjectBuilder, WeakJsObject,
-        builtins::{JsFloat32Array, JsFunction, JsPromise, JsProxy, JsUint8Array, JsWeakMap},
+        builtins::{
+            JsArrayBuffer, JsFloat32Array, JsFunction, JsPromise, JsProxy, JsTypedArray,
+            JsUint8Array, JsWeakMap,
+        },
     },
     property::PropertyDescriptor,
     realm::Realm,
@@ -563,6 +567,29 @@ pub struct BoaCallCx<'a> {
 }
 
 impl BoaCallCx<'_> {
+    /// The array buffer and byte range a typed array of one of `kinds` views.
+    fn typed_view(
+        &mut self,
+        value: &JsValue,
+        kinds: &[TypedArrayKind],
+        name: &str,
+    ) -> JsResult<(JsArrayBuffer, std::ops::Range<usize>)> {
+        let required = || JsNativeError::typ().with_message(format!("{name} required"));
+        let object = value.as_object().ok_or_else(required)?;
+        let array = JsTypedArray::from_object(object.clone()).map_err(|_| required())?;
+        if !array.kind().is_some_and(|kind| kinds.contains(&kind)) {
+            return Err(required().into());
+        }
+        let offset = array.byte_offset(self.ctx)?;
+        let length = array.byte_length(self.ctx)?;
+        let buffer = array.buffer(self.ctx)?;
+        let buffer = buffer
+            .as_object()
+            .and_then(|object| JsArrayBuffer::from_object(object.clone()).ok())
+            .ok_or_else(|| JsNativeError::typ().with_message(format!("{name} must view an ArrayBuffer")))?;
+        Ok((buffer, offset..offset + length))
+    }
+
     fn with_reflector_realm<R>(
         &mut self,
         realm: RealmId,
@@ -842,6 +869,33 @@ impl CallCx for BoaCallCx<'_> {
     fn copy_uint8_array(&mut self, value: &JsValue) -> Result<Vec<u8>, JsError> {
         let object = value.as_object().ok_or_else(|| JsNativeError::typ().with_message("Uint8Array required"))?;
         JsUint8Array::from_object(object.clone())?.to_vec(self.ctx)
+    }
+
+    fn copy_float64_array(&mut self, value: &JsValue) -> Result<Vec<f64>, JsError> {
+        let (buffer, range) = self.typed_view(value, &[TypedArrayKind::Float64], "Float64Array")?;
+        let data = buffer.data().ok_or_else(|| JsNativeError::typ().with_message("detached Float64Array"))?;
+        let bytes = data.get(range).ok_or_else(|| JsNativeError::range().with_message("out-of-bounds Float64Array"))?;
+        Ok(bytes.chunks_exact(8).map(|chunk| f64::from_ne_bytes(chunk.try_into().unwrap())).collect())
+    }
+
+    fn copy_byte_array(&mut self, value: &JsValue) -> Result<Vec<u8>, JsError> {
+        let kinds = [TypedArrayKind::Uint8, TypedArrayKind::Uint8Clamped];
+        let (buffer, range) = self.typed_view(value, &kinds, "Uint8Array or Uint8ClampedArray")?;
+        let data = buffer.data().ok_or_else(|| JsNativeError::typ().with_message("detached byte array"))?;
+        Ok(data.get(range).ok_or_else(|| JsNativeError::range().with_message("out-of-bounds byte array"))?.to_vec())
+    }
+
+    fn write_byte_array(&mut self, target: &JsValue, bytes: &[u8]) -> Result<(), JsError> {
+        let kinds = [TypedArrayKind::Uint8, TypedArrayKind::Uint8Clamped];
+        let (buffer, range) = self.typed_view(target, &kinds, "Uint8Array or Uint8ClampedArray")?;
+        if bytes.len() > range.len() {
+            return Err(JsNativeError::range().with_message("byte array too short").into());
+        }
+        let mut data = buffer.data_mut().ok_or_else(|| JsNativeError::typ().with_message("detached byte array"))?;
+        let view = data.get_mut(range.start..range.start + bytes.len())
+            .ok_or_else(|| JsNativeError::range().with_message("out-of-bounds byte array"))?;
+        view.copy_from_slice(bytes);
+        Ok(())
     }
 
     fn reflector_data(&mut self, value: &JsValue) -> Option<ReflectorData> {

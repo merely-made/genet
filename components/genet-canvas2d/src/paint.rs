@@ -65,6 +65,14 @@ impl CanvasGradient {
         Ok(())
     }
 
+    /// Add a parsed stop; offsets outside 0..=1 are ignored.
+    pub fn push_stop(&mut self, offset: f64, color: Rgba) {
+        if (0.0..=1.0).contains(&offset) {
+            let at = self.stops.partition_point(|(o, _)| *o <= offset);
+            self.stops.insert(at, (offset, color));
+        }
+    }
+
     pub fn stops(&self) -> &[(f64, Rgba)] {
         &self.stops
     }

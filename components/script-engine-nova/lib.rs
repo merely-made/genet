@@ -544,6 +544,27 @@ mod native {
         }
     }
 
+    /// The byte range a typed array views, checked against its buffer.
+    fn typed_view_range(
+        agent: &Agent,
+        typed: TypedArray<'_>,
+        element: usize,
+        name: &str,
+    ) -> Result<std::ops::Range<usize>, String> {
+        let buffer = typed.get_viewed_array_buffer(agent);
+        if buffer.is_detached(agent) {
+            return Err(format!("detached {name}"));
+        }
+        let offset = typed.byte_offset(agent);
+        let total = buffer.as_slice(agent).len();
+        let length = typed.array_length(agent)
+            .unwrap_or_else(|| total.saturating_sub(offset) / element);
+        let end = offset.checked_add(length.saturating_mul(element))
+            .filter(|end| *end <= total)
+            .ok_or_else(|| format!("out-of-bounds {name}"))?;
+        Ok(offset..end)
+    }
+
     impl CallCx for NovaCallCx<'_> {
         type Value = NovaValue;
         type Error = String;
@@ -708,6 +729,44 @@ mod native {
                 .filter(|end| *end <= bytes.len())
                 .ok_or_else(|| "out-of-bounds Uint8Array".to_string())?;
             Ok(bytes[offset..end].to_vec())
+        }
+
+        fn copy_float64_array(&mut self, value: &Self::Value) -> Result<Vec<f64>, Self::Error> {
+            let Value::Float64Array(array) = value.get(self.agent, self.gc.nogc()) else {
+                return Err("Float64Array required".to_string());
+            };
+            let typed = TypedArray::from(array);
+            let range = typed_view_range(self.agent, typed, 8, "Float64Array")?;
+            let bytes = typed.get_viewed_array_buffer(self.agent).as_slice(self.agent);
+            Ok(bytes[range].chunks_exact(8)
+                .map(|chunk| f64::from_ne_bytes(chunk.try_into().unwrap()))
+                .collect())
+        }
+
+        fn copy_byte_array(&mut self, value: &Self::Value) -> Result<Vec<u8>, Self::Error> {
+            let typed = match value.get(self.agent, self.gc.nogc()) {
+                Value::Uint8Array(array) => TypedArray::from(array),
+                Value::Uint8ClampedArray(array) => TypedArray::from(array),
+                _ => return Err("Uint8Array or Uint8ClampedArray required".to_string()),
+            };
+            let range = typed_view_range(self.agent, typed, 1, "byte array")?;
+            Ok(typed.get_viewed_array_buffer(self.agent).as_slice(self.agent)[range].to_vec())
+        }
+
+        fn write_byte_array(&mut self, target: &Self::Value, bytes: &[u8]) -> Result<(), Self::Error> {
+            let typed = match target.get(self.agent, self.gc.nogc()) {
+                Value::Uint8Array(array) => TypedArray::from(array),
+                Value::Uint8ClampedArray(array) => TypedArray::from(array),
+                _ => return Err("Uint8Array or Uint8ClampedArray required".to_string()),
+            };
+            let range = typed_view_range(self.agent, typed, 1, "byte array")?;
+            if bytes.len() > range.len() {
+                return Err("byte array too short".to_string());
+            }
+            let buffer = typed.get_viewed_array_buffer(self.agent);
+            buffer.as_mut_slice(self.agent)[range.start..range.start + bytes.len()]
+                .copy_from_slice(bytes);
+            Ok(())
         }
 
         fn reflector_data(&mut self, value: &Self::Value) -> Option<ReflectorData> {

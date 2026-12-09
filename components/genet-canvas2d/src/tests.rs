@@ -214,3 +214,37 @@ fn opaque_contexts_start_black() {
         "#ff0000"
     );
 }
+
+#[test]
+fn command_buffers_decode_in_order() {
+    use crate::cmd::{op, run};
+    let mut ctx = context(100, 50);
+    let text: Vec<u16> = "20px AhemX".encode_utf16().collect();
+    let o = |code: u16| f64::from(code);
+    #[rustfmt::skip]
+    let cmds = [
+        o(op::SET_STYLE_COLOR), 0.0, 0.0, 1.0, 0.0, 1.0,
+        o(op::FILL_RECT), 0.0, 0.0, 10.0, 10.0,
+        // fill(path) with a Path2D holding one rectangle.
+        o(op::FILL), 0.0, 5.0, o(op::RECT), 20.0, 0.0, 10.0, 10.0,
+        o(op::SET_FONT), 0.0, 9.0,
+        o(op::FILL_TEXT), 9.0, 1.0, 40.0, 20.0, 0.0, 0.0,
+    ];
+    assert_eq!(run(&mut ctx, &cmds, &text, &()), Ok(()));
+    assert_eq!(
+        [
+            px(&mut ctx, 5, 5),
+            px(&mut ctx, 25, 5),
+            px(&mut ctx, 45, 10)
+        ],
+        [GREEN, GREEN, GREEN]
+    );
+    assert_eq!(ctx.states.current.text.font.serialize(), "20px Ahem");
+    // A truncated record stops decoding there.
+    let bad = [o(op::SAVE), o(op::FILL_RECT), 1.0];
+    assert_eq!(
+        run(&mut ctx, &bad, &[], &()),
+        Err(crate::cmd::DecodeError { offset: 1 })
+    );
+    assert_eq!(ctx.states.depth(), 1);
+}

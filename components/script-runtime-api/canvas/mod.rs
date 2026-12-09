@@ -55,8 +55,6 @@ pub(crate) struct CanvasRegistry {
     pub(crate) policy: CanvasBackendPolicy,
     /// The host's GPU surfaces, for element canvases the policy promotes.
     pub(crate) gpu: Option<Arc<dyn SurfaceFactory>>,
-    /// Bumped whenever any canvas's pixels may have changed.
-    generation: u64,
     placeholders: HashMap<u64, frames::Placeholder>,
     placeholder_nodes: HashMap<NodeId, u64>,
     next_placeholder: u64,
@@ -106,7 +104,6 @@ impl CanvasRegistry {
         if let Some(node) = node {
             self.by_node.insert(node, id);
         }
-        self.generation = self.generation.wrapping_add(1);
         id
     }
 
@@ -131,7 +128,6 @@ impl CanvasRegistry {
     }
 
     pub(crate) fn entry_mut(&mut self, id: u32) -> Option<&mut CanvasEntry> {
-        self.generation = self.generation.wrapping_add(1);
         self.entries.get_mut(&id)
     }
 
@@ -140,9 +136,6 @@ impl CanvasRegistry {
         let Some(entry) = self.entries.get_mut(&id) else {
             return false;
         };
-        if !values.is_empty() {
-            self.generation = self.generation.wrapping_add(1);
-        }
         genet_canvas2d::cmd::run(&mut entry.context, values, strings, &self.images).is_ok()
     }
 
@@ -212,15 +205,10 @@ impl CanvasRegistry {
         }
     }
 
-    pub(crate) fn generation(&self) -> u64 {
-        self.generation
-    }
-
-    /// The texture key and pixel generation of a GPU-backed canvas element.
-    pub(crate) fn texture(&self, node: NodeId) -> Option<(u64, u64)> {
+    /// The texture key of a GPU-backed canvas element.
+    pub(crate) fn texture(&self, node: NodeId) -> Option<u64> {
         let entry = self.by_node.get(&node).and_then(|id| self.entries.get(id))?;
-        let key = entry.context.texture_key()?;
-        Some((key, entry.context.generation()))
+        entry.context.texture_key()
     }
 
     /// The straight-alpha bitmap paint shows for a canvas element.
@@ -241,9 +229,10 @@ impl crate::HostState {
         self.canvas.bitmap(node)
     }
 
-    /// The external texture a GPU-backed canvas element paints through,
-    /// with the generation of its pixels.
-    pub fn canvas_2d_texture(&self, node: NodeId) -> Option<(u64, u64)> {
+    /// The external texture a GPU-backed canvas element paints through.
+    /// Paint retains canvas items by node, so a canvas that redraws (on
+    /// either surface) re-emits nothing.
+    pub fn canvas_2d_texture(&self, node: NodeId) -> Option<u64> {
         self.canvas.texture(node)
     }
 
@@ -256,10 +245,6 @@ impl crate::HostState {
     ) {
         self.canvas.policy = policy;
         self.canvas.gpu = gpu;
-    }
-
-    pub fn canvas_2d_generation(&self) -> u64 {
-        self.canvas.generation()
     }
 
     /// Apply recorded canvas drawing before paint reads the bitmaps.

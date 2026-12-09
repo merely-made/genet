@@ -92,7 +92,6 @@ impl CanvasRegistry {
             return Err(frame);
         };
         slot.frame = Some(frame);
-        self.generation = self.generation.wrapping_add(1);
         Ok(())
     }
 

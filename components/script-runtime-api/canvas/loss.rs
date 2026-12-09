@@ -54,9 +54,6 @@ impl CanvasRegistry {
                 _ => {},
             }
         }
-        if !lost.is_empty() || !restored.is_empty() {
-            self.generation = self.generation.wrapping_add(1);
-        }
         (lost, restored)
     }
 

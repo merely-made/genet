@@ -68,8 +68,8 @@ pub trait ImageSourceLookup {
         None
     }
 
-    /// A GPU-backed canvas: its external texture key and pixel generation.
-    fn canvas_texture(&self, _node: u64) -> Option<(u64, u64)> {
+    /// A GPU-backed canvas's external texture key.
+    fn canvas_texture(&self, _node: u64) -> Option<u64> {
         None
     }
 

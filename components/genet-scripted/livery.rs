@@ -89,7 +89,6 @@ struct LiveryState {
     render_cursor: u64,
     render_generation: u64,
     cached_frame: Option<((u32, u32), LiveryPaintList)>,
-    canvas_generation: u64,
     external_textures: HashMap<NodeId, u64>,
     frame: Option<LiveFrame>,
     text: TextSystem,
@@ -124,7 +123,7 @@ impl ImageSourceLookup for LivePaintImages<'_> {
         Some(ImagePixels { width, height, data })
     }
 
-    fn canvas_texture(&self, node: u64) -> Option<(u64, u64)> {
+    fn canvas_texture(&self, node: u64) -> Option<u64> {
         self.host.canvas_2d_texture(NodeId::from_raw(node))
     }
 }
@@ -478,7 +477,6 @@ impl LiveryCssom {
             render_cursor: 0,
             render_generation: 0,
             cached_frame: None,
-            canvas_generation: 0,
             external_textures: HashMap::new(),
             frame: None,
             text: TextSystem::new(),
@@ -650,7 +648,6 @@ impl LiveryCssom {
             render_cursor: mutation_cursor,
             render_generation: 0,
             cached_frame: None,
-            canvas_generation: 0,
             external_textures: HashMap::new(),
             frame: None,
             text: TextSystem::new(),
@@ -859,10 +856,17 @@ impl LiveryCssom {
         refresh_layout(&host, &mut state, viewport)?;
 
         host.flush_canvases();
-        let canvas_generation = host.canvas_2d_generation();
-        if state.canvas_generation != canvas_generation {
-            state.canvas_generation = canvas_generation;
-            state.cached_frame = None;
+        // Canvases that only redrew patch the cached frame (retained canvas
+        // items); one that changed what it shows needs the list again.
+        let LiveryState { cached_frame, image_sources, render_generation, .. } = &mut *state;
+        if let Some((_, frame)) = cached_frame {
+            let generation = render_generation.saturating_add(1);
+            let lookup = LivePaintImages { images: image_sources, host: &host };
+            match frame.refresh_canvases(&lookup, generation) {
+                Some(true) => *render_generation = generation,
+                Some(false) => {},
+                None => *cached_frame = None,
+            }
         }
         if state.render_cursor == end
             && let Some((cached_viewport, frame)) = &state.cached_frame

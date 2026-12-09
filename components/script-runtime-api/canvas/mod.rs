@@ -7,6 +7,7 @@
 
 mod frames;
 mod images;
+mod loss;
 mod natives;
 mod wire;
 
@@ -15,7 +16,7 @@ pub(crate) use frames::FrameSlots;
 pub(crate) use natives::install;
 
 use genet_canvas2d::cmd::ImageSource;
-use genet_canvas2d::{CanvasBackendPolicy, Context2d, make_surface};
+use genet_canvas2d::{CanvasBackendPolicy, Context2d, SurfaceFactory, make_surface};
 use genet_fonts::FontSet;
 use genet_scripted_dom::NodeId;
 use netrender::vello_backends::surface::SurfacePixmap;
@@ -35,6 +36,10 @@ pub(crate) struct CanvasEntry {
     /// commits to, and the generation it last committed.
     placeholder: Option<u64>,
     committed: Option<u64>,
+    loss: loss::Loss,
+    /// An element canvas without `willReadFrequently`: the policy may put
+    /// its bitmap on the GPU.
+    gpu: bool,
 }
 
 #[derive(Default)]
@@ -48,6 +53,8 @@ pub(crate) struct CanvasRegistry {
     /// Fonts each new context clones; made on first use.
     fonts: Option<FontSet>,
     pub(crate) policy: CanvasBackendPolicy,
+    /// The host's GPU surfaces, for element canvases the policy promotes.
+    pub(crate) gpu: Option<Arc<dyn SurfaceFactory>>,
     /// Bumped whenever any canvas's pixels may have changed.
     generation: u64,
     placeholders: HashMap<u64, frames::Placeholder>,
@@ -92,6 +99,8 @@ impl CanvasRegistry {
                 bitmap: None,
                 placeholder,
                 committed: None,
+                loss: loss::Loss::Live,
+                gpu: false,
             },
         );
         if let Some(node) = node {
@@ -99,6 +108,22 @@ impl CanvasRegistry {
         }
         self.generation = self.generation.wrapping_add(1);
         id
+    }
+
+    /// Let the policy move a new element canvas's bitmap to the GPU.
+    pub(crate) fn allow_gpu(&mut self, id: u32) {
+        let (policy, gpu) = (self.policy, self.gpu.clone());
+        let Some(entry) = self.entries.get_mut(&id) else {
+            return;
+        };
+        entry.gpu = true;
+        let (width, height) = entry.context.size();
+        if policy != CanvasBackendPolicy::PreferGpu {
+            return;
+        }
+        if let Some(surface) = gpu.as_deref().and_then(|f| f.gpu(width, height)) {
+            entry.context.replace_surface(Some(surface));
+        }
     }
 
     pub(crate) fn by_node(&self, node: NodeId) -> Option<u32> {
@@ -123,10 +148,11 @@ impl CanvasRegistry {
 
     /// Replace a context's bitmap: the canvas was resized or reset.
     pub(crate) fn resize(&mut self, id: u32, (width, height): (u32, u32)) {
-        let policy = self.policy;
+        let (policy, gpu) = (self.policy, self.gpu.clone());
         if let Some(entry) = self.entry_mut(id) {
+            let factory = gpu.as_deref().filter(|_| entry.gpu);
             let surface = admissible(width, height)
-                .then(|| make_surface(policy, None, width, height))
+                .then(|| make_surface(policy, factory, width, height))
                 .flatten();
             entry.context.replace_surface(surface);
             entry.bitmap = None;
@@ -169,6 +195,11 @@ impl CanvasRegistry {
         self.refresh_placeholders();
         for entry in self.entries.values_mut().filter(|e| e.node.is_some()) {
             entry.context.flush();
+            // A GPU bitmap paints through its texture, not as an image.
+            if entry.context.texture_key().is_some() {
+                entry.bitmap = None;
+                continue;
+            }
             let current = entry.context.generation();
             if entry.bitmap.as_ref().is_some_and(|(g, _)| *g == current) {
                 continue;
@@ -183,6 +214,13 @@ impl CanvasRegistry {
 
     pub(crate) fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// The texture key and pixel generation of a GPU-backed canvas element.
+    pub(crate) fn texture(&self, node: NodeId) -> Option<(u64, u64)> {
+        let entry = self.by_node.get(&node).and_then(|id| self.entries.get(id))?;
+        let key = entry.context.texture_key()?;
+        Some((key, entry.context.generation()))
     }
 
     /// The straight-alpha bitmap paint shows for a canvas element.
@@ -201,6 +239,23 @@ impl crate::HostState {
     /// as of the last [`Self::flush_canvases`].
     pub fn canvas_2d_bitmap(&self, node: NodeId) -> Option<(u32, u32, Arc<Vec<u8>>)> {
         self.canvas.bitmap(node)
+    }
+
+    /// The external texture a GPU-backed canvas element paints through,
+    /// with the generation of its pixels.
+    pub fn canvas_2d_texture(&self, node: NodeId) -> Option<(u64, u64)> {
+        self.canvas.texture(node)
+    }
+
+    /// Install the host's GPU canvas surfaces and the policy that uses them.
+    /// Existing canvases keep their surfaces until resized.
+    pub fn set_canvas_backend(
+        &mut self,
+        policy: CanvasBackendPolicy,
+        gpu: Option<Arc<dyn SurfaceFactory>>,
+    ) {
+        self.canvas.policy = policy;
+        self.canvas.gpu = gpu;
     }
 
     pub fn canvas_2d_generation(&self) -> u64 {

@@ -501,6 +501,12 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         if let Some(webgl) = options.webgl {
             rt.set_webgl_factory(webgl);
         }
+        if let Some(gpu) = options.canvas_gpu.clone() {
+            rt.host().borrow_mut().set_canvas_backend(
+                script_runtime_api::CanvasBackendPolicy::PreferGpu,
+                Some(gpu),
+            );
+        }
         if let Some(factory) = options.webrtc {
             rt.set_webrtc_factory(factory);
         }
@@ -1174,6 +1180,12 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let _ = rt.set_base_url(base_url);
         if let Some(webgl) = options.webgl {
             rt.set_webgl_factory(webgl);
+        }
+        if let Some(gpu) = options.canvas_gpu.clone() {
+            rt.host().borrow_mut().set_canvas_backend(
+                script_runtime_api::CanvasBackendPolicy::PreferGpu,
+                Some(gpu),
+            );
         }
         if let Some(factory) = options.webrtc {
             rt.set_webrtc_factory(factory);
@@ -1888,6 +1900,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.rt.run_microtasks();
         workers += self.rt.pump_workers();
         workers += self.rt.pump_webrtc(64);
+        workers += self.rt.pump_canvas_loss();
         self.rt.run_microtasks();
         if !self.lifecycle.hidden {
             if let Err(error) = self.rt.run_animation_frame_callbacks(now_ms) {

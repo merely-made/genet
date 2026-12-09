@@ -830,7 +830,8 @@ fn html_canvas_get_context_returns_null_without_webgl_factory() {
     assert_eq!(read(&mut rt, "String(bag.alias)"), "null");
     assert_eq!(read(&mut rt, "String(bag.bare)"), "null");
     assert_eq!(read(&mut rt, "String(bag.webgpu)"), "null");
-    assert_eq!(read(&mut rt, "String(bag.twod)"), "null");
+    // A refused WebGL context sets no context mode, so 2D is still free.
+    assert_eq!(read(&mut rt, "String(bag.twod)"), "[object CanvasRenderingContext2D]");
     assert_eq!(read(&mut rt, "String(bag.cached)"), "false");
     assert_eq!(read(&mut rt, "String(bag.textureKey)"), "null");
     assert_eq!(read(&mut rt, "String(bag.directConstructed)"), "false");

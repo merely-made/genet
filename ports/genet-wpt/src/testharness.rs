@@ -685,6 +685,9 @@ fn run_worker(
     if !args.harness_gc {
         command.arg("--no-harness-gc");
     }
+    if args.canvas_gpu {
+        command.arg("--canvas-gpu");
+    }
     if let Some(base) = server_base {
         command.arg("--server-base").arg(base);
     }

@@ -249,7 +249,7 @@ pub(super) fn run_target_probe(engine: &str) {
         fetch,
         wake.clone(),
         #[cfg(feature = "scripted")]
-        Some(presenter.webgl()),
+        Some(presenter.graphics(config.canvas_gpu)),
         #[cfg(feature = "scripted")]
         config.rtc_bind,
         #[cfg(feature = "scripted")]

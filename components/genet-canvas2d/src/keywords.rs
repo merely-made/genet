@@ -171,7 +171,8 @@ mod tests {
     fn keywords_parse_exactly_and_round_trip() {
         assert_eq!(CompositeOp::parse("xor"), Some(CompositeOp::Xor));
         assert_eq!(CompositeOp::parse("XOR"), None);
-        assert_eq!(CompositeOp::parse("clear"), None);
+        assert_eq!(CompositeOp::parse("clear"), Some(CompositeOp::Clear));
+        assert_eq!(CompositeOp::parse("darker"), None);
         assert_eq!(LineJoin::default().name(), "miter");
         assert_eq!(
             TextRendering::parse("optimizeSpeed").map(TextRendering::name),

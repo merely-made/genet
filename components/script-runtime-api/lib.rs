@@ -126,6 +126,7 @@ pub use parse::{NoScriptLoader, ParseReport, ParserScriptLoader};
 pub use timing::{SharedClock, TimeResolution};
 pub use platform::StorageProvider;
 pub use webgl::{WebGlFactory, WebGlHandler};
+pub use genet_canvas2d::{CanvasBackendPolicy, CanvasSurface, SurfaceFactory};
 pub use websocket::{WebSocketHandler, WebSocketRequest};
 pub use worker::{ScriptResourceLoader, WorkerPolicy, WorkerShutdownReport};
 #[cfg(not(target_arch = "wasm32"))]

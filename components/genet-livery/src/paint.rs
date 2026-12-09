@@ -1613,7 +1613,16 @@ fn emit_canvas_contents<D>(
         .and_then(|value| value.parse::<u64>().ok()) == Some(key)
     });
     list.queried_images = true;
-    let bitmap = list.image_sources.canvas_bitmap(dom.opaque_id(id));
+    // A GPU-backed 2D bitmap binds by its canvas, never by a DOM attribute.
+    let gpu = list.image_sources.canvas_texture(dom.opaque_id(id));
+    let (texture_key, generation) = match gpu {
+        Some((key, generation)) => (Some(key), Some(generation)),
+        None => (texture_key, None),
+    };
+    let bitmap = gpu
+        .is_none()
+        .then(|| list.image_sources.canvas_bitmap(dom.opaque_id(id)))
+        .flatten();
     if bitmap.is_none() && texture_key.is_none() {
         return;
     }
@@ -1647,7 +1656,7 @@ fn emit_canvas_contents<D>(
             // `PushLayer`; adding the same opacity to the source would apply
             // element opacity twice.
             opacity: 1.0,
-            content_generation: None,
+            content_generation: generation,
         }));
     }
 }

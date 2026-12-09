@@ -23,7 +23,7 @@
   function domError(name, message) { return new DOMExceptionCtor(message, name); }
 
   var native = create(null);
-  ['Create', 'Run', 'Color', 'Font', 'ReleaseImage', 'Image', 'Placeholder'].forEach(function(name) {
+  ['Create', 'Run', 'Color', 'Font', 'ReleaseImage', 'Image', 'Placeholder', 'Restore'].forEach(function(name) {
     var key = '__canvas2d' + name;
     native[name] = globalThis[key];
     if (typeof native[name] !== 'function' || !delete globalThis[key])
@@ -136,7 +136,7 @@
 
   function newRecord(canvas, ref, id, attributes) {
     return { canvas: canvas, ref: ref, id: id, attributes: attributes, buf: new F64(256), len: 0,
-      strs: [], strLen: 0, state: defaultState(), stack: [], queued: false, temp: [] };
+      strs: [], strLen: 0, state: defaultState(), stack: [], queued: false, temp: [], lost: false };
   }
   function record(context) {
     var rec = get(records, context);

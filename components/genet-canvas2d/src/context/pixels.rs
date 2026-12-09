@@ -66,6 +66,7 @@ impl Context2d {
     /// outside the canvas. The caller has rejected zero extents and sizes
     /// it cannot allocate.
     pub fn get_image_data(&mut self, region: [i64; 4]) -> Vec<u8> {
+        self.demote();
         self.flush();
         let [x, y, w, h] = normalize(region);
         let mut out = vec![0u8; (w * h * 4) as usize];
@@ -123,6 +124,7 @@ impl Context2d {
 
     /// The whole bitmap, premultiplied, after pending drawing.
     pub fn frame(&mut self) -> Option<CanvasFrame> {
+        self.demote();
         self.flush();
         let surface = self.surface.as_ref()?;
         let (width, height) = surface.size();

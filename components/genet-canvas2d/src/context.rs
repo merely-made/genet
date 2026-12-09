@@ -37,6 +37,8 @@ pub struct Context2d {
     pub opaque: bool,
     /// Items the surface refused (geometry it could not flatten).
     pub refused: usize,
+    /// Times a read moved the bitmap off the GPU.
+    pub demotions: usize,
 }
 
 fn finite(values: &[f64]) -> bool {
@@ -55,6 +57,7 @@ impl Context2d {
             inherited_rtl: false,
             opaque,
             refused: 0,
+            demotions: 0,
         };
         context.clear_bitmap();
         context
@@ -66,6 +69,33 @@ impl Context2d {
 
     pub fn generation(&self) -> u64 {
         self.surface.as_ref().map_or(0, |s| s.generation())
+    }
+
+    /// The external texture a GPU-backed bitmap paints through.
+    pub fn texture_key(&self) -> Option<u64> {
+        self.surface.as_ref().and_then(|s| s.texture_key())
+    }
+
+    /// Whether the device holding the bitmap was lost.
+    pub fn lost(&self) -> bool {
+        self.surface.as_ref().is_some_and(|s| s.lost())
+    }
+
+    /// Move a GPU-backed bitmap to the CPU before script reads it: the only
+    /// way script makes the GPU wait (R11). Drawing state is kept.
+    pub fn demote(&mut self) {
+        let Some(surface) = &self.surface else {
+            return;
+        };
+        // A lost bitmap stays lost until restored.
+        if surface.texture_key().is_none() || surface.lost() {
+            return;
+        }
+        self.flush();
+        if let Some(cpu) = self.surface.as_ref().and_then(|s| s.download()) {
+            self.surface = Some(Box::new(cpu));
+            self.demotions += 1;
+        }
     }
 
     /// A new bitmap (the canvas was resized): state and path reset.

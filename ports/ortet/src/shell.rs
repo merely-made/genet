@@ -60,7 +60,7 @@ mod root_scroll;
 mod root_scroll_tests;
 use presenter::Presenter;
 #[cfg(feature = "scripted")]
-use presenter::WebGlSlot;
+use presenter::{GraphicsSlots, WebGlSlot};
 
 #[cfg(any(all(test, target_os = "linux"), feature = "native-recovery-fixture"))]
 mod presenter_tests;
@@ -271,7 +271,7 @@ pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
         fetcher.clone(),
         wake.clone(),
         #[cfg(feature = "scripted")]
-        Some(presenter.webgl()),
+        Some(presenter.graphics(config.canvas_gpu)),
         #[cfg(feature = "scripted")]
         config.rtc_bind,
         #[cfg(feature = "scripted")]
@@ -365,12 +365,16 @@ fn make_engine(
 }
 
 #[cfg(feature = "scripted")]
-fn scripted_document_options(host: &WebGlSlot) -> genet_scripted::ScriptedDocumentOptions {
-    let host = host.clone();
+fn scripted_document_options(slots: &GraphicsSlots) -> genet_scripted::ScriptedDocumentOptions {
+    let host: WebGlSlot = slots.webgl.clone();
     genet_scripted::ScriptedDocumentOptions {
         webgl: Some(Box::new(move |width, height| {
             host.lock().expect("Ortet WebGL slot").as_ref()?.create_handler(width, height)
         })),
+        canvas_gpu: slots
+            .canvas2d
+            .clone()
+            .map(|slot| std::sync::Arc::new(slot) as std::sync::Arc<dyn script_runtime_api::SurfaceFactory>),
         ..Default::default()
     }
 }
@@ -380,7 +384,7 @@ fn make_engine_with_wake(
     choice: crate::args::EngineChoice,
     fetcher: OrtetFetcher,
     wake: ScriptWake,
-    webgl: Option<WebGlSlot>,
+    webgl: Option<GraphicsSlots>,
     rtc_bind: std::net::IpAddr,
     window_metrics: script_runtime_api::SharedWindowMetrics,
 ) -> Result<Box<dyn SessionEngine<Scene>>, String> {

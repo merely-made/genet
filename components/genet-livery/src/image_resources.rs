@@ -68,6 +68,11 @@ pub trait ImageSourceLookup {
         None
     }
 
+    /// A GPU-backed canvas: its external texture key and pixel generation.
+    fn canvas_texture(&self, _node: u64) -> Option<(u64, u64)> {
+        None
+    }
+
     /// A vector image registered under `key`. Checked before raster bytes.
     fn vector(&self, _key: &str) -> Option<Arc<dyn VectorImage>> {
         None

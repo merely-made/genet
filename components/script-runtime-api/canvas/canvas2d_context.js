@@ -74,7 +74,7 @@
     return { alpha: a.alpha, colorSpace: a.colorSpace, colorType: 'unorm8',
       desynchronized: a.desynchronized, willReadFrequently: a.willReadFrequently };
   });
-  fn('isContextLost', function isContextLost() { record(this); return false; });
+  fn('isContextLost', function isContextLost() { return record(this).lost; });
 
   // State.
   fn('save', function save() {
@@ -467,7 +467,9 @@
   // `placeholder`: the element an OffscreenCanvas from
   // transferControlToOffscreen commits its frames to, or 0.
   function makeContext(ctor, canvas, ref, size, attributes, placeholder) {
-    var id = native.Create(ref, size[0], size[1], attributes.alpha ? 0 : 1, placeholder || 0);
+    // Flags: 1 opaque, 2 willReadFrequently (keeps the bitmap on the CPU).
+    var flags = (attributes.alpha ? 0 : 1) | (attributes.willReadFrequently ? 2 : 0);
+    var id = native.Create(ref, size[0], size[1], flags, placeholder || 0);
     if (id === null) return null;
     var context = create(ctor.prototype);
     set(records, context, newRecord(canvas, ref, +id, attributes));
@@ -486,12 +488,40 @@
     install(CanvasRenderingContext2D, true);
     exposeInterface('CanvasRenderingContext2D', CanvasRenderingContext2D);
     var elementContexts = new WeakMap();
+    // Element contexts by registry id, for device loss (R4).
+    var byId = new Map(), Ref = globalThis.WeakRef;
+    function lossEvent(context, type, cancelable) {
+      var rec = get(records, context);
+      return rec.canvas.dispatchEvent(new globalThis.Event(type, { cancelable: cancelable }));
+    }
+    Object.defineProperty(globalThis, '__canvas2dLoss', { configurable: true, value: function(lost, restored) {
+      function each(ids, f) {
+        ids.forEach(function(id) {
+          var ref = byId.get(id), context = ref && (Ref ? ref.deref() : ref);
+          if (context) f(id, context, get(records, context)); else byId.delete(id);
+        });
+      }
+      each(lost, function(id, context, rec) {
+        rec.lost = true;
+        rec.state = defaultState(); rec.stack = []; rec.len = 0; rec.strs = []; rec.strLen = 0;
+        // Cancelling the event keeps the context lost.
+        if (lossEvent(context, 'contextlost', true)) native.Restore(id);
+      });
+      each(restored, function(id, context, rec) {
+        rec.lost = false;
+        lossEvent(context, 'contextrestored', false);
+      });
+    } });
     if (bridge) {
       bridge.getContext = function(canvas, options) {
         var context = get(elementContexts, canvas);
         if (context) return context;
         context = makeContext(CanvasRenderingContext2D, canvas, canvas.__ref, [0, 0], contextAttributes(options));
-        if (context) set(elementContexts, canvas, context);
+        if (context) {
+          set(elementContexts, canvas, context);
+          var id = get(records, context).id;
+          byId.set(id, Ref ? new Ref(context) : context);
+        }
         return context;
       };
       bridge.has = function(canvas) { return has(elementContexts, canvas); };

@@ -20,6 +20,7 @@ pub(crate) fn install<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.set_function::<Create>("__canvas2dCreate", 5)?;
+    engine.set_function::<super::loss::Restore>("__canvas2dRestore", 1)?;
     engine.set_function::<super::frames::MakePlaceholder>("__canvas2dPlaceholder", 1)?;
     engine.set_function::<Run>("__canvas2dRun", 12)?;
     engine.set_function::<ParseColor>("__canvas2dColor", 2)?;
@@ -96,10 +97,12 @@ impl<E: ScriptEngine> NativeFn<E> for Create {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let (host, node) = context_host(cx)?;
         let size = (u32_arg(cx, 1)?, u32_arg(cx, 2)?);
-        let opaque = {
+        let flags = {
             let value = cx.arg(3);
-            cx.value_to_number(&value)? != 0.0
+            cx.value_to_number(&value)? as u32
         };
+        let opaque = flags & 1 != 0;
+        let read_often = flags & 2 != 0;
         let placeholder = {
             let value = cx.arg(4);
             let n = cx.value_to_number(&value)?;
@@ -119,7 +122,11 @@ impl<E: ScriptEngine> NativeFn<E> for Create {
                     } else {
                         let size = dimensions(&host.dom, node);
                         host.canvas_contexts.insert(node.raw());
-                        Some(host.canvas.create(Some(node), size, opaque, None))
+                        let id = host.canvas.create(Some(node), size, opaque, None);
+                        if !read_often {
+                            host.canvas.allow_gpu(id);
+                        }
+                        Some(id)
                     }
                 }
                 None => Some(host.canvas.create(None, size, opaque, placeholder)),

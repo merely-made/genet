@@ -123,6 +123,10 @@ impl ImageSourceLookup for LivePaintImages<'_> {
         let (width, height, data) = self.host.canvas_2d_bitmap(NodeId::from_raw(node))?;
         Some(ImagePixels { width, height, data })
     }
+
+    fn canvas_texture(&self, node: u64) -> Option<(u64, u64)> {
+        self.host.canvas_2d_texture(NodeId::from_raw(node))
+    }
 }
 
 const SELECTION_COLOR: ColorF = ColorF {

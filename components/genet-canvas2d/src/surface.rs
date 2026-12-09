@@ -27,6 +27,20 @@ pub trait CanvasSurface: Send {
     /// `Region` as for `read`, `NotPremultiplied` for invalid pixels.
     fn write(&mut self, region: [u32; 4], pixels: &[u8]) -> Result<(), SurfaceError>;
     fn clear(&mut self);
+    /// The external texture a GPU-backed surface paints through; `None` for
+    /// a surface whose pixels paint as an image.
+    fn texture_key(&self) -> Option<u64> {
+        None
+    }
+    /// A CPU copy of the pixels, for a GPU-backed surface. This waits for
+    /// the GPU, so only a demotion calls it.
+    fn download(&self) -> Option<CpuSurface> {
+        None
+    }
+    /// Whether the device holding the pixels was lost.
+    fn lost(&self) -> bool {
+        false
+    }
 }
 
 impl CanvasSurface for CpuSurface {
@@ -55,7 +69,9 @@ impl CanvasSurface for CpuSurface {
     }
 }
 
-/// Which surface a new canvas gets.
+/// Which surface a new canvas gets. `willReadFrequently`, worker realms
+/// and `OffscreenCanvas` always get the CPU surface, and a canvas that
+/// script reads back moves to it (R1, R11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CanvasBackendPolicy {
     /// Always the CPU surface: the reference output.

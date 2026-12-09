@@ -41,7 +41,7 @@ sha2 = { workspace = true }
 
 # Phase 2 (reftests): render to pixels via the paint + netrender path
 # (the same public API the html_to_pixels_e2e test drives) and compare.
-genet-presenter = { path = "../../components/genet-render-host" }
+genet-presenter = { path = "../../components/genet-render-host", features = ["native-canvas2d"] }
 paint_list_render = { workspace = true }
 paint_list_api = { workspace = true }
 paint_types = { workspace = true }

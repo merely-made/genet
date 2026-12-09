@@ -96,8 +96,7 @@ impl WebGlHost {
         ));
         // Scene keys can survive device replacement in retained documents.
         // Never allocate a previous device's key to a new drawing buffer.
-        static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
-        let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
+        let key = crate::next_texture_key();
         let content_generation = Arc::new(AtomicU64::new(1));
         self.contexts.lock().expect("WebGL registry lock").insert(
             key,

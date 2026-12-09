@@ -8,14 +8,16 @@
 // rules of `document.styleSheets`, then the faces script added. The hosts
 // fetch a document's CSS fonts before its load event, so a CSS-connected face
 // is `loaded`; a host-reported load state replaces that assumption when a
-// host seam exists. A script face built from bytes is `loaded` but does not
-// reach rendering yet; one built from a URL fails its load with a NetworkError,
-// since no fetch path exists for it. `ready` settles once the document is
-// complete and no face in the set is loading.
+// host seam exists. A script face built from bytes loads asynchronously and
+// ends `loaded` when the bytes carry an OpenType, TrueType, WOFF or WOFF2
+// signature, else `error`; it does not reach rendering yet. A string source
+// that is not a `url()`/`local()` list is `error` at once; a valid one fails
+// its load with a NetworkError, since no fetch path exists for it. `ready`
+// settles once the document is complete and no face in the set is loading.
 (function() {
   var fApply = Reflect.apply, fDefine = Object.defineProperty, fString = String;
   var FPromise = Promise, FTypeError = TypeError;
-  var faceState = new WeakMap(), setState = new WeakMap(), cssFaces = new WeakMap();
+  var faceState = new WeakMap(), setState = new WeakMap();
   var stateFaces = new WeakMap();
   var DESCRIPTORS = {
     style: 'normal', weight: 'normal', stretch: 'normal', unicodeRange: 'U+0-10FFFF',
@@ -50,6 +52,41 @@
   function isBinary(source) {
     return source instanceof ArrayBuffer || ArrayBuffer.isView(source);
   }
+  // sfnt (TrueType, OpenType, collections) and WOFF signatures.
+  var SIGNATURES = ['\x00\x01\x00\x00', 'OTTO', 'true', 'typ1', 'ttcf', 'wOFF', 'wOF2'];
+  function hasFontSignature(source) {
+    var bytes = source instanceof ArrayBuffer
+      ? new Uint8Array(source, 0, Math.min(4, source.byteLength))
+      : new Uint8Array(source.buffer, source.byteOffset, Math.min(4, source.byteLength));
+    if (bytes.length < 4) return false;
+    var tag = fString.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    return SIGNATURES.indexOf(tag) >= 0;
+  }
+  // A `src` descriptor value: comma-separated `url(...)` or `local(...)`,
+  // each optionally followed by `format(...)` and `tech(...)`.
+  var SOURCE_ITEM = /^\s*(?:url\(\s*(?:"[^"]*"|'[^']*'|[^)\s]+)\s*\)(?:\s*format\([^)]*\))?(?:\s*tech\([^)]*\))?|local\(\s*(?:"[^"]*"|'[^']*'|[^)]+)\s*\))\s*$/i;
+  function validSourceList(text) {
+    var items = splitTopLevel(text, ',');
+    if (!items.length) return false;
+    for (var i = 0; i < items.length; i++) if (!SOURCE_ITEM.test(items[i])) return false;
+    return true;
+  }
+  // Split on `sep` outside quotes and parentheses.
+  function splitTopLevel(text, sep) {
+    var out = [], depth = 0, quote = '', start = 0;
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charAt(i);
+      if (quote) { if (c === '\\') i++; else if (c === quote) quote = ''; continue; }
+      if (c === '"' || c === "'") quote = c;
+      else if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (depth === 0 && (sep === ' ' ? /\s/.test(c) : c === sep)) {
+        out.push(text.slice(start, i)); start = i + 1;
+      }
+    }
+    out.push(text.slice(start));
+    return out.filter(function(s) { return s.trim() !== ''; });
+  }
 
   function makeFace(face, family, source, descriptors, cssRule) {
     var state = {
@@ -62,7 +99,18 @@
     }
     faceState.set(face, state);
     stateFaces.set(state, face);
-    if (cssRule || isBinary(source)) settle(state, 'loaded');
+    if (cssRule) {
+      settle(state, 'loaded');
+    } else if (isBinary(source)) {
+      settle(state, 'loading');
+      var valid = hasFontSignature(source);
+      FPromise.resolve().then(function() {
+        if (valid) settle(state, 'loaded');
+        else settle(state, 'error', new DOMException('The font data is not a font.', 'SyntaxError'));
+      });
+    } else if (!validSourceList(source)) {
+      settle(state, 'error', new DOMException("Could not parse '" + source + "' as a font source.", 'SyntaxError'));
+    }
     return face;
   }
   function settle(state, status, error) {
@@ -99,6 +147,9 @@
   };
 
   // The CSS-connected faces of a document, one stable FontFace per rule.
+  // Faces are keyed by rule text and occurrence, not by CSSRule wrapper,
+  // because editing a sheet rebuilds its wrappers; a rule that is gone
+  // drops its face.
   function collectRules(rules, out) {
     for (var i = 0; rules && i < rules.length; i++) {
       var rule = rules[i];
@@ -106,8 +157,8 @@
       else if (rule && rule.cssRules) collectRules(rule.cssRules, out);
     }
   }
-  function cssConnected(doc) {
-    var rules = [], faces = [];
+  function cssConnected(doc, state) {
+    var rules = [], faces = [], seen = Object.create(null), cache = new Map();
     var sheets = doc.styleSheets;
     for (var i = 0; sheets && i < sheets.length; i++) {
       var list = null;
@@ -115,7 +166,9 @@
       collectRules(list, rules);
     }
     for (var j = 0; j < rules.length; j++) {
-      var face = cssFaces.get(rules[j]);
+      var text = fString(rules[j].cssText);
+      var key = text + '\n' + (seen[text] = (seen[text] || 0) + 1);
+      var face = state.cssFaces.get(key);
       if (!face) {
         var style = rules[j].style, descriptors = {};
         for (var key in CSS_NAMES) {
@@ -124,10 +177,11 @@
         }
         face = Object.create(FontFace.prototype);
         makeFace(face, style ? style.getPropertyValue('font-family') : '', '', descriptors, rules[j]);
-        cssFaces.set(rules[j], face);
       }
+      cache.set(key, face);
       faces.push(face);
     }
+    state.cssFaces = cache;
     return faces;
   }
 
@@ -136,7 +190,7 @@
   FontFaceSet.prototype.constructor = FontFaceSet;
   function members(set) {
     var state = internal(setState, set, 'FontFaceSet');
-    return cssConnected(state.document).concat(state.added);
+    return cssConnected(state.document, state).concat(state.added);
   }
   function documentComplete(doc) { return doc.readyState === 'complete'; }
   function loading(set) {
@@ -155,7 +209,7 @@
   }
   function fontsFor(doc) {
     var set = Object.create(FontFaceSet.prototype);
-    setState.set(set, { document: doc, added: [], ready: deferred() });
+    setState.set(set, { document: doc, added: [], ready: deferred(), cssFaces: new Map() });
     if (!documentComplete(doc)) {
       var view = doc.defaultView || globalThis;
       view.addEventListener('load', function() { updateSet(set); });
@@ -165,7 +219,10 @@
   fDefine(FontFaceSet.prototype, 'size', { configurable: true, enumerable: true,
     get: function() { return members(this).length; } });
   fDefine(FontFaceSet.prototype, 'status', { configurable: true, enumerable: true,
-    get: function() { return loading(this) ? 'loading' : 'loaded'; } });
+    get: function() {
+      var state = internal(setState, this, 'status');
+      return !documentComplete(state.document) || loading(this) ? 'loading' : 'loaded';
+    } });
   fDefine(FontFaceSet.prototype, 'ready', { configurable: true, enumerable: true,
     get: function() { updateSet(this); return internal(setState, this, 'ready').ready.promise; } });
   FontFaceSet.prototype.add = function(face) {
@@ -201,10 +258,23 @@
 
   // The family list of a CSS `font` shorthand: what follows the size and any
   // line height. A value without a size is a SyntaxError, as the spec asks.
+  var SIZE_KEYWORD = /^(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|larger|smaller)$/i;
+  var SIZE_VALUE = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:[a-z]+|%)|0|(?:calc|min|max|clamp)\(.*\))$/i;
+  function isSize(token) { return SIZE_KEYWORD.test(token) || SIZE_VALUE.test(token); }
   function families(font) {
-    var match = /(?:^|\s)[+-]?(?:\d+\.?\d*|\.\d+)(?:[a-z]+|%)(?:\s*\/\s*\S+)?\s+(.+)$/i.exec(fString(font));
-    if (!match) throw new DOMException("Could not parse '" + font + "' as a font.", 'SyntaxError');
-    return match[1].split(',').map(function(f) { return unquote(f).toLowerCase(); });
+    var text = fString(font), tokens = splitTopLevel(text, ' ');
+    for (var i = 0; i < tokens.length; i++) {
+      var slash = tokens[i].indexOf('/'), size = slash > 0 ? tokens[i].slice(0, slash) : tokens[i];
+      if (!isSize(size)) continue;
+      var rest = i + 1;
+      // A line height: `/1.2` glued on, or `/` and a value after it.
+      if (slash < 0 && tokens[rest] === '/') rest += 2;
+      else if (slash < 0 && tokens[rest] && tokens[rest].charAt(0) === '/') rest += 1;
+      var list = tokens.slice(rest).join(' ');
+      if (!list.trim()) break;
+      return splitTopLevel(list, ',').map(function(f) { return unquote(f).toLowerCase(); });
+    }
+    throw new DOMException("Could not parse '" + font + "' as a font.", 'SyntaxError');
   }
   function matching(set, font) {
     var wanted = families(font), out = [], faces = members(set);

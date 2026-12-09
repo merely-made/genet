@@ -104,6 +104,92 @@ fn compile_error_reports_and_reads_null<E: ScriptEngine>() {
     );
 }
 
+/// The Window's IDL attribute set by script registers on the Window.
+fn window_onload_idl<E: ScriptEngine>() {
+    let mut rt = runtime::<E>(
+        "<html><body><script>var log = []; window.onload = function(){ log.push('idl:' + (this === window)); };\
+         window.addEventListener('load', function(){ log.push('listener'); });</script></body></html>",
+    );
+    assert_eq!(text(&mut rt, "log.join()"), "idl:true,listener");
+}
+
+/// `<body onerror>` is the Window's five-argument handler; `return true`
+/// cancels the error event.
+fn window_onerror_five_arguments<E: ScriptEngine>() {
+    let mut rt = runtime::<E>(
+        "<html><body onerror=\"log.push(typeof event + ':' + (error instanceof Error)); return true\">\
+         <script>var log = []; window.addEventListener('error', function(e){ log.push(e.defaultPrevented); });</script>\
+         <script>throw new Error('boom');</script></body></html>",
+    );
+    assert_eq!(text(&mut rt, "log.join()"), "string:true,true");
+}
+
+/// A removal queued before a set deactivates first, so the handler moves
+/// behind listeners added while it was active; a removal by an earlier
+/// listener of the same dispatch takes effect at once.
+fn remove_then_set_and_mid_dispatch<E: ScriptEngine>() {
+    let mut rt = runtime::<E>("<html><body><div id=d></div><script>var log = [];</script></body></html>");
+    assert_eq!(
+        text(
+            &mut rt,
+            "var d = document.getElementById('d'); d.setAttribute('onclick', \"log.push('h1')\"); \
+             d.addEventListener('click', function(){ log.push('L'); }); \
+             d.removeAttribute('onclick'); d.setAttribute('onclick', \"log.push('h2')\"); \
+             d.dispatchEvent(new Event('click')); log.join()",
+        ),
+        "L,h2",
+    );
+    assert_eq!(
+        text(
+            &mut rt,
+            "log = []; var e = document.createElement('span'); document.body.appendChild(e); \
+             e.addEventListener('click', function(){ e.removeAttribute('onclick'); log.push('L'); }); \
+             e.setAttribute('onclick', \"log.push('h')\"); e.dispatchEvent(new Event('click')); log.join()",
+        ),
+        "L",
+    );
+}
+
+/// Fragment parsing records handlers like any other attribute set.
+fn inner_html_handlers<E: ScriptEngine>() {
+    let mut rt = runtime::<E>("<html><body><div id=d></div><script>var log = [];</script></body></html>");
+    assert_eq!(
+        text(
+            &mut rt,
+            "var d = document.getElementById('d'); \
+             d.innerHTML = '<button id=b onclick=\"log.push(1)\"></button>'; \
+             document.getElementById('b').dispatchEvent(new Event('click')); \
+             var s = d.appendChild(document.createElement('i')); s.outerHTML = '<i id=x onclick=\"log.push(2)\"></i>'; \
+             document.getElementById('x').dispatchEvent(new Event('click')); log.join()",
+        ),
+        "1,2",
+    );
+}
+
+/// A document without a browsing context reaches neither this Window nor
+/// its own elements' handlers.
+fn foreign_document_handlers_stay_inert<E: ScriptEngine>() {
+    let mut rt = runtime::<E>("<html><body><script>var log = [];</script></body></html>");
+    assert_eq!(
+        text(
+            &mut rt,
+            "var doc = new DOMParser().parseFromString(\
+               '<body onfocus=\"log.push(1)\"><div onclick=\"log.push(2)\"></div></body>', 'text/html'); \
+             var div = doc.body.firstChild; div.dispatchEvent(new Event('click')); \
+             [window.onfocus === null, doc.body.onfocus === null, div.onclick === null, log.length].join()",
+        ),
+        "true,true,true,0",
+    );
+}
+
+/// A Window-reflecting handler has no element scope. Boa only, as above.
+fn window_reflecting_scope_is_global<E: ScriptEngine>() {
+    let mut rt = runtime::<E>(
+        "<html><body title=t onload=\"log.push(typeof title)\"><script>var log = [];</script></body></html>",
+    );
+    assert_eq!(text(&mut rt, "log.join()"), "undefined");
+}
+
 macro_rules! engines {
     ($body:ident, $boa:ident, $nova:ident) => {
         #[test]
@@ -134,7 +220,30 @@ engines!(
     compile_error_nova
 );
 
+engines!(window_onload_idl, window_onload_idl_boa, window_onload_idl_nova);
+engines!(
+    window_onerror_five_arguments,
+    window_onerror_boa,
+    window_onerror_nova
+);
+engines!(
+    remove_then_set_and_mid_dispatch,
+    remove_then_set_boa,
+    remove_then_set_nova
+);
+engines!(inner_html_handlers, inner_html_boa, inner_html_nova);
+engines!(
+    foreign_document_handlers_stay_inert,
+    foreign_document_boa,
+    foreign_document_nova
+);
+
 #[test]
 fn element_form_document_scope_boa() {
     element_form_document_scope::<script_engine_boa::BoaEngine>();
+}
+
+#[test]
+fn window_reflecting_scope_is_global_boa() {
+    window_reflecting_scope_is_global::<script_engine_boa::BoaEngine>();
 }

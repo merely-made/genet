@@ -3488,7 +3488,7 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
     add: addListener, remove: removeListener, dispatch: dispatchTo, composedPath: composedPathOf,
     initializeEventState: initializeEventState,
     windowKey: function() { return windowKey().slice(1); },
-    hasNonPassive: function(ref, type, windowKey) { return evNonPassive(ref, evString(type), windowKey || '') === '1'; },
+    hasNonPassive: function(ref, type, windowKey) { syncHandlers(); return evNonPassive(ref, evString(type), windowKey || '') === '1'; },
     setNodeOps: function(ops) { nodeOps = ops; },
     setHandlerSync: function(fn) { handlerSync = fn; }
   } });

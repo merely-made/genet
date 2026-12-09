@@ -1842,7 +1842,9 @@ impl ScriptedDom {
                             && entry.name.local.as_str() == "selected"
                     });
                 }
-                self.push(node)
+                let id = self.push(node);
+                self.record_handler_attributes_of(id);
+                id
             },
             kind @ (NodeKind::Text | NodeKind::Comment | NodeKind::CdataSection) => {
                 let mut node = Node::new(kind);

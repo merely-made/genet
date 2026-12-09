@@ -10,7 +10,8 @@
 
 use super::*;
 
-/// One change per line, `<node raw id>\t<local name>`. Empty when none.
+/// One change per line, `<node raw id>\t<local name>\t<1 present, 0 removed>`.
+/// Empty when none.
 pub(crate) struct Take;
 impl<E: ScriptEngine> NativeFn<E> for Take {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -26,7 +27,12 @@ impl<E: ScriptEngine> NativeFn<E> for Take {
                 if !out.is_empty() {
                     out.push('\n');
                 }
-                out.push_str(&format!("{}\t{}", change.element.raw(), change.local));
+                out.push_str(&format!(
+                    "{}\t{}\t{}",
+                    change.element.raw(),
+                    change.local,
+                    u8::from(change.present)
+                ));
             }
             out
         })

@@ -7345,6 +7345,8 @@
       'load', 'unload', 'resize', 'scroll', 'blur', 'focus', 'error',
       'hashchange', 'popstate', 'beforeunload', 'pagehide', 'pageshow',
       'message', 'messageerror', 'offline', 'online', 'storage', 'languagechange',
+      'afterprint', 'beforeprint', 'rejectionhandled', 'unhandledrejection',
+      'pagereveal', 'pageswap',
     ];
     var ELEMENT_HANDLERS = [
       'click', 'dblclick', 'auxclick', 'contextmenu',
@@ -7367,7 +7369,11 @@
       'selectionchange', 'selectstart',
       'animationstart', 'animationiteration', 'animationend', 'animationcancel',
       'transitionstart', 'transitionrun', 'transitionend', 'transitioncancel',
-      'toggle', 'beforetoggle',
+      'toggle', 'beforetoggle', 'beforematch', 'scrollend', 'slotchange', 'formdata',
+      'securitypolicyviolation', 'contextlost', 'contextrestored', 'cuechange',
+      'canplay', 'canplaythrough', 'durationchange', 'emptied', 'ended', 'loadeddata',
+      'loadedmetadata', 'loadstart', 'pause', 'play', 'playing', 'progress', 'ratechange',
+      'seeked', 'seeking', 'stalled', 'suspend', 'timeupdate', 'volumechange', 'waiting',
     ];
     var windowReflecting = Object.create(null), handlerTypes = Object.create(null);
     for (var w = 0; w < WINDOW_REFLECTING.length; w++) {
@@ -7382,14 +7388,49 @@
       catch (ex) { return false; }
     })();
     var reportCompileError = globalThis.__agentTimers && globalThis.__agentTimers.reportException;
+    // The algorithms below are internal: page script patching these methods
+    // must not change how handlers register or read their attribute.
+    var ehAdd = Node.prototype.addEventListener;
+    var ehRemove = Node.prototype.removeEventListener;
+    var winAdd = globalThis.addEventListener || ehAdd;
+    var winRemove = globalThis.removeEventListener || ehRemove;
+    var ehGetAttr = Element.prototype.getAttributeNS;
+    function protoGetter(proto, name) {
+      for (var p = proto; p; p = Object.getPrototypeOf(p)) {
+        var d = Object.getOwnPropertyDescriptor(p, name);
+        if (d) return d.get || null;
+      }
+      return null;
+    }
+    var ehOwnerDocument = protoGetter(Node.prototype, 'ownerDocument');
+    function ownerDocumentOf(node) {
+      return ehOwnerDocument ? ehApply(ehOwnerDocument, node, []) : node.ownerDocument;
+    }
+    // One Window object holds the Window's handler slots, whichever form of
+    // the global an accessor receives as its receiver.
+    function theWindow() { return globalThis.window || globalThis; }
+    function isWindow(t) { return t === globalThis || t === theWindow(); }
+    function listen(t, type, fn, add) {
+      var method = isWindow(t) ? (add ? winAdd : winRemove) : (add ? ehAdd : ehRemove);
+      ehApply(method, t, [type, fn]);
+    }
+    // Scripting is enabled only for nodes of a document with a browsing
+    // context: this realm's document. DOMParser, XHR and template documents
+    // keep their raw handlers but never compile them.
+    function scriptingEnabledFor(node) {
+      return !!node && ownerDocumentOf(node) === globalThis.document;
+    }
 
     function reflectsToWindow(node, type) {
       if (!windowReflecting[type] || !node || node.nodeType !== 1) return false;
       var nm = node.nodeName;
       return (nm === 'BODY' || nm === 'FRAMESET') && node.namespaceURI === 'http://www.w3.org/1999/xhtml';
     }
+    // A body or frameset handler reflects to its document's Window, and to
+    // nothing when that document has no browsing context.
     function handlerTarget(node, type) {
-      return reflectsToWindow(node, type) ? (globalThis.window || globalThis) : node;
+      if (!reflectsToWindow(node, type)) return node;
+      return scriptingEnabledFor(node) ? theWindow() : null;
     }
     // An uncompiled content attribute value; script cannot mint one.
     function RawHandler(source, element) { this.source = source; this.element = element; }
@@ -7410,7 +7451,7 @@
       return s;
     }
     function isWindowError(t, type) {
-      return type === 'error' && (t === globalThis || t === globalThis.window);
+      return type === 'error' && isWindow(t);
     }
     function compile(t, type, raw) {
       var params = isWindowError(t, type) ? 'event, source, lineno, colno, error' : 'event';
@@ -7418,12 +7459,14 @@
       try {
         // Parse alone first: a body that closes the wrapper's braces must fail.
         var plain = new Function(params, raw.source);
-        if (!scopedCompile) return plain;
+        // A Window target (body and frameset reflection) has no element
+        // scope: the global scope alone.
+        if (!scopedCompile || isWindow(t)) return plain;
         var form = (el && el.form && el.form.nodeType === 1) ? el.form : null;
         var factory = new Function('__genetScope',
           'with(__genetScope[0]){with(__genetScope[1]){with(__genetScope[2]){' +
           'return function on' + type + '(' + params + '){\n' + raw.source + '\n};}}}');
-        return factory([(el && el.ownerDocument) || {}, form || {}, el || {}]);
+        return factory([(el && ownerDocumentOf(el)) || {}, form || {}, el || {}]);
       } catch (ex) {
         if (reportCompileError) reportCompileError(ex);
         return null;
@@ -7434,6 +7477,7 @@
       var s = slots(t, false);
       var v = s ? s[type] : null;
       if (v instanceof RawHandler) {
+        if (!isWindow(t) && !scriptingEnabledFor(v.element)) return null;
         var fn = compile(t, type, v);
         if (fn === null) { s[type] = null; return null; }
         s[type] = fn;
@@ -7445,6 +7489,9 @@
       var ws = wrappers(t);
       if (ws[type]) return;
       var wrapper = function(event) {
+        // An attribute changed by an earlier listener of this dispatch
+        // takes effect now.
+        drain();
         var h = currentValue(t, type);
         if (typeof h !== 'function') return;
         var ret;
@@ -7457,7 +7504,7 @@
         if (ret === false && event && event.cancelable) event.preventDefault();
       };
       ws[type] = wrapper;
-      t.addEventListener(type, wrapper);
+      listen(t, type, wrapper, true);
     }
     function deactivate(t, type) {
       var s = slots(t, false);
@@ -7466,7 +7513,7 @@
       if (ws && ws[type]) {
         var wrapper = ws[type];
         ws[type] = null;
-        t.removeEventListener(type, wrapper);
+        listen(t, type, wrapper, false);
       }
     }
     function setValue(t, type, value) {
@@ -7475,7 +7522,22 @@
       activate(t, type);
     }
 
-    // The arena's queue: `<raw node id>\t<local name>` per line.
+    // HTML's attribute change steps for one queued change. A removal
+    // deactivates; a set reads the current value, and skips when a later
+    // queued removal has already taken the attribute away.
+    function applyChange(line) {
+      var f = line.split('\t');
+      var type = f[1].slice(2);
+      if (!handlerTypes[type]) return;
+      var el = nodeByRawId(f[0]);
+      if (!el || el.nodeType !== 1) return;
+      var t = handlerTarget(el, type);
+      if (!t) return;
+      if (f[2] === '0') { setValue(t, type, null); return; }
+      var source = ehApply(ehGetAttr, el, [null, f[1]]);
+      if (source !== null) setValue(t, type, new RawHandler(source, el));
+    }
+    // The arena's queue: `<raw node id>\t<local name>\t<present>` per line.
     var draining = false;
     function drain() {
       if (draining || !ehTake) return;
@@ -7485,15 +7547,10 @@
         if (!blob) return;
         var lines = ehString(blob).split('\n');
         for (var i = 0; i < lines.length; i++) {
-          var tab = lines[i].indexOf('\t');
-          var local = lines[i].slice(tab + 1);
-          var type = local.slice(2);
-          if (!handlerTypes[type]) continue;
-          var el = nodeByRawId(lines[i].slice(0, tab));
-          if (!el || !el.getAttributeNS) continue;
-          var source = el.getAttributeNS(null, local);
-          var t = handlerTarget(el, type);
-          setValue(t, type, source === null ? null : new RawHandler(source, el));
+          // One failing change (a throwing patched EventTarget, say) must not
+          // drop the rest of the queue.
+          try { applyChange(lines[i]); }
+          catch (ex) { if (reportCompileError) reportCompileError(ex); }
         }
       } finally {
         draining = false;
@@ -7527,7 +7584,7 @@
     // (globalThis.addEventListener delegates to it).
     var all = ELEMENT_HANDLERS.concat(WINDOW_REFLECTING);
     for (var k = 0; k < all.length; k++) {
-      defineHandler(globalThis, all[k], null);
+      defineHandler(globalThis, all[k], theWindow);
     }
   })();
 

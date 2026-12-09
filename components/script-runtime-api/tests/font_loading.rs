@@ -64,19 +64,30 @@ fn document_fonts_reflect_css_and_script_faces<E: ScriptEngine>() {
     assert_eq!(
         text(
             &mut rt,
-            "var face = new FontFace('Bytes', new ArrayBuffer(4)); f.add(face); \
+            "var face = new FontFace('Bytes', new Uint8Array([0, 1, 0, 0, 0, 0])); f.add(face); \
                         [f.size, face.status, f.has(face), f.delete(face), f.size].join()"
         ),
-        "2,loaded,true,true,1",
+        "2,loading,true,true,1",
+    );
+    // Keyword and calc sizes, quoted families holding commas.
+    assert_eq!(
+        text(
+            &mut rt,
+            "[f.check('medium Probe'), f.check('bold calc(2px + 1em)/1.2 Probe'), \
+              f.check('12px \"A, B\", Probe'), new FontFace('Bad', 'garbage').status].join()"
+        ),
+        "true,true,true,error",
     );
     rt.eval("var log = []; document.fonts.ready.then(function(s){ log.push('ready:' + (s === document.fonts)); }); \
+             face.loaded.then(function(){ log.push('bytes:' + face.status); }); \
+             new FontFace('Junk', new ArrayBuffer(4)).loaded.catch(function(e){ log.push('junk:' + e.name); }); \
              new FontFace('Url', 'url(x.woff)').load().catch(function(e){ log.push(e.name); }); \
              try { document.fonts.check('Probe'); } catch (e) { log.push(e.name); }")
         .unwrap();
     rt.run_event_loop(10).unwrap();
     assert_eq!(
         text(&mut rt, "log.join()"),
-        "SyntaxError,ready:true,NetworkError"
+        "SyntaxError,ready:true,bytes:loaded,junk:SyntaxError,NetworkError"
     );
 }
 

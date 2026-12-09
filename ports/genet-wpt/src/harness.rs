@@ -265,7 +265,8 @@ impl ScriptSrcLoader for DiskLoader<'_> {
             self.server_handler.set(true);
             return None;
         }
-        let path = resolve(src, self.base_dir, self.tests_root)?;
+        let local = disk_origin_path(src);
+        let path = resolve(local.as_deref().unwrap_or(src), self.base_dir, self.tests_root)?;
         read_lossy(&path)
     }
 
@@ -289,12 +290,7 @@ struct DiskResources {
 impl ScriptResourceLoader for DiskResources {
     fn load(&self, url: &str) -> Option<String> {
         let bare = url.split(['#', '?']).next().unwrap_or(url).trim();
-        // Workers resolve their script URL against the document environment.
-        // Disk mode owns this synthetic origin; other remote URLs still fail
-        // `resolve` and require the server route.
-        let local = bare
-            .strip_prefix("http://web-platform.test/")
-            .map(|path| format!("/{path}"));
+        let local = disk_origin_path(bare);
         let bare = local.as_deref().unwrap_or(bare);
         if let Some(stem) = bare.strip_suffix(".any.worker.js") {
             let source = resolve(&format!("{stem}.any.js"), &self.base_dir, &self.tests_root)?;
@@ -305,6 +301,14 @@ impl ScriptResourceLoader for DiskResources {
         let path = resolve(bare, &self.base_dir, &self.tests_root)?;
         read_lossy(&path)
     }
+}
+
+/// A URL on the synthetic disk-mode origin, as a root-relative path. Workers
+/// and module imports resolve against the document URL, so they arrive
+/// absolute; other remote URLs still fail `resolve` and need the server route.
+fn disk_origin_path(url: &str) -> Option<String> {
+    url.strip_prefix("http://web-platform.test/")
+        .map(|path| format!("/{path}"))
 }
 
 /// Source text decoded as UTF-8 with replacement, as a browser decodes a
@@ -1919,6 +1923,17 @@ fn truncate(s: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_origin_urls_resolve_under_the_tests_root() {
+        let root = Path::new("root");
+        let local = disk_origin_path("http://web-platform.test/css/a/support/m.js").unwrap();
+        assert_eq!(
+            resolve(&local, Path::new("root/css/a"), root),
+            Some(root.join("css/a/support/m.js"))
+        );
+        assert_eq!(disk_origin_path("http://example.test/m.js"), None);
+    }
 
     #[test]
     fn only_https_named_tests_are_served_over_https() {

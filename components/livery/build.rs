@@ -240,8 +240,10 @@ fn value_type_path(value_type: &str) -> &'static str {
         "float" => "crate::values::Float",
         "gap" => "crate::values::Gap",
         "grid-auto-flow" => "crate::values::GridAutoFlow",
-        "grid-placement" => "crate::values::GridPlacement",
+        "grid-auto-tracks" => "crate::values::GridAutoTracks",
+        "grid-line" => "crate::values::GridLine",
         "grid-template" => "crate::values::GridTemplate",
+        "grid-template-areas" => "crate::values::GridTemplateAreas",
         "hanging-punctuation" => "crate::values::HangingPunctuation",
         "inset" => "crate::values::Inset",
         "line-height" => "crate::values::LineHeight",
@@ -311,7 +313,10 @@ fn value_type_is_copy(value_type: &str) -> bool {
             | "container-name"
             | "font-family"
             | "font-feature-settings"
+            | "grid-auto-tracks"
+            | "grid-line"
             | "grid-template"
+            | "grid-template-areas"
             | "list-style-type"
             | "content"
             | "counter-reset"
@@ -386,8 +391,10 @@ fn initial_expression(property: &Property) -> &'static str {
         ("gap", "0") => "crate::values::Gap::ZERO",
         ("gap", "normal") => "crate::values::Gap::Normal",
         ("grid-auto-flow", "row") => "crate::values::GridAutoFlow::Row",
-        ("grid-placement", "auto") => "crate::values::GridPlacement::Auto",
+        ("grid-auto-tracks", "auto") => "crate::values::GridAutoTracks::auto()",
+        ("grid-line", "auto") => "crate::values::GridLine::Auto",
         ("grid-template", "none") => "crate::values::GridTemplate::None",
+        ("grid-template-areas", "none") => "crate::values::GridTemplateAreas::None",
         ("hanging-punctuation", "none") => "crate::values::HangingPunctuation::NONE",
         ("inset", "auto") => "crate::values::Inset::Auto",
         ("line-height", "normal") => "crate::values::LineHeight::Normal",

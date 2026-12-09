@@ -78,6 +78,15 @@ fn document_fonts_reflect_css_and_script_faces<E: ScriptEngine>() {
         ),
         "true,true,true,error",
     );
+    // A CSS-connected face keeps its identity across reads, and a slash
+    // inside a math function is not the line-height separator.
+    assert_eq!(
+        text(
+            &mut rt,
+            "var a = Array.from(f)[0]; [a === Array.from(f)[0], f.has(a),               f.check('calc(10px/2) Probe')].join()"
+        ),
+        "true,true,true",
+    );
     rt.eval("var log = []; document.fonts.ready.then(function(s){ log.push('ready:' + (s === document.fonts)); }); \
              face.loaded.then(function(){ log.push('bytes:' + face.status); }); \
              new FontFace('Junk', new ArrayBuffer(4)).loaded.catch(function(e){ log.push('junk:' + e.name); }); \

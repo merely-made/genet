@@ -1215,6 +1215,9 @@ where
                 _ => format!("{direction} {wrap}"),
             });
         }
+        if let Some(grid) = livery::values::computed_grid_shorthand(values, shorthand) {
+            return Some(grid);
+        }
         if !matches!(
             shorthand,
             ShorthandId::BorderColor | ShorthandId::BorderStyle | ShorthandId::BorderWidth
@@ -2418,6 +2421,18 @@ fn resolve_font_metrics(computed: &mut ComputedValues, parent: Option<&ComputedV
         .flex_basis
         .resolve_font_relative(font_size, 16.0)
         .computed_value();
+    for template in [
+        &mut computed.grid_template_rows,
+        &mut computed.grid_template_columns,
+    ] {
+        *template = template.resolve_font_relative(font_size, 16.0);
+    }
+    for tracks in [
+        &mut computed.grid_auto_rows,
+        &mut computed.grid_auto_columns,
+    ] {
+        *tracks = tracks.resolve_font_relative(font_size, 16.0);
+    }
 }
 
 fn resolve_length_percentage(value: LengthPercentage, em: f32, percentage_basis: f32) -> f32 {

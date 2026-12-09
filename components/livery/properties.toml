@@ -245,14 +245,14 @@ seed_values = ["1", "1 / 2", "1 / 2 / 3", "1 / 2 / 3 / 4", "auto"]
 source = "css_grid_1"
 
 [shorthands.grid_template]
-longhands = ["grid-template-rows", "grid-template-columns"]
-grammar = "none | <track-list> / <track-list>"
+longhands = ["grid-template-rows", "grid-template-columns", "grid-template-areas"]
+grammar = "none | [ <'grid-template-rows'> / <'grid-template-columns'> ] | [ <line-names>? <string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?"
 seed_values = ["none", "100px 100px / 200px 200px", "auto / auto"]
 source = "css_grid_1"
 
 [shorthands.grid]
-longhands = ["grid-template-rows", "grid-template-columns", "grid-auto-flow"]
-grammar = "none | <track-list> / <track-list>"
+longhands = ["grid-template-rows", "grid-template-columns", "grid-template-areas", "grid-auto-rows", "grid-auto-columns", "grid-auto-flow"]
+grammar = "<'grid-template'> | <'grid-template-rows'> / [ auto-flow && dense? ] <'grid-auto-columns'>? | [ auto-flow && dense? ] <'grid-auto-rows'>? / <'grid-template-columns'>"
 seed_values = ["none", "100px 100px / 200px 200px", "150px 100px / 200px 300px"]
 source = "css_grid_1"
 
@@ -1177,48 +1177,78 @@ name = "grid-auto-flow"
 value_type = "grid-auto-flow"
 inherited = false
 initial = "row"
-grammar = "row | column | dense"
+grammar = "[ row | column ] || dense"
 seed_values = ["row", "column", "row dense"]
 animation = "discrete"
 source = "css_grid_1"
 
 [[property]]
-name = "grid-column-end"
-value_type = "grid-placement"
+name = "grid-auto-columns"
+value_type = "grid-auto-tracks"
 inherited = false
 initial = "auto"
-grammar = "auto | <integer> | span <integer>"
+grammar = "<track-size>+"
+seed_values = ["auto", "100px", "min-content 1fr"]
+animation = "discrete"
+source = "css_grid_1"
+
+[[property]]
+name = "grid-auto-rows"
+value_type = "grid-auto-tracks"
+inherited = false
+initial = "auto"
+grammar = "<track-size>+"
+seed_values = ["auto", "100px", "min-content 1fr"]
+animation = "discrete"
+source = "css_grid_1"
+
+[[property]]
+name = "grid-column-end"
+value_type = "grid-line"
+inherited = false
+initial = "auto"
+grammar = "auto | <custom-ident> | [ <integer> && <custom-ident>? ] | [ span && [ <integer> || <custom-ident> ] ]"
 seed_values = ["auto", "2", "span 2"]
 animation = "discrete"
 source = "css_grid_1"
 
 [[property]]
 name = "grid-column-start"
-value_type = "grid-placement"
+value_type = "grid-line"
 inherited = false
 initial = "auto"
-grammar = "auto | <integer> | span <integer>"
+grammar = "auto | <custom-ident> | [ <integer> && <custom-ident>? ] | [ span && [ <integer> || <custom-ident> ] ]"
 seed_values = ["auto", "1", "span 2"]
 animation = "discrete"
 source = "css_grid_1"
 
 [[property]]
 name = "grid-row-end"
-value_type = "grid-placement"
+value_type = "grid-line"
 inherited = false
 initial = "auto"
-grammar = "auto | <integer> | span <integer>"
+grammar = "auto | <custom-ident> | [ <integer> && <custom-ident>? ] | [ span && [ <integer> || <custom-ident> ] ]"
 seed_values = ["auto", "2", "span 2"]
 animation = "discrete"
 source = "css_grid_1"
 
 [[property]]
 name = "grid-row-start"
-value_type = "grid-placement"
+value_type = "grid-line"
 inherited = false
 initial = "auto"
-grammar = "auto | <integer> | span <integer>"
+grammar = "auto | <custom-ident> | [ <integer> && <custom-ident>? ] | [ span && [ <integer> || <custom-ident> ] ]"
 seed_values = ["auto", "1", "span 2"]
+animation = "discrete"
+source = "css_grid_1"
+
+[[property]]
+name = "grid-template-areas"
+value_type = "grid-template-areas"
+inherited = false
+initial = "none"
+grammar = "none | <string>+"
+seed_values = ["none", "\"a b\"", "\"a a\" \"b .\""]
 animation = "discrete"
 source = "css_grid_1"
 
@@ -1227,7 +1257,7 @@ name = "grid-template-columns"
 value_type = "grid-template"
 inherited = false
 initial = "none"
-grammar = "none | <track-list>"
+grammar = "none | <track-list> | <auto-track-list> | subgrid <line-name-list>?"
 seed_values = ["none", "1fr 1fr", "100px 1fr"]
 animation = "by-computed-value"
 source = "css_grid_1"
@@ -1237,7 +1267,7 @@ name = "grid-template-rows"
 value_type = "grid-template"
 inherited = false
 initial = "none"
-grammar = "none | <track-list>"
+grammar = "none | <track-list> | <auto-track-list> | subgrid <line-name-list>?"
 seed_values = ["none", "auto auto", "40px 1fr"]
 animation = "by-computed-value"
 source = "css_grid_1"
@@ -2695,27 +2725,6 @@ logical = true
 spec = "https://drafts.csswg.org/css-logical-props/#propdef-padding-inline-start"
 
 # group: position
-[[unimplemented]]
-name = "grid-auto-columns"
-group = "position"
-inherited = false
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-grid/#propdef-grid-auto-columns"
-
-[[unimplemented]]
-name = "grid-auto-rows"
-group = "position"
-inherited = false
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-grid/#propdef-grid-auto-rows"
-
-[[unimplemented]]
-name = "grid-template-areas"
-group = "position"
-inherited = false
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-grid/#propdef-grid-template-areas"
-
 [[unimplemented]]
 name = "max-block-size"
 group = "position"

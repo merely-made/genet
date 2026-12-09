@@ -121,7 +121,14 @@ pub fn specified_shorthand_longhands(name: &str) -> Option<Vec<&'static str>> {
     let shorthand = ShorthandId::from_css_name(&name.to_ascii_lowercase())?;
     matches!(
         shorthand,
-        ShorthandId::Columns | ShorthandId::Flex | ShorthandId::FlexFlow
+        ShorthandId::Columns
+            | ShorthandId::Flex
+            | ShorthandId::FlexFlow
+            | ShorthandId::GridRow
+            | ShorthandId::GridColumn
+            | ShorthandId::GridArea
+            | ShorthandId::GridTemplate
+            | ShorthandId::Grid
     )
     .then(|| {
         shorthand
@@ -266,6 +273,12 @@ pub fn reconstruct_specified_shorthand(
             (width, count) => Some(format!("{width} {count}")),
         },
         "flex" => Some(values.join(" ")),
+        "grid-row" | "grid-column" | "grid-area" => values
+            .iter()
+            .map(|value| value.parse::<values::GridLine>().ok())
+            .collect::<Option<Vec<_>>>()
+            .map(|lines| values::serialize_placement(&lines)),
+        "grid-template" | "grid" => reconstruct_grid(&name, &values),
         "flex-flow" => {
             let direction = &values[0];
             let wrap = &values[1];
@@ -278,6 +291,30 @@ pub fn reconstruct_specified_shorthand(
         },
         _ => None,
     }
+}
+
+/// `grid-template` from rows, columns, areas; `grid` from those plus auto
+/// rows, auto columns, and auto flow (the shorthands' longhand order).
+fn reconstruct_grid(name: &str, values: &[String]) -> Option<String> {
+    let needed = if name == "grid-template" { 3 } else { 6 };
+    if values.len() < needed {
+        return None;
+    }
+    let template = values::GridTemplateParts {
+        rows: values[0].parse().ok()?,
+        columns: values[1].parse().ok()?,
+        areas: values[2].parse().ok()?,
+    };
+    if name == "grid-template" {
+        return template.serialize();
+    }
+    values::GridParts {
+        template,
+        auto_rows: values[3].parse().ok()?,
+        auto_columns: values[4].parse().ok()?,
+        auto_flow: values[5].parse().ok()?,
+    }
+    .serialize()
 }
 
 /// Canonicalize the implemented flex shorthands using the same declaration

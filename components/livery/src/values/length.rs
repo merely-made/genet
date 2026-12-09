@@ -272,7 +272,7 @@ impl RelativeLengthEnvironment {
 }
 
 impl LengthUnit {
-    const fn suffix(self) -> &'static str {
+    pub(crate) const fn suffix(self) -> &'static str {
         match self {
             Self::Px => "px",
             Self::Em => "em",
@@ -783,7 +783,7 @@ impl fmt::Display for CalcLengthPercentage {
         formatter.write_str("calc(")?;
         let mut wrote = false;
         for (value, unit) in [
-            (self.percentage * 100.0, "%"),
+            (super::percentage_number(self.percentage), "%"),
             (self.em, "em"),
             (self.px, "px"),
             (self.rem, "rem"),
@@ -909,7 +909,11 @@ impl fmt::Display for MathOperand {
         match self {
             Self::Number(value) => formatter.write_str(&format_number(*value)),
             Self::Length(length) => length.fmt(formatter),
-            Self::Percentage(value) => write!(formatter, "{}%", format_number(value * 100.0)),
+            Self::Percentage(value) => write!(
+                formatter,
+                "{}%",
+                format_number(super::percentage_number(*value))
+            ),
             Self::Angle(value) => write!(formatter, "{}rad", format_number(*value)),
             Self::Time(value) => write!(formatter, "{}ms", format_number(*value)),
             Self::RoundingStrategy(strategy) => strategy.fmt(formatter),
@@ -1779,7 +1783,11 @@ impl fmt::Display for LengthPercentage {
         match self {
             Self::Zero => formatter.write_str("0"),
             Self::Length(length) => length.fmt(formatter),
-            Self::Percentage(value) => write!(formatter, "{}%", format_number(value * 100.0)),
+            Self::Percentage(value) => write!(
+                formatter,
+                "{}%",
+                format_number(super::percentage_number(*value))
+            ),
             Self::Calc(calc) => calc.fmt(formatter),
             Self::Math(math) => math.fmt(formatter),
         }

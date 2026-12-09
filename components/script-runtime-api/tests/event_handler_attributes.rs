@@ -113,6 +113,20 @@ fn window_onload_idl<E: ScriptEngine>() {
     assert_eq!(text(&mut rt, "log.join()"), "idl:true,listener");
 }
 
+/// A `beforeunload` handler's string return cancels only a
+/// `BeforeUnloadEvent`, which Genet lacks; a plain `Event` follows the
+/// ordinary rule, where only `false` cancels.
+fn beforeunload_return_cancels<E: ScriptEngine>() {
+    let mut rt = runtime::<E>("<html><body></body></html>");
+    assert_eq!(
+        text(
+            &mut rt,
+            "var out = [];             [function(){ return 'x'; }, function(){ return false; }, function(){}].forEach(function(h){               window.onbeforeunload = h; var e = new Event('beforeunload', {cancelable: true});               window.dispatchEvent(e); out.push(e.defaultPrevented); });             out.join()"
+        ),
+        "false,true,false"
+    );
+}
+
 /// `<body onerror>` is the Window's five-argument handler; `return true`
 /// cancels the error event.
 fn window_onerror_five_arguments<E: ScriptEngine>() {
@@ -128,7 +142,8 @@ fn window_onerror_five_arguments<E: ScriptEngine>() {
 /// behind listeners added while it was active; a removal by an earlier
 /// listener of the same dispatch takes effect at once.
 fn remove_then_set_and_mid_dispatch<E: ScriptEngine>() {
-    let mut rt = runtime::<E>("<html><body><div id=d></div><script>var log = [];</script></body></html>");
+    let mut rt =
+        runtime::<E>("<html><body><div id=d></div><script>var log = [];</script></body></html>");
     assert_eq!(
         text(
             &mut rt,
@@ -152,7 +167,8 @@ fn remove_then_set_and_mid_dispatch<E: ScriptEngine>() {
 
 /// Fragment parsing records handlers like any other attribute set.
 fn inner_html_handlers<E: ScriptEngine>() {
-    let mut rt = runtime::<E>("<html><body><div id=d></div><script>var log = [];</script></body></html>");
+    let mut rt =
+        runtime::<E>("<html><body><div id=d></div><script>var log = [];</script></body></html>");
     assert_eq!(
         text(
             &mut rt,
@@ -220,7 +236,16 @@ engines!(
     compile_error_nova
 );
 
-engines!(window_onload_idl, window_onload_idl_boa, window_onload_idl_nova);
+engines!(
+    window_onload_idl,
+    window_onload_idl_boa,
+    window_onload_idl_nova
+);
+engines!(
+    beforeunload_return_cancels,
+    beforeunload_boa,
+    beforeunload_nova
+);
 engines!(
     window_onerror_five_arguments,
     window_onerror_boa,

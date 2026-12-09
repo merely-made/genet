@@ -22,12 +22,22 @@ impl FromStr for GridAutoFlow {
     type Err = ParseError;
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
-        match input.trim().to_ascii_lowercase().as_str() {
-            "row" => Ok(Self::Row),
-            "column" => Ok(Self::Column),
-            "row dense" => Ok(Self::RowDense),
-            "column dense" => Ok(Self::ColumnDense),
-            _ => Err(ParseError::expected("grid-auto-flow keywords")),
+        // `[ row | column ] || dense`, in either order.
+        let (mut column, mut axis, mut dense) = (false, false, false);
+        for word in input.split_ascii_whitespace() {
+            let word = word.to_ascii_lowercase();
+            match word.as_str() {
+                "row" | "column" if !axis => (axis, column) = (true, word == "column"),
+                "dense" if !dense => dense = true,
+                _ => return Err(ParseError::expected("grid-auto-flow keywords")),
+            }
+        }
+        match (axis || dense, column, dense) {
+            (false, ..) => Err(ParseError::expected("grid-auto-flow keywords")),
+            (true, false, false) => Ok(Self::Row),
+            (true, true, false) => Ok(Self::Column),
+            (true, false, true) => Ok(Self::RowDense),
+            (true, true, true) => Ok(Self::ColumnDense),
         }
     }
 }
@@ -37,7 +47,7 @@ impl fmt::Display for GridAutoFlow {
         formatter.write_str(match self {
             Self::Row => "row",
             Self::Column => "column",
-            Self::RowDense => "row dense",
+            Self::RowDense => "dense",
             Self::ColumnDense => "column dense",
         })
     }
@@ -390,46 +400,6 @@ impl fmt::Display for FlexBasis {
             Self::MaxContent => formatter.write_str("max-content"),
             Self::FitContent => formatter.write_str("fit-content"),
             Self::Value(value) => value.fmt(formatter),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GridPlacement {
-    Auto,
-    Line(i16),
-    Span(u16),
-}
-
-impl FromStr for GridPlacement {
-    type Err = ParseError;
-
-    fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let input = input.trim();
-        if input.eq_ignore_ascii_case("auto") {
-            return Ok(Self::Auto);
-        }
-        if let Some(span) = input.strip_prefix("span ") {
-            return span
-                .parse::<u16>()
-                .ok()
-                .filter(|value| *value > 0)
-                .map(Self::Span)
-                .ok_or_else(|| ParseError::expected("a positive grid span"));
-        }
-        input
-            .parse::<i16>()
-            .map(Self::Line)
-            .map_err(|_| ParseError::expected("auto, span, or a grid line number"))
-    }
-}
-
-impl fmt::Display for GridPlacement {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Auto => formatter.write_str("auto"),
-            Self::Line(value) => value.fmt(formatter),
-            Self::Span(value) => write!(formatter, "span {value}"),
         }
     }
 }

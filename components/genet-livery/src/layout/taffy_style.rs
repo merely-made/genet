@@ -36,7 +36,7 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
         CssFloat::Left => TaffyFloat::Left,
         CssFloat::Right => TaffyFloat::Right,
     };
-    Style {
+    let mut style = Style {
         display,
         float,
         box_sizing: match computed.box_sizing {
@@ -161,19 +161,10 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
             flex_flow,
         )),
         justify_content: physical_flex_justify_content(computed, flex_flow),
-        grid_template_columns: grid_template(&computed.grid_template_columns, font_size),
-        grid_template_rows: grid_template(&computed.grid_template_rows, font_size),
-        grid_auto_flow: grid_auto_flow(computed.grid_auto_flow),
-        grid_column: Line {
-            start: grid_placement(computed.grid_column_start),
-            end: grid_placement(computed.grid_column_end),
-        },
-        grid_row: Line {
-            start: grid_placement(computed.grid_row_start),
-            end: grid_placement(computed.grid_row_end),
-        },
         ..Style::default()
-    }
+    };
+    super::taffy_grid::apply_grid_style(&mut style, computed, font_size);
+    style
 }
 
 pub(in crate::layout) fn flex_flow_axes(computed: &ComputedValues) -> FlowAxes {
@@ -678,63 +669,6 @@ pub(in crate::layout) fn reverse_self_alignment(
         };
         alignment
     })
-}
-
-pub(in crate::layout) fn grid_auto_flow(value: CssGridAutoFlow) -> GridAutoFlow {
-    match value {
-        CssGridAutoFlow::Row => GridAutoFlow::Row,
-        CssGridAutoFlow::Column => GridAutoFlow::Column,
-        CssGridAutoFlow::RowDense => GridAutoFlow::RowDense,
-        CssGridAutoFlow::ColumnDense => GridAutoFlow::ColumnDense,
-    }
-}
-
-pub(in crate::layout) fn grid_placement(value: CssGridPlacement) -> GridPlacement {
-    match value {
-        CssGridPlacement::Auto => GridPlacement::Auto,
-        CssGridPlacement::Line(value) => line(value),
-        CssGridPlacement::Span(value) => span(value),
-    }
-}
-
-pub(in crate::layout) fn grid_template(
-    value: &CssGridTemplate,
-    em: f32,
-) -> Vec<GridTemplateComponent<String>> {
-    use livery::values::{GridTrackComponent, GridTrackSize};
-    use taffy::style::TrackSizingFunction;
-    let breadth = |track: CssGridTrack| -> TrackSizingFunction {
-        match track {
-            CssGridTrack::Auto => auto(),
-            CssGridTrack::MinContent => min_content(),
-            CssGridTrack::MaxContent => max_content(),
-            CssGridTrack::Length(value) => length(value.unit.to_px(value.value, em, 16.0)),
-            CssGridTrack::Percent(value) => percent(value),
-            CssGridTrack::Fr(value) => fr(value),
-        }
-    };
-    let size = |track: &GridTrackSize| match *track {
-        GridTrackSize::Breadth(value) => breadth(value),
-        GridTrackSize::MinMax(min, max) => {
-            taffy::style_helpers::minmax(breadth(min).min, breadth(max).max)
-        },
-    };
-    match value {
-        CssGridTemplate::None => Vec::new(),
-        CssGridTemplate::Tracks(tracks) => tracks
-            .iter()
-            .map(|track| GridTemplateComponent::Single(breadth(*track)))
-            .collect(),
-        CssGridTemplate::TrackList(tracks) => tracks
-            .iter()
-            .map(|track| match track {
-                GridTrackComponent::Single(track) => GridTemplateComponent::Single(size(track)),
-                GridTrackComponent::Repeat(count, tracks) => {
-                    taffy::style_helpers::repeat(*count, tracks.iter().map(size).collect())
-                },
-            })
-            .collect(),
-    }
 }
 
 /// The taffy self-alignment for one axis.

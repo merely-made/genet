@@ -1583,7 +1583,20 @@ impl InlineStyleHandler for LiveryInlineStyle {
     }
 
     fn shorthands(&self) -> Vec<String> {
-        vec!["flex".to_string(), "flex-flow".to_string()]
+        // Serialization preference: a covering shorthand before the ones it
+        // contains, so `grid` wins over `grid-template` and `grid-area` over
+        // `grid-row`/`grid-column` when both round-trip.
+        [
+            "flex",
+            "flex-flow",
+            "grid",
+            "grid-template",
+            "grid-area",
+            "grid-row",
+            "grid-column",
+        ]
+        .map(String::from)
+        .to_vec()
     }
 
     fn reconstruct_shorthand(

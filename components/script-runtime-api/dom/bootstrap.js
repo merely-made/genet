@@ -3430,6 +3430,13 @@
   };
   // Document takes the ParentNode mixin here, once its prototype exists.
   installMixin(Document.prototype, parentNodeMixin);
+  // ...and ParentNode's element views, which `document.children[0]` reads.
+  for (var docPnI = 0; docPnI < 4; docPnI++) {
+    var docPnName = ['children', 'firstElementChild', 'lastElementChild', 'childElementCount'][docPnI];
+    var docPnDesc = Object.getOwnPropertyDescriptor(Element.prototype, docPnName);
+    if (docPnDesc && !Object.getOwnPropertyDescriptor(Document.prototype, docPnName))
+      Object.defineProperty(Document.prototype, docPnName, docPnDesc);
+  }
   // DocumentFragment is a query scope too (ParentNode mixin).
   DocumentFragment.prototype.querySelector = querySelector;
   DocumentFragment.prototype.querySelectorAll = querySelectorAll;
@@ -7423,8 +7430,8 @@
 
     function reflectsToWindow(node, type) {
       if (!windowReflecting[type] || !node || node.nodeType !== 1) return false;
-      var nm = node.nodeName;
-      return (nm === 'BODY' || nm === 'FRAMESET') && node.namespaceURI === 'http://www.w3.org/1999/xhtml';
+      var nm = node.localName;
+      return (nm === 'body' || nm === 'frameset') && node.namespaceURI === 'http://www.w3.org/1999/xhtml';
     }
     // A body or frameset handler reflects to its document's Window, and to
     // nothing when that document has no browsing context.

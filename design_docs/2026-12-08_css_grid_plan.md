@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-08
 
-**Status (2026-12-09):** in progress; rulings D1 to D4 taken, G0 landed locally, G1 next. Branch `grid` in
+**Status (2026-12-09):** in progress; rulings D1 to D4 taken, G0 and G1 landed locally, G2 next. Branch `grid` in
 `Code/worktrees/genet-grid`, cut from the `writing-modes` tip `9f000fe8e7b`
 with `main` `f6e6c6dd7fb` merged (the branch alone no longer resolves: Didgeridoo
 renamed its package and Netrender dropped a feature it asked for).
@@ -60,7 +60,7 @@ starts from `<body onload="checkLayout(...)">`, often inside
 `FontFaceSet`. Both gaps are engine-wide: `css-flexbox`, `css-align` and
 `css-sizing` use the same driver.
 
-**F2. Livery's grid value model is a subset of Grid 1.** `livery/src/values/property/grid.rs`:
+**F2. Livery's grid value model was a subset of Grid 1** (closed by G1). `livery/src/values/property/grid.rs`:
 `GridTrack` is `auto | min-content | max-content | <length> | <percentage> | <flex>`,
 with `minmax()` and integer `repeat()`. Missing: line names, `auto-fill` and
 `auto-fit`, `fit-content()`, `calc()` breadths, `subgrid`. Placement
@@ -113,7 +113,8 @@ files reach `document.fonts.ready` only through such an import.
 
 **F9. Left open by the G0 review (2026-12-09).** Every `addEventListener`
 and dispatch makes one native `__ehTake` call, empty or not. The
-`beforeunload` return-value case is not implemented. An arena with no
+`beforeunload` return-value case needs a `BeforeUnloadEvent`, which Genet
+lacks. An arena with no
 script binding never drains its handler queue. `FontFace` descriptors are
 stored unparsed; there are no `loading*` events; `@import`ed sheets are not
 walked for faces. `insertAdjacentHTML` does not exist in Genet.
@@ -126,6 +127,59 @@ exist at WPT 4683b81f, so they fail in any browser. On Vano, abspos and
 load, a different handful each run; Bole finishes all of them.
 `css-align/gaps/grid-gap-parsing-001` and `grid-column-gap-parsing-001`
 fail their `vw` cases in style resolution, which is G1's ground.
+
+**F11. The Fable review of G0 (2026-12-09).** Read of `d083e1c69dc`,
+`5c2927bcecf` and `65fd91d5d30`, code only. Fixed with tests in G1's
+commit: CSS-connected `FontFace` identity (a shadowed `var key` in
+`font_loading.js` cached every face under one key, so faces were rebuilt
+on each read), `<body onload>` in XHTML documents (matched on the
+uppercased `nodeName`), and a slash inside a math function read as the line-height separator in
+`check()`. Open, not grid ground:
+
+- A queued handler change is dropped when its element moves to another
+  arena before a drain (`transfer` in `dom/adoption.rs` does not carry the
+  queue).
+- A handler attribute first set during a dispatch, on a target with no
+  wrapper yet, is missed for that dispatch: activation happens at drain,
+  not at `setAttribute`.
+- Vano has no element, form or document scope for handler bodies; the
+  scope tests run on Boa only.
+- CSS-connected faces start `loaded`, so a 404 source passes `check()`
+  and a sheet injected after load leaves `ready` already resolved.
+- `on*` accessors sit on `Node.prototype`, so Text nodes take handlers;
+  `__handlers` and `__handlerWrappers` are page-writable expandos.
+- Each fragment-copied element clones its attribute names into a Vec, and
+  `document.fonts` re-walks every sheet per call.
+- `disk_origin_path` maps only `http://web-platform.test/` and does not
+  check `..` segments (harness only).
+
+**F12. What G1 leaves in `css-grid/parsing` (2026-12-09).** Outside the
+resolved-value files (G2) and the intrinsic auto-repeat `.tentative` files
+(the `repeat(auto-fill, auto)` grammar from css-grid-3, with grid-lanes in
+G5): eight `grid-auto-*-valid` subtests use `ex`, which Livery's length
+type does not have; one `grid-area-computed` subtest uses `cqw` inside
+`sign()`. Both are css-values ground. The `grid-template-*-computed` and
+`grid-columns-rows-get-set-multiple` files set values on grid containers,
+so they read resolved values and belong to G2. Ten
+`animation/*-interpolation` subtests that passed at G0 now fail: the
+target's animated value is `none` in both maps (CSS animations do not
+apply there), and G0 passed them only because its parser also rejected
+the `calc()` expectations, so both sides read `none`.
+
+**F13. The Fable review of G1 (2026-12-09).** Read of the uncommitted G1
+diff, code only; no parse or serialize deviation found in the WPT cases it
+traced, and no panic path. Fixed before the commit: `fit-content()` limits
+clamp to zero like other breadths; `repeat(calc(n), ...)` and `span
+calc(n)` take math integers, clamped to the grammar's range; area
+derivation indexes names instead of scanning per cell (quadratic on a
+long row); one `GridTemplate::map_tracks` walk replaces two copies; dead
+`GridLine` helpers and the public `split_slashes` went;
+`reconstruct_grid` refuses a short value list instead of indexing past
+it. It also caught that the `beforeunload` change made for F11 applied to
+plain `Event`s, so it was reverted. Open: `rem` in tracks (and in
+`flex-basis` and spacing before them) resolves against a fixed 16px in
+`genet-livery/src/style.rs` `resolve_font_metrics`, not the root font
+size; a specified math integer serializes as its value, not as `calc()`.
 
 ## Target model
 
@@ -301,3 +355,14 @@ landing, critique recorded in Findings.
   for this workspace) found two high and six medium issues; all fixed
   except those in F9. `ortet` moved to winit 0.31.0-beta.5's
   `run_on_demand_ext` (`65fd91d5d30`), which blocked every commit.
+- 2026-12-09. G1 landed: Livery's grid value model (track lists with line
+  names, `repeat()` with `auto-fill`/`auto-fit`, `fit-content()`, math
+  breadths, `subgrid` name lists, `grid-template-areas`, `<grid-line>`), all
+  grid longhands and the five shorthands with specified and computed
+  serialization, and a Taffy lowering in `genet-livery/src/layout/taffy_grid.rs`
+  that now passes line names, areas, named placements and auto tracks.
+  `css-grid/parsing` 363 to 1220 of 1591 subtests on both engines (F12 for
+  what is left). Local css-grid testharness: Bole 1443 to 2826, Vano 1265
+  to 2826, 84 all-pass files on each; css-align 1611 to 1615 and
+  css-writing-modes unchanged on Vano. Fable reviewed G0 after its reset
+  (F11) and G1 (F13), both read against the code.

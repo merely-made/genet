@@ -10,6 +10,7 @@ use crate::{
 };
 use genet_static_dom::StaticDocument;
 use paint_list_api::{DeviceIntSize, PaintList};
+use taffy::prelude::length;
 
 #[test]
 fn inline_canvas_keeps_one_replaced_box_with_block_fallback_content() {

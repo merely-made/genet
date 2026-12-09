@@ -171,9 +171,9 @@
       var face = state.cssFaces.get(key);
       if (!face) {
         var style = rules[j].style, descriptors = {};
-        for (var key in CSS_NAMES) {
-          var value = style && style.getPropertyValue(CSS_NAMES[key]);
-          if (value) descriptors[key] = value;
+        for (var name in CSS_NAMES) {
+          var value = style && style.getPropertyValue(CSS_NAMES[name]);
+          if (value) descriptors[name] = value;
         }
         face = Object.create(FontFace.prototype);
         makeFace(face, style ? style.getPropertyValue('font-family') : '', '', descriptors, rules[j]);
@@ -261,10 +261,19 @@
   var SIZE_KEYWORD = /^(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|larger|smaller)$/i;
   var SIZE_VALUE = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:[a-z]+|%)|0|(?:calc|min|max|clamp)\(.*\))$/i;
   function isSize(token) { return SIZE_KEYWORD.test(token) || SIZE_VALUE.test(token); }
+  function topLevelSlash(token) {
+    for (var i = 0, depth = 0; i < token.length; i++) {
+      var c = token.charAt(i);
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (c === '/' && depth === 0) return i;
+    }
+    return -1;
+  }
   function families(font) {
     var text = fString(font), tokens = splitTopLevel(text, ' ');
     for (var i = 0; i < tokens.length; i++) {
-      var slash = tokens[i].indexOf('/'), size = slash > 0 ? tokens[i].slice(0, slash) : tokens[i];
+      var slash = topLevelSlash(tokens[i]), size = slash > 0 ? tokens[i].slice(0, slash) : tokens[i];
       if (!isSize(size)) continue;
       var rest = i + 1;
       // A line height: `/1.2` glued on, or `/` and a value after it.

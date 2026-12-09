@@ -319,14 +319,21 @@ impl WorkerLink {
             return None;
         }
         self.notify();
+        // The page may already have run the command, so a slow page is waited
+        // out rather than answered with a failure the database never saw;
+        // termination still ends the wait.
         loop {
-            match self.rx.recv_timeout(self.resource_timeout) {
+            match self.rx.recv() {
                 Ok(ToWorker::Idb(rid, reply)) if rid == id => {
                     self.consumed += 1;
                     return Some(reply);
                 },
-                Ok(ToWorker::Terminate) | Err(_) => {
+                Ok(ToWorker::Terminate) => {
                     self.consumed += 1;
+                    self.terminated = true;
+                    return None;
+                },
+                Err(_) => {
                     self.terminated = true;
                     return None;
                 },

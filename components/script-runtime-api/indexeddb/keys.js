@@ -150,9 +150,11 @@
   // Exceptions from author getters propagate ("rethrow").
   function toKey(input, seen) {
     var w = Units();
-    return writeKey(w, input, seen) ? text(w) : null;
+    return writeKey(w, input, seen, 0) ? text(w) : null;
   }
-  function writeKey(w, input, seen) {
+  // Arrays nest at most MAX_DEPTH deep (genet-idb `key::MAX_DEPTH`).
+  var MAX_DEPTH = 1000;
+  function writeKey(w, input, seen, depth) {
     if (typeof input === 'number') {
       if (input !== input) return false;
       encodeFloat(w, TAG_NUMBER, input);
@@ -177,13 +179,14 @@
     }
     if (kind === 'shared') return false;
     if (isArray(input)) {
+      if (depth >= MAX_DEPTH) return false;
       var len = toLength(input.length);
       if (!seen) seen = new SetCtor();
       call(setAdd, seen, input);
       put(w, TAG_ARRAY);
       for (var index = 0; index < len; index++) {
         if (!apply(hasOwn, input, [index])) return false;
-        if (!writeKey(w, input[index], seen)) return false;
+        if (!writeKey(w, input[index], seen, depth + 1)) return false;
       }
       put(w, 0);
       return true;

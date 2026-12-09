@@ -170,3 +170,15 @@ fn rejects_malformed() {
     let nan = [TAG_NUMBER, 0xFF, 0xF8, 0, 0, 0, 0, 0, 0];
     assert_eq!(Key::decode(&nan), Err(DecodeError::NotANumber));
 }
+
+#[test]
+fn nesting_past_the_limit_does_not_decode() {
+    let mut deep = Key::Number(0.0);
+    for _ in 0..MAX_DEPTH {
+        deep = Key::Array(vec![deep]);
+    }
+    let bytes = deep.encode();
+    assert_eq!(Key::decode(&bytes.0), Ok(deep.clone()));
+    let deeper = Key::Array(vec![deep]).encode();
+    assert_eq!(Key::decode(&deeper.0), Err(DecodeError::TooDeep));
+}

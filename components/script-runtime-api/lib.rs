@@ -3199,6 +3199,14 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
     }
   };
   globalThis.clearInterval = globalThis.clearTimeout;
+  // A host task on the timer queue that no page id names, so clearTimeout
+  // cannot drop it (IndexedDB's deliveries; the bootstrap that takes it
+  // deletes it).
+  var hostTaskId = {};
+  globalThis.__hostTask = function(cb) {
+    var seq = state.nextId++;
+    apply(push, timers, [{ id: hostTaskId, cb: cb, global: ownerGlobal, delay: 0, at: state.now, seq: seq, realm: realm, repeat: false }]);
+  };
   // Legacy accessor methods (ECMAScript Annex B.2.2.2 to B.2.2.5), for an
   // engine without them. WPT's IndexedDB support.js uses __defineSetter__.
   (function() {

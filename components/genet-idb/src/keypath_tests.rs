@@ -110,3 +110,31 @@ fn injects_generated_keys() {
     let date = record(r#"{"r":["r",0],"h":[{"t":"D","v":1}]}"#);
     assert!(!can_inject(&date, &u("id")));
 }
+
+/// An array met twice in one key is invalid, as the spec's `seen` (never
+/// emptied) and `keys.js` have it; a long array is read in one pass.
+#[test]
+fn repeated_arrays_are_invalid_and_long_arrays_are_linear() {
+    let twice = record(
+        r#"{"r":["r",0],"h":[
+          {"t":"O","p":[["k",["r",1]]]},
+          {"t":"A","n":2,"p":[["0",["r",2]],["1",["r",2]]]},
+          {"t":"A","n":1,"p":[["0",["d",1]]]}
+        ]}"#,
+    );
+    assert_eq!(extract(&twice, &path("k")), Extracted::Invalid);
+
+    let n = 50_000;
+    let items: Vec<String> = (0..n).map(|i| format!(r#"["{i}",["d",{i}]]"#)).collect();
+    let long = record(&format!(
+        r#"{{"r":["r",0],"h":[{{"t":"O","p":[["k",["r",1]]]}},{{"t":"A","n":{n},"p":[{}]}}]}}"#,
+        items.join(",")
+    ));
+    let started = std::time::Instant::now();
+    let Extracted::Key(Key::Array(keys)) = extract(&long, &path("k")) else {
+        panic!("not an array key");
+    };
+    assert_eq!(keys.len(), n);
+    assert_eq!(index_keys(&long, &path("k"), true).len(), n);
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+}

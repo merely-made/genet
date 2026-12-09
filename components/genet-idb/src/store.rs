@@ -228,7 +228,10 @@ pub fn store_record(
     for (index, index_meta) in &indexes {
         add_index_entries(db, txn, *index, index_meta, &record, &primary.0)?;
     }
-    txn.overlay.put(record_key, record.to_bytes());
+    let bytes = record
+        .to_bytes()
+        .map_err(|e| Error::Backend(e.to_string()))?;
+    txn.overlay.put(record_key, bytes);
     if let Some(next) = generator {
         txn.overlay
             .put(prefix(GENERATOR, store), next.to_be_bytes().to_vec());

@@ -14,7 +14,8 @@
   var eventProto = NativeEvent.prototype, targetProto = NativeEventTarget.prototype;
   var preventDefault = eventProto.preventDefault;
   var WeakMapCtor = WeakMap, weakGet = WeakMap.prototype.get, weakSet = WeakMap.prototype.set;
-  var nativeSetTimeout = setTimeout;
+  var hostTask = globalThis.__hostTask;
+  delete globalThis.__hostTask;
   var nativeCall = globalThis.__idbCall;
   var eventCore = globalThis.__eventCore;
   var dispatch = eventCore.dispatch, addListener = eventCore.add;
@@ -54,7 +55,7 @@
   };
 
   // Each IndexedDB task runs alone, with a microtask checkpoint after it.
-  function queueTask(steps) { call(nativeSetTimeout, globalThis, steps, 0); }
+  function queueTask(steps) { hostTask(steps); }
 
   // ---- interfaces ----
   function defineInterface(name, ctor, parent) {

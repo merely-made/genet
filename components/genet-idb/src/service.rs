@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crate::backend::{Backend, MemoryBackend};
 use crate::error::Error;
 use crate::json::Json;
-use crate::schedule::{AgentId, Ask, Out, Provision, Schedule};
+use crate::schedule::{AgentId, Ask, Names, Out, Provision, Schedule};
 use crate::wire::{self, Args, number, object, text};
 
 /// Where databases live, per storage key and name.
@@ -232,6 +232,7 @@ impl Registry {
             },
             "databases" => self.databases(key),
             "poll" => Ok(Json::Null),
+            _ if !self.permitted(agent, key, a)? => Err(Error::InvalidState),
             "ack" => {
                 let conn = a.id("conn")?;
                 self.drive(a.id("db")?, |s, p, out| s.ack_versionchange(conn, p, out));
@@ -267,6 +268,19 @@ impl Registry {
                     .unwrap_or_else(|| Err(Error::Backend(format!("unknown command `{op}`"))))
             },
         }
+    }
+
+    /// The command's database is in the caller's storage key, and its
+    /// connection, transaction, store and index are the caller's to use.
+    fn permitted(&mut self, agent: AgentId, key: &str, a: &Args) -> Result<bool, Error> {
+        let names = Names {
+            conn: a.opt_id("conn")?,
+            txn: a.opt_id("txn")?,
+            store: a.opt_id("store")?,
+            index: a.opt_id("index")?,
+        };
+        let entry = self.entry(a.id("db")?)?;
+        Ok(entry.key == key && entry.schedule.permits(agent, names))
     }
 
     fn entry(&mut self, handle: u64) -> Result<&mut Entry, Error> {

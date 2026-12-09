@@ -54,7 +54,13 @@ pub enum DecodeError {
     BadEscape,
     NotANumber,
     Trailing,
+    /// Arrays nested deeper than [`MAX_DEPTH`].
+    TooDeep,
 }
+
+/// The deepest array nesting a key may have, so decoding and comparing a
+/// key never exhaust the stack.
+pub const MAX_DEPTH: usize = 1000;
 
 impl Key {
     fn rank(&self) -> u8 {
@@ -130,7 +136,7 @@ impl Key {
     ///
     /// [`DecodeError`] when the bytes are not one encoded key.
     pub fn decode(bytes: &[u8]) -> Result<Key, DecodeError> {
-        let mut reader = Reader { bytes, at: 0 };
+        let mut reader = Reader { bytes, at: 0, depth: 0 };
         let key = reader.key()?;
         if reader.at != bytes.len() {
             return Err(DecodeError::Trailing);
@@ -145,7 +151,7 @@ impl Key {
     ///
     /// [`DecodeError`] when the bytes are not one encoded key.
     pub fn decode_prefix(bytes: &[u8]) -> Result<(Key, usize), DecodeError> {
-        let mut reader = Reader { bytes, at: 0 };
+        let mut reader = Reader { bytes, at: 0, depth: 0 };
         let key = reader.key()?;
         Ok((key, reader.at))
     }
@@ -204,6 +210,7 @@ fn push_escaped(out: &mut Vec<u8>, byte: u8) {
 struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
+    depth: usize,
 }
 
 impl Reader<'_> {
@@ -232,10 +239,15 @@ impl Reader<'_> {
             },
             TAG_BINARY => self.body().map(Key::Binary),
             TAG_ARRAY => {
+                self.depth += 1;
+                if self.depth > MAX_DEPTH {
+                    return Err(DecodeError::TooDeep);
+                }
                 let mut items = Vec::new();
                 loop {
                     if *self.bytes.get(self.at).ok_or(DecodeError::Truncated)? == END {
                         self.at += 1;
+                        self.depth -= 1;
                         return Ok(Key::Array(items));
                     }
                     items.push(self.key()?);

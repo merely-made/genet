@@ -232,7 +232,7 @@
     openRequests[id] = request;
     idb.requestOf(request).dbName = name;
     command.req = id;
-    idb.send(command);
+    try { idb.send(command); } catch (e) { delete openRequests[id]; throw e; }
     return request;
   };
   idb.dbState = function(db) { return call(weakGet, dbs, db); };

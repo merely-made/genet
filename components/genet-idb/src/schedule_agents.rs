@@ -7,9 +7,54 @@
 //! close, so the agents left behind can proceed.
 
 use super::{Head, Out, Provision, Schedule};
-use crate::schedule::AgentId;
+use crate::schedule::{AgentId, ConnId, TxnId};
+use crate::schema::{IndexId, StoreId};
+
+/// The handles one command names, as far as it names them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Names {
+    pub conn: Option<ConnId>,
+    pub txn: Option<TxnId>,
+    pub store: Option<StoreId>,
+    pub index: Option<IndexId>,
+}
 
 impl Schedule {
+    /// Whether `agent` may use what a command names: its own connection and
+    /// transaction, and only stores (and stores' indexes) in that
+    /// transaction's scope. Ids are small integers, so a global must not reach
+    /// another's by guessing.
+    pub fn permits(&self, agent: AgentId, names: Names) -> bool {
+        if let Some(conn) = names.conn
+            && self.conns.get(&conn).is_none_or(|c| c.agent != agent)
+        {
+            return false;
+        }
+        let Some(txn) = names.txn else {
+            return names.store.is_none() && names.index.is_none();
+        };
+        let Some(t) = self.txns.iter().find(|t| t.id == txn) else {
+            return false;
+        };
+        if t.agent != agent {
+            return false;
+        }
+        let in_scope = |store: StoreId| match &t.state {
+            Some(state) => state.scope.contains(&store),
+            None => t.scope.contains(&store),
+        };
+        let index_store = names.index.map(|index| {
+            let schema = match (&self.db, &t.state) {
+                (Some(db), Some(state)) => Some(db.schema_for(state)),
+                (Some(db), None) => Some(db.schema()),
+                _ => None,
+            };
+            schema.and_then(|s| s.index(index).ok()).map(|i| i.store)
+        });
+        names.store.is_none_or(in_scope)
+            && index_store.is_none_or(|store| store.is_some_and(in_scope))
+    }
+
     /// Forget `agent`. Events for it may still be produced; the caller drops
     /// them.
     pub fn detach(&mut self, agent: AgentId, provision: &mut dyn Provision, out: &mut Vec<Out>) {

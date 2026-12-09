@@ -293,5 +293,33 @@ fn opaque_origin_is_refused_on_nova() {
     opaque_origin_is_refused::<script_engine_nova::NovaEngine>();
 }
 
+/// Clearing every timer id a page can see leaves IndexedDB's tasks alone.
+fn clearing_timers_keeps_deliveries<E: ScriptEngine>() {
+    let mut rt = page::<E>();
+    rt.eval(
+        r#"
+        globalThis.log = [];
+        var req = indexedDB.open('t', 1);
+        req.onupgradeneeded = function() { req.result.createObjectStore('s'); };
+        req.onsuccess = function() { log.push('open'); };
+        var id = setTimeout(function() {}, 0);
+        while (id--) clearTimeout(id);
+        "#,
+    )
+    .expect("script");
+    assert_eq!(settle(&mut rt), "open");
+}
+
+#[test]
+fn clearing_timers_keeps_deliveries_on_boa() {
+    clearing_timers_keeps_deliveries::<script_engine_boa::BoaEngine>();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn clearing_timers_keeps_deliveries_on_nova() {
+    clearing_timers_keeps_deliveries::<script_engine_nova::NovaEngine>();
+}
+
 #[path = "agent_tests.rs"]
 mod agents;

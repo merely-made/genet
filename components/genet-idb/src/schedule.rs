@@ -591,6 +591,7 @@ impl Schedule {
 
 #[path = "schedule_agents.rs"]
 mod agents;
+pub use agents::Names;
 
 #[cfg(test)]
 #[path = "schedule_tests.rs"]

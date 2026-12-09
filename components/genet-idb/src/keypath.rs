@@ -210,15 +210,22 @@ fn to_key(record: &CloneRecord, value: &Eval<'_>, seen: &mut Vec<usize>) -> Opti
                 return None;
             }
             let length = json_number(node, "n")? as usize;
-            seen.push(i);
-            let mut items = Vec::with_capacity(length.min(1024));
-            for index in 0..length {
-                let name: Vec<u16> = index.to_string().encode_utf16().collect();
-                let slot = record.own_property(i, &name)?;
-                items.push(to_key(record, &Eval::Slot(slot), seen)?);
+            if seen.len() >= crate::key::MAX_DEPTH {
+                return None;
             }
-            seen.pop();
-            Some(Key::Array(items))
+            // The spec appends to `seen` and never removes, so an array met
+            // twice anywhere in one key is invalid (as `keys.js` does).
+            seen.push(i);
+            let elements = record.elements(i, length);
+            // A hole makes the key invalid.
+            if elements.len() != length {
+                return None;
+            }
+            elements
+                .into_iter()
+                .map(|(_, slot)| to_key(record, &Eval::Slot(slot), seen))
+                .collect::<Option<_>>()
+                .map(Key::Array)
         },
         Eval::Slot(_) => None,
     }
@@ -259,13 +266,11 @@ pub fn index_keys(record: &CloneRecord, path: &KeyPath, multi_entry: bool) -> Ve
             .and_then(|n| json_number(n, "n"))
             .unwrap_or(0.0) as usize;
         let mut keys: Vec<Key> = Vec::new();
-        for index in 0..length {
-            let name: Vec<u16> = index.to_string().encode_utf16().collect();
-            let Some(slot) = record.own_property(i, &name) else {
-                continue;
-            };
-            if let Some(key) = to_key(record, &Eval::Slot(slot), &mut vec![i])
-                && !keys.contains(&key)
+        let mut distinct = std::collections::BTreeSet::new();
+        let mut seen = vec![i];
+        for (_, slot) in record.elements(i, length) {
+            if let Some(key) = to_key(record, &Eval::Slot(slot), &mut seen)
+                && distinct.insert(key.encode())
             {
                 keys.push(key);
             }

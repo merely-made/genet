@@ -292,6 +292,34 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
   per database named by hex storage key and hex UTF-16 name, so lone
   surrogates and any key survive; `Provider::names` lets `databases()` list
   stored databases that no agent has opened.
+- 2026-12-09: milestone review of P1 to P6 (Fable, over the diff) found
+  eight things; dispositions:
+  1. The service trusted handles: any global could name another's database,
+     connection or transaction by its small integer id. Now every command's
+     database must be in the caller's storage key, its connection and
+     transaction the caller's, and its store or index in that transaction's
+     scope (`Schedule::permits`); refusal is `InvalidStateError`.
+  2. Database tasks rode page-visible `setTimeout` ids, so a clear-all-timers
+     loop dropped deliveries and stalled the database. They now ride a host
+     task (`__hostTask`) whose id no page holds.
+  3. A worker's blocking IndexedDB call killed the worker after the resource
+     timeout. It now waits until a reply, termination or a closed link, since
+     the page may already have run the command.
+  4. Vano's reviver and `JSON.stringify` recursed per level over values the
+     heap-stack parser accepts; both now check the call depth (Vano
+     `d92b6a73`).
+  5. Explicit keys followed the spec's never-emptied `seen`, key paths popped
+     it; Rust now follows the spec too, multiEntry included.
+  6. Key-path evaluation scanned an array's properties once per element under
+     the service lock; it reads them in one pass and dedupes through a set.
+  7. Open: `file:` and the disk-mode `about:blank` are opaque, so IndexedDB
+     refuses them; a frame under an opaque top-level shares `^top=null` with
+     other such frames. Both are policy calls for Mark.
+  8. `to_bytes` swallowed encode errors (now propagated); key nesting is
+     capped at 1,000 in the Rust decoder, `to_key` and `keys.js`. Left as is:
+     `create` commits an empty table before the first upgrade (self-healing),
+     and `Object.prototype.toJSON` can corrupt only its own global's commands
+     now that the service checks ownership.
 - 2026-12-09: P6 residuals outside IndexedDB: `idb-partitioned-basic` and
   `-persistence` need `window.open`; `-coverage` needs `fetch_tests_from_window`
   across a cross-site frame (harness timeout in a served run); the

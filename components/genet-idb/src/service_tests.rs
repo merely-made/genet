@@ -216,3 +216,38 @@ fn other_agents_are_woken_and_a_gone_agent_lets_go() {
     let gone = c.send(&format!(r#"{{"op":"finish","db":{db},"txn":{txn},"commit":true}}"#));
     assert!(gone.get("err").is_some());
 }
+
+/// Handles are small integers: a global that guesses another's database,
+/// connection, transaction or out-of-scope store is refused.
+#[test]
+fn guessed_handles_are_refused() {
+    let service = IdbService::default();
+    let owner = Agent {
+        id: service.attach(),
+        service: service.clone(),
+    };
+    let reply = owner.ok(r#"{"op":"open","name":"db","version":1,"req":1}"#);
+    let upgrade = first_event(&reply);
+    let (db, txn) = (num(upgrade, "db"), num(upgrade, "txn"));
+    let s = num(&owner.ok(&format!(r#"{{"op":"createStore","db":{db},"txn":{txn},"name":"s"}}"#)), "ok");
+    let t = num(&owner.ok(&format!(r#"{{"op":"createStore","db":{db},"txn":{txn},"name":"t"}}"#)), "ok");
+    let done = owner.ok(&format!(r#"{{"op":"finish","db":{db},"txn":{txn},"commit":true}}"#));
+    let conn = num(first_event(&done), "conn");
+    let read = num(&owner.ok(&format!(r#"{{"op":"begin","db":{db},"conn":{conn},"stores":[{s}]}}"#)), "ok");
+
+    let refused = |reply: Json| assert_eq!(reply.get("err"), Some(&Json::String(u("InvalidStateError"))));
+    // Another storage key, even through the same agent.
+    let other_key = |command: String| {
+        Json::parse(&service.call(owner.id, "https://b.test", &u(&command))).unwrap()
+    };
+    refused(other_key(format!(r#"{{"op":"count","db":{db},"txn":{read},"store":{s}}}"#)));
+    // Another agent of the same key.
+    let stranger = Agent { id: service.attach(), service: service.clone() };
+    refused(stranger.send(&format!(r#"{{"op":"begin","db":{db},"conn":{conn},"stores":[{s}]}}"#)));
+    refused(stranger.send(&format!(r#"{{"op":"count","db":{db},"txn":{read},"store":{s}}}"#)));
+    refused(stranger.send(&format!(r#"{{"op":"finish","db":{db},"txn":{read},"commit":false}}"#)));
+    refused(stranger.send(&format!(r#"{{"op":"close","db":{db},"conn":{conn}}}"#)));
+    // The owner, outside the transaction's scope.
+    refused(owner.send(&format!(r#"{{"op":"count","db":{db},"txn":{read},"store":{t}}}"#)));
+    owner.ok(&format!(r#"{{"op":"count","db":{db},"txn":{read},"store":{s}}}"#));
+}

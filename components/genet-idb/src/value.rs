@@ -86,10 +86,13 @@ impl CloneRecord {
         self.to_json().to_units()
     }
 
-    pub fn to_bytes(&self) -> Vec<u8> {
+    /// # Errors
+    ///
+    /// Fails when postcard cannot encode the record.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, postcard::Error> {
         let mut out = vec![FORMAT_VERSION];
-        out.extend(postcard::to_stdvec(self).unwrap_or_default());
-        out
+        out.extend(postcard::to_stdvec(self)?);
+        Ok(out)
     }
 
     /// # Errors
@@ -190,6 +193,26 @@ impl CloneRecord {
         None
     }
 
+    /// An array's own elements below `length`, in index order, read in one
+    /// pass over its properties.
+    pub fn elements(&self, index: usize, length: usize) -> Vec<(usize, Slot<'_>)> {
+        let mut found: Vec<(usize, Slot<'_>)> = self
+            .props(index)
+            .into_iter()
+            .flatten()
+            .filter_map(|pair| {
+                let Json::Array(kv) = pair else { return None };
+                let [Json::String(key), value] = kv.as_slice() else {
+                    return None;
+                };
+                let at = array_index(key)?;
+                (at < length).then_some((at, self.read(value)?))
+            })
+            .collect();
+        found.sort_unstable_by_key(|&(at, _)| at);
+        found
+    }
+
     /// Whether a node can hold own properties in the record (objects, arrays,
     /// maps, sets). Other objects clone without their own properties.
     pub fn holds_properties(&self, index: usize) -> bool {
@@ -245,6 +268,15 @@ pub fn number_slot(value: f64) -> Json {
     Json::Array(vec![Json::String(units("d")), Json::Number(value)])
 }
 
+/// A canonical array index name (`0`, `17`; not `01` or `-0`).
+fn array_index(name: &[u16]) -> Option<usize> {
+    let digits = name.iter().all(|&u| (u16::from(b'0')..=u16::from(b'9')).contains(&u));
+    if name.is_empty() || !digits || (name.len() > 1 && name[0] == u16::from(b'0')) {
+        return None;
+    }
+    String::from_utf16(name).ok()?.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,7 +313,7 @@ mod tests {
     #[test]
     fn bytes_round_trip_and_version() {
         let r = record(r#"{"r":["r",0],"h":[{"t":"O","p":[["k",["s","\ud800"]]]}]}"#);
-        let bytes = r.to_bytes();
+        let bytes = r.to_bytes().expect("encode");
         assert_eq!(CloneRecord::from_bytes(&bytes), Ok(r.clone()));
         let mut wrong = bytes;
         wrong[0] = 9;
@@ -298,3 +330,4 @@ mod tests {
         assert!(!r.set_property(1, &units("id"), number_slot(1.0)));
     }
 }
+

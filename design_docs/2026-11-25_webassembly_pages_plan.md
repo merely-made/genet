@@ -23,7 +23,8 @@ The remaining implementation and verification work is recorded in [Findings](#fi
   of Annex B and need a comparison on an idle machine (8).
 
 The [open questions](#open-questions) are whether to take up JSPI or the
-js-string builtins, and whether to propose a zero-page growth hook to wasmi. The
+js-string builtins, whether to propose a zero-page growth hook to wasmi, and
+whether Genet keeps one Wasm runtime (moved here 2026-12-08). The
 [archived object plan](archive_docs/2026-11-25/2026-11-22_webassembly_object_plan.md)
 records the original design and standalone measurements.
 
@@ -178,6 +179,16 @@ records the original design and standalone measurements.
    them up is open.
 3. **D7 of the archived plan.** A grow by zero pages from wasm still can't be seen. The fix needs a
    change in wasmi (Findings 1). Whether to propose that change upstream is Mark's call.
+4. **One Wasm runtime.** Moved here from the live authoring plan by its D43 (2026-12-08). Wasmtime
+   runs core modules, so this object could sit on it and leave one engine in the graph, and the
+   features blocked on wasmi (exceptions, GC types, threads) would come with it. There is no
+   backend seam today: `wasmi::` is used in five `genet-wasm` files and in six engine files under
+   `script-engine-boa/wasm` and `script-engine-nova/native/wasm`, and Genet names no wasmtime. A
+   page's `WebAssembly.compile` takes arbitrary bytes at run time. Graphshell's guest-runtime
+   plan timed wasmi at 115 to 121 ms, Wasmtime's compiler at 44 ms and Pulley at 336 ms on its
+   guests (`2026-11-21_guest_runtime_plan.md` L367). Recommended when it was raised: no swap. If
+   those features are wanted, `genet-wasm` gains a backend seam with Wasmtime as a second backend
+   for native hosts, and wasmi stays for a browser-hosted build.
 
 ## Findings
 
@@ -381,3 +392,5 @@ records the original design and standalone measurements.
   manifest-driven HTTP run passed twice on each engine at the original
   timeout. Worker location scored 1/1, the MIME window 22/22 and its worker 22/22.
   [Build, controls and repeat receipts](../../../testing/genet/served-workers-98661f21722/README.md).
+- 2026-12-08: open question 4, one Wasm runtime, moved here from the live authoring plan (its D43),
+  with the evidence and the recommendation made when it was raised.

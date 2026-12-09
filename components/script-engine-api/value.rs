@@ -7,7 +7,8 @@
 //! [`ScriptEngine`] is a JavaScript VM's contract: realms, `WindowProxy`
 //! traps, reflectors carrying DOM nodes, host promises. A script that only
 //! computes over values (a scene rule, a style expression) needs none of
-//! that, and an engine without a DOM (rhai, a configuration language) cannot
+//! that, and an engine without a DOM (Lua in Inker's `script-didge`, a configuration
+//! language) cannot
 //! sensibly implement it. [`ValueEngine`] is what such scripts share: neutral
 //! values in and out, host functions over neutral values, and evaluation under
 //! a [`Budget`]. Engine-native values stay inside the backend, as they do for

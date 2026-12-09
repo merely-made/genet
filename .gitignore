@@ -109,7 +109,8 @@ justfile
 .sem/
 
 # Claude Code session state: worktrees, hooks, agent transcripts.
-.claude/
+.claude/*
+!.claude/settings.json
 support/name-claims/*/target/
 
 # Historical packets moved to Code/testing/genet, retaining exact original bytes.

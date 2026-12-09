@@ -8,7 +8,7 @@
 //! for other agents wait in their outboxes. The same commands are what a
 //! worker sends over its link.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::backend::{Backend, MemoryBackend};
@@ -80,12 +80,18 @@ struct Entry {
     schedule: Schedule,
 }
 
+/// Tells an agent's event loop that events wait for it.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
 struct Registry {
     provider: Box<dyn Provider>,
     /// Databases by handle, the id a command names its database by.
     entries: BTreeMap<u64, Entry>,
     next_handle: u64,
     outboxes: BTreeMap<AgentId, Vec<Json>>,
+    wakes: BTreeMap<AgentId, Wake>,
+    /// Agents given events since the last command finished.
+    touched: BTreeSet<AgentId>,
     next_agent: AgentId,
 }
 
@@ -106,24 +112,74 @@ impl IdbService {
             entries: BTreeMap::new(),
             next_handle: 0,
             outboxes: BTreeMap::new(),
+            wakes: BTreeMap::new(),
+            touched: BTreeSet::new(),
             next_agent: 0,
         })))
     }
 
     /// A new agent (a window or worker global) that will send commands.
     pub fn attach(&self) -> AgentId {
-        let mut r = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        self.attach_with(None)
+    }
+
+    /// A new agent whose event loop `wake` rouses when events wait for it
+    /// that another agent's command produced. The agent then sends any
+    /// command (`{"op":"poll"}` does nothing else) to take them.
+    pub fn attach_with(&self, wake: Option<Wake>) -> AgentId {
+        let mut r = self.lock();
         r.next_agent += 1;
         let agent = r.next_agent;
         r.outboxes.insert(agent, Vec::new());
+        if let Some(wake) = wake {
+            r.wakes.insert(agent, wake);
+        }
         agent
+    }
+
+    /// Whether events wait for `agent`.
+    pub fn pending(&self, agent: AgentId) -> bool {
+        self.lock().outboxes.get(&agent).is_some_and(|o| !o.is_empty())
+    }
+
+    /// `agent` is gone: its requests are dropped, its transactions abort and
+    /// its connections close. Events it was owed are discarded.
+    pub fn detach(&self, agent: AgentId) {
+        let mut r = self.lock();
+        let handles: Vec<u64> = r.entries.keys().copied().collect();
+        for handle in handles {
+            r.drive(handle, |s, p, out| s.detach(agent, p, out));
+        }
+        r.outboxes.remove(&agent);
+        r.wakes.remove(&agent);
+        r.touched.remove(&agent);
+        Self::wake(r, None);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Registry> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Rouse the agents other than `caller` that were given events, after
+    /// letting go of the lock.
+    fn wake(mut r: std::sync::MutexGuard<'_, Registry>, caller: Option<AgentId>) {
+        let touched = std::mem::take(&mut r.touched);
+        let wakes: Vec<Wake> = touched
+            .into_iter()
+            .filter(|&a| Some(a) != caller)
+            .filter_map(|a| r.wakes.get(&a).cloned())
+            .collect();
+        drop(r);
+        for wake in wakes {
+            wake();
+        }
     }
 
     /// Run one command for `agent` in `storage_key`. The reply is
     /// `{ok: result}` or `{err: DOMException name, msg}`, with `ev`: the
     /// events now waiting for this agent, oldest first.
     pub fn call(&self, agent: AgentId, storage_key: &str, command: &[u16]) -> Vec<u16> {
-        let mut r = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut r = self.lock();
         let result = Json::parse(command)
             .map_err(|_| Error::Backend("malformed command".into()))
             .and_then(|json| r.run(agent, storage_key, &Args(&json)));
@@ -140,7 +196,9 @@ impl IdbService {
             .map(std::mem::take)
             .unwrap_or_default();
         reply.push(("ev", Json::Array(events)));
-        object(reply).to_units()
+        let reply = object(reply).to_units();
+        Self::wake(r, Some(agent));
+        reply
     }
 }
 
@@ -165,6 +223,7 @@ impl Registry {
                 Ok(Json::Null)
             },
             "databases" => Ok(self.databases(key)),
+            "poll" => Ok(Json::Null),
             "ack" => {
                 let conn = a.id("conn")?;
                 self.drive(a.id("db")?, |s, p, out| s.ack_versionchange(conn, p, out));
@@ -253,10 +312,11 @@ impl Registry {
         for event in &out {
             let with_schema = matches!(event, Out::Opened { .. } | Out::Upgrade { .. });
             let json = wire::event(event, handle, schema.clone().filter(|_| with_schema));
-            self.outboxes
-                .entry(wire::agent_of(event))
-                .or_default()
-                .push(json);
+            // A detached agent has no outbox; its events go nowhere.
+            if let Some(outbox) = self.outboxes.get_mut(&wire::agent_of(event)) {
+                outbox.push(json);
+                self.touched.insert(wire::agent_of(event));
+            }
         }
         if entry.schedule.is_idle() && entry.schedule.database().is_none() {
             self.entries.remove(&handle);

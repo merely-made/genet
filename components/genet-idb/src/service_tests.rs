@@ -165,3 +165,54 @@ fn malformed_commands_fail_without_panicking() {
         assert!(reply.get("err").is_some(), "{command}");
     }
 }
+
+#[test]
+fn other_agents_are_woken_and_a_gone_agent_lets_go() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let service = IdbService::default();
+    let woken = Arc::new(AtomicUsize::new(0));
+    let counter = woken.clone();
+    let a = Agent {
+        id: service.attach_with(Some(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }))),
+        service: service.clone(),
+    };
+    let b = Agent {
+        id: service.attach(),
+        service: service.clone(),
+    };
+    // A's own events come back in its reply, without a wake.
+    let reply = a.ok(r#"{"op":"open","name":"db","version":1,"req":1}"#);
+    let upgrade = first_event(&reply);
+    let (db, txn) = (num(upgrade, "db"), num(upgrade, "txn"));
+    a.ok(&format!(r#"{{"op":"finish","db":{db},"txn":{txn},"commit":true}}"#));
+    assert_eq!(woken.load(Ordering::SeqCst), 0);
+
+    // B's open sends versionchange to A: A is woken and polls for it.
+    b.ok(r#"{"op":"open","name":"db","version":2,"req":1}"#);
+    assert_eq!(woken.load(Ordering::SeqCst), 1);
+    assert!(service.pending(a.id));
+    let reply = a.ok(r#"{"op":"poll"}"#);
+    assert_eq!(event_types(&reply), ["versionchange"]);
+    assert!(!service.pending(a.id));
+
+    // A goes away without acknowledging or closing: B's upgrade proceeds.
+    service.detach(a.id);
+    let reply = b.ok(r#"{"op":"poll"}"#);
+    assert_eq!(event_types(&reply), ["upgrade"]);
+    let upgrade = first_event(&reply);
+    let txn = num(upgrade, "txn");
+
+    // B goes away mid-upgrade: the upgrade aborts and version 1 stands.
+    service.detach(b.id);
+    let c = Agent {
+        id: service.attach(),
+        service: service.clone(),
+    };
+    let reply = c.ok(r#"{"op":"open","name":"db","req":1}"#);
+    assert_eq!(event_types(&reply), ["opened"]);
+    assert_eq!(num(first_event(&reply), "version"), 1);
+    let gone = c.send(&format!(r#"{{"op":"finish","db":{db},"txn":{txn},"commit":true}}"#));
+    assert!(gone.get("err").is_some());
+}

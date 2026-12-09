@@ -136,6 +136,10 @@ pub(crate) enum ToWorker {
     Message(String),
     PortMessage(String, String),
     Resource(u64, Box<FetchOutcome>),
+    /// The reply to a worker's IndexedDB command.
+    Idb(u64, Vec<u16>),
+    /// IndexedDB events wait for the worker; it polls for them.
+    IdbEvents,
     Terminate,
 }
 
@@ -154,6 +158,8 @@ pub(crate) enum FromWorker {
         colno: u32,
     },
     Resource(u64, Box<FetchRequest>),
+    /// An IndexedDB command, run by the owner (`indexeddb::serve_worker`).
+    Idb(u64, Vec<u16>),
     /// "I have consumed n messages and have nothing left to do." The count is
     /// what makes it safe: the page only believes it if `n` matches everything
     /// it has sent, so a report that crossed a later message in flight is
@@ -274,12 +280,61 @@ pub(crate) struct WorkerLink {
     resource_timeout: Duration,
     /// The worker's script URL: the filename of an error with no better one.
     script_url: String,
+    /// The owner said IndexedDB events wait (`ToWorker::IdbEvents`).
+    idb_wanted: bool,
 }
 
 impl WorkerLink {
     fn notify(&self) {
         if let Some(wake) = &self.wake {
             wake();
+        }
+    }
+
+    /// Take one non-reply message off the channel: events for script go to
+    /// the inbox.
+    fn receive(&mut self, msg: ToWorker) {
+        if matches!(msg, ToWorker::IdbEvents) {
+            self.idb_wanted = true;
+        } else if let Some(e) = Self::envelope(msg) {
+            self.inbox.push_back(e);
+        }
+    }
+
+    pub(crate) fn closed(&self) -> bool {
+        self.closed || self.terminated
+    }
+
+    pub(crate) fn take_idb_wanted(&mut self) -> bool {
+        std::mem::take(&mut self.idb_wanted)
+    }
+
+    /// Send an IndexedDB command to the owner and block for its reply, like a
+    /// resource request. `None` when the link is gone.
+    pub(crate) fn idb_call(&mut self, command: Vec<u16>) -> Option<Vec<u16>> {
+        let id = self.next_req;
+        self.next_req += 1;
+        if self.tx.send(FromWorker::Idb(id, command)).is_err() {
+            self.terminated = true;
+            return None;
+        }
+        self.notify();
+        loop {
+            match self.rx.recv_timeout(self.resource_timeout) {
+                Ok(ToWorker::Idb(rid, reply)) if rid == id => {
+                    self.consumed += 1;
+                    return Some(reply);
+                },
+                Ok(ToWorker::Terminate) | Err(_) => {
+                    self.consumed += 1;
+                    self.terminated = true;
+                    return None;
+                },
+                Ok(other) => {
+                    self.consumed += 1;
+                    self.receive(other);
+                },
+            }
         }
     }
 
@@ -308,9 +363,7 @@ impl WorkerLink {
                 },
                 Ok(m) => {
                     self.consumed += 1;
-                    if let Some(e) = Self::envelope(m) {
-                        self.inbox.push_back(e);
-                    }
+                    self.receive(m);
                     got = true;
                 },
                 Err(RecvTimeoutError::Disconnected) => {
@@ -329,9 +382,7 @@ impl WorkerLink {
                 },
                 Ok(m) => {
                     self.consumed += 1;
-                    if let Some(e) = Self::envelope(m) {
-                        self.inbox.push_back(e);
-                    }
+                    self.receive(m);
                     got = true;
                 },
                 Err(TryRecvError::Empty) => break,
@@ -380,9 +431,7 @@ impl WorkerLink {
                 },
                 Ok(other) => {
                     self.consumed += 1;
-                    if let Some(e) = Self::envelope(other) {
-                        self.inbox.push_back(e);
-                    }
+                    self.receive(other);
                 },
                 Err(_) => {
                     self.terminated = true;
@@ -581,6 +630,7 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         closed: false,
         terminated: false,
         script_url: url.clone(),
+        idb_wanted: false,
         resource_timeout: match policy {
             WorkerPolicy::TrustedCooperative {
                 resource_timeout, ..
@@ -1240,6 +1290,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
     let host = rt.host_in_realm(realm).expect("registered worker realm");
     let mut work = 0usize;
     let mut requests: Vec<(usize, u64, Box<FetchRequest>)> = Vec::new();
+    let mut idb_requests: Vec<(usize, u64, Vec<u16>)> = Vec::new();
     {
         let mut h = host.borrow_mut();
         for i in 0..h.workers.len() {
@@ -1320,6 +1371,10 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                         h.workers[i].idle = false;
                         requests.push((i, id, req));
                     },
+                    FromWorker::Idb(id, command) => {
+                        h.workers[i].idle = false;
+                        idb_requests.push((i, id, command));
+                    },
                 }
             }
         }
@@ -1372,6 +1427,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
         }
         work += 1;
     }
+    work += serve_indexeddb(&host, idb_requests);
     let queued = host.borrow().worker_events.len();
     if queued > 0 {
         if realm == rt.top_realm() {
@@ -1382,6 +1438,31 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
         work += queued;
     }
     work
+}
+
+/// Answer the workers' IndexedDB commands, and tell the workers that events
+/// wait for them. Returns the messages sent.
+fn serve_indexeddb(host: &SharedHost, commands: Vec<(usize, u64, Vec<u16>)>) -> usize {
+    let send = |i: usize, message: ToWorker| {
+        let h = host.borrow();
+        let Some(w) = h.workers.get(i) else { return };
+        w.sent.fetch_add(1, Ordering::Release);
+        if w.tx.send(message).is_err() {
+            w.sent.fetch_sub(1, Ordering::Release);
+        }
+    };
+    let mut sent = commands.len();
+    for (i, id, command) in commands {
+        let reply = crate::indexeddb::serve_worker(host, i, &command);
+        send(i, ToWorker::Idb(id, reply));
+    }
+    let alive: Vec<bool> = host.borrow().workers.iter().map(|w| w.alive).collect();
+    let notify = crate::indexeddb::workers_to_notify(host, |i| alive.get(i) == Some(&true));
+    sent += notify.len();
+    for i in notify {
+        send(i, ToWorker::IdbEvents);
+    }
+    sent
 }
 
 /// Answer a worker resource request from the page's own route.

@@ -254,3 +254,6 @@ fn binary_round_trip_on_boa() {
 fn binary_round_trip_on_nova() {
     binary_round_trip::<script_engine_nova::NovaEngine>();
 }
+
+#[path = "agent_tests.rs"]
+mod agents;

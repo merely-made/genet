@@ -684,6 +684,7 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__rtcDiscard",
     "__webglDeviceTransition",
     "__idbCleanup",
+    "__idbPoll",
 ];
 const AGENT_TASK_HOOKS: &[&str] = &[
     "__runTimers", "__nextTimerDelay", "__runOneAnimationFrameCallback",
@@ -2192,6 +2193,11 @@ impl<E: ScriptEngine> Runtime<E> {
             self.task_count(&value)?;
         }
         let mut fired = 0;
+        if budget > 0 && !self.worker_closing() {
+            // Database tasks another agent queued for a global here.
+            fired += self.deliver_indexeddb_events();
+            self.perform_microtask_checkpoint();
+        }
         for _ in 0..budget {
             // Step 2.6: "Perform oldestTask's steps."
             // The host drive loop supplies `now_ms`; the JS timer queue chooses one due task.
@@ -2294,6 +2300,10 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     fn run_one_timer_task(&mut self, now_ms: Option<f64>) -> Result<usize, E::Error> {
+        // A closing worker discards its queued tasks (`close()`).
+        if self.worker_closing() {
+            return Ok(0);
+        }
         if now_ms.is_none() && self.pending_fetches() > 0 {
             return Ok(0);
         }

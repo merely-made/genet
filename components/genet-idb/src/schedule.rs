@@ -589,6 +589,9 @@ impl Schedule {
     }
 }
 
+#[path = "schedule_agents.rs"]
+mod agents;
+
 #[cfg(test)]
 #[path = "schedule_tests.rs"]
 mod tests;

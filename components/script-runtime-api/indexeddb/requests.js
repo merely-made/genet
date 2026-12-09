@@ -32,6 +32,9 @@
     var list = reply.ev;
     for (var i = 0; i < list.length; i++) idb.onServiceEvent(list[i]);
   }
+  // A task for events another agent's command left here (the runtime calls
+  // it when the service says they wait).
+  globalThis.__idbPoll = function() { events(sendRaw({ op: 'poll' })); };
   function failure(reply) {
     return dom(reply.err, reply.err === 'UnknownError' ? reply.msg : reply.err);
   }

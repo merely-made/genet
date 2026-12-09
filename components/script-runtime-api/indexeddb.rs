@@ -6,12 +6,17 @@
 //! module installs the WebIDL surface (JS bootstraps under `indexeddb/`) and
 //! the one native, `__idbCall`, that carries a command to the agent's
 //! [`IdbService`] and its reply back. Keys cross as their `genet-idb`
-//! encoding, one code unit per byte. See
+//! encoding, one code unit per byte. A worker's commands cross its link to the
+//! owning page, which runs them as an agent of its own service. See
 //! `design_docs/2026-12-08_indexeddb_plan.md`.
 
+use std::collections::BTreeMap;
+
 use genet_idb::IdbService;
+use genet_idb::schedule::AgentId;
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
+use crate::SharedHost;
 use crate::dom::adoption::current_host;
 
 const BOOTSTRAPS: [&str; 7] = [
@@ -27,11 +32,51 @@ const BOOTSTRAPS: [&str; 7] = [
 /// A global's place in the agent's IndexedDB service.
 #[derive(Default)]
 pub(crate) struct IdbHost {
-    /// This global's id with the service, from its first command.
-    agent: Option<u64>,
+    /// This global's service and id with it, from its first command.
+    agent: Option<(IdbService, AgentId)>,
     /// A command ran since the last microtask checkpoint, so the checkpoint
     /// must deactivate transactions (`__idbCleanup`).
     pub(crate) cleanup: bool,
+    /// The agents this global runs for its dedicated workers, by worker
+    /// index, and whether the worker was told events wait.
+    workers: BTreeMap<usize, (AgentId, bool)>,
+}
+
+impl Drop for IdbHost {
+    /// The global is gone: its connections close and its transactions abort,
+    /// and so do its workers'.
+    fn drop(&mut self) {
+        if let Some((service, agent)) = self.agent.take() {
+            service.detach(agent);
+            for (worker, _) in std::mem::take(&mut self.workers).into_values() {
+                service.detach(worker);
+            }
+        }
+    }
+}
+
+/// The service and this global's agent in it, attaching on first use. The
+/// service wakes the host's event loop when another agent leaves events here.
+fn attach(host: &SharedHost) -> Option<(IdbService, AgentId)> {
+    let mut state = host.borrow_mut();
+    if let Some(found) = &state.idb.agent {
+        return Some(found.clone());
+    }
+    let owner = state.agent.upgrade()?;
+    let service = owner
+        .borrow_mut()
+        .idb
+        .get_or_insert_with(IdbService::default)
+        .clone();
+    let agent = service.attach_with(state.worker_wake.clone());
+    state.idb.agent = Some((service.clone(), agent));
+    Some((service, agent))
+}
+
+fn unavailable() -> Vec<u16> {
+    r#"{"err":"UnknownError","msg":"IndexedDB is unavailable in this global","ev":[]}"#
+        .encode_utf16()
+        .collect()
 }
 
 /// The storage key a global's databases live under: its origin.
@@ -50,25 +95,21 @@ impl<E: ScriptEngine> NativeFn<E> for IdbCall {
         let Some(host) = current_host(cx) else {
             return Err(cx.error("IndexedDB is unavailable in this global"));
         };
-        let (service, agent, key) = {
-            let mut state = host.borrow_mut();
-            let Some(owner) = state.agent.upgrade() else {
-                return Err(cx.error("IndexedDB is unavailable in this global"));
-            };
-            let service = owner
-                .borrow_mut()
-                .idb
-                .get_or_insert_with(IdbService::default)
-                .clone();
-            let agent = *state.idb.agent.get_or_insert_with(|| service.attach());
-            state.idb.cleanup = true;
-            (service, agent, storage_key(state.base_url.as_deref()))
-        };
+        host.borrow_mut().idb.cleanup = true;
         // An empty command only asks for the checkpoint hook.
         if command.is_empty() {
             return Ok(cx.undefined());
         }
-        let reply = service.call(agent, &key, &command);
+        let link = host.borrow().worker_link.clone();
+        let reply = if let Some(link) = link {
+            let reply = link.borrow_mut().idb_call(command);
+            reply.unwrap_or_else(unavailable)
+        } else if let Some((service, agent)) = attach(&host) {
+            let key = storage_key(host.borrow().base_url.as_deref());
+            service.call(agent, &key, &command)
+        } else {
+            unavailable()
+        };
         cx.make_dom_string(&reply)
     }
 }
@@ -92,6 +133,40 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         self.agent.borrow_mut().idb = Some(service);
     }
 
+    /// A worker's closing flag: `close()` ran or the owner terminated it.
+    pub(crate) fn worker_closing(&self) -> bool {
+        let link = self.host.borrow().worker_link.clone();
+        link.is_some_and(|link| link.borrow().closed())
+    }
+
+    /// Fire a task in each global that events wait for (another agent's
+    /// versionchange, a transaction that may now start): `__idbPoll` takes
+    /// them from the service. Returns how many tasks ran.
+    pub(crate) fn deliver_indexeddb_events(&mut self) -> usize {
+        let realms = std::iter::once((self.top_realm(), self.host.clone()))
+            .chain(self.child_hosts().into_iter())
+            .filter(|(_, host)| {
+                let link = host.borrow().worker_link.clone();
+                match link {
+                    Some(link) => link.borrow_mut().take_idb_wanted(),
+                    None => host
+                        .borrow()
+                        .idb
+                        .agent
+                        .as_ref()
+                        .is_some_and(|(service, agent)| service.pending(*agent)),
+                }
+            })
+            .map(|(realm, _)| realm)
+            .collect::<Vec<_>>();
+        for &realm in &realms {
+            if let Err(error) = self.call_task(realm, "__idbPoll", &[]) {
+                self.report_script_exception(&format!("IndexedDB events: {error}"), None);
+            }
+        }
+        realms.len()
+    }
+
     /// "Cleanup Indexed Database transactions", at the end of a microtask
     /// checkpoint: transactions made since the last one become inactive, and
     /// those with nothing left to do commit.
@@ -112,6 +187,56 @@ impl<E: ScriptEngine> crate::Runtime<E> {
             }
         }
     }
+}
+
+/// Run a command for the dedicated worker at `worker` in the global `host`
+/// owns, as that worker's own agent under the owner's storage key. A worker
+/// that owns a worker of its own does not serve it (no route back to the
+/// page's service yet).
+pub(crate) fn serve_worker(host: &SharedHost, worker: usize, command: &[u16]) -> Vec<u16> {
+    if host.borrow().worker_link.is_some() {
+        return unavailable();
+    }
+    let Some((service, _)) = attach(host) else {
+        return unavailable();
+    };
+    let (agent, key) = {
+        let mut state = host.borrow_mut();
+        let wake = state.worker_wake.clone();
+        let entry = state
+            .idb
+            .workers
+            .entry(worker)
+            .or_insert_with(|| (service.attach_with(wake), false));
+        // The reply carries the worker's waiting events.
+        entry.1 = false;
+        (entry.0, storage_key(state.base_url.as_deref()))
+    };
+    service.call(agent, &key, command)
+}
+
+/// Workers owned by `host` that events now wait for and that have not been
+/// told; and detach the agents of workers `alive` says are gone.
+pub(crate) fn workers_to_notify(host: &SharedHost, alive: impl Fn(usize) -> bool) -> Vec<usize> {
+    let mut state = host.borrow_mut();
+    let Some((service, _)) = state.idb.agent.clone() else {
+        return Vec::new();
+    };
+    let workers = &mut state.idb.workers;
+    let gone: Vec<usize> = workers.keys().copied().filter(|&w| !alive(w)).collect();
+    for worker in gone {
+        if let Some((agent, _)) = workers.remove(&worker) {
+            service.detach(agent);
+        }
+    }
+    workers
+        .iter_mut()
+        .filter(|(_, (agent, told))| !*told && service.pending(*agent))
+        .map(|(&worker, entry)| {
+            entry.1 = true;
+            worker
+        })
+        .collect()
 }
 
 #[cfg(test)]

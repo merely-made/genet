@@ -1187,7 +1187,14 @@ impl<E: ScriptEngine> NativeFn<E> for WsPortForward {
 struct WsTake;
 impl<E: ScriptEngine> NativeFn<E> for WsTake {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let next = with_link::<E, _>(cx, |l| l.inbox.pop_front()).flatten();
+        // A closing worker discards its queued tasks (HTML "closing" flag).
+        let next = with_link::<E, _>(cx, |l| {
+            if l.closed {
+                l.inbox.clear();
+            }
+            l.inbox.pop_front()
+        })
+        .flatten();
         let next = next.map(|(mut envelope, attachments)| {
             let token = with_host::<E, _>(cx, |h| h.attachments.hold(attachments)).flatten();
             envelope.push_str(&envelope_token(token));

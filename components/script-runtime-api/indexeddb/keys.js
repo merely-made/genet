@@ -53,37 +53,64 @@
   function dataError(what) { return dom('DataError', (what || 'The parameter') + ' is not a valid key.'); }
 
   var TAG_NUMBER = 0x10, TAG_DATE = 0x20, TAG_STRING = 0x30, TAG_BINARY = 0x40, TAG_ARRAY = 0x50;
-  var END = '\u0000';
-  var floatView = new NativeDataView(new NativeArrayBuffer(8));
+  var floatBuffer = new NativeArrayBuffer(8);
+  var floatView = new NativeDataView(floatBuffer), floatBytes = new U8(floatBuffer);
+  // One code unit; `apply` with a literal list skips `call`'s argument copy.
+  function unitAt(s, i) { return apply(charCodeAt, s, [i]); }
   var setFloat64 = NativeDataView.prototype.setFloat64, getFloat64 = NativeDataView.prototype.getFloat64;
-  var getUint8 = NativeDataView.prototype.getUint8, setUint8 = NativeDataView.prototype.setUint8;
 
-  function encodeFloat(tag, value) {
+  // Code units gather in a Uint16Array chunk turned into a string by
+  // fromCharCode, and the chunks are joined once: a unit-at-a-time append is
+  // quadratic on some engines, and so are objects with many index keys.
+  // Typed array indices and an own `length` keep author hooks out.
+  var CHUNK = 8192, concat = String.prototype.concat, U16 = Uint16Array;
+  function Units() {
+    var w = create(null);
+    w.units = new U16(CHUNK); w.n = 0; w.pieces = create(null); w.count = 0;
+    defineProperty(w.units, 'length', { value: CHUNK, writable: true });
+    return w;
+  }
+  function flush(w) {
+    w.units.length = w.n;
+    w.pieces[w.count++] = apply(fromCharCode, undefined, w.units);
+    w.n = 0;
+  }
+  function put(w, unit) {
+    w.units[w.n++] = unit;
+    if (w.n === CHUNK) flush(w);
+  }
+  function text(w) {
+    flush(w);
+    w.pieces.length = w.count;
+    return apply(concat, '', w.pieces);
+  }
+
+  function encodeFloat(w, tag, value) {
     if (value === 0) value = 0;
-    call(setFloat64, floatView, 0, value, false);
-    var negative = call(getUint8, floatView, 0) & 0x80, out = fromCharCode(tag);
+    apply(setFloat64, floatView, [0, value, false]);
+    var negative = floatBytes[0] & 0x80;
+    put(w, tag);
     for (var i = 0; i < 8; i++) {
-      var b = call(getUint8, floatView, i);
-      out += fromCharCode(negative ? (~b & 0xFF) : (i === 0 ? b | 0x80 : b));
+      var b = floatBytes[i];
+      put(w, negative ? (~b & 0xFF) : (i === 0 ? b | 0x80 : b));
     }
-    return out;
   }
   // Escape 0x00 and 0x01 so the body never holds the terminator.
-  function escapeByte(b) {
-    return b === 0 ? '\u0001\u0001' : b === 1 ? '\u0001\u0002' : fromCharCode(b);
+  function putByte(w, b) {
+    if (b === 0) { put(w, 1); put(w, 1); } else if (b === 1) { put(w, 1); put(w, 2); } else put(w, b);
   }
-  function encodeString(s) {
-    var out = fromCharCode(TAG_STRING);
+  function encodeString(w, s) {
+    put(w, TAG_STRING);
     for (var i = 0; i < s.length; i++) {
-      var u = call(charCodeAt, s, i);
-      out += escapeByte(u >> 8) + escapeByte(u & 0xFF);
+      var u = unitAt(s, i);
+      putByte(w, u >> 8); putByte(w, u & 0xFF);
     }
-    return out + END;
+    put(w, 0);
   }
-  function encodeBytes(bytes) {
-    var out = fromCharCode(TAG_BINARY);
-    for (var i = 0; i < bytes.length; i++) out += escapeByte(bytes[i]);
-    return out + END;
+  function encodeBytes(w, bytes) {
+    put(w, TAG_BINARY);
+    for (var i = 0; i < bytes.length; i++) putByte(w, bytes[i]);
+    put(w, 0);
   }
 
   // A buffer source's live bytes, or null when the buffer is detached. Captured
@@ -122,33 +149,46 @@
   // "Convert a value to a key": the encoded key, or null for invalid.
   // Exceptions from author getters propagate ("rethrow").
   function toKey(input, seen) {
-    if (typeof input === 'number') return input !== input ? null : encodeFloat(TAG_NUMBER, input);
-    if (typeof input === 'string') return encodeString(input);
-    if (!isObject(input)) return null;
-    if (seen && call(setHas, seen, input)) return null;
+    var w = Units();
+    return writeKey(w, input, seen) ? text(w) : null;
+  }
+  function writeKey(w, input, seen) {
+    if (typeof input === 'number') {
+      if (input !== input) return false;
+      encodeFloat(w, TAG_NUMBER, input);
+      return true;
+    }
+    if (typeof input === 'string') { encodeString(w, input); return true; }
+    if (!isObject(input)) return false;
+    if (seen && call(setHas, seen, input)) return false;
     var ms;
     try { ms = call(dateGetTime, input); } catch (notDate) { ms = undefined; }
-    if (ms !== undefined) return ms !== ms ? null : encodeFloat(TAG_DATE, ms);
+    if (ms !== undefined) {
+      if (ms !== ms) return false;
+      encodeFloat(w, TAG_DATE, ms);
+      return true;
+    }
     var kind = bufferSourceKind(input);
     if (kind === 'view' || kind === 'buffer') {
       var bytes = bufferSourceBytes(input);
-      return bytes === null ? null : encodeBytes(bytes);
+      if (bytes === null) return false;
+      encodeBytes(w, bytes);
+      return true;
     }
-    if (kind === 'shared') return null;
+    if (kind === 'shared') return false;
     if (isArray(input)) {
       var len = toLength(input.length);
       if (!seen) seen = new SetCtor();
       call(setAdd, seen, input);
-      var out = fromCharCode(TAG_ARRAY);
+      put(w, TAG_ARRAY);
       for (var index = 0; index < len; index++) {
-        if (!call(hasOwn, input, index)) return null;
-        var key = toKey(input[index], seen);
-        if (key === null) return null;
-        out += key;
+        if (!apply(hasOwn, input, [index])) return false;
+        if (!writeKey(w, input[index], seen)) return false;
       }
-      return out + END;
+      put(w, 0);
+      return true;
     }
-    return null;
+    return false;
   }
   function requireKey(input, what) {
     var key = toKey(input, null);
@@ -177,39 +217,45 @@
     var value = readKey(encoded, at);
     return value;
   }
-  function readBody(encoded, at) {
-    var bytes = [];
-    for (;;) {
-      var b = call(charCodeAt, encoded, at.i++);
-      if (b === 0) return bytes;
-      if (b === 1) b = call(charCodeAt, encoded, at.i++) - 1;
-      bytes[bytes.length] = b;
+  // Walk an escaped body to its terminator, handing each byte to `sink`;
+  // returns the byte count.
+  function readBody(encoded, at, sink, target) {
+    for (var n = 0; ; n++) {
+      var b = unitAt(encoded, at.i++);
+      if (b === 0) return n;
+      if (b === 1) b = unitAt(encoded, at.i++) - 1;
+      if (sink) sink(target, n, b);
     }
   }
+  function byteInto(view, n, b) { view[n] = b; }
+  function unitInto(w, n, b) {
+    if (n & 1) put(w, w.high | b); else w.high = b << 8;
+  }
   function readKey(encoded, at) {
-    var tag = call(charCodeAt, encoded, at.i++);
+    var tag = unitAt(encoded, at.i++);
     if (tag === TAG_NUMBER || tag === TAG_DATE) {
-      var negative = !(call(charCodeAt, encoded, at.i) & 0x80);
+      var negative = !(unitAt(encoded, at.i) & 0x80);
       for (var i = 0; i < 8; i++) {
-        var b = call(charCodeAt, encoded, at.i + i);
-        call(setUint8, floatView, i, negative ? (~b & 0xFF) : (i === 0 ? b & 0x7F : b));
+        var b = unitAt(encoded, at.i + i);
+        floatBytes[i] = negative ? (~b & 0xFF) : (i === 0 ? b & 0x7F : b);
       }
       at.i += 8;
-      var number = call(getFloat64, floatView, 0, false);
+      var number = apply(getFloat64, floatView, [0, false]);
       return tag === TAG_NUMBER ? number : new NativeDate(number);
     }
     if (tag === TAG_STRING) {
-      var units = readBody(encoded, at), text = '';
-      for (var u = 0; u < units.length; u += 2) text += fromCharCode((units[u] << 8) | units[u + 1]);
-      return text;
+      var w = Units();
+      readBody(encoded, at, unitInto, w);
+      return text(w);
     }
     if (tag === TAG_BINARY) {
-      var body = readBody(encoded, at), buffer = new NativeArrayBuffer(body.length), view = new U8(buffer);
-      for (var j = 0; j < body.length; j++) view[j] = body[j];
+      var start = at.i, buffer = new NativeArrayBuffer(readBody(encoded, at, null, null));
+      at.i = start;
+      readBody(encoded, at, byteInto, new U8(buffer));
       return buffer;
     }
     var items = [];
-    while (call(charCodeAt, encoded, at.i) !== 0) append(items, readKey(encoded, at));
+    while (unitAt(encoded, at.i) !== 0) append(items, readKey(encoded, at));
     at.i++;
     return items;
   }

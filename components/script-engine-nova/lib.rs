@@ -408,6 +408,8 @@ mod native {
     struct RealmRegistry {
         realms: RefCell<HashMap<RealmId, Global<Realm<'static>>>>,
         next_realm: Cell<RealmId>,
+        /// The engine's job queue, for a native call that drains it.
+        jobs: Rc<RefCell<VecDeque<Job>>>,
     }
 
     #[derive(Default)]
@@ -1391,6 +1393,7 @@ mod native {
                 // not rewind: a clone that minted id 1 again would collide with
                 // the realm it just inherited under that id.
                 next_realm: Cell::new(self.registry.next_realm.get()),
+                jobs: jobs.clone(),
             });
             let promises = Rc::new(AgentPromises::default());
             agent.run_in_realm(&self.realm, |a, gc| {
@@ -1510,7 +1513,11 @@ mod native {
             self.set_wasm_fuel(fuel).map_err(script_engine_api::WasmInstallError::Engine)
         }
         fn execution_capabilities() -> ExecutionCapabilities {
-            ExecutionCapabilities { bounded_pump_jobs: true, ..ExecutionCapabilities::default() }
+            ExecutionCapabilities {
+                bounded_pump_jobs: true,
+                pump_from_call: true,
+                ..ExecutionCapabilities::default()
+            }
         }
         // Nova's `Global` has no `Drop`, so the held value type is a `NovaValue`
         // wrapper that parks its `Global` on the release queue when dropped.
@@ -1532,6 +1539,7 @@ mod native {
             let registry = Rc::new(RealmRegistry {
                 realms: RefCell::new(HashMap::new()),
                 next_realm: Cell::new(MAIN_REALM + 1),
+                jobs: jobs.clone(),
             });
             agent.run_in_realm(&realm, |a, gc| {
                 let main = a.current_realm(gc.nogc()).unbind();
@@ -2661,6 +2669,32 @@ mod native {
                 )),
                 Err(error) => Err(cx.preserve_exception(error.unbind())),
             }
+        }
+
+        fn pump_microtasks_from_call(
+            cx: &mut Self::CallCx<'_>,
+        ) -> Result<Option<String>, RealmError> {
+            let jobs = {
+                let hd = cx
+                    .agent
+                    .current_realm(cx.gc.nogc())
+                    .host_defined(cx.agent)
+                    .ok_or(RealmError::Refused("realm carries no host slot"))?;
+                let slot = hd
+                    .downcast_ref::<NovaHostSlot>()
+                    .ok_or(RealmError::Refused("realm carries no host slot"))?;
+                slot.registry.jobs.clone()
+            };
+            // As `pump`: a job may queue more, and a throwing job costs only itself.
+            loop {
+                let Some(job) = jobs.borrow_mut().pop_front() else {
+                    break;
+                };
+                let _ = job.run(cx.agent, cx.gc.reborrow());
+            }
+            // ClearKeptObjects (ECMA-262 9.10) ends the checkpoint, as in `pump`.
+            clear_weak_ref_kept_objects(cx.agent);
+            Ok(None)
         }
 
         fn realm_global_from_call(

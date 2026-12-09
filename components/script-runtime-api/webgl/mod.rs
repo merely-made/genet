@@ -334,7 +334,7 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         for phase in ["mark-lost", "notify-lost"] {
             for &realm in &realms {
                 if self.agent.borrow().hosts.contains_key(&realm) {
-                    self.call_task(realm, "__webglDeviceTransition", &[phase])?;
+                    self.call_event_task(realm, "__webglDeviceTransition", &[phase])?;
                 }
             }
         }
@@ -348,7 +348,7 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         for realm in realms {
             let Some(host) = self.agent.borrow().hosts.get(&realm).cloned() else { continue; };
             host.borrow_mut().webgl_suspended = false;
-            self.call_task(realm, "__webglDeviceTransition", &["restore"])?;
+            self.call_event_task(realm, "__webglDeviceTransition", &["restore"])?;
         }
         self.perform_microtask_checkpoint();
         Ok(())

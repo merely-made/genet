@@ -368,10 +368,12 @@ impl<E: ScriptEngine> crate::Runtime<E> {
             .engine
             .eval_in_realm(realm, "void 0")
             .map_err(|e| self.engine_error(&e.to_string()))?;
-        let result = self
-            .engine
-            .call_function(function, &this, &[op, id, details])
-            .map_err(|e| self.engine_error(&e.to_string()))?;
+        // Host input is a task: its events are dispatched from one.
+        let result = {
+            let _task = crate::checkpoint::EventTask::enter(&self.agent);
+            self.engine.call_function(function, &this, &[op, id, details])
+        }
+        .map_err(|e| self.engine_error(&e.to_string()))?;
         let result = self
             .engine
             .value_to_string(&result)

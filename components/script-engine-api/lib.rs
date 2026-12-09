@@ -66,6 +66,9 @@ pub struct ExecutionCapabilities {
     pub bounded_eval_vm: bool,
     pub bounded_pump_jobs: bool,
     pub bounded_pump_vm: bool,
+    /// [`ScriptEngine::pump_microtasks_from_call`] drains the job queue from
+    /// inside a native call.
+    pub pump_from_call: bool,
 }
 
 /// A required VM evaluation limit cannot silently fall back to plain `eval`.
@@ -725,6 +728,16 @@ pub trait ScriptEngine: Sized {
         _args: &[Self::Value],
     ) -> Result<Self::Value, Self::Error> {
         Err(_cx.error("realm operation is unsupported"))
+    }
+
+    /// Run the job queue to quiescence from inside a native call: HTML's
+    /// "clean up after running script" when only the host's own frames are left
+    /// on the stack (a listener of an event dispatched from a task has
+    /// returned). Returns the first uncatchable job error, as
+    /// [`take_pump_error`](ScriptEngine::take_pump_error) would. A backend that
+    /// sets [`ExecutionCapabilities::pump_from_call`] overrides this.
+    fn pump_microtasks_from_call(_cx: &mut Self::CallCx<'_>) -> Result<Option<String>, RealmError> {
+        Err(RealmError::Refused("this backend cannot drain its job queue from a native call"))
     }
 
     /// Fetch an existing realm's actual global while inside a native callback.

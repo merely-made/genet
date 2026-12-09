@@ -685,7 +685,10 @@ fn run_worker_loop<E: ScriptEngine>(
         let mut work = 0usize;
         if !link.borrow().inbox.is_empty() {
             idle_sent = false;
-            let _ = rt.eval("__wsPump()");
+            let _ = {
+                let _task = crate::checkpoint::EventTask::enter(&rt.agent);
+                rt.eval("__wsPump()")
+            };
             if link.borrow().inbox.is_empty() {
                 rt.host().borrow_mut().attachments.release_all();
             }
@@ -1463,11 +1466,13 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
     }
     let queued = host.borrow().worker_events.len();
     if queued > 0 {
+        let task = crate::checkpoint::EventTask::enter(&rt.agent);
         if realm == rt.top_realm() {
             let _ = rt.eval("__workerPump()");
         } else {
             let _ = rt.eval_in_realm(realm, "__workerPump()");
         }
+        drop(task);
         let mut h = host.borrow_mut();
         if h.worker_events.is_empty() {
             h.attachments.release_all();

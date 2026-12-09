@@ -5,6 +5,7 @@
   var Message = MessageEvent;
   var Port = MessagePort;
   var schedule = setTimeout;
+  var eventTask = globalThis.__agentTimers.eventTask;
   var dispatch = dispatchEvent;
   var trace = __traceProtocol;
   var nextMessage = 0;
@@ -37,12 +38,12 @@
     var envelope = deserializeRecord(record);
     var id = ++nextMessage;
     trace('post_message', 'enqueue', id);
-    schedule(function() {
+    schedule(function() { eventTask(function() {
       trace('post_message', 'deliver', id);
       var event = new Message('message', {ports:envelope.ports, source:source, origin:origin});
       define(event, 'data', {value:envelope.data, writable:true, enumerable:true, configurable:true});
       dispatch(event);
-    }, 0);
+    }); }, 0);
   }});
   // Whether `receiver` is this context's WindowProxy or its Window - the two
   // answers a `postMessage` receiver may legitimately be.

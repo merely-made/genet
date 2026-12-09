@@ -28,6 +28,8 @@ pub(crate) fn install_messaging_surface<E: ScriptEngine>(
 
 const MESSAGING_BOOTSTRAP: &str = r#"
 (function() {
+  // Delivery is a task that fires events (HTML: a checkpoint after each listener).
+  var eventTask = globalThis.__agentTimers.eventTask;
   function defineTag(ctor, name) {
     if (typeof Symbol !== 'undefined' && Symbol.toStringTag) {
       ctor.prototype[Symbol.toStringTag] = name;
@@ -92,8 +94,10 @@ const MESSAGING_BOOTSTRAP: &str = r#"
   function deliver(port, event) {
     // Port message queue task source: never synchronous with postMessage.
     setTimeout(function() {
-      if (port._closed) return;
-      port.dispatchEvent(event);
+      eventTask(function() {
+        if (port._closed) return;
+        port.dispatchEvent(event);
+      });
     }, 0);
   }
   function enable(port) {
@@ -288,8 +292,10 @@ const MESSAGING_BOOTSTRAP: &str = r#"
         // Clone once per destination, as separate agents would.
         var data = globalThis.__structuredClone(message);
         setTimeout(function() {
-          if (peer._closed) return;
-          peer.dispatchEvent(internalMessageEvent(data, { origin: originOfDocument() }));
+          eventTask(function() {
+            if (peer._closed) return;
+            peer.dispatchEvent(internalMessageEvent(data, { origin: originOfDocument() }));
+          });
         }, 0);
       })(peers[i]);
     }
@@ -340,10 +346,12 @@ const MESSAGING_BOOTSTRAP: &str = r#"
     // origin was.
     if (!targetOriginPermits(targetOrigin)) return;
     setTimeout(function() {
-      __traceProtocol('post_message', 'deliver', id);
-      dispatchEvent(internalMessageEvent(data, {
-        origin: originOfDocument(), source: globalThis, ports: ports
-      }));
+      eventTask(function() {
+        __traceProtocol('post_message', 'deliver', id);
+        dispatchEvent(internalMessageEvent(data, {
+          origin: originOfDocument(), source: globalThis, ports: ports
+        }));
+      });
     }, 0);
   };
 

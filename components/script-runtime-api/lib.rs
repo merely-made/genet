@@ -77,6 +77,7 @@ trait OwnerResolvedCx: script_engine_api::CallCx {
 }
 impl<T: script_engine_api::CallCx + ?Sized> OwnerResolvedCx for T {}
 
+mod checkpoint;
 mod crypto;
 mod dom;
 mod events;
@@ -765,6 +766,14 @@ pub(crate) struct AgentState {
     pub(crate) foreign_invoker: Option<Rc<RefCell<Box<dyn genet_events::Invoker>>>>,
     /// Allocator for the ids of windows and plain `EventTarget` objects.
     pub(crate) next_event_target: u64,
+    /// Script listeners running now, across the agent's realms. One that
+    /// returns to depth 0 leaves only the host's frames on the stack.
+    pub(crate) listener_depth: std::cell::Cell<u32>,
+    /// Host tasks that fire events, open now: a dispatch inside one is
+    /// dispatched from a task (see [`checkpoint::EventTask`]).
+    pub(crate) event_task_depth: std::cell::Cell<u32>,
+    /// HTML's "performing a microtask checkpoint" flag.
+    pub(crate) performing_microtask_checkpoint: std::cell::Cell<bool>,
     pub(crate) frames: crate::frames::FrameState,
     pub(crate) validation_message_catalog: ValidationMessageCatalog,
     pub(crate) next_validation_report_sequence: u64,
@@ -1206,6 +1215,22 @@ impl<E: ScriptEngine> Runtime<E> {
             .map_err(|error| self.engine_error(&error.to_string()))
     }
 
+    /// [`call_task`](Self::call_task) for a hook that fires events as a task.
+    fn call_event_task(
+        &mut self,
+        realm: RealmId,
+        name: &'static str,
+        args: &[&str],
+    ) -> Result<E::Value, RealmError> {
+        let _task = checkpoint::EventTask::enter(&self.agent);
+        self.call_task(realm, name, args)
+    }
+
+    fn call_event_task_top(&mut self, name: &'static str, args: &[&str]) -> Result<E::Value, E::Error> {
+        self.call_event_task(self.top_realm(), name, args)
+            .map_err(|error| self.engine_error(&error.to_string()))
+    }
+
     fn task_text(&mut self, value: &E::Value) -> Result<String, E::Error> {
         self.engine.value_to_string(value)
     }
@@ -1239,7 +1264,7 @@ impl<E: ScriptEngine> Runtime<E> {
 
     /// The external `<script>` owns a nonbubbling resource `error` event.
     pub(crate) fn report_script_load_failure(&mut self, node: NodeId, source: &str) {
-        let result = self.call_task_top("__dispatchScriptLoadError", &[&node.raw().to_string()]);
+        let result = self.call_event_task_top("__dispatchScriptLoadError", &[&node.raw().to_string()]);
         if let Err(error) = result {
             self.host.borrow_mut().console.push(format!(
                 "Script load failed ({source}); error dispatch failed: {}",
@@ -1486,39 +1511,9 @@ impl<E: ScriptEngine> Runtime<E> {
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
     fn perform_microtask_checkpoint(&mut self) {
-        // Step 3: "While the event loop's microtask queue is not empty:"
-        // Backend boundary: the VM owns the queue, budget behavior, and kept-object cleanup.
         self.trace_scheduler("pump_microtasks", "start", None);
-        // Custom element reactions recorded with no reactions scope open (the
-        // parser, a native host edit) go to the backup element queue, which
-        // the bootstrap processes in a microtask of this checkpoint.
-        let reacting = std::iter::once((self.top_realm(), self.host.clone()))
-            .chain(self.child_hosts().iter().map(|(&realm, host)| (realm, host.clone())))
-            .filter_map(|(realm, host)| host.borrow().dom.has_reaction_candidates().then_some(realm))
-            .collect::<Vec<_>>();
-        for realm in reacting {
-            if let Err(error) = self.call_task(realm, "__cePump", &[]) {
-                self.report_script_exception(&format!("custom element reactions: {error}"), None);
-            }
-        }
-        // MutationObserver: hand the arena's pending record to the registry
-        // before the queue is pumped, so "notify mutation observers" is a
-        // microtask of *this* checkpoint. Costs nothing until something observes.
-        let observing = std::iter::once((self.top_realm(), self.host.clone()))
-            .chain(self.child_hosts().iter().map(|(&realm, host)| (realm, host.clone())))
-            .filter_map(|(realm, host)| host.borrow().dom.is_observing().then_some(realm))
-            .collect::<Vec<_>>();
-        for realm in observing {
-            if let Err(error) = self.call_task(realm, "__moPump", &[]) {
-                self.report_script_exception(&format!("MutationObserver delivery: {error}"), None);
-            }
-        }
-        self.engine.pump_microtasks();
-        // An error the engine could not throw (a limit, say) would otherwise cost
-        // the page its work without a trace: report it like any script failure.
-        if let Some(error) = self.engine.take_pump_error() {
-            self.report_script_exception(&format!("Job queue error: {error}"), None);
-        }
+        let agent = self.agent.clone();
+        checkpoint::perform(&agent, &mut checkpoint::RuntimeSite(self));
         self.flush_host_trace_events();
         self.trace_scheduler("pump_microtasks", "end", None);
     }
@@ -1550,7 +1545,7 @@ impl<E: ScriptEngine> Runtime<E> {
             return result;
         }
         // The tagged raw id crosses as a decimal string, preserving all 64 bits.
-        let v = match self.call_task_top("__dispatchHostEvent", &[&raw_node_id.to_string(), event_type]) {
+        let v = match self.call_event_task_top("__dispatchHostEvent", &[&raw_node_id.to_string(), event_type]) {
             Ok(value) => value,
             Err(error) => {
                 self.flush_host_trace_events();
@@ -1584,7 +1579,7 @@ impl<E: ScriptEngine> Runtime<E> {
         property_name: &str,
         elapsed_time: f64,
     ) -> Result<(), E::Error> {
-        self.call_task_top("__dispatchTransition", &[
+        self.call_event_task_top("__dispatchTransition", &[
             &raw_node_id.to_string(), event_type, property_name, &elapsed_time.to_string(),
         ])?;
         self.perform_microtask_checkpoint();
@@ -1619,7 +1614,7 @@ impl<E: ScriptEngine> Runtime<E> {
         y: f64,
         identifier: i32,
     ) -> Result<bool, E::Error> {
-        let v = self.call_task_top("__dispatchTouch", &[
+        let v = self.call_event_task_top("__dispatchTouch", &[
             &raw_node_id.to_string(), event_type, &x.to_string(), &y.to_string(),
             &identifier.to_string(),
         ])?;
@@ -1643,7 +1638,7 @@ impl<E: ScriptEngine> Runtime<E> {
         delta_y: f64,
         delta_mode: u32,
     ) -> Result<bool, E::Error> {
-        let v = self.call_task_top("__dispatchWheel", &[
+        let v = self.call_event_task_top("__dispatchWheel", &[
             &raw_node_id.to_string(), &x.to_string(), &y.to_string(),
             &delta_x.to_string(), &delta_y.to_string(), &delta_mode.to_string(),
         ])?;
@@ -1667,7 +1662,7 @@ impl<E: ScriptEngine> Runtime<E> {
         animation_name: &str,
         elapsed_time: f64,
     ) -> Result<(), E::Error> {
-        self.call_task_top("__dispatchAnimation", &[
+        self.call_event_task_top("__dispatchAnimation", &[
             &raw_node_id.to_string(), event_type, animation_name, &elapsed_time.to_string(),
         ])?;
         self.perform_microtask_checkpoint();
@@ -2528,8 +2523,8 @@ impl<E: ScriptEngine> Runtime<E> {
             .unwrap_or_else(|| self.agent.borrow().frames.top_realm());
         let id_text = id.to_string();
         let result = match payload {
-            Some(payload) => self.call_task(realm, hook, &[&id_text, payload]),
-            None => self.call_task(realm, hook, &[&id_text]),
+            Some(payload) => self.call_event_task(realm, hook, &[&id_text, payload]),
+            None => self.call_event_task(realm, hook, &[&id_text]),
         };
         // A task gets its checkpoint even if its body threw after scheduling jobs.
         self.perform_microtask_checkpoint();
@@ -2594,7 +2589,7 @@ impl<E: ScriptEngine> Runtime<E> {
             .chain(self.child_hosts().keys().copied())
             .collect::<Vec<_>>();
         for realm in realms {
-            match self.call_task(realm, "__fetchFailAll", &[message]) {
+            match self.call_event_task(realm, "__fetchFailAll", &[message]) {
                 Ok(_) => self.agent.borrow_mut().fetch_realms.retain(|_, owner| *owner != realm),
                 Err(error) => {
                     self.report_script_exception(&format!("fetch failure delivery: {error}"), None);
@@ -2649,7 +2644,7 @@ impl<E: ScriptEngine> Runtime<E> {
             return Err(RealmError::Refused("fetch belongs to another realm"));
         }
         let json = fetch::encode_outcome(&outcome);
-        let result = self.call_task(realm, "__fetchSettle", &[&id.to_string(), &json]);
+        let result = self.call_event_task(realm, "__fetchSettle", &[&id.to_string(), &json]);
         self.perform_microtask_checkpoint();
         result?;
         self.agent.borrow_mut().fetch_realms.remove(&id);
@@ -2671,7 +2666,7 @@ impl<E: ScriptEngine> Runtime<E> {
         {
             return Err(RealmError::Refused("fetch belongs to another realm"));
         }
-        let result = self.call_task(realm, "__fetchFail", &[&id.to_string(), message]);
+        let result = self.call_event_task(realm, "__fetchFail", &[&id.to_string(), message]);
         self.perform_microtask_checkpoint();
         result?;
         self.agent.borrow_mut().fetch_realms.remove(&id);
@@ -3361,9 +3356,13 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
   var evAdd = globalThis.__evAdd, evRemove = globalThis.__evRemove, evDispatch = globalThis.__evDispatch;
   var evComposed = globalThis.__evComposedPath, evNonPassive = globalThis.__evHasNonPassive;
   var evHasListeners = globalThis.__evHasListeners, evNewId = globalThis.__evNewId, evDrop = globalThis.__evDropObject;
+  // A task the bootstrap queues itself runs its body through this, so the
+  // events it fires are dispatched from a task.
+  globalThis.__agentTimers.eventTask = globalThis.__evTask;
   delete globalThis.__evAdd; delete globalThis.__evRemove; delete globalThis.__evDispatch;
   delete globalThis.__evComposedPath; delete globalThis.__evHasNonPassive;
   delete globalThis.__evHasListeners; delete globalThis.__evNewId; delete globalThis.__evDropObject;
+  delete globalThis.__evTask;
   var evApply = Reflect.apply, evString = String, evCreate = Object.create, evSplit = String.prototype.split;
   var evTypeError = TypeError;
   var evGet = WeakMap.prototype.get, evSet = WeakMap.prototype.set;
@@ -3446,8 +3445,11 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
     return objectTarget;
   }
   // Rust-initiated callbacks. `invoke` runs one listener and reports the event's
-  // flags back as a bitmask (1 stop, 2 stop-immediate, 4 canceled).
-  // Passed to every native dispatch: Rust calls back through the realm's own code.
+  // flags back as a bitmask (1 stop, 2 stop-immediate, 4 canceled, 8 threw).
+  // What a listener threw waits here for `report`, which Rust calls after the
+  // listener's microtask checkpoint. Passed to every native dispatch: Rust calls
+  // back through the realm's own code.
+  var thrown = evCreate(null), thrownCount = 0;
   function evHook(op, a, b, c, d, e, f, g) {
     if (op === 'invoke') {
       var current = resolveKey(a, g);
@@ -3457,6 +3459,7 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
       var target = d ? resolveKey(d, g) : null;
       c.target = target; c.srcElement = target; c.currentTarget = current;
       c.eventPhase = +e.charAt(0); c.__inPassive = e.length > 1; c.__eid = +f;
+      var threw = 0;
       try {
         if (typeof callback === 'function') {
           evApply(callback, current, [c]);
@@ -3465,9 +3468,15 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
           if (typeof handler !== 'function') throw new evTypeError('EventListener.handleEvent is not callable');
           evApply(handler, callback, [c]);
         }
-      } catch (ex) { reportException(ex, '', 'Uncaught (in listener): '); }
+      } catch (ex) { thrown[thrownCount++] = ex; threw = 8; }
       c.__inPassive = false;
-      return evString((c.__stop ? 1 : 0) + (c.__stopImmediate ? 2 : 0) + (c.__canceled ? 4 : 0));
+      return evString((c.__stop ? 1 : 0) + (c.__stopImmediate ? 2 : 0) + (c.__canceled ? 4 : 0) + threw);
+    }
+    if (op === 'report') {
+      var ex = thrown[--thrownCount];
+      delete thrown[thrownCount];
+      reportException(ex, '', 'Uncaught (in listener): ');
+      return '';
     }
     if (op === 'activationTarget') return nodeOps && nodeOps.activationTarget(resolveKey(a)) ? '1' : '0';
     if (op === 'activate') { if (nodeOps) nodeOps.activate(resolveKey(a), b); return ''; }

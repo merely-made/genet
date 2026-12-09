@@ -20,7 +20,9 @@ use genet_events::{
 use genet_scripted_dom::NodeId;
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
+use crate::checkpoint::{perform_from_call, EventTask};
 use crate::dom::adoption::{current_host, resolve_owner};
+use crate::AgentState;
 
 pub(crate) fn registry<C: CallCx + ?Sized>(cx: &C) -> Option<Rc<RefCell<Registry>>> {
     let agent = current_host(cx)?.borrow().agent.upgrade()?;
@@ -238,6 +240,11 @@ struct ScriptInvoker<'a, 'cx, E: ScriptEngine + 'cx> {
     failure: Option<E::Error>,
     /// Runs the listeners of owners other than script.
     foreign: Option<Rc<RefCell<Box<dyn Invoker>>>>,
+    agent: Rc<RefCell<AgentState>>,
+    /// The event is dispatched from a task and the engine can drain its job
+    /// queue here: HTML's "clean up after running script" performs a microtask
+    /// checkpoint as each listener returns to an otherwise empty stack.
+    from_task: bool,
 }
 
 impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
@@ -253,6 +260,12 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
     }
     fn string(&mut self, text: &str) -> Option<E::Value> {
         self.cx.make_string(text).ok()
+    }
+    /// Count a script listener in or out; `true` when the last one returns.
+    fn listener_depth(&self, delta: i32) -> bool {
+        let depth = &self.agent.borrow().listener_depth;
+        depth.set(depth.get().saturating_add_signed(delta));
+        depth.get() == 0
     }
 }
 
@@ -284,10 +297,21 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
             return InvokeResult::default();
         };
         let args = vec![op, current, token, self.cx.arg(1), target, flags, id, self.cx.arg(2)];
+        self.listener_depth(1);
         let bits = self
             .call(args)
             .and_then(|text| text.parse::<u8>().ok())
             .unwrap_or(0);
+        if self.listener_depth(-1) && self.from_task && self.failure.is_none() {
+            perform_from_call::<E>(self.cx, &self.agent);
+        }
+        // "Report the exception" follows the callback's cleanup: the hook kept
+        // what the listener threw (bit 8) until the checkpoint ran.
+        if bits & 8 != 0 {
+            if let Some(op) = self.string("report") {
+                self.call(vec![op]);
+            }
+        }
         InvokeResult {
             stop_propagation: bits & 1 != 0,
             stop_immediate: bits & 2 != 0,
@@ -333,9 +357,10 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             canceled: has('x'),
             activation_event: has('a'),
         };
-        let Some(registry) = registry(cx) else {
+        let Some(agent) = current_host(cx).and_then(|host| host.borrow().agent.upgrade()) else {
             return cx.make_string("00");
         };
+        let registry = agent.borrow().events.clone();
         // Nobody listens to this type and nothing can activate: no path needed.
         if !event.activation_event && !registry.borrow().has_type(&event_type) {
             return cx.make_string(if event.canceled { "10" } else { "00" });
@@ -344,14 +369,16 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             return cx.make_string("00");
         };
         let hook = cx.arg(6);
-        let foreign = current_host(cx)
-            .and_then(|host| host.borrow().agent.upgrade())
-            .and_then(|agent| agent.borrow().foreign_invoker.clone());
+        let foreign = agent.borrow().foreign_invoker.clone();
+        let from_task = agent.borrow().event_task_depth.get() > 0
+            && E::execution_capabilities().pump_from_call;
         let mut invoker = ScriptInvoker::<E> {
             cx,
             hook,
             failure: None,
             foreign,
+            agent,
+            from_task,
         };
         let outcome = dispatch(&registry, path, &event, &mut invoker);
         if let Some(error) = invoker.failure {
@@ -362,6 +389,21 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             u8::from(outcome.canceled),
             u8::from(outcome.clear_targets)
         ))
+    }
+}
+
+/// `__evTask(fn)` runs `fn` as a task that fires events (see [`EventTask`]):
+/// the bootstrap's own queued tasks (message delivery, history) open one.
+pub(crate) struct EvTask;
+impl<E: ScriptEngine> NativeFn<E> for EvTask {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let Some(agent) = current_host(cx).and_then(|host| host.borrow().agent.upgrade()) else {
+            return Err(cx.error("event task outside a document"));
+        };
+        let function = cx.arg(0);
+        let this = cx.undefined();
+        let _task = EventTask::enter(&agent);
+        E::call_from_call(cx, &function, &this, &[])
     }
 }
 
@@ -376,5 +418,6 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<EvHasListeners>("__evHasListeners", 1)?;
     engine.set_function::<EvNewId>("__evNewId", 0)?;
     engine.set_function::<EvDropObject>("__evDropObject", 1)?;
+    engine.set_function::<EvTask>("__evTask", 1)?;
     Ok(())
 }

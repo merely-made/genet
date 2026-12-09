@@ -1234,6 +1234,13 @@ impl ScriptEngine for BoaEngine {
         )
     }
 
+    fn execution_capabilities() -> script_engine_api::ExecutionCapabilities {
+        script_engine_api::ExecutionCapabilities {
+            pump_from_call: true,
+            ..script_engine_api::ExecutionCapabilities::default()
+        }
+    }
+
     fn pump(&mut self, budget: Budget) -> PumpOutcome {
         // SimpleJobExecutor has no sub-drain. Refuse a required count before
         // entering the VM; an unbounded checkpoint remains an explicit choice.
@@ -1593,6 +1600,12 @@ impl ScriptEngine for BoaEngine {
             .as_callable()
             .ok_or_else(|| JsNativeError::typ().with_message("value is not callable"))?;
         function.call(this, args, cx.ctx)
+    }
+
+    fn pump_microtasks_from_call(cx: &mut Self::CallCx<'_>) -> Result<Option<String>, RealmError> {
+        // The executor runs each job with its own borrow of the context, so a
+        // drain nested in a native call is an ordinary run.
+        Ok(cx.ctx.run_jobs().err().map(|error| job_error_line(&error)))
     }
 
     fn realm_global_from_call(

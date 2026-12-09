@@ -393,3 +393,32 @@ Where it differs from the sketch in §4:
 Left for Phases 3 to 5: activation and keyboard activation (3); the focus model,
 traversal and exits (4); pointer, hover, wheel, value and file registries and
 dispatch, and the host entry point that drives both owners in one walk (5).
+
+## 8. Listener-boundary microtask checkpoint (2026-12-09)
+
+HTML's "clean up after running script" runs a microtask checkpoint when a
+callback returns to an empty JavaScript stack. For an event dispatched from a
+task that happens after each listener; for `dispatchEvent` from script it does
+not. The runtime used to checkpoint once after the whole dispatch.
+
+- `script-runtime-api/checkpoint.rs` holds the checkpoint's steps once
+  (custom element pump, MutationObserver pump, job queue, error report) for two
+  callers: the runtime between tasks, and the dispatch walk inside
+  `__evDispatch`. The engine drains its queue from a native call through
+  `ScriptEngine::pump_microtasks_from_call`, advertised by
+  `ExecutionCapabilities::pump_from_call` (Vano, Bole; Piccolo keeps the single
+  checkpoint).
+- A dispatch is "from a task" while an `EventTask` is open and no script
+  listener is running (`AgentState::listener_depth`). The runtime opens one
+  around the hooks that fire events (host input and form host ops, transitions,
+  animations, touch, wheel, fetch delivery, WebSocket, WebRTC, WebGL loss,
+  worker message pumps). A task the bootstrap queues itself opens one with
+  `__agentTimers.eventTask(fn)` (postMessage, MessagePort, BroadcastChannel,
+  history traversal events); IndexedDB delivery should use the same.
+- `evHook` keeps what a listener threw (bit 8) and reports it through a
+  `report` op after the checkpoint, so `error` follows the listener's
+  microtasks, as in DOM "inner invoke".
+- Limit: author code that UA code calls at depth 0 inside an open task (a
+  custom element reaction during host input, an author override of a target's
+  `dispatchEvent` a bootstrap site calls) is not counted as a listener, so its
+  own dispatches would checkpoint per listener.

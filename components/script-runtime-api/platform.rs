@@ -921,12 +921,13 @@ const PLATFORM_BOOTSTRAP: &str = r#"
   var HistoryString = String, HistoryNumber = Number;
   var HistoryEvent = Event, defineHistoryProperty = Object.defineProperty;
   var queueHistoryTask = setTimeout, dispatchHistoryEvent = globalThis.dispatchEvent;
+  var historyEventTask = globalThis.__agentTimers.eventTask;
   function readHistoryState(record) {
     return record === '' ? null : deserializeHistoryState(record);
   }
   defineHistoryProperty(globalThis, '__historyQueueTraversalEvents', {
     value: function(record, hashed, oldURL, newURL) {
-      queueHistoryTask(function() {
+      queueHistoryTask(function() { historyEventTask(function() {
         var event = new HistoryEvent('popstate');
         defineHistoryProperty(event, 'state', {
           value: readHistoryState(record), enumerable: true, configurable: true
@@ -942,7 +943,7 @@ const PLATFORM_BOOTSTRAP: &str = r#"
           });
           dispatchHistoryEvent.call(globalThis, hashEvent);
         }
-      }, 0);
+      }); }, 0);
     }
   });
   var history = {

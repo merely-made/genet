@@ -58,7 +58,7 @@ landing notes and the Realms status history, is archived whole as
 ### DOM, scripting and the event model
 
 - [Scripted arena](2026-06-11_gc_arena_dom_plan.md): custom mark-sweep arena; G5 semantic contract partly implemented, broader identity and browser-hosted acceptance open.
-- [Native event dispatch](2026-10-17_native_event_dispatch_plan.md): one dispatch algorithm for native and scripted input; phases 0 to 2 landed, 3 to 5 not started.
+- [Native event dispatch](2026-10-17_native_event_dispatch_plan.md): one dispatch algorithm for native and scripted input; phases 0 to 2 landed, 3 to 5 not started; per-listener microtask checkpoint for task-dispatched events (§8).
 - [Shadow DOM](2026-09-07_shadow_dom_plan.md): landed; `:host-context()`, adopted stylesheets, focus delegation open.
 - [Component model](2026-10-20_component_model_plan.md): reactions and registry validation landed; callback lookup, upgrade order, customized built-ins open.
 - [Parser and scripts](2026-11-03_parser_script_frontier_plan.md): async timing and XML/foreign-script ordering.

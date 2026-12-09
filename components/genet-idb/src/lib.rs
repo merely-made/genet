@@ -28,4 +28,4 @@ pub use database::{Database, Mode, Transaction};
 pub use error::Error;
 pub use key::{Key, KeyBytes};
 pub use range::KeyRange;
-pub use service::{IdbService, MemoryProvider, Provider, Wake};
+pub use service::{IdbService, MemoryProvider, Provider, TRANSIENT_MARK, Wake};

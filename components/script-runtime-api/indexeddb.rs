@@ -17,6 +17,12 @@ use genet_idb::schedule::AgentId;
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::SharedHost;
+
+#[path = "indexeddb/storage_key.rs"]
+mod storage_key;
+pub use storage_key::{FileStorage, StoragePartitioning};
+pub(crate) use storage_key::PartitionNonce;
+use storage_key::storage_key_of;
 use crate::dom::adoption::current_host;
 
 const BOOTSTRAPS: [&str; 7] = [
@@ -77,68 +83,6 @@ fn unavailable() -> Vec<u16> {
     r#"{"err":"UnknownError","msg":"IndexedDB is unavailable in this global","ev":[]}"#
         .encode_utf16()
         .collect()
-}
-
-/// The origin of a URL, `null` when opaque.
-fn storage_key(base_url: Option<&str>) -> String {
-    base_url
-        .and_then(|u| url::Url::parse(u).ok())
-        .map_or_else(|| "null".to_owned(), |u| u.origin().ascii_serialization())
-}
-
-/// How a framed global's storage key relates to the page around it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum StoragePartitioning {
-    /// Keyed by origin and top-level site, with a mark for a cross-site
-    /// ancestor, so a third-party frame cannot see what its origin stored as
-    /// a first party (what Chrome, Firefox and Safari ship).
-    #[default]
-    ByTopLevelSite,
-    /// Keyed by origin alone, wherever the global is framed.
-    ByOrigin,
-}
-
-/// The site of a serialized origin: its scheme and registrable domain.
-fn site(origin: &str) -> String {
-    let Ok(url) = url::Url::parse(origin) else {
-        return origin.to_owned();
-    };
-    let host = url.host_str().unwrap_or_default();
-    let domain = psl::domain_str(host).unwrap_or(host);
-    format!("{}://{domain}", url.scheme())
-}
-
-/// The storage key the global `realm` keeps its databases under: its
-/// environment's origin, which a sandboxed frame or a `data:` worker makes
-/// opaque, partitioned by its top-level site. An opaque origin has no storage
-/// key (`None`).
-fn storage_key_of(host: &SharedHost, realm: script_engine_api::RealmId) -> Option<String> {
-    let state = host.borrow();
-    let agent = state.agent.upgrade();
-    let agent = agent.as_ref().map(|agent| agent.borrow());
-    let framed = agent.as_ref().and_then(|a| a.frames.environment_origin(realm));
-    let origin = framed.unwrap_or_else(|| storage_key(state.base_url.as_deref()));
-    if origin == "null" {
-        return None;
-    }
-    let Some(agent) = agent else {
-        return Some(origin);
-    };
-    let ancestors = agent.frames.ancestor_document_origins(realm);
-    let (Some(top), StoragePartitioning::ByTopLevelSite) =
-        (ancestors.last(), agent.storage_partitioning)
-    else {
-        return Some(origin);
-    };
-    let own = site(&origin);
-    let top = site(top);
-    Some(if top != own {
-        format!("{origin}^top={top}")
-    } else if ancestors.iter().any(|a| site(a) != own) {
-        format!("{origin}^cross")
-    } else {
-        origin
-    })
 }
 
 /// The realm `host` is the global of.
@@ -214,6 +158,11 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         self.agent.borrow_mut().storage_partitioning = partitioning;
     }
 
+    /// Choose whether `file:` pages get storage (one shared key unless set).
+    pub fn set_file_storage(&mut self, files: FileStorage) {
+        self.agent.borrow_mut().file_storage = files;
+    }
+
     /// A worker's closing flag: `close()` ran or the owner terminated it.
     pub(crate) fn worker_closing(&self) -> bool {
         let link = self.host.borrow().worker_link.clone();
@@ -275,7 +224,10 @@ pub(crate) fn serve_worker(host: &SharedHost, worker: usize, command: &[u16]) ->
     // A worker keeps its databases where its owner does.
     let key = match realm_of(host) {
         Some(realm) => storage_key_of(host, realm),
-        None => Some(storage_key(host.borrow().base_url.as_deref())).filter(|k| k != "null"),
+        None => {
+            let files = host.borrow().agent.upgrade().map(|a| a.borrow().file_storage);
+            storage_key::base_url_key(host.borrow().base_url.as_deref(), files.unwrap_or_default())
+        },
     };
     let Some(key) = key else {
         return opaque();

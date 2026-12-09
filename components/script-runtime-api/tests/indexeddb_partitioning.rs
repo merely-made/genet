@@ -1,10 +1,11 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
-//! A framed global's databases are keyed by its origin and top-level site.
+//! A framed global's databases are keyed by its origin and top-level site;
+//! local files get storage by the runtime's setting.
 
 use script_engine_api::{RealmId, ScriptEngine};
-use script_runtime_api::{NoScriptLoader, Runtime, ScriptResourceLoader, StoragePartitioning};
+use script_runtime_api::{FileStorage, NoScriptLoader, Runtime, ScriptResourceLoader, StoragePartitioning};
 
 struct Documents;
 impl ScriptResourceLoader for Documents {
@@ -14,8 +15,13 @@ impl ScriptResourceLoader for Documents {
 }
 
 fn runtime<E: ScriptEngine>(partitioning: StoragePartitioning) -> Runtime<E> {
+    runtime_at("https://a.test/page", partitioning, FileStorage::default())
+}
+
+fn runtime_at<E: ScriptEngine>(top: &str, partitioning: StoragePartitioning, files: FileStorage) -> Runtime<E> {
     let mut rt = Runtime::<E>::new().unwrap();
-    rt.set_base_url("https://a.test/page").unwrap();
+    rt.set_base_url(top).unwrap();
+    rt.set_file_storage(files);
     rt.set_script_resource_loader(Box::new(Documents));
     rt.set_storage_partitioning(partitioning);
     rt.parse_document_interleaved("<body></body>", &NoScriptLoader);
@@ -61,6 +67,65 @@ fn keyed<E: ScriptEngine>(partitioning: StoragePartitioning, nested_sees: &str) 
     // Same origin and site as the top: the first party's databases.
     let same_origin = child(&mut rt, top, "https://a.test/other");
     assert_eq!(names(&mut rt, same_origin), "first-party");
+}
+
+/// What opening a database in `realm` and listing them gives: the name, or
+/// the error's name.
+fn opens<E: ScriptEngine>(rt: &mut Runtime<E>, realm: RealmId, name: &str) -> String {
+    rt.eval_in_realm(
+        realm,
+        &format!(
+            "globalThis.seen = null; try {{ var r = indexedDB.open('{name}');              r.onsuccess = function() {{ r.result.close(); seen = 'opened'; }};              r.onerror = function() {{ seen = r.error.name; }}; }} catch (e) {{ seen = e.name; }}"
+        ),
+    )
+    .unwrap();
+    rt.run_event_loop(100).unwrap();
+    let value = rt.eval_in_realm(realm, "String(seen)").unwrap();
+    rt.value_to_string(&value).unwrap()
+}
+
+fn local_files<E: ScriptEngine>(files: FileStorage, sibling_sees: &str) {
+    let mut rt = runtime_at::<E>("file:///C:/pages/a.html", StoragePartitioning::ByTopLevelSite, files);
+    let top = rt.top_realm();
+    let expected = if files == FileStorage::Refused { "SecurityError" } else { "opened" };
+    assert_eq!(opens(&mut rt, top, "local"), expected);
+    let sibling = child(&mut rt, top, "file:///C:/pages/b.html");
+    assert_eq!(names(&mut rt, sibling), sibling_sees);
+}
+
+fn under_an_opaque_top<E: ScriptEngine>() {
+    let mut rt = runtime_at::<E>("data:text/html,top", StoragePartitioning::ByTopLevelSite, FileStorage::default());
+    let top = rt.top_realm();
+    assert_eq!(opens(&mut rt, top, "x"), "SecurityError");
+    let framed = child(&mut rt, top, "https://a.test/f");
+    assert_eq!(opens(&mut rt, framed, "framed"), "opened");
+    assert_eq!(names(&mut rt, framed), "framed");
+}
+
+#[test]
+fn local_files_on_boa() {
+    local_files::<script_engine_boa::BoaEngine>(FileStorage::Shared, "local");
+    local_files::<script_engine_boa::BoaEngine>(FileStorage::PerFile, "");
+    // databases() rejects, so nothing is listed.
+    local_files::<script_engine_boa::BoaEngine>(FileStorage::Refused, "null");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn local_files_on_nova() {
+    local_files::<script_engine_nova::NovaEngine>(FileStorage::Shared, "local");
+    local_files::<script_engine_nova::NovaEngine>(FileStorage::PerFile, "");
+}
+
+#[test]
+fn under_an_opaque_top_on_boa() {
+    under_an_opaque_top::<script_engine_boa::BoaEngine>();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn under_an_opaque_top_on_nova() {
+    under_an_opaque_top::<script_engine_nova::NovaEngine>();
 }
 
 #[test]

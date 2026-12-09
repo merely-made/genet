@@ -257,3 +257,28 @@ fn guessed_handles_are_refused() {
     stranger.ok(r#"{"op":"delete","name":"db","req":9}"#);
     owner.ok(&format!(r#"{{"op":"ack","db":{db},"conn":{conn}}}"#));
 }
+
+#[test]
+fn transient_keys_never_reach_the_provider() {
+    struct Refusing;
+    impl Provider for Refusing {
+        fn existing(&mut self, _: &str, _: &[u16]) -> Result<Option<Box<dyn Backend>>, Error> {
+            Err(Error::Backend("refused".into()))
+        }
+        fn create(&mut self, _: &str, _: &[u16]) -> Result<Box<dyn Backend>, Error> {
+            Err(Error::Backend("refused".into()))
+        }
+        fn delete(&mut self, _: &str, _: &[u16]) -> Result<(), Error> {
+            Err(Error::Backend("refused".into()))
+        }
+    }
+    let service = IdbService::new(Box::new(Refusing));
+    let agent = service.attach();
+    let open = |key: &str| {
+        let command = u(r#"{"op":"open","name":"db","version":1,"req":1}"#);
+        event_types(&Json::parse(&service.call(agent, key, &command)).unwrap())
+    };
+    let transient = format!("https://a.test^top=opaque:0.1{}", crate::TRANSIENT_MARK);
+    assert_eq!(open(&transient), ["upgrade"]);
+    assert_ne!(open("https://a.test"), ["upgrade"]);
+}

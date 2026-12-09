@@ -463,17 +463,9 @@ impl FrameState {
             .or_else(|| self.last_origins.get(&realm).cloned())
     }
 
-    /// The origins of `realm`'s ancestors, parent first and unmasked: what
-    /// partitions its storage, unlike what `ancestorOrigins` shows.
-    pub(crate) fn ancestor_document_origins(&self, realm: RealmId) -> Vec<String> {
-        let (Some(tree), Some(&id)) = (self.tree.as_ref(), self.contexts.get(&realm)) else {
-            return Vec::new();
-        };
-        let parent = |id| tree.get(id).and_then(|context| context.parent());
-        std::iter::successors(parent(id), |&id| parent(id))
-            .filter_map(|id| tree.get(id))
-            .map(|context| context.document().origin.serialize())
-            .collect()
+    /// The browsing context showing `realm`'s document.
+    pub(crate) fn context_of(&self, realm: RealmId) -> Option<BrowsingContextId> {
+        self.contexts.get(&realm).copied()
     }
 }
 

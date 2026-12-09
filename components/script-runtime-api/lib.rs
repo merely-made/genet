@@ -89,7 +89,7 @@ pub use form_submission::FormKeyModifiers;
 mod frames;
 mod harness;
 mod indexeddb;
-pub use indexeddb::StoragePartitioning;
+pub use indexeddb::{FileStorage, StoragePartitioning};
 mod messaging;
 mod window_geometry;
 pub use window_geometry::{SharedWindowMetrics, WindowMetrics};
@@ -833,6 +833,10 @@ pub(crate) struct AgentState {
     pub(crate) idb: Option<genet_idb::IdbService>,
     /// Whether a framed global's databases are keyed by its top-level site.
     pub(crate) storage_partitioning: crate::indexeddb::StoragePartitioning,
+    /// Whether `file:` pages get storage, and how many keys they share.
+    pub(crate) file_storage: crate::indexeddb::FileStorage,
+    /// Names this runtime's partitions under opaque top-level pages.
+    pub(crate) partition_nonce: crate::indexeddb::PartitionNonce,
 }
 
 impl AgentState {

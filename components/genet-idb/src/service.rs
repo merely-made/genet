@@ -88,11 +88,31 @@ struct Entry {
     schedule: Schedule,
 }
 
+/// A storage key ending in this mark never reaches the provider: its
+/// databases live in memory for the service's life. The runtime marks a
+/// partition no later document can name again (one under an opaque top-level
+/// page), so nothing of it is written to disk.
+pub const TRANSIENT_MARK: &str = "^transient";
+
+/// The provider that keeps databases under `key`.
+fn provider_for<'a>(
+    durable: &'a mut Box<dyn Provider>,
+    transient: &'a mut MemoryProvider,
+    key: &str,
+) -> &'a mut dyn Provider {
+    if key.ends_with(TRANSIENT_MARK) {
+        transient
+    } else {
+        &mut **durable
+    }
+}
+
 /// Tells an agent's event loop that events wait for it.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 struct Registry {
     provider: Box<dyn Provider>,
+    transient: MemoryProvider,
     /// Databases by handle, the id a command names its database by.
     entries: BTreeMap<u64, Entry>,
     next_handle: u64,
@@ -117,6 +137,7 @@ impl IdbService {
     pub fn new(provider: Box<dyn Provider>) -> Self {
         IdbService(Arc::new(Mutex::new(Registry {
             provider,
+            transient: MemoryProvider,
             entries: BTreeMap::new(),
             next_handle: 0,
             outboxes: BTreeMap::new(),
@@ -326,7 +347,7 @@ impl Registry {
         };
         let mut out = Vec::new();
         let mut bound = Bound {
-            provider: &mut *self.provider,
+            provider: provider_for(&mut self.provider, &mut self.transient, &entry.key),
             key: &entry.key,
             name: &entry.name,
         };
@@ -360,11 +381,13 @@ impl Registry {
             .filter_map(|e| e.schedule.database())
             .map(|db| (db.name.clone(), db.version()))
             .collect();
-        for name in self.provider.names(key)? {
+        let stored = provider_for(&mut self.provider, &mut self.transient, key).names(key)?;
+        for name in stored {
             if found.contains_key(&name) || self.loaded(key, &name) {
                 continue;
             }
-            if let Some(backend) = self.provider.existing(key, &name)? {
+            let provider = provider_for(&mut self.provider, &mut self.transient, key);
+            if let Some(backend) = provider.existing(key, &name)? {
                 let version = crate::Database::open(name.clone(), backend)?.version();
                 found.insert(name, version);
             }

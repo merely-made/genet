@@ -253,6 +253,15 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
 - 2026-12-09 (Mark, Q6): Ortet stays in memory, per its charter. The
   `genet-idb` redb restart test stands as the persistence proof, and Mere
   wires `RedbProvider` into its profiles.
+- 2026-12-09 (Mark, Q7): `file:` pages get storage by a per-runtime setting
+  (`FileStorage`): one key, `file://`, shared by every local file unless set;
+  `PerFile` keys each file by its URL without query or fragment; `Refused`
+  keeps them opaque. A blank or `srcdoc` frame holding a file page's opaque
+  origin takes that page's URL and so its key. Each opaque top-level page
+  gives its frames a partition of their own (`^top=opaque:<runtime>.<serial>`),
+  held in memory only: such keys end in `genet_idb::TRANSIENT_MARK` and the
+  service keeps them in its own `MemoryProvider`, since no later document can
+  name them again. A top-level `about:blank` with no creator stays refused.
 
 ## Findings
 
@@ -319,7 +328,8 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
      the service lock; it reads them in one pass and dedupes through a set.
   7. Open: `file:` and the disk-mode `about:blank` are opaque, so IndexedDB
      refuses them; a frame under an opaque top-level shares `^top=null` with
-     other such frames. Both are policy calls for Mark.
+     other such frames. Both are policy calls for Mark. Resolved the same
+     day by the Q7 ruling below.
   8. `to_bytes` swallowed encode errors (now propagated); key nesting is
      capped at 1,000 in the Rust decoder, `to_key` and `keys.js`. Left as is:
      `create` commits an empty table before the first upgrade (self-healing),
@@ -422,3 +432,10 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
   `SecurityError` for opaque origins (every non-SharedWorker case of the three
   opaque-origin files passes); top-level-site partitioning with Boa and Nova
   tests (`tests/indexeddb_partitioning.rs`).
+- 2026-12-09: landed on main with the merge of main (`417d0cf0ff4`). WPT
+  run 11: Vano 2,328 of 2,460 subtests, Bole 2,357 of 2,476.
+- 2026-12-09: Q7 built: `indexeddb/storage_key.rs` owns the key (spelling,
+  site, partition), `FileStorage` and the opaque partition nonce; genet-idb
+  routes transient keys away from the provider. Unit tests for each spelling
+  and integration tests for local files (three settings) and a frame under a
+  `data:` top, on Boa and Nova.

@@ -604,6 +604,12 @@ impl TextSystem {
         self.box_metrics(style).cap_height
     }
 
+    /// Resolve one CSS `ex` unit: the x-height of `style`'s first available
+    /// font, or 0.5em where the font gives none.
+    pub(crate) fn x_height(&mut self, style: &ComputedValues) -> f32 {
+        self.box_metrics(style).x_height
+    }
+
     /// `style`'s first available font's box metrics, probed once per font.
     /// A box's font metrics about its dominant baseline: alphabetic in
     /// horizontal and sideways text, central where vertical glyphs stand
@@ -656,7 +662,10 @@ impl TextSystem {
                             ascent: metrics.ascent,
                             descent: metrics.descent,
                             line_gap: metrics.leading,
-                            x_height: metrics.x_height.unwrap_or(font_size * 0.5),
+                            x_height: metrics
+                                .x_height
+                                .filter(|height| height.is_finite() && *height > 0.0)
+                                .unwrap_or(font_size * 0.5),
                             cap_height: metrics
                                 .cap_height
                                 .filter(|height| height.is_finite() && *height > 0.0)

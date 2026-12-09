@@ -421,3 +421,9 @@ landing, critique recorded in Findings.
   animation files hang-killed under load, 200/336 alone as before); Vano
   css-flexbox 2434 to 2962, css-align 1615 to 1672, css-writing-modes 182 to
   184; losses in F14. Fable reviewed G2 (F15).
+- 2026-12-09. Mark: "yeah and yah" to pushing G0 to G2 and to this lane
+  adding `ex`. Livery's `ex` is the x-height of the element's first
+  available font, resolved in the `ch`/`cap` pass, 0.5em without a metric;
+  relative calc slots widen to 6 bits for the 33rd relative unit.
+  `css-grid/parsing` 1434 to 1442 on both engines (the F12 `ex` cases);
+  Bole css-grid 4918 to 4926 and Vano css-flexbox 2962 to 2963, none lost.

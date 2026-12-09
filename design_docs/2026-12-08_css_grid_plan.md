@@ -1,0 +1,243 @@
+# CSS grid: from track lists to grid geometry
+
+**Date:** 2026-12-08
+
+**Status (2026-12-08):** plan. Forks Q1 to Q4 open. Branch `grid` in
+`Code/worktrees/genet-grid`, cut from the `writing-modes` tip `9f000fe8e7b`
+with `main` `f6e6c6dd7fb` merged (the branch alone no longer resolves: Didgeridoo
+renamed its package and Netrender dropped a feature it asked for).
+Successor to item 3 of [flex and grid remaining](2026-11-03_flex_grid_remaining_plan.md),
+which keeps flex; its item 4 (the sixteen grid pass-to-fail cases) moves here.
+
+The 2026-12-07 upstream run (WPT 4683b81f, Vano on the M4) put `css/css-grid`
+at 21%. This plan treats grid as one formatting context with a style model,
+a layout model and a retained result that CSSOM, positioning and
+fragmentation read, not as a test family.
+
+## Evidence
+
+From the 2026-12-01 census at `fe59211e404` (maps under
+`Code/testing/genet/wpt-census-fe59211e404/maps/`), same corpus family as
+4683b81f:
+
+- **Reftests:** 1,092 run, 335 pass, 757 fail. 454 of the reds are in
+  `grid-lanes/` (CSS Grid 3, 497 files). Outside it: `alignment` 104,
+  `abspos` 59, `grid-items` 54, `subgrid` 50, `grid-model` 18, the rest
+  under 10 each.
+- **Testharness (Vano, Bole identical):** 606 files, 16 pass, 128 fail,
+  462 error. 421 of the errors are harness timeouts, 41 harness errors.
+  `parsing/` is 54 fail of 60.
+
+Local probes on the `writing-modes` runner (2026-12-08, both engines, same
+result): `window.onload = fn` and `addEventListener('load')` complete;
+`<body onload="...">` never runs; `document.fonts` is undefined.
+
+Feature scan of the red files (regex over sources, so an upper bound per
+feature; `classify.py` beside the maps):
+
+| Feature in source | Reftest red | Testharness red or error |
+|---|---|---|
+| `<body onload=…>` | 3 | 389 |
+| `document.fonts` | 0 | 292 |
+| vertical or sideways writing mode | 139 | 184 |
+| `position: absolute/fixed` | 159 | 103 |
+| `baseline` | 161 | 81 |
+| `auto-fill` / `auto-fit` | 147 | 86 |
+| subgrid | 86 | 12 |
+| named lines | 23 | 66 |
+| `grid-auto-rows/columns` | 28 | 40 |
+| `fit-content()` | 20 | 37 |
+
+## Findings
+
+Read on `9f000fe8e7b`.
+
+**F1. The testharness reds are mostly unrun, not wrong.** `check-layout-th.js`
+starts from `<body onload="checkLayout(...)">`, often inside
+`document.fonts.ready.then(...)`. The event-handler IDL attributes exist
+(`script-runtime-api/dom/bootstrap.js:7330`), with window reflection for
+`<body>`; the content-attribute form is marked deferred there. There is no
+`FontFaceSet`. Both gaps are engine-wide: `css-flexbox`, `css-align` and
+`css-sizing` use the same driver.
+
+**F2. Livery's grid value model is a subset of Grid 1.** `livery/src/values/property/grid.rs`:
+`GridTrack` is `auto | min-content | max-content | <length> | <percentage> | <flex>`,
+with `minmax()` and integer `repeat()`. Missing: line names, `auto-fill` and
+`auto-fit`, `fit-content()`, `calc()` breadths, `subgrid`. Placement
+(`grid-row-start` and friends) is `auto | <integer> | span <integer>`: no
+custom idents, no `<integer> <ident>` or `span <ident>`. `grid-auto-rows`,
+`grid-auto-columns` and `grid-template-areas` are `[[unimplemented]]` in
+`livery/properties.toml`. The
+`grid`, `grid-template` and `grid-area` shorthands accept the line grammar
+only, and serialization does not follow shortest-form rules.
+
+**F3. The lowering drops what Taffy can already do.** `genet-taffy 0.16.2`
+(upstream 0.15.1) has named lines, `grid-template-areas`, auto tracks,
+`auto-fill`/`auto-fit`, `fit-content()` and `calc`.
+`genet-livery/src/layout/taffy_style.rs:164` lowers only template tracks,
+flow and integer placement. Taffy has no subgrid and no grid-lanes.
+
+**F4. Grid axes are physical.** Taffy's grid works in x/y. Vertical grids are
+handled only for out-of-flow static positions
+(`taffy_style.rs:561`, `map_vertical_grid_static_alignment`); in-flow
+vertical grid layout is not logical.
+
+**F5. No layout result reaches CSSOM.** `getComputedStyle` reads the style
+plane only (`genet-livery/src/document.rs:514`). CSSOM resolved values for
+`grid-template-rows/columns` are the used track sizes when the element is a
+grid container; the `computed-withcontent` and `implicit-track` parsing
+files test exactly that. Buckram already enables Taffy's
+`detailed_layout_info` (`DetailedGridInfo` carries track sizes), but nothing
+retains it.
+
+**F6. Grid-lanes is a draft.** `display: grid-lanes` is the CSSWG's masonry
+switch in CSS Grid 3 (Working Draft 2026-01-21). WPT 4683b81f tests
+`grid-lanes-direction`, `grid-lanes-pack`, `flow-tolerance` and a
+`grid-lanes` shorthand; parts of the syntax were still moving in early 2026.
+
+## Target model
+
+### Style (Livery)
+
+Illustrative, not compile-ready.
+
+```rust
+pub enum TrackBreadth { Auto, MinContent, MaxContent, Fr(f32), LengthPercentage(LengthPercentage) }
+pub enum TrackSize { Breadth(TrackBreadth), MinMax(TrackBreadth, TrackBreadth), FitContent(LengthPercentage) }
+pub enum RepeatCount { Count(u32), AutoFill, AutoFit }
+pub enum TrackListEntry { Names(Box<[Atom]>), Track(TrackSize), Repeat(RepeatCount, Box<[TrackListEntry]>) }
+pub enum GridTemplate { None, Tracks(Box<[TrackListEntry]>), Subgrid(Box<[LineNamesEntry]>) }
+pub struct GridAreas { columns: u32, rows: u32, cells: Box<[Option<Atom>]>, areas: Box<[NamedArea]> }
+pub enum GridLine { Auto, Ident(Atom), Line(NonZeroI32, Option<Atom>), Span(NonZeroU32, Option<Atom>) }
+```
+
+`LengthPercentage` is the shared calc-capable type, so `calc(-0.5em + 10px)`
+and percentage provenance are not grid special cases. Computed values keep
+authored repeat structure; serialization follows CSS Grid §7 and the
+shortest-form rules for `grid-row`, `grid-column` and `grid-area`.
+Shorthands are generated from `properties.toml` metadata like `flex`.
+
+### Layout (Buckram)
+
+One grid formatting context whose passes are tables over the container's
+items, in logical axes (`FlowAxes`), whichever engine runs the algorithm (Q1):
+
+1. **Input.** Items in order-modified document order, each with its
+   `GridLine` quad, logical margins, and an intrinsic-contribution handle
+   into Buckram's intrinsic queries.
+2. **Placement.** A `LineNameMap` per axis (explicit names, area-derived
+   `-start`/`-end`, implicit names) resolves every item to
+   `GridArea { inline: Range<i32>, block: Range<i32> }`; auto-placement with
+   `dense`; implicit grid extent. Output is a column of areas indexed by item.
+3. **Track sizing.** Per axis, `Tracks { base: Vec<f32>, limit: Vec<f32>, kind: Vec<TrackKind> }`
+   through CSS Grid §11; `auto-fill`/`auto-fit` repetition resolved against
+   the definite size before sizing, collapsed empty `auto-fit` tracks after.
+4. **Subgrid.** A subgridded axis reuses the parent's track slice; its items
+   join the parent's sizing with the subgrid's margin, border and padding as
+   edge contributions.
+5. **Alignment.** Content distribution, self alignment and baseline sharing
+   groups per track, in logical axes.
+6. **Result.** `GridGeometry` retained on the container's fragment: line
+   offsets per axis, used track sizes, the expanded line-name map and item
+   areas. Consumers: CSSOM resolved values, the positioned containing block
+   (grid-area rectangle), fragmentation (Buckram B1.5) and paint order.
+
+Grid-lanes reuses placement and track sizing with one axis as lanes and
+running-position placement in the other.
+
+### CSSOM (Livery document)
+
+A resolved-value seam beside `computed_style`: for layout-dependent
+properties, read the retained fragment tree when the box exists, else the
+computed value. Grid template properties are the first consumer; `width`,
+`height`, margins, padding and insets follow the same seam.
+
+### Harness reach (script runtime)
+
+- **Event handler content attributes** (HTML §8.1.8.1): attribute set or
+  parse stores uncompiled source; first get or dispatch compiles with the
+  document, form owner and element scope chain, `event` parameter (five
+  arguments for `onerror` on the window), return-value cancellation, and
+  `<body>`/`<frameset>` window reflection. Both engines.
+- **`document.fonts`** (CSS Font Loading): a `FontFaceSet` over the
+  document's `@font-face` rules and Livery's font loads, with `status`,
+  `ready`, `check()`, `load()` and iteration.
+
+## Phases
+
+Each phase is done when its named maps move with every pass-to-fail
+explained, `css-flexbox`, `css-align` and `css-writing-modes` maps hold, and
+its structural tests are in the repository.
+
+### G0. Harness reach
+
+Content-attribute event handlers and `document.fonts`, per the model above.
+**Done when** the local `css/css-grid` testharness map has no harness timeout
+caused by either, on both engines, and DOM tests cover compile scope,
+reflection, cancellation and lazy compile.
+
+### G1. Grid value model and CSSOM
+
+The style model above, all grid longhands and shorthands, specified and
+computed CSSOM, serialization. **Done when** `css/css-grid/parsing` passes
+outside the resolved-value files and grid-lanes properties (G5).
+
+### G2. Resolved values
+
+The CSSOM seam and `GridGeometry`. **Done when** the `computed-withcontent`,
+`implicit-track` and auto-repeat `computed` parsing files pass.
+
+### G3. Grid formatting context
+
+Logical axes, full placement, auto-repeat, `fit-content()`, auto tracks,
+abspos with grid-area containing blocks, alignment and baselines, intrinsic
+sizing through Buckram. Absorbs the sixteen grid pass-to-fail cases from the
+September 6 comparison. **Done when** `alignment`, `abspos`, `grid-items`,
+`grid-model`, `layout-algorithm`, `placement`, `grid-definition` and
+`implicit-grids` have no unassigned red file in either map.
+
+### G4. Subgrid
+
+**Done when** `css/css-grid/subgrid` has no unassigned red file.
+
+### G5. Grid-lanes
+
+Properties at the grammar WPT 4683b81f tests, and the layout. **Done when**
+`grid-lanes/` has no unassigned red file outside `tentative/` (subject to Q3).
+
+### G6. Interpolation
+
+Track-list interpolation and discrete grid properties. **Done when**
+`css/css-grid/animation` passes.
+
+### Final receipt
+
+A rerun of `css/css-grid` on the M4 at 4683b81f, both lanes, against the
+2026-12-07 21%.
+
+## Open forks
+
+- **Q1. Who runs the grid algorithm.** (a) Buckram owns a native grid
+  formatting context (logical, tables above), starting from Taffy's MIT grid
+  code; Taffy keeps flex. (b) Extend `genet-taffy` with subgrid, grid-lanes
+  and logical axes; Buckram keeps lowering to it. Subgrid crosses container
+  boundaries that Taffy's per-node tree API does not model, and grid
+  fragmentation is Buckram's model; both favour (a). The Buckram ruling
+  "Taffy is an algorithm library for flex and grid only" would change.
+- **Q2. Harness reach in this lane.** G0 is engine-wide DOM work. Here, or a
+  separate lane?
+- **Q3. Grid-lanes scope.** In this plan, or its own plan once the spec
+  settles?
+- **Q4. Base.** `writing-modes` plus `main` (as now; carries `genet-taffy 0.16.2`
+  and the adapter changes, and lands after `writing-modes`) or `main` alone.
+
+## Lane rules
+
+Isolated worktree and target (`C:\t\cargo-targets\genet-grid`). Freeze the
+release `genet-wpt` runner per before/after pair. An unexplained
+pass-to-fail stops the lane. Fable review of code and diff at each phase
+landing, critique recorded in Findings.
+
+## Progress
+
+- 2026-12-08. Plan cut; census maps classified; harness probes run.

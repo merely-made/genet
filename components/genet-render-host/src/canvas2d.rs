@@ -37,6 +37,9 @@ struct Shared {
     renderer: GpuSurfaceRenderer,
     slots: HashMap<u64, Slot>,
     lost: bool,
+    /// Times script made the GPU wait: reads and demotions (R11 asks for
+    /// this to stay near zero on the GPU path).
+    sync_waits: u64,
 }
 
 impl Shared {
@@ -81,6 +84,7 @@ impl Canvas2dGpuHost {
                 renderer: GpuSurfaceRenderer::new(&device, &queue),
                 slots: HashMap::new(),
                 lost: false,
+                sync_waits: 0,
             })),
             device,
             queue,
@@ -102,6 +106,11 @@ impl Canvas2dGpuHost {
     /// Whether these handles belong to the device that owns the canvases.
     pub fn matches_device(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
         &self.device == device && &self.queue == queue
+    }
+
+    /// Times script waited for the GPU (reads and demotions).
+    pub fn sync_waits(&self) -> u64 {
+        self.lock().sync_waits
     }
 
     /// Live GPU canvases.
@@ -233,6 +242,7 @@ impl CanvasSurface for GpuCanvas {
     fn read(&self, region: [u32; 4], out: &mut [u8]) -> Result<(), SurfaceError> {
         let mut shared = self.host.lock();
         shared.drain(self.key);
+        shared.sync_waits += 1;
         let shared = &*shared;
         match shared.slots.get(&self.key).and_then(|s| s.surface.as_ref()) {
             Some(surface) => surface.read(&shared.renderer, region, out),
@@ -260,6 +270,7 @@ impl CanvasSurface for GpuCanvas {
     fn download(&self) -> Option<CpuSurface> {
         let mut shared = self.host.lock();
         shared.drain(self.key);
+        shared.sync_waits += 1;
         let shared = &*shared;
         match shared.slots.get(&self.key)?.surface.as_ref() {
             Some(surface) => surface.download(&shared.renderer).ok(),

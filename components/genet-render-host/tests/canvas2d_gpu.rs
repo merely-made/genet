@@ -55,6 +55,7 @@ fn gpu_canvas_matches_cpu_and_demotes_on_read() {
     // The read moved the bitmap to the CPU, once, and dropped the GPU canvas.
     assert_eq!((gpu.texture_key(), gpu.demotions), (None, 1));
     assert_eq!(host.live_canvases(), 0);
+    assert_eq!(host.sync_waits(), 1, "one wait: the demotion");
     let _ = gpu.get_image_data([0, 0, 1, 1]);
     assert_eq!(gpu.demotions, 1);
 }

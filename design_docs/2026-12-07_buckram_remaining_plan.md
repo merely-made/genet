@@ -32,8 +32,9 @@ rules and `box-decoration-break`, under the
   owns box generation, formatting contexts, positioning, intrinsic sizing,
   logical geometry, fragmentation, persistent relayout and the one-to-many
   `FragmentTree`.
-- Taffy is an algorithm library for flex and grid only. Block layout through
-  Taffy is a migration aid to be deleted.
+- Taffy is an algorithm library for flex only (grid moved to a Buckram
+  formatting context by [css_grid D1](2026-12-08_css_grid_plan.md#decisions),
+  2026-12-09). Block layout through Taffy is a migration aid to be deleted.
 - K6 extends the retained `CssBoxTree`, `FragmentTree` and dirty-root model
   across fragmentainers. No second layout result, print-only box tree, or
   Livery-owned continuation cache.
@@ -110,7 +111,7 @@ are still referenced from `genet-livery/src/layout.rs`, `build_block.rs`,
 `build_inline.rs`, `multicol.rs` and `tables.rs`.
 
 **Done when** those types are gone and Taffy is reachable only through the
-flex/grid adapter.
+flex adapter.
 
 Rows 17 (generated content) and 18 (flex and grid) keep their own plans:
 [generated text](2026-09-26_generated_text_plan.md) and

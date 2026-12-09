@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-08
 
-**Status (2026-12-08):** plan. Forks Q1 to Q4 open. Branch `grid` in
+**Status (2026-12-09):** in progress; rulings D1 to D4 taken, G0 started. Branch `grid` in
 `Code/worktrees/genet-grid`, cut from the `writing-modes` tip `9f000fe8e7b`
 with `main` `f6e6c6dd7fb` merged (the branch alone no longer resolves: Didgeridoo
 renamed its package and Netrender dropped a feature it asked for).
@@ -215,7 +215,22 @@ Track-list interpolation and discrete grid properties. **Done when**
 A rerun of `css/css-grid` on the M4 at 4683b81f, both lanes, against the
 2026-12-07 21%.
 
-## Open forks
+## Decisions
+
+Mark, 2026-12-09, on Q1 to Q4: "Go with the recommended."
+
+- **css_grid D1** (Q1 a): Buckram owns a native grid formatting context, starting
+  from Taffy's MIT grid code; Taffy keeps flex. *Contradicts* the Buckram
+  ruling "Taffy is an algorithm library for flex and grid only", which now
+  reads flex only.
+- **css_grid D2** (Q2 a): G0 harness reach is done in this lane.
+- **css_grid D3** (Q3 a): grid-lanes is in this plan (G5).
+- **css_grid D4** (Q4 a): base is `writing-modes` plus `main`; this branch lands
+  after `writing-modes`.
+
+The questions as asked:
+
+
 
 - **Q1. Who runs the grid algorithm.** (a) Buckram owns a native grid
   formatting context (logical, tables above), starting from Taffy's MIT grid
@@ -241,3 +256,5 @@ landing, critique recorded in Findings.
 ## Progress
 
 - 2026-12-08. Plan cut; census maps classified; harness probes run.
+- 2026-12-09. Local baseline at `b0fba8d539c`: reftest 345 pass, 798 fail;
+  Vano testharness 16 pass, 125 fail, 465 error. Rulings D1 to D4.

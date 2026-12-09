@@ -241,7 +241,13 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
 
 ## Decisions
 
-None yet.
+- 2026-12-09 (Mark): binary data crosses the clone record through the engine
+  API: a `fill_uint8_array` call beside `copy_uint8_array`, with the base64
+  conversion in Rust.
+- 2026-12-09 (Mark): Vano's `JSON.parse` lone-surrogate rejection is fixed in
+  Vano itself.
+- 2026-12-09 (Mark): the microtask checkpoint after each listener
+  (`transaction-deactivation-timing`) is its own lane, outside this one.
 
 ## Findings
 
@@ -299,12 +305,27 @@ None yet.
   `nested-cloning-*`, `request-event-ordering-*` and `interleaved-cursors-*`
   timeouts on Vano, and the large ones on Bole, are this cost. Moving the
   conversion into Rust needs a byte-array seam the engine API lacks today
-  (it can copy a `Uint8Array` out, not fill one).
+  (it can copy a `Uint8Array` out, not fill one). Resolved the same day:
+  `ScriptEngine::fill_uint8_array` and two private natives in
+  `structured_clone.rs` (`c5a32d7187e`).
+- 2026-12-09: Vano's `JSON.parse` now reads the ECMA-404 grammar over the
+  string's code points (`nova_vm` `structured_data/json_parse.rs`, Vano
+  `c8c37d94`, in place of sonic-rs), so lone surrogates survive, raw or
+  escaped. Genet takes Vano from git, so the fix reaches Genet's build when
+  that commit is pushed; the fourth run used a local path patch.
+- 2026-12-09: the JS key codec appended one code unit at a time, quadratic on
+  engines that copy on concatenation; a 10,000-element array key took seconds
+  and `keyorder` sat at the 30-second limit on both engines. Units now gather
+  in `Uint16Array` chunks joined once (`9a7594476e0`). Null-prototype objects
+  are no substitute on Vano: 90,000 index writes to one cost seconds there.
+  Vano is still slow enough that `keyorder`, `idbobjectstore_getKey` and
+  `idbcursor_iterating` pass only with a longer deadline on a loaded machine.
 - 2026-12-09: remaining window failures on both engines after the third run:
   `key_invalid` (a Proxy of an array must be invalid; script cannot tell a
   Proxy from an Array exotic object), `transaction-deactivation-timing` (HTML
   runs a microtask checkpoint after each listener of an event dispatched from
-  a task; the runtime checkpoints after the whole dispatch), `nested-cloning-basic`
+  a task; the runtime checkpoints after the whole dispatch; its own lane),
+  `string-list-ordering` on Vano (not yet traced), `nested-cloning-basic`
   blob case (no `FileReader`), `idb-binary-key-roundtrip` on Vano (one
   subtest, not yet traced), `structured-clone.any` (no `DOMMatrix`, the test
   file throws at load), `idlharness` and the `*-cross-realm-methods` files
@@ -333,3 +354,8 @@ None yet.
   worker helper): Bole 1,254 of 1,304 subtests, Vano 1,112 of 1,168, against
   10 of about 1,700 on 2026-12-07. Not yet done: the failures named in
   Findings.
+- 2026-12-09: binary values through Rust, Vano `JSON.parse`, linear key
+  codec. Fourth WPT run (Vano patched to the local fix): Vano 1,202 of 1,258
+  subtests (from 1,112 of 1,168), 13 files fixed, among them the renames,
+  `getAll`, `request-event-ordering-*` and the `objectStoreNames` panic; Bole
+  1,254 of 1,304. Bole's `keyorder` passes after the codec change.

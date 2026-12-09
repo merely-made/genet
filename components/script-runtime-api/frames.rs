@@ -504,6 +504,27 @@ fn realm_eval<E: ScriptEngine>(
     E::eval_in_realm_from_call(cx, realm, source)
 }
 
+/// Complete a document whose load the last image request was delaying: its
+/// frames, if any are still loading, complete it instead.
+pub(crate) fn finish_document_load<E: ScriptEngine>(
+    cx: &mut E::CallCx<'_>,
+    host: &crate::SharedHost,
+) -> Result<(), E::Error> {
+    let Some(agent) = host.borrow().agent.upgrade() else {
+        return Ok(());
+    };
+    let realm = cx.current_realm();
+    {
+        let mut a = agent.borrow_mut();
+        if realm == a.frames.top_realm() && a.frames.defer_main_load() {
+            return Ok(());
+        }
+    }
+    host.borrow_mut().markup.ready_state = crate::ReadyState::Complete;
+    dispatch_user_agent_event_in_realm::<E>(cx, realm, "document", "readystatechange", false)?;
+    dispatch_user_agent_event_in_realm::<E>(cx, realm, "window", "load", false)
+}
+
 fn dispatch_user_agent_event_in_realm<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     realm: RealmId,
@@ -1680,7 +1701,11 @@ fn complete_frame_load_chain<E: ScriptEngine>(
                     .any(|record| record.parent == top_realm && !record.lazy && !record.loaded);
                 if a.frames.pending_main_load && !waiting {
                     a.frames.pending_main_load = false;
-                    a.hosts.get(&top_realm).cloned()
+                    // Image requests still delaying the load finish it.
+                    a.hosts
+                        .get(&top_realm)
+                        .cloned()
+                        .filter(|host| !host.borrow_mut().canvas.defer_load_for_images())
                 } else {
                     None
                 }
@@ -1823,8 +1848,9 @@ impl<E: ScriptEngine> NativeFn<E> for LoadTopDocument {
         }
         // A document whose parse created frames waits for them; the last of them
         // completes it through `LoadFrameDocument`'s walk, which ends at the top
-        // realm and fires exactly this pair.
-        if agent.borrow_mut().frames.defer_main_load() {
+        // realm and fires exactly this pair. Image requests wait the same way.
+        let images = h.borrow_mut().canvas.defer_load_for_images();
+        if agent.borrow_mut().frames.defer_main_load() || images {
             return Ok(cx.undefined());
         }
         h.borrow_mut().markup.ready_state = crate::ReadyState::Complete;

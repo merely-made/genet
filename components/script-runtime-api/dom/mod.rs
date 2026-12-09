@@ -61,7 +61,6 @@ use markup5ever::Prefix;
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::HostState;
-pub(crate) mod canvas_2d;
 mod form_controls;
 
 /// The XHTML namespace — HTML elements live here; `tagName` upper-cases only in it.
@@ -77,7 +76,7 @@ trait DomKeyCx: CallCx {
 }
 impl<T: CallCx> DomKeyCx for T {}
 
-const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
+pub(crate) const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
 
 /// A node's qualified name (`prefix:local`, or just `local`), case preserved.
 fn qualified_of(name: &QualName) -> String {
@@ -249,7 +248,6 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<RemoveAttributeNS>("__removeAttributeNS", 3)?;
     engine.set_function::<NodeType>("__nodeType", 1)?;
     engine.set_function::<NodeRawId>("__nodeRawId", 1)?;
-    engine.set_function::<canvas_2d::Canvas2dOperation>("__canvas2d", 6)?;
     engine.set_function::<adoption::NoteCanvasContext>("__noteCanvasContext", 1)?;
     engine.set_function::<RemoveAttribute>("__removeAttribute", 2)?;
     engine.set_function::<Matches>("__matches", 3)?;

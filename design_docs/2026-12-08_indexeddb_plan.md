@@ -360,7 +360,9 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
   conversion into Rust needs a byte-array seam the engine API lacks today
   (it can copy a `Uint8Array` out, not fill one). Resolved the same day:
   `ScriptEngine::fill_uint8_array` and two private natives in
-  `structured_clone.rs` (`c5a32d7187e`).
+  `structured_clone.rs` (`c5a32d7187e`). Superseded at the merge with main:
+  main had added `write_byte_array` (Uint8Array or Uint8ClampedArray), so
+  `fill_uint8_array` was dropped and the clone record writes through that.
 - 2026-12-09: Vano's `JSON.parse` now reads the ECMA-404 grammar over the
   string's code points (`nova_vm` `structured_data/json_parse.rs`, Vano
   `c8c37d94`, in place of sonic-rs), so lone surrogates survive, raw or

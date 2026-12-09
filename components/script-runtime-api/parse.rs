@@ -388,7 +388,9 @@ impl<E: ScriptEngine> Runtime<E> {
         // The final tokenizer stretch may contain frames without a following
         // blocking script. Discover their contexts and queue document loads
         // before handing the completed parse back to the host event loop.
-        let _ = self.eval_top("globalThis.__refreshNamedProperties && __refreshNamedProperties()");
+        let _ = self.eval_top(
+            "globalThis.__refreshNamedProperties && __refreshNamedProperties();globalThis.__imgScan && __imgScan()",
+        );
 
         // HTML, "the end". Readiness first, then the tasks already queued (the
         // async scripts, whose fetches completed while the parser ran), then
@@ -415,9 +417,14 @@ impl<E: ScriptEngine> Runtime<E> {
         }
         let _ = self.dispatch_user_agent_event("document", "DOMContentLoaded", true);
         self.run_microtasks();
-        if dispatch_load && self.agent.borrow_mut().frames.defer_main_load() {
-            // The final child completion performs Complete/readystatechange/load.
-            return report;
+        if dispatch_load {
+            // The last image request or child completion performs
+            // Complete/readystatechange/load.
+            let images = self.host.borrow_mut().canvas.defer_load_for_images();
+            let frames = self.agent.borrow_mut().frames.defer_main_load();
+            if images || frames {
+                return report;
+            }
         }
         self.set_ready_state(ReadyState::Complete);
         if dispatch_load {
@@ -613,8 +620,11 @@ impl<E: ScriptEngine> Runtime<E> {
         };
         // Window named properties are live over the tree, and the tree just
         // grew: a script that names an element parsed since the last pause
-        // (`ordinarytemplate.innerHTML = ...`) must find it.
-        let _ = self.eval_top("globalThis.__refreshNamedProperties && __refreshNamedProperties()");
+        // (`ordinarytemplate.innerHTML = ...`) must find it. Images parsed
+        // since then start their requests.
+        let _ = self.eval_top(
+            "globalThis.__refreshNamedProperties && __refreshNamedProperties();globalThis.__imgScan && __imgScan()",
+        );
         let previous = self.host.borrow_mut().markup.current_script.replace(node);
         let result = self.eval_top(&source);
         self.flush_host_trace_events();

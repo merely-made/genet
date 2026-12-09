@@ -32,6 +32,7 @@ usage: ortet --url <address> [options]
   --trust-ca <pem>     Also trust the certificates in this PEM file for https,
                        e.g. a test server's own CA (WPT's tools/certs/cacert.pem).
   --rtc-bind <IP>     Concrete local RTC address (default 127.0.0.1; host candidates only).
+  --canvas-gpu        Draw 2D canvases on the GPU (default: the CPU).
   --retain-nested-paint Try retained paint for one nested scrollport.
   --retain-root-paint  Try retained root-scroll paint in native Livery.
   --size <WxH>         Window size in physical pixels (default 960x640).
@@ -109,6 +110,8 @@ pub struct Config {
     pub engine: EngineChoice,
     pub webdriver: Option<u16>,
     pub rtc_bind: std::net::IpAddr,
+    /// Element canvases draw on the GPU (R1: the CPU is the default).
+    pub canvas_gpu: bool,
     pub size: (u32, u32),
     pub retain_root_paint: bool,
     pub retain_nested_paint: bool,
@@ -156,6 +159,7 @@ where
     let mut engine = EngineChoice::default();
     let mut webdriver = None;
     let mut rtc_bind: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    let mut canvas_gpu = false;
     let mut size = DEFAULT_SIZE;
     let mut retain_root_paint = false;
     let mut retain_nested_paint = false;
@@ -187,6 +191,7 @@ where
                 rtc_bind = value("--rtc-bind")?.parse().map_err(|_| "--rtc-bind requires an IP address")?;
                 if rtc_bind.is_unspecified() { return Err("--rtc-bind requires a concrete IP address".into()); }
             },
+            "--canvas-gpu" => canvas_gpu = true,
             "--size" => size = parse_size(&value("--size")?)?,
             "--retain-root-paint" => retain_root_paint = true,
             "--retain-nested-paint" => retain_nested_paint = true,
@@ -241,6 +246,7 @@ where
         engine,
         webdriver,
         rtc_bind,
+        canvas_gpu,
         size,
         retain_root_paint,
         retain_nested_paint,

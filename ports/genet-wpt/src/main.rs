@@ -29,6 +29,7 @@ use layout_dom_api::{LayoutDom, LocalName};
 use script_engine_api::ScriptEngine;
 
 mod args;
+mod disk_fetch;
 mod expectations;
 #[cfg(feature = "netfetch")]
 mod net;
@@ -526,6 +527,7 @@ fn real_main() {
 
     harness::set_drive_deadline_secs(args.drive_deadline_secs);
     harness::set_harness_gc(args.harness_gc);
+    harness::set_canvas_gpu(args.canvas_gpu);
 
     // bench needs only the tests root (for resources/testharness.js), not a subset
     // walk; handle it before the corpus collection below.

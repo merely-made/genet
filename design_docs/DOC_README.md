@@ -58,7 +58,7 @@ landing notes and the Realms status history, is archived whole as
 ### DOM, scripting and the event model
 
 - [Scripted arena](2026-06-11_gc_arena_dom_plan.md): custom mark-sweep arena; G5 semantic contract partly implemented, broader identity and browser-hosted acceptance open.
-- [Native event dispatch](2026-10-17_native_event_dispatch_plan.md): one dispatch algorithm for native and scripted input; phases 0 to 2 landed, 3 to 5 not started.
+- [Native event dispatch](2026-10-17_native_event_dispatch_plan.md): one dispatch algorithm for native and scripted input; phases 0 to 2 landed, 3 to 5 not started; per-listener microtask checkpoint for task-dispatched events (§8).
 - [Shadow DOM](2026-09-07_shadow_dom_plan.md): landed; `:host-context()`, adopted stylesheets, focus delegation open.
 - [Component model](2026-10-20_component_model_plan.md): reactions and registry validation landed; callback lookup, upgrade order, customized built-ins open.
 - [Parser and scripts](2026-11-03_parser_script_frontier_plan.md): async timing and XML/foreign-script ordering.
@@ -78,6 +78,7 @@ landing notes and the Realms status history, is archived whole as
 - [IndexedDB](2026-12-08_indexeddb_plan.md): the `genet-idb` engine and the binding on both engines; P1 to P4 in the lane worktree, workers and persistence next.
 - [Streams](2026-11-03_streams_frontier_plan.md): byte streams and BYOB owner.
 - [WebCrypto SubtleCrypto](2026-10-20_webcrypto_subtle_plan.md): P1 and P2 on main; P3 AES ciphers and wrap/unwrap next.
+- [Canvas 2D and OffscreenCanvas](2026-12-07_canvas_2d_offscreen_plan.md): rulings R1 to R11 (CPU reference with policy-gated GPU promotion, raster in netrender sparse surfaces, optional wgpu and classic vello in netrender, `genet-fonts`); no code yet.
 - [WebAssembly in pages](2026-11-25_webassembly_pages_plan.md): P1 to P6 landed on both engines; streaming reads whole bodies.
 - [WebRTC mDNS](2026-11-04_webrtc_mdns_plan.md), with the [Firefox restart investigation](2026-11-05_webrtc_firefox_mdns_restart.md) and [resolution trace](2026-11-05_webrtc_firefox_resolution_trace.md): eight Firefox direct-acceptance failures open.
 - [Deferred web-platform lanes](2026-09-07_deferred_web_platform_lanes_scoping.md): research inventory of unplanned lanes and the carry-forward owner table, including the [2026-12-07 carry](2026-09-07_deferred_web_platform_lanes_scoping.md#archive-carry-2026-12-07).

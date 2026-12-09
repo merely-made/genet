@@ -19,6 +19,12 @@ description = "Browser host surface for Genet's scripted tier: global scope, con
 name = "script_runtime_api"
 path = "lib.rs"
 
+[features]
+default = ["canvas-codecs"]
+# Image encoding and decoding for canvas; without it convertToBlob rejects
+# and Blob sources do not decode.
+canvas-codecs = ["dep:image"]
+
 [dependencies]
 genet-host-api = { workspace = true }
 # The IndexedDB engine the indexeddb binding forwards to (no script dependency).
@@ -34,6 +40,12 @@ genet-events = { version = ">=0.1.0,<0.2.0", path = "../genet-events" }
 # copied into the scripted arena as a new Document.
 genet-static-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-static-dom" }
 livery = { version = ">=0.2.0,<0.3.0", path = "../livery" }
+# Canvas 2D contexts: state, paths, text and the recorded command decoder.
+genet-canvas2d = { version = ">=0.1.0,<0.2.0", path = "../genet-canvas2d" }
+genet-fonts = { version = ">=0.1.0,<0.2.0", path = "../genet-fonts" }
+netrender = { workspace = true, features = ["vello-cpu"] }
+# PNG, JPEG and WebP for convertToBlob, toDataURL and createImageBitmap(Blob).
+image = { workspace = true, optional = true }
 # QualName / Namespace / LocalName for create_element.
 layout-dom-api = { version = ">=0.3.0,<0.4.0", path = "../shared/layout-dom" }
 cadency = { version = ">=0.2.0,<0.3.0", path = "../cadency" }

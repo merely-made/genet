@@ -200,10 +200,6 @@ impl CallCx for PiccoloCallCx<'_> {
         Err("Uint8Array is unavailable in the Lua backend".to_string())
     }
 
-    fn fill_uint8_array(&mut self, _target: &Self::Value, _bytes: &[u8]) -> Result<(), Self::Error> {
-        Err("Uint8Array is unavailable in the Lua backend".to_string())
-    }
-
     fn reflector_data(&mut self, value: &Self::Value) -> Option<ReflectorData> {
         match self.ctx.fetch(value) {
             Value::UserData(ud) => ud.downcast_static::<u64>().ok().copied(),

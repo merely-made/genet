@@ -253,7 +253,7 @@ impl<E: ScriptEngine> Runtime<E> {
             }
             for observation in peer.poll(1) {
                 if let Err(error) =
-                    self.call_task(*realm, "__rtcDeliver", &[&id.to_string(), &observation])
+                    self.call_event_task(*realm, "__rtcDeliver", &[&id.to_string(), &observation])
                 {
                     self.report_script_exception(&format!("RTC event delivery: {error}"), None);
                 }

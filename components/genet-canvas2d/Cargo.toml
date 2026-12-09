@@ -1,0 +1,23 @@
+[package]
+rust-version = "1.97.1"
+name = "genet-canvas2d"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+repository = "https://github.com/merely-made/genet"
+description = "Canvas 2D spec semantics for Genet: state, paths, text, command decoding and lowering to netrender surfaces."
+readme = "README.md"
+keywords = ["canvas", "2d", "browser", "graphics"]
+categories = ["graphics", "rendering"]
+publish = true
+
+[dependencies]
+cssparser.workspace = true
+genet-fonts = { version = ">=0.1.0,<0.2.0", path = "../genet-fonts" }
+kurbo.workspace = true
+livery = { version = ">=0.2.0,<0.3.0", path = "../livery" }
+netrender = { workspace = true, features = ["vello-cpu"] }
+peniko.workspace = true
+
+[lints]
+workspace = true

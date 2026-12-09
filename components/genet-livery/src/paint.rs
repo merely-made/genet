@@ -52,7 +52,9 @@ use buckram::{
 mod backdrop;
 mod legacy_clip;
 mod nested_scroll;
+mod canvas_slots;
 mod retained_text;
+use canvas_slots::{CanvasContent, CanvasSlot};
 use retained_text::CommandStorage;
 pub use retained_text::{RetainedPaintWork, RetainedTextPaint, RetainedTextPaintEdit};
 pub use nested_scroll::NestedScrollSlot;
@@ -83,6 +85,8 @@ pub struct LiveryPaintList {
     frame_slots: Vec<FrameSlot>,
     #[serde(skip)]
     text_paint_slots: Vec<TextPaintSlot>,
+    #[serde(skip)]
+    canvas_slots: Vec<CanvasSlot>,
     #[serde(skip)]
     next_slot_order: u64,
     /// T1's named lowering gaps. The renderer is affine, so a perspective
@@ -528,6 +532,7 @@ impl LiveryPaintList {
             host_leaf_slots: Vec::new(),
             frame_slots: Vec::new(),
             text_paint_slots: Vec::new(),
+            canvas_slots: Vec::new(),
             next_slot_order: 0,
             transform_gaps: Vec::new(),
         }
@@ -1613,18 +1618,34 @@ fn emit_canvas_contents<D>(
         .and_then(|value| value.parse::<u64>().ok()) == Some(key)
     });
     list.queried_images = true;
-    let bitmap = list.image_sources.canvas_bitmap(dom.opaque_id(id));
-    if bitmap.is_none() && texture_key.is_none() {
-        return;
-    }
-    let Some(fragment) = fragments
+    // A GPU-backed 2D bitmap binds by its canvas, never by a DOM attribute.
+    let node = dom.opaque_id(id);
+    let gpu = list.image_sources.canvas_texture(node);
+    let bitmap = gpu
+        .is_none()
+        .then(|| list.image_sources.canvas_bitmap(node))
+        .flatten();
+    let texture_key = gpu.or(texture_key);
+    let painted = fragments
         .get(id)
         .filter(|fragment| paintable_fragment(fragment))
-    else {
+        .map(|fragment| crate::layout::content_box_rect(style, fragment))
+        .filter(|&(_, _, width, height)| width > 0.0 && height > 0.0);
+    let content = match (&painted, &bitmap, gpu, texture_key) {
+        (None, ..) => CanvasContent::Hidden,
+        (_, Some(bitmap), ..) => CanvasContent::Raster {
+            image: list.images.len(),
+            data: std::sync::Arc::clone(&bitmap.data),
+        },
+        (_, None, Some(key), _) => CanvasContent::Texture(key),
+        (_, None, None, Some(_)) => CanvasContent::External,
+        _ => CanvasContent::Nothing,
+    };
+    list.canvas_slots.push(CanvasSlot { node, content });
+    let Some((x, y, width, height)) = painted else {
         return;
     };
-    let (x, y, width, height) = crate::layout::content_box_rect(style, fragment);
-    if width <= 0.0 || height <= 0.0 {
+    if bitmap.is_none() && texture_key.is_none() {
         return;
     }
     let rect = LayoutRect::new(LayoutPoint::new(x, y), LayoutPoint::new(x + width, y + height));
@@ -1647,6 +1668,7 @@ fn emit_canvas_contents<D>(
             // `PushLayer`; adding the same opacity to the source would apply
             // element opacity twice.
             opacity: 1.0,
+            // The host stages the texture with its own generation.
             content_generation: None,
         }));
     }

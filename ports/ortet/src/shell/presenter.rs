@@ -16,10 +16,21 @@ use super::nested_scroll::NestedScrollFragment;
 use super::root_scroll::RootScrollFragment;
 
 #[cfg(feature = "scripted")]
+use genet_render_host::canvas2d::{Canvas2dGpuHost, Canvas2dGpuSlot, Canvas2dImages};
+#[cfg(feature = "scripted")]
 use genet_render_host::webgl::{WebGlHost, WebGlImages};
 
 #[cfg(feature = "scripted")]
 pub(super) type WebGlSlot = Arc<std::sync::Mutex<Option<WebGlHost>>>;
+
+/// The device-backed script graphics a document gets: WebGL always, GPU
+/// 2D canvases when configured.
+#[cfg(feature = "scripted")]
+#[derive(Clone)]
+pub(super) struct GraphicsSlots {
+    pub webgl: WebGlSlot,
+    pub canvas2d: Option<Canvas2dGpuSlot>,
+}
 
 struct ViewportTarget {
     generation: CoreGeneration,
@@ -41,6 +52,10 @@ pub(super) struct Presenter {
     webgl: WebGlSlot,
     #[cfg(feature = "scripted")]
     webgl_images: WebGlImages,
+    #[cfg(feature = "scripted")]
+    canvas2d: Canvas2dGpuSlot,
+    #[cfg(feature = "scripted")]
+    canvas2d_images: Canvas2dImages,
 }
 
 impl Presenter {
@@ -62,6 +77,13 @@ impl Presenter {
             )))),
             #[cfg(feature = "scripted")]
             webgl_images: WebGlImages::default(),
+            #[cfg(feature = "scripted")]
+            canvas2d: Canvas2dGpuSlot::new(Canvas2dGpuHost::new(
+                core.device().clone(),
+                core.queue().clone(),
+            )),
+            #[cfg(feature = "scripted")]
+            canvas2d_images: Canvas2dImages::default(),
         }
     }
 
@@ -86,6 +108,8 @@ impl Presenter {
             self.detach_surface();
             #[cfg(feature = "scripted")]
             {
+                // GPU canvases report loss to script on its next pump.
+                self.canvas2d.lose();
                 let old = self.webgl.lock().expect("Ortet WebGL slot").take();
                 if let Some(old) = old {
                     webgl_transition(false)?;
@@ -126,6 +150,13 @@ impl Presenter {
                         .get_or_insert_with(|| {
                             WebGlHost::new(core.device().clone(), core.queue().clone())
                         });
+                    #[cfg(feature = "scripted")]
+                    if self.canvas2d.host().is_none() {
+                        self.canvas2d.restore(Canvas2dGpuHost::new(
+                            core.device().clone(),
+                            core.queue().clone(),
+                        ));
+                    }
                 }
                 #[cfg(feature = "scripted")]
                 if self.restore_webgl {
@@ -152,6 +183,7 @@ impl Presenter {
         #[cfg(feature = "scripted")]
         if let Some(surface) = &self.surface {
             self.webgl_images.clear(surface.renderer());
+            self.canvas2d_images.clear(surface.renderer());
         }
         self.surface = None;
     }
@@ -257,18 +289,35 @@ impl Presenter {
     }
 
     #[cfg(feature = "scripted")]
+    pub(super) fn graphics(&self, canvas_gpu: bool) -> GraphicsSlots {
+        GraphicsSlots {
+            webgl: self.webgl.clone(),
+            canvas2d: canvas_gpu.then(|| self.canvas2d.clone()),
+        }
+    }
+
+    /// Stage the frame's external textures: WebGL drawing buffers and GPU
+    /// 2D canvases, whose recorded batches draw here (R11).
+    #[cfg(feature = "scripted")]
     pub(super) fn stage_webgl(
         &mut self,
         keys: impl IntoIterator<Item = u64>,
     ) -> Result<(), &'static str> {
+        let keys: Vec<u64> = keys.into_iter().collect();
+        let renderer = self
+            .surface
+            .as_ref()
+            .expect("prepared Ortet surface")
+            .renderer();
         let webgl = self.webgl.lock().expect("Ortet WebGL slot");
         self.webgl_images.sync(
             webgl.as_ref().expect("prepared WebGL host"),
-            self.surface
-                .as_ref()
-                .expect("prepared Ortet surface")
-                .renderer(),
-            keys,
-        )
+            renderer,
+            keys.iter().copied(),
+        )?;
+        match self.canvas2d.host() {
+            Some(host) => self.canvas2d_images.sync(&host, renderer, keys),
+            None => Ok(()),
+        }
     }
 }

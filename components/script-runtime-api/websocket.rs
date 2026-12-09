@@ -191,7 +191,7 @@ pub(crate) fn install_websocket_surface<E: ScriptEngine>(
 
 impl<E: ScriptEngine> Runtime<E> {
     fn deliver_websocket_task(&mut self, name: &'static str, args: &[&str]) {
-        if let Err(error) = self.call_task(self.top_realm(), name, args) {
+        if let Err(error) = self.call_event_task(self.top_realm(), name, args) {
             self.report_script_exception(&format!("WebSocket delivery: {error}"), None);
         }
         self.run_microtasks();

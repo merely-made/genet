@@ -17,6 +17,9 @@ pub struct ScriptedDocumentOptions {
     /// Shared native outer size and scale for this top-level window and its child realms.
     pub window_metrics: Option<script_runtime_api::SharedWindowMetrics>,
     pub webgl: Option<WebGlFactory>,
+    /// GPU 2D canvas surfaces; present means the document's element
+    /// canvases prefer them (R1).
+    pub canvas_gpu: Option<std::sync::Arc<dyn script_runtime_api::SurfaceFactory>>,
     /// Native peer factory installed before parser scripts; each realm owns its peers.
     pub webrtc: Option<std::rc::Rc<dyn script_runtime_api::WebRtcFactory>>,
     /// Built-in constraint-validation wording installed before any authored

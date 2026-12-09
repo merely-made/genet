@@ -43,6 +43,9 @@ pub(crate) struct Args {
     /// collector fires anyway, so the two engines were not being asked the same
     /// question. `--no-harness-gc` restores the old asymmetry for a measurement.
     pub(crate) harness_gc: bool,
+    /// Put element canvases on GPU surfaces (`--canvas-gpu`), so readbacks
+    /// measure the GPU raster.
+    pub(crate) canvas_gpu: bool,
     /// Run every `testharness` test in the parent process, the pre-isolation path. A
     /// test that blocks inside the engine then hangs the whole run.
     pub(crate) in_process: bool,
@@ -103,6 +106,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
     let mut timeout_secs = 30u64;
     let mut drive_deadline_secs = 15u64;
     let mut harness_gc = true;
+    let mut canvas_gpu = false;
     let mut in_process = false;
     let mut jobs = 1usize;
     let mut test_path = None;
@@ -175,6 +179,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                     })?;
             },
             "--no-harness-gc" => harness_gc = false,
+            "--canvas-gpu" => canvas_gpu = true,
             "--in-process" => in_process = true,
             "--jobs" => {
                 let v = it.next().ok_or("--jobs needs a value")?;
@@ -263,6 +268,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
         timeout_secs,
         drive_deadline_secs,
         harness_gc,
+        canvas_gpu,
         in_process,
         jobs,
         test_path,
@@ -305,6 +311,7 @@ Options:
     --drive-deadline <secs>
                          per-test testharness drive-loop deadline (default: 15)
     --no-harness-gc      do not run a GC tick inside the testharness drive loop
+    --canvas-gpu         give element canvases GPU surfaces (testharness)
     --in-process         run `testharness` tests without worker isolation
     --jobs <n>           `testharness` or `test262` workers in flight (default: 1)
     --worklist-out <f>   write the full `test262` Nova-gap + timeout list to <f>

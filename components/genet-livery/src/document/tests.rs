@@ -4435,7 +4435,7 @@ fn generic_font_ledger_survives_rebuild_and_invalid_batch_is_atomic() {
     glyph_fonts(&document.frame(300, 100).unwrap());
     document.set_font_resource("unrelated-face", bytes.clone()); // actual text-context rebuild
     glyph_fonts(&document.frame(280, 120).unwrap());
-    let accepted = document.generic_font_sources.clone();
+    let accepted = document.font_ledger.clone();
     assert_eq!(
         document.replace_generic_font_resources([
             ("serif".into(), bytes.clone()),
@@ -4443,7 +4443,7 @@ fn generic_font_ledger_survives_rebuild_and_invalid_batch_is_atomic() {
         ]),
         Err(crate::GenericFontError::InvalidFont)
     );
-    assert_eq!(document.generic_font_sources, accepted);
+    assert_eq!(document.font_ledger, accepted);
     glyph_fonts(&document.frame(300, 100).unwrap());
     document
         .replace_generic_font_resources([("sans-serif".into(), bytes.clone())])

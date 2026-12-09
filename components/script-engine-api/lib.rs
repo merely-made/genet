@@ -66,6 +66,9 @@ pub struct ExecutionCapabilities {
     pub bounded_eval_vm: bool,
     pub bounded_pump_jobs: bool,
     pub bounded_pump_vm: bool,
+    /// [`ScriptEngine::pump_microtasks_from_call`] drains the job queue from
+    /// inside a native call.
+    pub pump_from_call: bool,
 }
 
 /// A required VM evaluation limit cannot silently fall back to plain `eval`.
@@ -727,6 +730,16 @@ pub trait ScriptEngine: Sized {
         Err(_cx.error("realm operation is unsupported"))
     }
 
+    /// Run the job queue to quiescence from inside a native call: HTML's
+    /// "clean up after running script" when only the host's own frames are left
+    /// on the stack (a listener of an event dispatched from a task has
+    /// returned). Returns the first uncatchable job error, as
+    /// [`take_pump_error`](ScriptEngine::take_pump_error) would. A backend that
+    /// sets [`ExecutionCapabilities::pump_from_call`] overrides this.
+    fn pump_microtasks_from_call(_cx: &mut Self::CallCx<'_>) -> Result<Option<String>, RealmError> {
+        Err(RealmError::Refused("this backend cannot drain its job queue from a native call"))
+    }
+
     /// Fetch an existing realm's actual global while inside a native callback.
     fn realm_global_from_call(
         _cx: &mut Self::CallCx<'_>,
@@ -988,9 +1001,22 @@ pub trait CallCx {
     /// Copy a genuine Uint8Array view, honoring its offset and length.
     fn copy_uint8_array(&mut self, value: &Self::Value) -> Result<Vec<u8>, Self::Error>;
 
-    /// Write `bytes` into a genuine Uint8Array view of exactly that length,
-    /// so binary data reaches script without a per-byte script loop.
-    fn fill_uint8_array(&mut self, target: &Self::Value, bytes: &[u8]) -> Result<(), Self::Error>;
+    /// Copy a genuine Float64Array view, honoring its offset and length.
+    fn copy_float64_array(&mut self, _value: &Self::Value) -> Result<Vec<f64>, Self::Error> {
+        Err(self.error("Float64Array is unavailable in this engine"))
+    }
+
+    /// Copy a Uint8Array or Uint8ClampedArray view, honoring its offset and
+    /// length.
+    fn copy_byte_array(&mut self, value: &Self::Value) -> Result<Vec<u8>, Self::Error> {
+        self.copy_uint8_array(value)
+    }
+
+    /// Overwrite the start of a Uint8Array or Uint8ClampedArray view with
+    /// `bytes`; an error when the view is shorter or detached.
+    fn write_byte_array(&mut self, _target: &Self::Value, _bytes: &[u8]) -> Result<(), Self::Error> {
+        Err(self.error("writing typed arrays is unavailable in this engine"))
+    }
 
     /// Recover reflector native data (the JS → host bridge), or `None` if `value`
     /// is not a reflector.

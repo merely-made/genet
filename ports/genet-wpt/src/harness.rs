@@ -136,6 +136,45 @@ pub fn set_harness_gc(on: bool) {
     HARNESS_GC.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// GPU canvas surfaces for `--canvas-gpu`, booted on first use. `None`
+/// inside when the GPU is unavailable, and canvases stay on the CPU.
+static CANVAS_GPU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_canvas_gpu(on: bool) {
+    CANVAS_GPU.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Boots the GPU on the first canvas that asks, so tests without one pay
+/// nothing.
+struct LazyCanvasGpu;
+
+impl script_runtime_api::SurfaceFactory for LazyCanvasGpu {
+    fn gpu(&self, width: u32, height: u32) -> Option<Box<dyn script_runtime_api::CanvasSurface>> {
+        script_runtime_api::SurfaceFactory::gpu(&canvas_gpu_host()?, width, height)
+    }
+}
+
+fn canvas_gpu_host() -> Option<genet_render_host::canvas2d::Canvas2dGpuHost> {
+    static HOST: std::sync::OnceLock<Option<genet_render_host::canvas2d::Canvas2dGpuHost>> =
+        std::sync::OnceLock::new();
+    if !CANVAS_GPU.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    HOST.get_or_init(|| {
+        let core = genet_render_host::RenderCore::boot(netrender::NetrenderOptions {
+            enable_vello: true,
+            ..Default::default()
+        })
+        .map_err(|error| eprintln!("--canvas-gpu: no GPU ({error}); canvases stay on the CPU"))
+        .ok()?;
+        Some(genet_render_host::canvas2d::Canvas2dGpuHost::new(
+            core.device().clone(),
+            core.queue().clone(),
+        ))
+    })
+    .clone()
+}
+
 /// One GC tick every [`GC_TURN_INTERVAL`] drive turns, when enabled.
 // The interval is currently 1, which makes the modulo trivially zero; the
 // expression stays because the interval is the knob and clippy is denying the
@@ -887,6 +926,12 @@ fn prepare_runtime<E: ScriptEngine>(
     if let Some(factory) = webgl {
         rt.set_webgl_factory(factory);
     }
+    if CANVAS_GPU.load(std::sync::atomic::Ordering::Relaxed) {
+        rt.host().borrow_mut().set_canvas_backend(
+            script_runtime_api::CanvasBackendPolicy::PreferGpu,
+            Some(std::sync::Arc::new(LazyCanvasGpu)),
+        );
+    }
 }
 
 /// H7a (harness-exactness plan): the testharness lane's rendering session.
@@ -1324,7 +1369,7 @@ fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -
         // Dedicated workers: answer their resource requests and deliver their
         // messages. A worker that has not reported idle can still speak, so it
         // holds the loop open the way a pending timer does.
-        let worked = rt.pump_workers();
+        let worked = rt.pump_workers() + rt.pump_canvas_loss();
         let rtc_work = rt.pump_webrtc(64);
         let rtc_live = rt.pending_webrtc() != 0;
         let workers_live = rt.has_worker_work();
@@ -1480,7 +1525,7 @@ fn drive_wall<E: ScriptEngine>(
             Ok(work) => work + process_testdriver_labels(rt, render),
             Err(error) => return HarnessOutcome::Threw(error),
         };
-        let worked = rt.pump_workers();
+        let worked = rt.pump_workers() + rt.pump_canvas_loss();
         let rtc_work = rt.pump_webrtc(64);
         let rtc_live = rt.pending_webrtc() != 0;
         let workers_live = rt.has_worker_work();

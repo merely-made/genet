@@ -247,27 +247,6 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         }
         realms.len()
     }
-
-    /// "Cleanup Indexed Database transactions", at the end of a microtask
-    /// checkpoint: transactions made since the last one become inactive, and
-    /// those with nothing left to do commit.
-    pub(crate) fn cleanup_indexeddb_transactions(&mut self) {
-        let realms = std::iter::once((self.top_realm(), self.host.clone()))
-            .chain(
-                self.child_hosts()
-                    .iter()
-                    .map(|(&realm, host)| (realm, host.clone())),
-            )
-            .filter_map(|(realm, host)| {
-                std::mem::take(&mut host.borrow_mut().idb.cleanup).then_some(realm)
-            })
-            .collect::<Vec<_>>();
-        for realm in realms {
-            if let Err(error) = self.call_task(realm, "__idbCleanup", &[]) {
-                self.report_script_exception(&format!("IndexedDB cleanup: {error}"), None);
-            }
-        }
-    }
 }
 
 /// Run a command for the dedicated worker at `worker` in the global `host`

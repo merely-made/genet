@@ -8,7 +8,7 @@
 //! process reclaims every nested worker too. Hosts must choose a trusted helper
 //! executable rather than a wrapper that forks its own process tree.
 
-use std::io::{self, Read, Write};
+use std::io;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -20,9 +20,12 @@ use std::time::{Duration, Instant};
 use script_engine_api::ScriptEngine;
 use serde::{Deserialize, Serialize};
 
+use crate::canvas::FrameSlots;
 use crate::worker::{FromWorker, ToWorker, WorkerBoot, WorkerPolicy, worker_main};
+use crate::worker_wire::{Frame, read_frame, read_json, write_canvas, write_json, write_message};
 
-const PROTOCOL_VERSION: u32 = 3;
+/// 4: frames gained a kind byte, binary attachments and canvas frames (R6).
+const PROTOCOL_VERSION: u32 = 4;
 
 /// Concrete engine built into the selected helper executable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -52,6 +55,9 @@ pub struct WorkerProcessLauncher {
     pub shutdown_grace: Duration,
     pub max_frame_bytes: usize,
     pub max_queued_messages: usize,
+    /// Committed OffscreenCanvas frame bytes the helper sends per second;
+    /// `0` is no cap. Over the cap, newer frames replace waiting ones.
+    pub max_canvas_frame_bytes_per_sec: u64,
 }
 
 impl WorkerProcessLauncher {
@@ -64,6 +70,7 @@ impl WorkerProcessLauncher {
             shutdown_grace: Duration::from_millis(500),
             max_frame_bytes: 16 * 1024 * 1024,
             max_queued_messages: 32,
+            max_canvas_frame_bytes_per_sec: 0,
         }
     }
 
@@ -91,6 +98,8 @@ struct Hello {
     /// system-wide, so the child's readings line up with the parent's.
     clock_epoch_offset_ms: f64,
     clock_skipped_ms: f64,
+    #[serde(default)]
+    max_canvas_frame_bytes_per_sec: u64,
 }
 
 fn secure_by_default() -> bool {
@@ -101,62 +110,6 @@ fn secure_by_default() -> bool {
 struct HelloAck {
     version: u32,
     backend: WorkerBackend,
-}
-
-struct LimitedFrame {
-    bytes: Vec<u8>,
-    max: usize,
-}
-
-impl Write for LimitedFrame {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > self.max.saturating_sub(self.bytes.len()) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "worker frame too large",
-            ));
-        }
-        self.bytes.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-fn write_frame<T: Serialize>(out: &mut impl Write, value: &T, max: usize) -> io::Result<()> {
-    let mut body = LimitedFrame {
-        bytes: Vec::new(),
-        max,
-    };
-    serde_json::to_writer(&mut body, value).map_err(io::Error::other)?;
-    out.write_all(&(body.bytes.len() as u32).to_be_bytes())?;
-    out.write_all(&body.bytes)?;
-    out.flush()
-}
-
-fn read_frame<T: for<'de> Deserialize<'de>>(
-    input: &mut impl Read,
-    max: usize,
-) -> io::Result<Option<T>> {
-    let mut len = [0; 4];
-    if input.read(&mut len[..1])? == 0 {
-        return Ok(None);
-    }
-    input.read_exact(&mut len[1..])?;
-    let len = u32::from_be_bytes(len) as usize;
-    if len > max {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "worker frame too large",
-        ));
-    }
-    let mut body = vec![0; len];
-    input.read_exact(&mut body)?;
-    serde_json::from_slice(&body)
-        .map(Some)
-        .map_err(io::Error::other)
 }
 
 /// The parent retains this until terminate or runtime teardown. Bridge threads
@@ -210,6 +163,7 @@ impl WorkerProcessHandle {
             max_queued_messages: launcher.max_queued_messages,
             clock_epoch_offset_ms: boot.clock.anchor().0,
             clock_skipped_ms: boot.clock.anchor().1,
+            max_canvas_frame_bytes_per_sec: launcher.max_canvas_frame_bytes_per_sec,
         };
         let (ack_tx, ack_rx) = sync_channel(1);
         let max = launcher.max_frame_bytes;
@@ -224,7 +178,7 @@ impl WorkerProcessHandle {
         let reader = match std::thread::Builder::new()
             .name("genet-worker-ipc-reader".into())
             .spawn(move || {
-                let ack = read_frame::<HelloAck>(&mut stdout, 64 * 1024).and_then(|ack| {
+                let ack = read_json::<HelloAck>(&mut stdout, 64 * 1024).and_then(|ack| {
                     let ack = ack.ok_or_else(|| {
                         io::Error::new(
                             io::ErrorKind::UnexpectedEof,
@@ -248,7 +202,13 @@ impl WorkerProcessHandle {
                 let mut closed = false;
                 loop {
                     match read_frame::<FromWorker>(&mut stdout, max) {
-                        Ok(Some(message)) => {
+                        Ok(Some(Frame::Canvas(placeholder, frame))) => {
+                            boot.frames.put(placeholder, frame);
+                            if let Some(wake) = boot.wake.as_ref() {
+                                wake();
+                            }
+                        },
+                        Ok(Some(Frame::Message(message))) => {
                             closed = matches!(message, FromWorker::Closed);
                             if boot.tx.send(message).is_err() {
                                 break;
@@ -282,14 +242,14 @@ impl WorkerProcessHandle {
         let writer = match std::thread::Builder::new()
             .name("genet-worker-ipc-writer".into())
             .spawn(move || {
-                if write_frame(&mut stdin, &hello, max).is_err() {
+                if write_json(&mut stdin, &hello, max).is_err() {
                     return;
                 }
                 while !done.load(Ordering::Acquire) {
                     match boot.rx.recv_timeout(Duration::from_millis(10)) {
                         Ok(message) => {
                             let terminate = matches!(message, ToWorker::Terminate);
-                            if write_frame(&mut stdin, &message, max).is_err() {
+                            if write_message(&mut stdin, message, max).is_err() {
                                 writer_failed.store(true, Ordering::Release);
                                 if let Some(wake) = writer_wake.as_ref() {
                                     wake();
@@ -412,7 +372,7 @@ impl Drop for WorkerProcessHandle {
 /// parent's lifetime signal: EOF exits the process even if the VM is spinning.
 pub fn run_worker_process<E: ScriptEngine>(backend: WorkerBackend) -> io::Result<()> {
     let mut stdin = io::stdin();
-    let hello: Hello = read_frame(&mut stdin, 64 * 1024)?
+    let hello: Hello = read_json(&mut stdin, 64 * 1024)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "missing worker hello"))?;
     if hello.version != PROTOCOL_VERSION
         || hello.backend != backend
@@ -425,7 +385,7 @@ pub fn run_worker_process<E: ScriptEngine>(backend: WorkerBackend) -> io::Result
             "worker protocol or backend mismatch",
         ));
     }
-    write_frame(
+    write_json(
         &mut io::stdout(),
         &HelloAck {
             version: PROTOCOL_VERSION,
@@ -441,26 +401,22 @@ pub fn run_worker_process<E: ScriptEngine>(backend: WorkerBackend) -> io::Result
         .spawn(move || {
             loop {
                 match read_frame::<ToWorker>(&mut stdin, max) {
-                    Ok(Some(message)) => {
+                    Ok(Some(Frame::Message(message))) => {
                         if to_tx.try_send(message).is_err() {
                             std::process::exit(2);
                         }
                     },
                     Ok(None) => std::process::exit(0),
-                    Err(_) => std::process::exit(2),
+                    Ok(Some(Frame::Canvas(..))) | Err(_) => std::process::exit(2),
                 }
             }
         })?;
+    let frames = FrameSlots::default();
+    let outgoing = frames.clone();
+    let rate = hello.max_canvas_frame_bytes_per_sec;
     let writer = std::thread::Builder::new()
         .name("genet-worker-stdout".into())
-        .spawn(move || {
-            let mut stdout = io::stdout();
-            for message in from_rx {
-                if write_frame(&mut stdout, &message, max).is_err() {
-                    break;
-                }
-            }
-        })?;
+        .spawn(move || write_child(from_rx, outgoing, max, rate))?;
     worker_main::<E>(WorkerBoot {
         url: hello.url,
         name: hello.name,
@@ -478,10 +434,48 @@ pub fn run_worker_process<E: ScriptEngine>(backend: WorkerBackend) -> io::Result
             shutdown_grace: Duration::ZERO,
         },
         clock: crate::SharedClock::from_anchor(hello.clock_epoch_offset_ms, hello.clock_skipped_ms),
+        frames,
+        blob_urls: None,
     });
     let _ = writer.join();
     // stdin may still be open while the worker voluntarily closes. The process
     // is exiting, so do not block waiting for the reader.
     drop(reader);
     Ok(())
+}
+
+/// The helper's stdout: messages in order, and committed canvas frames from
+/// their latest-frame slots, within the per-second byte budget.
+fn write_child(from_rx: std::sync::mpsc::Receiver<FromWorker>, frames: FrameSlots, max: usize, rate: u64) {
+    let mut stdout = io::stdout();
+    let mut window = Instant::now();
+    let mut spent = 0u64;
+    loop {
+        let done = match from_rx.recv_timeout(Duration::from_millis(4)) {
+            Ok(message) => {
+                if write_message(&mut stdout, message, max).is_err() {
+                    return;
+                }
+                false
+            },
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => true,
+        };
+        if window.elapsed() >= Duration::from_secs(1) {
+            window = Instant::now();
+            spent = 0;
+        }
+        let budget = if rate == 0 { u64::MAX } else { rate.saturating_sub(spent) };
+        if budget > 0 {
+            for (placeholder, frame) in frames.take_within(budget) {
+                spent = spent.saturating_add(frame.pixels.len() as u64);
+                if write_canvas(&mut stdout, placeholder, &frame).is_err() {
+                    return;
+                }
+            }
+        }
+        if done {
+            return;
+        }
+    }
 }

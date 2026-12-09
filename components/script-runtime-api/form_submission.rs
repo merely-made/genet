@@ -368,10 +368,12 @@ impl<E: ScriptEngine> crate::Runtime<E> {
             .engine
             .eval_in_realm(realm, "void 0")
             .map_err(|e| self.engine_error(&e.to_string()))?;
-        let result = self
-            .engine
-            .call_function(function, &this, &[op, id, details])
-            .map_err(|e| self.engine_error(&e.to_string()))?;
+        // Host input is a task: its events are dispatched from one.
+        let result = {
+            let _task = crate::checkpoint::EventTask::enter(&self.agent);
+            self.engine.call_function(function, &this, &[op, id, details])
+        }
+        .map_err(|e| self.engine_error(&e.to_string()))?;
         let result = self
             .engine
             .value_to_string(&result)
@@ -382,7 +384,7 @@ impl<E: ScriptEngine> crate::Runtime<E> {
     fn private_form_host(&mut self, raw: u64, op: &str, details: &str) -> Result<bool, E::Error> {
         Ok(self.private_form_host_result(raw, op, details, true)?.is_some_and(|value| value != "false"))
     }
-    /// A host input turn finishes its defaults before this checkpoint.
+    /// A host input turn finishes its defaults before this final checkpoint.
     pub fn finish_host_input(&mut self) { self.perform_microtask_checkpoint(); }
     pub fn dispatch_host_focus_step(&mut self, raw: u64, focused: bool) -> Result<bool, E::Error> {
         Ok(self.private_form_host_result(raw, "formFocusRaw", if focused { "true" } else { "false" }, false)?.is_some_and(|value| value != "false"))
@@ -423,7 +425,8 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         )
     }
     /// Dispatch a trusted pointer click, then its cancellation/default action,
-    /// before the host microtask checkpoint. The position is relative to an image.
+    /// before the turn's final microtask checkpoint (each listener also gets
+    /// its own). The position is relative to an image.
     pub fn dispatch_form_activation(
         &mut self,
         raw_node_id: u64,
@@ -433,7 +436,7 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         self.private_form_host(raw_node_id, "formActivateRaw", &format!("{x},{y}"))
     }
     /// Dispatch a trusted keydown and, for unmodified Enter, use the shared
-    /// native implicit-submission decision before the microtask checkpoint.
+    /// native implicit-submission decision before the turn's final checkpoint.
     /// A key reaches the focused control, so the target is host-focused first.
     pub fn dispatch_form_keydown(
         &mut self,
@@ -452,8 +455,9 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         );
         self.private_form_host(raw_node_id, "formKeyRaw", &text)
     }
-    /// Dispatch a host keyboard event without checkpointing; the embedding
-    /// document still has to apply Tab and text defaults for this same turn.
+    /// Dispatch a host keyboard event without the turn's final checkpoint; the
+    /// embedding document still has to apply Tab and text defaults for this
+    /// same turn. Each listener's own checkpoint has already run by then.
     pub fn dispatch_host_key_step(&mut self, raw: u64, key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> Result<bool, E::Error> {
         let details = format!(
             "{{\"key\":{},\"down\":{},\"repeat\":{},\"alt\":{},\"ctrl\":{},\"meta\":{},\"shift\":{}}}",

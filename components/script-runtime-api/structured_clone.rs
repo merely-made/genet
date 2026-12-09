@@ -50,7 +50,7 @@ impl<E: ScriptEngine> NativeFn<E> for Base64Into {
             Ok(bytes) => bytes,
             Err(message) => return Err(cx.error(&message)),
         };
-        cx.fill_uint8_array(&target, &bytes)?;
+        cx.write_byte_array(&target, &bytes)?;
         Ok(cx.undefined())
     }
 }
@@ -112,6 +112,29 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
   // PerformanceEntry): cloning one by value throws DataCloneError.
   var uncloneables = [];
   globalThis.__sc_registerUncloneable = function(ctor, name) { uncloneables.push({ ctor: ctor, name: name }); };
+  // [Serializable] platform objects (ImageData, ImageBitmap, DOMMatrix...):
+  // { is(v), tag, name, clone(v) -> copy in this realm, serialize(v) -> data,
+  // deserialize(data) -> object }. Consulted before transferables, so one
+  // that is both clones by value when it is not in the transfer list.
+  var serializables = [];
+  globalThis.__sc_registerSerializable = function(entry) { serializables.push(entry); };
+  // Worker-wire mode (plan R6): codecs given `wire` stage binary attachments
+  // with the host and record their indexes; `incoming` is the arrived
+  // message's attachment token. Hooks run as a wire serialization begins.
+  var wire = false, incoming = null, wireHooks = [];
+  globalThis.__sc_onWireBegin = function(fn) { wireHooks.push(fn); };
+  function serializableFor(v) {
+    for (var i = 0; i < serializables.length; i++) {
+      if (serializables[i].is(v)) return serializables[i];
+    }
+    return null;
+  }
+  function serializableForTag(t) {
+    for (var i = 0; i < serializables.length; i++) {
+      if (serializables[i].tag === t) return serializables[i];
+    }
+    return null;
+  }
   function transferableFor(v) {
     for (var i = 0; i < transferables.length; i++) {
       if (v instanceof transferables[i].ctor) return transferables[i];
@@ -183,6 +206,8 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
       for (var fi = 0; fi < files.length; fi++) copied[fi] = clone(files[fi], memo, moved);
       out = FormOps.makeList(copied); memo.set(v, out); return out;
     }
+    var sz = serializableFor(v);
+    if (sz) { out = sz.clone(v); memo.set(v, out); return out; }
 
     var kind = tag(v);
 
@@ -475,11 +500,15 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
       };
     }
     var tr = transferableFor(v);
+    if (!(tr && transferred)) {
+      var sz = serializableFor(v);
+      if (sz) return { t: 'Z', x: sz.tag, d: sz.serialize(v, wire) };
+    }
     if (tr) {
       // A transferable reached by value is not cloneable; one in the transfer
       // list serializes through its own codec.
       if (!transferred || !tr.serialize) throw dataClone("A " + (tr.name || 'transferable'));
-      return { t: 'X', x: tr.tag, d: tr.serialize(v) };
+      return { t: 'X', x: tr.tag, d: tr.serialize(v, wire) };
     }
     if (kind === '[object Map]') {
       var mp = [];
@@ -563,10 +592,15 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
           : FormOps.makeBlob(bytes, r.ty);
         return (cache[i] = out);
       }
+      case 'Z': {
+        var sCodec = serializableForTag(r.x);
+        if (!sCodec) throw dataClone("An unknown platform object");
+        return (cache[i] = sCodec.deserialize(r.d, incoming));
+      }
       case 'X': {
         var codec = codecForTag(r.x);
         if (!codec || !codec.deserialize) throw dataClone("An unknown transferable");
-        return (cache[i] = codec.deserialize(r.d));
+        return (cache[i] = codec.deserialize(r.d, incoming));
       }
       case 'M':
         out = new NativeMap(); cache[i] = out;
@@ -630,11 +664,26 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
   globalThis.__scDeserializeRecord = deserializeRecord;
 
   // Keep the Worker wire format and entry points unchanged.
-  globalThis.__scSerialize = function(value, transfer) {
-    return jsonStringify(serializeRecord(value, transfer));
+  // `toWire` is set by the cross-agent senders; history state and nested port
+  // queues stay self-contained text.
+  globalThis.__scSerialize = function(value, transfer, toWire) {
+    var outer = wire;
+    wire = !!toWire;
+    try {
+      if (wire) for (var i = 0; i < wireHooks.length; i++) wireHooks[i]();
+      return jsonStringify(serializeRecord(value, transfer));
+    } finally {
+      wire = outer;
+    }
   };
-  globalThis.__scDeserialize = function(text) {
-    return deserializeRecord(jsonParse(text));
+  globalThis.__scDeserialize = function(text, token) {
+    var outer = incoming;
+    incoming = token === undefined ? null : token;
+    try {
+      return deserializeRecord(jsonParse(text));
+    } finally {
+      incoming = outer;
+    }
   };
   // Both surfaces finish synchronously before any authored script runs. The
   // returned brand predicate and clone operation remain in private closures.

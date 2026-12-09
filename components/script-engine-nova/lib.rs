@@ -408,6 +408,8 @@ mod native {
     struct RealmRegistry {
         realms: RefCell<HashMap<RealmId, Global<Realm<'static>>>>,
         next_realm: Cell<RealmId>,
+        /// The engine's job queue, for a native call that drains it.
+        jobs: Rc<RefCell<VecDeque<Job>>>,
     }
 
     #[derive(Default)]
@@ -542,6 +544,27 @@ mod native {
                 error.take(self.agent);
             }
         }
+    }
+
+    /// The byte range a typed array views, checked against its buffer.
+    fn typed_view_range(
+        agent: &Agent,
+        typed: TypedArray<'_>,
+        element: usize,
+        name: &str,
+    ) -> Result<std::ops::Range<usize>, String> {
+        let buffer = typed.get_viewed_array_buffer(agent);
+        if buffer.is_detached(agent) {
+            return Err(format!("detached {name}"));
+        }
+        let offset = typed.byte_offset(agent);
+        let total = buffer.as_slice(agent).len();
+        let length = typed.array_length(agent)
+            .unwrap_or_else(|| total.saturating_sub(offset) / element);
+        let end = offset.checked_add(length.saturating_mul(element))
+            .filter(|end| *end <= total)
+            .ok_or_else(|| format!("out-of-bounds {name}"))?;
+        Ok(offset..end)
     }
 
     impl CallCx for NovaCallCx<'_> {
@@ -710,24 +733,40 @@ mod native {
             Ok(bytes[offset..end].to_vec())
         }
 
-        fn fill_uint8_array(&mut self, target: &Self::Value, bytes: &[u8]) -> Result<(), Self::Error> {
-            let Value::Uint8Array(array) = target.get(self.agent, self.gc.nogc()) else {
-                return Err("Uint8Array required".to_string());
+        fn copy_float64_array(&mut self, value: &Self::Value) -> Result<Vec<f64>, Self::Error> {
+            let Value::Float64Array(array) = value.get(self.agent, self.gc.nogc()) else {
+                return Err("Float64Array required".to_string());
             };
             let typed = TypedArray::from(array);
+            let range = typed_view_range(self.agent, typed, 8, "Float64Array")?;
+            let bytes = typed.get_viewed_array_buffer(self.agent).as_slice(self.agent);
+            Ok(bytes[range].chunks_exact(8)
+                .map(|chunk| f64::from_ne_bytes(chunk.try_into().unwrap()))
+                .collect())
+        }
+
+        fn copy_byte_array(&mut self, value: &Self::Value) -> Result<Vec<u8>, Self::Error> {
+            let typed = match value.get(self.agent, self.gc.nogc()) {
+                Value::Uint8Array(array) => TypedArray::from(array),
+                Value::Uint8ClampedArray(array) => TypedArray::from(array),
+                _ => return Err("Uint8Array or Uint8ClampedArray required".to_string()),
+            };
+            let range = typed_view_range(self.agent, typed, 1, "byte array")?;
+            Ok(typed.get_viewed_array_buffer(self.agent).as_slice(self.agent)[range].to_vec())
+        }
+
+        fn write_byte_array(&mut self, target: &Self::Value, bytes: &[u8]) -> Result<(), Self::Error> {
+            let typed = match target.get(self.agent, self.gc.nogc()) {
+                Value::Uint8Array(array) => TypedArray::from(array),
+                Value::Uint8ClampedArray(array) => TypedArray::from(array),
+                _ => return Err("Uint8Array or Uint8ClampedArray required".to_string()),
+            };
+            let range = typed_view_range(self.agent, typed, 1, "byte array")?;
+            if bytes.len() > range.len() {
+                return Err("byte array too short".to_string());
+            }
             let buffer = typed.get_viewed_array_buffer(self.agent);
-            if buffer.is_detached(self.agent) {
-                return Err("detached Uint8Array".to_string());
-            }
-            let offset = typed.byte_offset(self.agent);
-            let length = typed.array_length(self.agent)
-                .unwrap_or_else(|| buffer.as_slice(self.agent).len().saturating_sub(offset));
-            if length != bytes.len() {
-                return Err("Uint8Array length differs".to_string());
-            }
-            buffer.as_mut_slice(self.agent)
-                .get_mut(offset..offset + length)
-                .ok_or_else(|| "out-of-bounds Uint8Array".to_string())?
+            buffer.as_mut_slice(self.agent)[range.start..range.start + bytes.len()]
                 .copy_from_slice(bytes);
             Ok(())
         }
@@ -1354,6 +1393,7 @@ mod native {
                 // not rewind: a clone that minted id 1 again would collide with
                 // the realm it just inherited under that id.
                 next_realm: Cell::new(self.registry.next_realm.get()),
+                jobs: jobs.clone(),
             });
             let promises = Rc::new(AgentPromises::default());
             agent.run_in_realm(&self.realm, |a, gc| {
@@ -1473,7 +1513,11 @@ mod native {
             self.set_wasm_fuel(fuel).map_err(script_engine_api::WasmInstallError::Engine)
         }
         fn execution_capabilities() -> ExecutionCapabilities {
-            ExecutionCapabilities { bounded_pump_jobs: true, ..ExecutionCapabilities::default() }
+            ExecutionCapabilities {
+                bounded_pump_jobs: true,
+                pump_from_call: true,
+                ..ExecutionCapabilities::default()
+            }
         }
         // Nova's `Global` has no `Drop`, so the held value type is a `NovaValue`
         // wrapper that parks its `Global` on the release queue when dropped.
@@ -1495,6 +1539,7 @@ mod native {
             let registry = Rc::new(RealmRegistry {
                 realms: RefCell::new(HashMap::new()),
                 next_realm: Cell::new(MAIN_REALM + 1),
+                jobs: jobs.clone(),
             });
             agent.run_in_realm(&realm, |a, gc| {
                 let main = a.current_realm(gc.nogc()).unbind();
@@ -2624,6 +2669,32 @@ mod native {
                 )),
                 Err(error) => Err(cx.preserve_exception(error.unbind())),
             }
+        }
+
+        fn pump_microtasks_from_call(
+            cx: &mut Self::CallCx<'_>,
+        ) -> Result<Option<String>, RealmError> {
+            let jobs = {
+                let hd = cx
+                    .agent
+                    .current_realm(cx.gc.nogc())
+                    .host_defined(cx.agent)
+                    .ok_or(RealmError::Refused("realm carries no host slot"))?;
+                let slot = hd
+                    .downcast_ref::<NovaHostSlot>()
+                    .ok_or(RealmError::Refused("realm carries no host slot"))?;
+                slot.registry.jobs.clone()
+            };
+            // As `pump`: a job may queue more, and a throwing job costs only itself.
+            loop {
+                let Some(job) = jobs.borrow_mut().pop_front() else {
+                    break;
+                };
+                let _ = job.run(cx.agent, cx.gc.reborrow());
+            }
+            // ClearKeptObjects (ECMA-262 9.10) ends the checkpoint, as in `pump`.
+            clear_weak_ref_kept_objects(cx.agent);
+            Ok(None)
         }
 
         fn realm_global_from_call(

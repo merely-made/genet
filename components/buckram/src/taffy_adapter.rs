@@ -32,6 +32,7 @@ use crate::{
     solve_float_inline_size, solve_in_flow_inline_size, solve_shrink_to_fit_inline_size,
 };
 
+mod grid_geometry;
 mod run;
 #[cfg(test)]
 mod tests;

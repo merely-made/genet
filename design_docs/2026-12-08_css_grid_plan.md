@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-08
 
-**Status (2026-12-09):** in progress; rulings D1 to D4 taken, G0 and G1 landed locally, G2 next. Branch `grid` in
+**Status (2026-12-09):** in progress; rulings D1 to D4 taken, G0 to G2 landed locally, G3 next. Branch `grid` in
 `Code/worktrees/genet-grid`, cut from the `writing-modes` tip `9f000fe8e7b`
 with `main` `f6e6c6dd7fb` merged (the branch alone no longer resolves: Didgeridoo
 renamed its package and Netrender dropped a feature it asked for).
@@ -180,6 +180,51 @@ plain `Event`s, so it was reverted. Open: `rem` in tracks (and in
 `flex-basis` and spacing before them) resolves against a fixed 16px in
 `genet-livery/src/style.rs` `resolve_font_metrics`, not the root font
 size; a specified math integer serializes as its value, not as `calc()`.
+
+**F14. What G2 found (2026-12-09).** The testharness rendering session
+installed its CSSOM with no fetcher, so `<link rel=stylesheet>` never
+loaded: `document.styleSheets` was empty and `/css/support/grid.css`'s
+`.grid { display: grid }` never applied. Every css-grid file built on the
+support sheets was testing block layout. The session now fetches sheets and
+the fonts they name (Ahem) through the page's resource route; images stay
+unfetched. Passes lost to that change were vacuous before it:
+`grid-*-resolved-values-001.tentative` asserts the withdrawn proposal that
+resolved values omit implicit tracks (csswg-drafts#4475, the opposite of
+the `implicit-track` files that now pass); `grid-container-ignores-first-line-001`
+and `grid-item-accepts-first-letter-001` show `inline-grid` items at the
+font's 17px line height instead of the inherited `line-height: 20px` (G3);
+`css-flexbox` `flex-shorthand-flex-basis-middle` (items 167px wide, want
+50px) and `abspos/position-absolute-003` (two bottom-aligned abspos boxes
+at y=0) are flexbox layout, next door. An empty grid container ran the
+Leaf algorithm, so its explicit tracks neither sized it nor reached the
+resolved value; it now runs Grid. Left in `css-grid/parsing`:
+`grid-content-sized-columns-resolution` (17 of 42, intrinsic track sizing,
+G3), the `ex` cases (F12), `sign()` in a repeat count and `cqw` in
+`grid-area-computed` (Livery's calc has no `sign()` or `abs()`), and the
+intrinsic auto-repeat `.tentative` files (css-grid-3 grammar).
+
+**F15. The Fable review of G2 (2026-12-09).** Read of the uncommitted G2
+diff. Fixed before the commit: the used-value measurement zeroes the
+queried element's margins, so a grid with `margin: 0 50px` in 300px
+reported `150px 150px` for two `1fr` tracks; a grid container now keeps
+its margins there. A subtree replacement dropped only incoming boxes'
+geometry, so a retired grid kept its entry; retired boxes go too. Track
+sizes print through the same four-decimal formatter as `width`, and line
+names through the identifier serializer; serialization moved from Buckram
+to `genet-livery/src/style/resolved_grid.rs`, leaving Buckram data only.
+Server mode had no sheet route (its loader has no resource route, on
+purpose, so workers use the network seam); `ScriptSrcLoader` gained a
+`stylesheet_route`, and server mode GETs sheets from `wpt serve`. A
+replaced box with `display: grid` and no content stays on the Leaf path.
+Open: every other element's resolved `width` still comes from the
+margin-zeroed measurement (a block with `margin: 0 50px` in 300px reports
+`300px`), which predates this plan (`8090da1e044`); the sheet route fetches
+only `.css` and font URLs, so a sheet served by a `.py` handler or an
+extensionless URL stays unloaded; the XML route's session gets no sheets;
+an empty abspos grid with `contain: size` loses `contain-intrinsic-width`,
+as a non-empty one already did (G3); `grid-template` and `grid` still
+report computed values; `record_boxes` stamps every source box of a node,
+harmless while each grid node has one.
 
 ## Target model
 
@@ -366,3 +411,13 @@ landing, critique recorded in Findings.
   to 2826, 84 all-pass files on each; css-align 1611 to 1615 and
   css-writing-modes unchanged on Vano. Fable reviewed G0 after its reset
   (F11) and G1 (F13), both read against the code.
+- 2026-12-09. G2: Buckram keeps a `GridGeometry` (used track sizes and
+  explicit line names per axis, from Taffy's `DetailedGridInfo`) beside each
+  grid container's fragment, through subtree replacement and renumbering;
+  `getComputedStyle` reads it for `grid-template-columns`/`-rows`. The
+  testharness session now loads linked sheets and fonts (F14).
+  `css-grid/parsing` 1220 to 1434 of 1591 on both engines, the
+  done-condition files all passing. Local css-grid: Bole 2826 to 4918, Vano 2826 to 4455 (two
+  animation files hang-killed under load, 200/336 alone as before); Vano
+  css-flexbox 2434 to 2962, css-align 1615 to 1672, css-writing-modes 182 to
+  184; losses in F14. Fable reviewed G2 (F15).

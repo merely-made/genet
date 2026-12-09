@@ -226,6 +226,11 @@ pub trait ScriptSrcLoader {
         None
     }
 
+    /// Where the rendering session reads linked stylesheets and their fonts.
+    fn stylesheet_route(&self) -> Option<Box<dyn ScriptResourceLoader>> {
+        self.resource_route()
+    }
+
     /// The response headers the test document arrived with (server mode); disk
     /// mode has none. They seed the document policy container.
     fn document_response_headers(&self) -> Vec<(String, String)> {
@@ -300,6 +305,17 @@ impl ScriptResourceLoader for DiskResources {
         }
         let path = resolve(bare, &self.base_dir, &self.tests_root)?;
         read_lossy(&path)
+    }
+
+    fn load_bytes(&self, url: &str) -> Option<Vec<u8>> {
+        let bare = url.split(['#', '?']).next().unwrap_or(url).trim();
+        let local = disk_origin_path(bare);
+        let path = resolve(
+            local.as_deref().unwrap_or(bare),
+            &self.base_dir,
+            &self.tests_root,
+        )?;
+        fs::read(path).ok()
     }
 }
 
@@ -911,10 +927,24 @@ impl RenderSession {
     /// built before the parser has inserted a single `<style>` and still hold
     /// the whole cascade once it has. On the XML route the document is already
     /// loaded, and the same installation reads it immediately.
-    fn new<E: ScriptEngine>(rt: &mut Runtime<E>, _style: StyleRoute) -> Result<Self, String> {
-        let cssom = LiveryCssom::install_over_parse(
+    /// `loader` supplies linked stylesheets through the page's resource route.
+    fn new<E: ScriptEngine>(
+        rt: &mut Runtime<E>,
+        _style: StyleRoute,
+        loader: Option<&dyn ScriptSrcLoader>,
+    ) -> Result<Self, String> {
+        let document_url = rt
+            .host()
+            .borrow()
+            .document_base_url()
+            .unwrap_or_else(|| "about:blank".to_owned());
+        let cssom = LiveryCssom::install_live(
             rt,
-            "about:blank",
+            crate::sheet_fetch::StylesheetRoute(
+                loader.and_then(|loader| loader.stylesheet_route()),
+            ),
+            document_url,
+            genet_document_resources::ResourceLimits::default(),
             Device::screen(VIEWPORT_W, VIEWPORT_H),
         );
         cssom
@@ -1230,7 +1260,7 @@ fn run_loaded_with<E: ScriptEngine>(
 ) -> HarnessOutcome {
     // H7a: every testharness run gets a rendering session. Built before the test
     // body runs so early `getComputedStyle` reads see the parse-time cascade.
-    let render = match RenderSession::new(rt, style) {
+    let render = match RenderSession::new(rt, style, None) {
         Ok(render) => render,
         Err(error) => return HarnessOutcome::Threw(error),
     };
@@ -1258,7 +1288,7 @@ fn run_parsed_with<E: ScriptEngine>(
     completion: Option<&dyn CompletionSource>,
     style: StyleRoute,
 ) -> HarnessOutcome {
-    let render = match RenderSession::new(rt, style) {
+    let render = match RenderSession::new(rt, style, Some(loader)) {
         Ok(render) => render,
         Err(error) => return HarnessOutcome::Threw(error),
     };
@@ -2224,7 +2254,7 @@ test(function() {
             script_runtime_api::SharedClock::skipping(),
         )
         .expect("runtime");
-        let render = RenderSession::new(&mut rt, StyleRoute::Livery).expect("render session");
+        let render = RenderSession::new(&mut rt, StyleRoute::Livery, None).expect("render session");
         rt.parse_document_interleaved_with(
             "<div id='box' style='width:10px;height:10px'></div>",
             &HarnessParserLoader {

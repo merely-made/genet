@@ -923,6 +923,11 @@ impl ScriptSrcLoader for ServerLoader {
         let abs = base.join(src).ok()?;
         http_get(abs.as_str())
     }
+
+    fn stylesheet_route(&self) -> Option<Box<dyn script_runtime_api::ScriptResourceLoader>> {
+        let route = crate::sheet_fetch::ServerSheets(self.doc_url.clone());
+        Some(Box::new(route))
+    }
 }
 
 /// A connected (or spawned) `wpt serve`. `origin` is the plain-http origin the

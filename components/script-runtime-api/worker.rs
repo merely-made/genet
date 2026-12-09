@@ -91,6 +91,12 @@ pub trait ScriptResourceLoader {
     /// to the network seam.
     fn load(&self, url: &str) -> Option<String>;
 
+    /// The raw bytes of `url` on the same route, for resources that are not
+    /// text (a font a stylesheet names). None when the route reads text only.
+    fn load_bytes(&self, _url: &str) -> Option<Vec<u8>> {
+        None
+    }
+
     /// Optional metadata for the existing plain-GET document source route.
     /// None leaves the source-only `load` route authoritative. Some claims the
     /// load even on failure, so network errors and 204/205 cannot fall through

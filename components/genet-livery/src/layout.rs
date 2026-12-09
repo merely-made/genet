@@ -76,6 +76,7 @@ mod atomic_basis;
 mod build_block;
 mod build_inline;
 mod generated_image;
+mod grid_geometry;
 mod hit_testing;
 mod multicol;
 mod positioned;
@@ -224,6 +225,7 @@ struct AtomicSubtree {
     root: BoxId,
     fragments: Vec<AtomicFragment>,
     tables: TableFragmentPlane,
+    grids: Vec<(BoxId, buckram::GridGeometry)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1935,7 +1937,10 @@ fn supports_intrinsic_shrink_to_fit<Id, Context, Source>(
 }
 
 fn algorithm_kind<Id>(css_box: &CssBox<Id>, leaf: bool) -> AlgorithmKind {
-    if leaf {
+    // An empty grid still has its explicit tracks, which size it and which
+    // its resolved track list reports.
+    let grid = css_box.formatting_context == Some(FormattingContextKind::Grid);
+    if leaf && (css_box.replaced || !grid) {
         return AlgorithmKind::Leaf;
     }
     match (css_box.formatting_context, css_box.display.internal_table) {
@@ -2152,6 +2157,7 @@ fn collect_fragments<Id>(
 where
     Id: Copy + Eq + Hash,
 {
+    grid_geometry::record(tree, node, output.fragments);
     let computed = tree.layout(node);
     let static_computed = tree.static_layout(node);
     let origin = Point {
@@ -2274,6 +2280,7 @@ fn collect_inline_fragments<Id>(
 where
     Id: Copy + Eq + Hash,
 {
+    grid_geometry::record_boxes(tree, node, output.fragments);
     let computed = tree.layout(node);
     let static_computed = tree.static_layout(node);
     let rounded_rect = Fragment {

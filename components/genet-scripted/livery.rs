@@ -1639,7 +1639,14 @@ struct LiveryComputedStyle {
 fn needs_used_values(property: &str) -> bool {
     matches!(
         property.to_ascii_lowercase().as_str(),
-        "width" | "height" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left"
+        "width"
+            | "height"
+            | "margin-top"
+            | "margin-right"
+            | "margin-bottom"
+            | "margin-left"
+            | "grid-template-columns"
+            | "grid-template-rows"
     )
 }
 

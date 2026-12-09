@@ -17,6 +17,7 @@ mod box_tree;
 mod flow;
 mod fragment_tree;
 mod fragmentation;
+mod grid_geometry;
 mod multicol;
 mod intrinsic;
 mod positioning;
@@ -43,6 +44,7 @@ pub use flow::{
     Direction, FlowAxes, LogicalAxis, LogicalOffset, LogicalRect, LogicalSides, LogicalSize,
     PhysicalOffset, PhysicalRect, PhysicalSide, PhysicalSides, PhysicalSize, WritingMode,
 };
+pub use grid_geometry::{GridAxisGeometry, GridGeometry};
 pub use fragment_tree::{
     Baselines, Fragment, FragmentId, FragmentTree, LayoutIdentityMap, LayoutResult, StaticPosition,
     StaticPositionSource,

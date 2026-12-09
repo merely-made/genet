@@ -56,14 +56,7 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let mut measuring = styles.clone();
-    if let Some(style) = measuring.get_mut(node) {
-        let zero = Margin::Value(CssLengthPercentage::ZERO);
-        style.margin_top = zero;
-        style.margin_right = zero;
-        style.margin_bottom = zero;
-        style.margin_left = zero;
-    }
+    let measuring = measuring_styles(styles, node);
     let fragments = layout(dom, &measuring, viewport_width, viewport_height)?;
     Ok(used_context_from_layout(dom, &measuring, &fragments, node))
 }
@@ -86,14 +79,7 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let mut measuring = styles.clone();
-    if let Some(style) = measuring.get_mut(node) {
-        let zero = Margin::Value(CssLengthPercentage::ZERO);
-        style.margin_top = zero;
-        style.margin_right = zero;
-        style.margin_bottom = zero;
-        style.margin_left = zero;
-    }
+    let measuring = measuring_styles(styles, node);
     let (resolved, fragments) = layout_with_text_system(
         dom,
         &measuring,
@@ -104,6 +90,26 @@ where
         image_sources,
     )?;
     Ok(used_context_from_layout(dom, &resolved, &fragments, node))
+}
+
+/// The styles a used-value measurement lays out: the queried element's
+/// margins are zeroed, except on a grid container, whose margins size it and
+/// so its tracks, which its resolved track lists report.
+fn measuring_styles<Id>(styles: &StylePlane<Id>, node: Id) -> StylePlane<Id>
+where
+    Id: Copy + Eq + Hash,
+{
+    let mut measuring = styles.clone();
+    if let Some(style) = measuring.get_mut(node)
+        && !matches!(style.display, CssDisplay::Grid | CssDisplay::InlineGrid)
+    {
+        let zero = Margin::Value(CssLengthPercentage::ZERO);
+        style.margin_top = zero;
+        style.margin_right = zero;
+        style.margin_bottom = zero;
+        style.margin_left = zero;
+    }
+    measuring
 }
 
 fn used_context_from_layout<D>(
@@ -130,6 +136,7 @@ where
     Some(crate::UsedValueContext {
         border_box: (fragment.width, fragment.height),
         containing_inline_size,
+        grid: fragments.grid_geometry(node).cloned(),
     })
 }
 
@@ -823,6 +830,7 @@ where
             root: box_id,
             fragments,
             tables,
+            grids: super::grid_geometry::collect(&state.tree, root),
         });
     }
     Ok(plane)
@@ -875,6 +883,9 @@ pub(in crate::layout) fn merge_atomic_subtrees<Id>(
     Id: Copy + Eq + Hash,
 {
     for subtree in &atomic.subtrees {
+        for (box_id, geometry) in &subtree.grids {
+            fragments.record_grid_geometry(*box_id, geometry.clone());
+        }
         let Some(root_id) = fragments
             .fragment_ids_for_box(subtree.root)
             .first()

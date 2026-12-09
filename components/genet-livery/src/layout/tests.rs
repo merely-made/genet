@@ -98,7 +98,7 @@ fn inline_measure_context_slot_is_compact() {
     assert!(slot < style / 4, "context slot must remain compact");
 }
 
-fn node_by_id(
+pub(super) fn node_by_id(
     dom: &StaticDocument,
     node: <StaticDocument as LayoutDom>::NodeId,
     id: &str,

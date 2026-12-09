@@ -266,7 +266,9 @@ genet-documents = { version = ">=0.1.0,<0.2.0", path = "components/genet-documen
 genet-document-resources = { version = ">=0.4.0,<0.5.0", path = "components/genet-document-resources" }
 genet-host-api = { version = ">=0.3.1,<0.4.0", path = "components/genet-host-api" }
 genet-presenter = { version = ">=0.3.0,<0.4.0", path = "components/genet-render-host" }
-netrender = { git = "https://github.com/merely-made/netrender.git", branch = "main", version = ">=0.3.0,<0.4.0" }
+# Members choose their tier: `classic-vello` for page presentation, plain
+# `vello-cpu` for device-free canvas and worker builds.
+netrender = { git = "https://github.com/merely-made/netrender.git", branch = "main", version = ">=0.3.0,<0.4.0", default-features = false }
 netrender_device = { git = "https://github.com/merely-made/netrender.git", branch = "main", version = ">=0.2.0,<0.3.0" }
 # (No xilem git deps remain. The Masonry-era `xilem` / `masonry` /
 # `masonry_winit` git deps left with pelt-viewer's retirement, 2026-06-12. The

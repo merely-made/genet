@@ -20,7 +20,7 @@ document-session-api = { workspace = true }
 genet-documents = { workspace = true, default-features = false, features = ["livery"] }
 genet-presenter = { workspace = true }
 genet-host-api = { workspace = true }
-netrender = { workspace = true }
+netrender = { workspace = true, features = ["classic-vello"] }
 
 [lints]
 workspace = true

@@ -140,7 +140,7 @@ impl Reader<'_> {
     }
 }
 
-pub(crate) const COMPOSITE_OPS: [CompositeOp; 26] = {
+pub(crate) const COMPOSITE_OPS: [CompositeOp; 27] = {
     use CompositeOp::*;
     [
         SourceOver,
@@ -169,6 +169,7 @@ pub(crate) const COMPOSITE_OPS: [CompositeOp; 26] = {
         Saturation,
         Color,
         Luminosity,
+        Clear,
     ]
 };
 
@@ -443,12 +444,14 @@ fn text_enum(ctx: &mut Context2d, r: &mut Reader<'_>) -> Option<()> {
     Some(())
 }
 
-/// A path argument: a count of path values, zero for the default path.
+/// A path argument: a count of path values (a `Path2D`, possibly empty),
+/// or -1 for the default path.
 fn path_argument(r: &mut Reader<'_>) -> Option<Option<CanvasPath>> {
-    let count = r.u()?;
-    if count == 0 {
+    if r.values.get(r.at) == Some(&-1.0) {
+        r.at += 1;
         return Some(None);
     }
+    let count = r.u()?;
     let end = r.at.checked_add(count)?;
     if end > r.values.len() {
         return None;
@@ -515,4 +518,16 @@ fn path_op(path: &mut CanvasPath, t: Affine, code: u16, r: &mut Reader<'_>) -> O
         _ => return None,
     }
     Some(())
+}
+
+/// A `Path2D`'s recorded contents (path records only), for queries that
+/// take a path outside the command stream.
+pub fn decode_path(values: &[f64]) -> Option<CanvasPath> {
+    let mut r = Reader { values, at: 0, strings: &[] };
+    let mut path = CanvasPath::new();
+    while r.at < values.len() {
+        let code = r.u()? as u16;
+        path_op(&mut path, Affine::IDENTITY, code, &mut r)?;
+    }
+    Some(path)
 }

@@ -76,6 +76,24 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
   // PerformanceEntry): cloning one by value throws DataCloneError.
   var uncloneables = [];
   globalThis.__sc_registerUncloneable = function(ctor, name) { uncloneables.push({ ctor: ctor, name: name }); };
+  // [Serializable] platform objects (ImageData, ImageBitmap, DOMMatrix...):
+  // { is(v), tag, name, clone(v) -> copy in this realm, serialize(v) -> data,
+  // deserialize(data) -> object }. Consulted before transferables, so one
+  // that is both clones by value when it is not in the transfer list.
+  var serializables = [];
+  globalThis.__sc_registerSerializable = function(entry) { serializables.push(entry); };
+  function serializableFor(v) {
+    for (var i = 0; i < serializables.length; i++) {
+      if (serializables[i].is(v)) return serializables[i];
+    }
+    return null;
+  }
+  function serializableForTag(t) {
+    for (var i = 0; i < serializables.length; i++) {
+      if (serializables[i].tag === t) return serializables[i];
+    }
+    return null;
+  }
   function transferableFor(v) {
     for (var i = 0; i < transferables.length; i++) {
       if (v instanceof transferables[i].ctor) return transferables[i];
@@ -147,6 +165,8 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
       for (var fi = 0; fi < files.length; fi++) copied[fi] = clone(files[fi], memo, moved);
       out = FormOps.makeList(copied); memo.set(v, out); return out;
     }
+    var sz = serializableFor(v);
+    if (sz) { out = sz.clone(v); memo.set(v, out); return out; }
 
     var kind = tag(v);
 
@@ -439,6 +459,10 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
       };
     }
     var tr = transferableFor(v);
+    if (!(tr && transferred)) {
+      var sz = serializableFor(v);
+      if (sz) return { t: 'Z', x: sz.tag, d: sz.serialize(v) };
+    }
     if (tr) {
       // A transferable reached by value is not cloneable; one in the transfer
       // list serializes through its own codec.
@@ -525,6 +549,11 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
           ? FormOps.file(bytes, r.n, r.ty, r.lm)
           : FormOps.makeBlob(bytes, r.ty);
         return (cache[i] = out);
+      }
+      case 'Z': {
+        var sCodec = serializableForTag(r.x);
+        if (!sCodec) throw dataClone("An unknown platform object");
+        return (cache[i] = sCodec.deserialize(r.d));
       }
       case 'X': {
         var codec = codecForTag(r.x);

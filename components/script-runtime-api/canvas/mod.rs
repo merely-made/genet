@@ -1,0 +1,191 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+//! Canvas 2D contexts for this host: element-owned and offscreen, keyed by
+//! a registry id the bootstrap keeps on each context object. Drawing is
+//! recorded in script and decoded here at flush points (`genet-canvas2d`).
+
+mod images;
+mod natives;
+
+pub(crate) use natives::install;
+
+use genet_canvas2d::cmd::ImageSource;
+use genet_canvas2d::{CanvasBackendPolicy, Context2d, make_surface};
+use genet_fonts::FontSet;
+use genet_scripted_dom::NodeId;
+use netrender::vello_backends::surface::SurfacePixmap;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Largest canvas bitmap, in pixels, a context will allocate.
+pub(crate) const MAX_PIXELS: u64 = 16 * 1024 * 1024;
+
+pub(crate) struct CanvasEntry {
+    pub(crate) context: Context2d,
+    /// The canvas element, or `None` for an `OffscreenCanvas`.
+    pub(crate) node: Option<NodeId>,
+    /// Straight-alpha pixels for paint, with the generation they show.
+    bitmap: Option<(u64, Arc<Vec<u8>>)>,
+}
+
+#[derive(Default)]
+pub(crate) struct CanvasRegistry {
+    entries: HashMap<u32, CanvasEntry>,
+    by_node: HashMap<NodeId, u32>,
+    next: u32,
+    /// Image sources recorded commands name, by id.
+    images: Images,
+    next_image: u32,
+    /// Fonts each new context clones; made on first use.
+    fonts: Option<FontSet>,
+    pub(crate) policy: CanvasBackendPolicy,
+    /// Bumped whenever any canvas's pixels may have changed.
+    generation: u64,
+}
+
+#[derive(Default)]
+struct Images(HashMap<u32, Arc<SurfacePixmap>>);
+
+impl ImageSource for Images {
+    fn image(&self, id: u32) -> Option<Arc<SurfacePixmap>> {
+        self.0.get(&id).cloned()
+    }
+}
+
+/// A bitmap size a canvas may allocate; `None` draws nothing.
+pub(crate) fn admissible(width: u32, height: u32) -> bool {
+    u64::from(width) * u64::from(height) <= MAX_PIXELS
+}
+
+impl CanvasRegistry {
+    /// A new context with a `width` x `height` bitmap.
+    pub(crate) fn create(&mut self, node: Option<NodeId>, (width, height): (u32, u32), opaque: bool) -> u32 {
+        let surface = admissible(width, height)
+            .then(|| make_surface(self.policy, None, width, height))
+            .flatten();
+        let fonts = self.fonts.get_or_insert_with(FontSet::new).clone();
+        let id = self.next;
+        self.next = self.next.wrapping_add(1);
+        self.entries.insert(
+            id,
+            CanvasEntry {
+                context: Context2d::new(surface, fonts, opaque),
+                node,
+                bitmap: None,
+            },
+        );
+        if let Some(node) = node {
+            self.by_node.insert(node, id);
+        }
+        self.generation = self.generation.wrapping_add(1);
+        id
+    }
+
+    pub(crate) fn by_node(&self, node: NodeId) -> Option<u32> {
+        self.by_node.get(&node).copied()
+    }
+
+    pub(crate) fn entry_mut(&mut self, id: u32) -> Option<&mut CanvasEntry> {
+        self.generation = self.generation.wrapping_add(1);
+        self.entries.get_mut(&id)
+    }
+
+    /// Decode recorded commands onto a context.
+    pub(crate) fn run(&mut self, id: u32, values: &[f64], strings: &[u16]) -> bool {
+        let Some(entry) = self.entries.get_mut(&id) else {
+            return false;
+        };
+        if !values.is_empty() {
+            self.generation = self.generation.wrapping_add(1);
+        }
+        genet_canvas2d::cmd::run(&mut entry.context, values, strings, &self.images).is_ok()
+    }
+
+    /// Replace a context's bitmap: the canvas was resized or reset.
+    pub(crate) fn resize(&mut self, id: u32, (width, height): (u32, u32)) {
+        let policy = self.policy;
+        if let Some(entry) = self.entry_mut(id) {
+            let surface = admissible(width, height)
+                .then(|| make_surface(policy, None, width, height))
+                .flatten();
+            entry.context.replace_surface(surface);
+            entry.bitmap = None;
+        }
+    }
+
+    pub(crate) fn add_image(&mut self, image: Arc<SurfacePixmap>) -> u32 {
+        let id = self.next_image;
+        self.next_image = self.next_image.wrapping_add(1);
+        self.images.0.insert(id, image);
+        id
+    }
+
+    pub(crate) fn release_image(&mut self, id: u32) {
+        self.images.0.remove(&id);
+    }
+
+    pub(crate) fn release(&mut self, id: u32) {
+        if let Some(node) = self.entries.remove(&id).and_then(|entry| entry.node) {
+            self.by_node.remove(&node);
+        }
+    }
+
+    /// Drop contexts whose canvas element is gone.
+    pub(crate) fn retain_nodes(&mut self, live: impl Fn(NodeId) -> bool) {
+        let dead: Vec<u32> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| e.node.is_some_and(|node| !live(node)))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in dead {
+            self.release(id);
+        }
+    }
+
+    /// Apply pending drawing everywhere and refresh paint bitmaps that changed.
+    pub(crate) fn flush_for_paint(&mut self) {
+        for entry in self.entries.values_mut().filter(|e| e.node.is_some()) {
+            entry.context.flush();
+            let current = entry.context.generation();
+            if entry.bitmap.as_ref().is_some_and(|(g, _)| *g == current) {
+                continue;
+            }
+            entry.bitmap = entry.context.frame().map(|frame| {
+                let mut pixels = frame.pixels.to_vec();
+                genet_canvas2d::context::pixels::unpremultiply(&mut pixels);
+                (frame.generation, Arc::new(pixels))
+            });
+        }
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// The straight-alpha bitmap paint shows for a canvas element.
+    pub(crate) fn bitmap(&self, node: NodeId) -> Option<(u32, u32, Arc<Vec<u8>>)> {
+        let entry = self.entries.get(self.by_node.get(&node)?)?;
+        let (width, height) = entry.context.size();
+        let (_, pixels) = entry.bitmap.as_ref()?;
+        Some((width, height, Arc::clone(pixels)))
+    }
+}
+
+impl crate::HostState {
+    /// Straight-alpha RGBA pixels in the element's own bitmap coordinates,
+    /// as of the last [`Self::flush_canvases`].
+    pub fn canvas_2d_bitmap(&self, node: NodeId) -> Option<(u32, u32, Arc<Vec<u8>>)> {
+        self.canvas.bitmap(node)
+    }
+
+    pub fn canvas_2d_generation(&self) -> u64 {
+        self.canvas.generation()
+    }
+
+    /// Apply recorded canvas drawing before paint reads the bitmaps.
+    pub fn flush_canvases(&mut self) {
+        self.canvas.flush_for_paint();
+    }
+}

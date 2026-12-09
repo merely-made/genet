@@ -85,7 +85,8 @@ impl Context2d {
         self.clear_bitmap();
     }
 
-    fn clear_bitmap(&mut self) {
+    /// Transparent black, or opaque black for an opaque context.
+    pub fn clear_bitmap(&mut self) {
         let opaque = self.opaque;
         if let Some(surface) = &mut self.surface {
             surface.clear();

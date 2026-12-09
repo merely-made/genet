@@ -101,6 +101,7 @@ mod subtle;
 mod text_encoding;
 mod timing;
 mod webgl;
+mod canvas;
 mod websocket;
 mod webrtc;
 pub use webrtc::{WebRtcError, WebRtcFactory, WebRtcOperation, WebRtcPeer};
@@ -184,6 +185,7 @@ impl<'cx, E: ScriptEngine + 'cx> Surface<'_, 'cx, E> {
         // installer needs a configurable property to be in place first.
         let setup_only = name.starts_with("__webgl_")
             || name.starts_with("__rtc_")
+            || name.starts_with("__canvas2d")
             || matches!(
                 name,
                 "__formFileAllocate"
@@ -376,8 +378,7 @@ pub struct HostState {
     /// so such a canvas cannot cross into another arena. A canvas that never
     /// asked for a context carries nothing and adopts like any other element.
     pub canvas_contexts: std::collections::HashSet<u64>,
-    pub(crate) canvas_2d: std::collections::HashMap<NodeId, dom::canvas_2d::Canvas2d>,
-    pub(crate) canvas_2d_generation: u64,
+    pub(crate) canvas: canvas::CanvasRegistry,
     /// The host's cryptographically secure random source for `crypto`. `None` =
     /// the operating system's CSPRNG through `getrandom` on native targets, and
     /// no source at all on wasm. Installed by
@@ -2014,9 +2015,9 @@ impl<E: ScriptEngine> Runtime<E> {
         }
         for shared in std::iter::once(&self.host).chain(children.values()) {
             let mut host = shared.borrow_mut();
-            let HostState { dom, pins, canvas_2d, .. } = &mut *host;
+            let HostState { dom, pins, canvas, .. } = &mut *host;
             totals.1 += dom.collect(pins.iter());
-            canvas_2d.retain(|node, _| dom.is_live(*node));
+            canvas.retain_nodes(|node| dom.is_live(node));
         }
         // Listeners go with their node: drop the targets no store holds any more.
         let events = self.agent.borrow().events.clone();
@@ -3074,6 +3075,18 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     // `structuredClone` + the serialize/deserialize algorithm. After `fetch` so
     // `Blob` / `File` exist for the platform-object cases.
     structured_clone::install_structured_clone_surface(engine)?;
+    // Geometry interfaces, then Canvas 2D (window and worker): natives and the
+    // shared script layer. After structured clone, whose registries they join,
+    // and before the forms private surface (Blob) is withdrawn.
+    engine.eval(concat!(include_str!("geometry.js"), include_str!("geometry_matrix.js")))?;
+    canvas::install(engine)?;
+    engine.eval(concat!(
+        include_str!("canvas/canvas2d.js"),
+        include_str!("canvas/canvas2d_paint.js"),
+        include_str!("canvas/canvas2d_context.js"),
+    ))?;
+    engine.eval(include_str!("canvas/offscreen.js"))?;
+    engine.eval(include_str!("canvas/clone.js"))?;
     engine.eval("delete globalThis.__formsPrivate")?;
     streams::finish_streams_install(engine)?;
     // `performance` (hr-time, user timing) + `PerformanceObserver`.
@@ -4040,6 +4053,8 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
   // DOMRectReadOnly / DOMRect (Geometry Interfaces): four doubles in a private
   // slot, the edges derived from them.
   var rectSlots = new WeakMap();
+  // geometry.js serializes rects from their slots, not their getters.
+  if (globalThis.__agentTimers) globalThis.__agentTimers.rectSlots = rectSlots;
   function rectSlot(object) {
     var slot = rectSlots.get(object);
     if (!slot) throw new TypeError('Illegal invocation');

@@ -854,6 +854,7 @@ impl LiveryCssom {
         let mut state = self.state.borrow_mut();
         refresh_layout(&host, &mut state, viewport)?;
 
+        host.flush_canvases();
         let canvas_generation = host.canvas_2d_generation();
         if state.canvas_generation != canvas_generation {
             state.canvas_generation = canvas_generation;

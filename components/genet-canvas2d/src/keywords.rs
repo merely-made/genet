@@ -44,7 +44,7 @@ keywords! {
         Lighten = "lighten", ColorDodge = "color-dodge", ColorBurn = "color-burn",
         HardLight = "hard-light", SoftLight = "soft-light", Difference = "difference",
         Exclusion = "exclusion", Hue = "hue", Saturation = "saturation", Color = "color",
-        Luminosity = "luminosity",
+        Luminosity = "luminosity", Clear = "clear",
     } default SourceOver
 }
 
@@ -118,6 +118,7 @@ impl CompositeOp {
             Self::Saturation => mix(M::Saturation),
             Self::Color => mix(M::Color),
             Self::Luminosity => mix(M::Luminosity),
+            Self::Clear => compose(C::Clear),
         }
     }
 
@@ -131,6 +132,7 @@ impl CompositeOp {
                 | Self::DestinationIn
                 | Self::DestinationAtop
                 | Self::Copy
+                | Self::Clear
         )
     }
 }

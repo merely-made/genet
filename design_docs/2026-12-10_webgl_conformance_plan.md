@@ -30,6 +30,29 @@ how it clips and blends, and which generation is presented. Genet owns what
   lane is green"). A conflict is two lanes editing the same files, or WebGL 2
   work landing on a seam W1 or W2 is about to replace.
 
+- **W5. The seam types get their own crate.** The command, reply and profile
+  types live in a dependency-free crate under `components/shared/`. Neither
+  `webgl-wgpu` nor `script-runtime-api` depends on the other for them.
+- **W6. Transform feedback is emulated on the GPU.** The vertex shader is
+  lowered a second time as a compute shader that writes the captured
+  varyings to the bound feedback buffers; the draw then runs through the
+  normal pipeline. Capture order, buffer offsets, `SEPARATE_ATTRIBS` and
+  `INTERLEAVED_ATTRIBS` layouts, primitive counting for
+  `TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN`, and `RASTERIZER_DISCARD` are the
+  backend's to implement. 39 pages test it.
+- **W7. Extensions follow the adapter.** Every extension wgpu can back on the
+  running adapter is exposed, decided per adapter from its features and
+  limits. One table maps each extension name to the wgpu features, limits or
+  downlevel flags it requires and the profile it applies to;
+  `getSupportedExtensions` and `getExtension` read that table and nothing
+  else. `WEBGL_debug_renderer_info` is exposed only under a host policy
+  setting, off by default, because it is a fingerprinting surface. 82 pages
+  test about 50 extensions.
+- **W8. Two reference browsers.** The D1 baseline compares Genet against
+  Chromium and Firefox on the same pinned import, served, headed, on the
+  real GPU. A page the two browsers disagree on is flagged as a suspect
+  test, and a page both fail is not counted as Genet's gap.
+
 ## What exists
 
 | Piece | Where | State |
@@ -47,8 +70,7 @@ how it clips and blends, and which generation is presented. Genet owns what
 
 **Command crate.** A dependency-free crate under `components/shared/` (working
 name `webgl-api`) holds the seam types, so `script-runtime-api` and
-`webgl-wgpu` both see them without depending on each other. Placement is open
-question O1.
+`webgl-wgpu` both see them without depending on each other (W5).
 
 ```text
 enum Profile { WebGl1, WebGl2 }
@@ -157,8 +179,8 @@ denominators come from `00_test_list.txt` version rules.
 ## Done-conditions
 
 - **D1. Production baseline.** The census runs through `WebGlHost` on Bole
-  and Vano, in served mode, with the harness bridge deleted. A reference
-  browser run of the same import is recorded beside it. The census doc is
+  and Vano, in served mode, with the harness bridge deleted. Chromium and
+  Firefox runs of the same import are recorded beside it (W8). The census doc is
   updated with both.
 - **D2. Seam replaced.** `WebGlHandler`'s per-call methods are gone;
   `dispatch` is the only path. No GL state remains in `genet-render-host`.
@@ -180,13 +202,4 @@ denominators come from `00_test_list.txt` version rules.
 
 ## Open questions
 
-- **O1.** Home of the command type: a new dependency-free crate under
-  `components/shared/` (recommended, so the backend does not depend on
-  `script-runtime-api`), or in `script-runtime-api` with the host handler
-  translating, which puts decoding back in the handler against W1.
-- **O2.** Transform feedback on wgpu has no direct primitive. The netrender
-  plan calls for "a transform feedback strategy"; the choice (compute-shader
-  capture, CPU emulation, or unsupported) is unmade.
-- **O3.** Which extensions to expose, and on which adapters.
-- **O4.** The reference browser for D1 and how it is driven over the pinned
-  import.
+None. O1 to O4 were ruled as W5 to W8.

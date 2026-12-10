@@ -79,6 +79,7 @@ landing notes and the Realms status history, is archived whole as
 - [Streams](2026-11-03_streams_frontier_plan.md): byte streams and BYOB owner.
 - [WebCrypto SubtleCrypto](2026-10-20_webcrypto_subtle_plan.md): P1 and P2 on main; P3 AES ciphers and wrap/unwrap next.
 - [Canvas 2D and OffscreenCanvas](2026-12-07_canvas_2d_offscreen_plan.md): rulings R1 to R11 (CPU reference with policy-gated GPU promotion, raster in netrender sparse surfaces, optional wgpu and classic vello in netrender, `genet-fonts`); no code yet.
+- [WebGL conformance](2026-12-10_webgl_conformance_plan.md): rulings W1 to W4 (state in `webgl-wgpu`, one command seam, one context with two profiles, WebGL 2 may start when it does not conflict); done-conditions D1 to D6; no code yet.
 - [WebAssembly in pages](2026-11-25_webassembly_pages_plan.md): P1 to P6 landed on both engines; streaming reads whole bodies.
 - [WebRTC mDNS](2026-11-04_webrtc_mdns_plan.md), with the [Firefox restart investigation](2026-11-05_webrtc_firefox_mdns_restart.md) and [resolution trace](2026-11-05_webrtc_firefox_resolution_trace.md): eight Firefox direct-acceptance failures open.
 - [Deferred web-platform lanes](2026-09-07_deferred_web_platform_lanes_scoping.md): research inventory of unplanned lanes and the carry-forward owner table, including the [2026-12-07 carry](2026-09-07_deferred_web_platform_lanes_scoping.md#archive-carry-2026-12-07).

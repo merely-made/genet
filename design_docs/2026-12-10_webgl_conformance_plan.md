@@ -1,0 +1,192 @@
+# WebGL conformance plan (2026-12-10)
+
+Carries Genet's WebGL from the first census
+([2026-12-10_webgl_conformance_census.md](2026-12-10_webgl_conformance_census.md):
+174 of 966 WebGL 1 pages, no WebGL 2 context) to the Khronos suites. It is the
+Genet-side continuation of
+`netrender/netrender-notes/2026-05-06_webgl_over_wgpu_plan.md` phases G1, G2,
+G5 and G6. Netrender keeps G4 only: where a same-device canvas texture appears,
+how it clips and blends, and which generation is presented. Genet owns what
+`readPixels` returns.
+
+## Rulings (Mark, 2026-12-10)
+
+- **W1. One implementation, state in the backend.** `webgl-wgpu` takes raw
+  GLenums and owns all GL state, validation and error generation. The host
+  handler in `genet-render-host` keeps the context registry, content
+  generation and presentation, nothing else. The harness bridge in
+  `ports/genet-wpt/src/webgl_conformance.rs` is deleted and the census runs
+  through `WebGlHost`.
+- **W2. One command type across the seam.** The script-to-host seam is a
+  plain-data command and one `dispatch(command) -> reply`, replacing the
+  one-method-per-call `WebGlHandler` trait. Commands carry no graphics
+  types, so they can cross to a worker or another process.
+- **W3. One context, two profiles.** A single `WebGlContext` carries a profile
+  (WebGL 1 or WebGL 2) that gates methods, enums, formats and ESSL version.
+  The two JS interfaces share one base prototype, as the IDL's
+  `WebGLRenderingContextBase` mixin does.
+- **W4. WebGL 2 may start whenever it does not conflict.** This replaces the
+  hold in the netrender plan's W5 ("Do not start WebGL 2 ... until the W1-W4
+  lane is green"). A conflict is two lanes editing the same files, or WebGL 2
+  work landing on a seam W1 or W2 is about to replace.
+
+## What exists
+
+| Piece | Where | State |
+| --- | --- | --- |
+| JS surface | `script-runtime-api/webgl/bootstrap.js` (557 lines) | 53 of 137 WebGL 1 methods, 54 of 297 constants, resource identity and context-loss bookkeeping, no extensions |
+| Native sinks | `script-runtime-api/webgl/commands.rs` | one unit struct per call, arguments parsed per sink |
+| Seam | `WebGlHandler` in `script-runtime-api/webgl/mod.rs` | 37 typed methods |
+| Production handler | `genet-render-host/src/webgl/handler.rs` (`NativeWebGl`) | decodes GLenums, holds `clear_color`, `enabled_caps`, `pending_error` and five id maps; `DEPTH_TEST`, `BLEND`, `CULL_FACE` recorded and never applied; negative viewport origin wrongly rejected |
+| Harness bridge | `genet-wpt/src/webgl_conformance.rs` (`WgpuWebGl`) | a drifted copy of the handler; `viewport` dropped |
+| Backend | `webgl-wgpu` (`WebGlContext`) | typed API wider than the seam: framebuffers, renderbuffers, indexed draws, depth, scissor, viewport, cube faces, more uniform setters |
+| Shader frontend | `webgl-essl` | ESSL 1.00 parse, check, validate, lower to WGSL; ESSL 3.00 parse partly present |
+| Census | `genet-wpt/src/webgl_census.rs` plus the driver in `Code/testing/genet/` | disk mode, first stop per page only |
+
+## Shape after W1 to W3
+
+**Command crate.** A dependency-free crate under `components/shared/` (working
+name `webgl-api`) holds the seam types, so `script-runtime-api` and
+`webgl-wgpu` both see them without depending on each other. Placement is open
+question O1.
+
+```text
+enum Profile { WebGl1, WebGl2 }
+
+struct ObjectId(u64)            // 0 is null; one namespace per context
+enum ObjectKind { Buffer, Shader, Program, Texture, Framebuffer,
+                  Renderbuffer, UniformLocation,
+                  // WebGL 2
+                  VertexArray, Sampler, Query, Sync, TransformFeedback }
+
+enum Command {                  // one variant per GL entry point, raw GLenums as u32
+    Enable { cap: u32 }, Viewport { x: i32, y: i32, w: i32, h: i32 },
+    BufferData { target: u32, data: Bytes, usage: u32 },
+    VertexAttribPointer { index: u32, size: i32, ty: u32, normalized: bool,
+                          stride: i32, offset: i64 },
+    TexImage2D { target: u32, level: i32, internal_format: u32, width: i32,
+                 height: i32, border: i32, format: u32, ty: u32,
+                 pixels: Option<Bytes>, unpack: PixelUnpack },
+    GetParameter { pname: u32 }, GetActiveUniform { program: ObjectId, index: u32 },
+    ReadPixels { .. }, GetError, ...
+}
+
+enum Reply { None, Bool(bool), Int(i64), Float(f64), Floats(Vec<f32>),
+             Ints(Vec<i32>), Text(String), Object(ObjectId), Bytes(Vec<u8>),
+             ActiveInfo { name: String, size: i32, ty: u32 },
+             PrecisionFormat { range_min: i32, range_max: i32, precision: i32 },
+             Null }
+```
+
+Invariants:
+
+- Arguments arrive as the page passed them after WebIDL conversion: signed
+  where GL is signed, unclamped. Range, enum and object checks happen in the
+  backend and produce GL errors. The seam never throws for a value the spec
+  answers with an error. The only JS `TypeError`s are WebIDL ones (wrong
+  argument count, a non-WebGL object where an interface type is required).
+- `ObjectId` is allocated by the backend. The JS side keeps the wrapper
+  objects, their owning context and generation; deletion status, attachment
+  and binding state live in the backend.
+- Every `Command` is valid input for either profile. A WebGL 2 command on a
+  WebGL 1 context is unreachable from JS (the method is absent) and answers
+  `INVALID_OPERATION` if dispatched anyway. Enums and formats are gated by
+  profile inside the backend.
+- Context loss is backend state. A lost context answers every command with
+  the spec's lost-context default and `getError` reports
+  `CONTEXT_LOST_WEBGL` once.
+
+**Backend.** `WebGlContext::dispatch(&mut self, Command) -> Reply` is the one
+entry point. The typed methods that exist today become its private
+implementation. State moves out of `NativeWebGl` into the context: clear
+color, depth and stencil clear values, capability set, blend, depth, stencil,
+cull, polygon offset, pixel store, per-unit texture bindings, framebuffer and
+renderbuffer bindings, vertex attribute arrays and generic attribute values.
+Each piece of state is read by the pipeline or pass that draws with it, so a
+query and a draw cannot disagree.
+
+**Format table.** One table keyed by (internal format, format, type) gives
+wgpu format, bytes per pixel, upload conversion, filterability,
+renderability, readback format and the profile that admits it. `texImage2D`,
+`texSubImage2D`, `copyTex*`, renderbuffer storage, framebuffer completeness
+and `readPixels` all read it. WebGL 1 uses the unsized rows; WebGL 2's sized
+and integer formats extend the same table.
+
+**Reflection.** Linking in `webgl-wgpu` already resolves attributes and
+uniforms through `webgl-essl`. The linked program keeps the active attribute
+and uniform lists (name, type enum, array size, location) for
+`getActiveAttrib`, `getActiveUniform`, `getUniform`, `getAttribLocation` and
+`getProgramParameter`.
+
+**Host handler.** `NativeWebGl` shrinks to: forward `dispatch` to the locked
+context, bump `content_generation` on commands that can change the drawing
+buffer, keep the external texture key and registry entry, resize.
+
+**Script side.** `bootstrap.js` builds a command and calls one native sink.
+`commands.rs` becomes one sink that decodes a command from engine values.
+`WebGL2RenderingContext.prototype` and `WebGLRenderingContext.prototype`
+are both populated from the base method table; WebGL 2 adds its own.
+`getContext('webgl2')` asks the factory for a `Profile::WebGl2` context.
+`WebGlFactory` gains the profile and the context attributes as arguments.
+
+**Census.** The runner takes its factory from `WebGlHost` on a device made
+the way Ortet makes it. It gains a server mode over `wpt serve` so XHR,
+image, video and worker pages are scored, and records per page the last
+subtest reached, so a page that moves to a later failure is visible. Release
+denominators come from `00_test_list.txt` version rules.
+
+## Edge cases to hold
+
+- Negative viewport and scissor origins are legal; negative sizes are
+  `INVALID_VALUE`.
+- `readPixels` outside the framebuffer leaves those destination bytes
+  untouched. The census panic at `reading/read-pixels-test` is a negative
+  `x` cast to `u32`.
+- A drawing buffer larger than the device limit yields a smaller buffer or a
+  failed context, never a wgpu validation panic
+  (`rendering/preservedrawingbuffer-leak`).
+- A program whose shaders use no uniforms or samplers still needs a valid
+  bind group (`rendering/texture-switch-performance`).
+- Deleted objects stay alive while bound or attached; `isBuffer` and friends
+  answer false after deletion regardless.
+- `gl.canvas` must be set on every context-creation route, including the
+  detached-canvas route the `ogles` helpers use (117 pages).
+- Shaders the validator must reject or survive within the page deadline:
+  the four "should-not-crash" pages that hang or crash today.
+
+## Done-conditions
+
+- **D1. Production baseline.** The census runs through `WebGlHost` on Bole
+  and Vano, in served mode, with the harness bridge deleted. A reference
+  browser run of the same import is recorded beside it. The census doc is
+  updated with both.
+- **D2. Seam replaced.** `WebGlHandler`'s per-call methods are gone;
+  `dispatch` is the only path. No GL state remains in `genet-render-host`.
+  Every capability `isEnabled` reports has a draw test whose pixels depend
+  on it.
+- **D3. WebGL 1.** Every WebGL 1 page in the manifest (966 by version rule)
+  completes on both engines through the production host, and each remaining
+  failure is listed against a wgpu limit or a ruling.
+- **D4. WebGL 2 context.** `getContext('webgl2')` returns a context and
+  `WebGL2RenderingContext` exists. The 925 generated texture-format pages
+  run against the format table.
+- **D5. WebGL 2.** Every WebGL 2 page in the manifest completes on both
+  engines, with transform feedback, queries and sync objects each covered by
+  their own conformance directories. Features blocked by wgpu are listed as
+  such (netrender plan G5's feature matrix).
+- **D6. G6.** Per-case outcomes for each claimed configuration are retained
+  under `Code/testing/genet/`, and the versioned Khronos suites are the
+  release evidence.
+
+## Open questions
+
+- **O1.** Home of the command type: a new dependency-free crate under
+  `components/shared/` (recommended, so the backend does not depend on
+  `script-runtime-api`), or in `script-runtime-api` with the host handler
+  translating, which puts decoding back in the handler against W1.
+- **O2.** Transform feedback on wgpu has no direct primitive. The netrender
+  plan calls for "a transform feedback strategy"; the choice (compute-shader
+  capture, CPU emulation, or unsupported) is unmade.
+- **O3.** Which extensions to expose, and on which adapters.
+- **O4.** The reference browser for D1 and how it is driven over the pinned
+  import.

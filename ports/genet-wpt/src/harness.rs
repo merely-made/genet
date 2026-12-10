@@ -516,36 +516,6 @@ pub fn run_test_with_style_and_ws(
     )
 }
 
-/// Like [`run_test`] but also installs a WebGL context factory, so a test that
-/// calls `canvas.getContext('webgl')` (e.g. the Khronos conformance suite via
-/// `webgl-test-utils.js`) draws against a real backend. The factory is minted
-/// per `getContext`; pass `None` for the graphics-free default.
-#[allow(clippy::too_many_arguments)]
-#[cfg(all(test, feature = "webgl-tests"))]
-pub fn run_test_with_webgl(
-    testharness_js: &str,
-    html: &str,
-    loader: &dyn ScriptSrcLoader,
-    base_url: Option<&str>,
-    handler: Option<Box<dyn FetchHandler>>,
-    completion: Option<&dyn CompletionSource>,
-    webgl: Option<WebGlFactory>,
-    engine: Engine,
-) -> HarnessOutcome {
-    run_test_with_webgl_and_style(
-        testharness_js,
-        html,
-        loader,
-        base_url,
-        handler,
-        None,
-        completion,
-        webgl,
-        engine,
-        StyleRoute::Livery,
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 fn run_test_with_webgl_and_style(
     testharness_js: &str,
@@ -588,6 +558,60 @@ pub fn run_test_with_encoding_and_style(
     style: StyleRoute,
     encoding: script_runtime_api::DocumentEncoding,
 ) -> HarnessOutcome {
+    run_test_with_capture(
+        testharness_js,
+        html,
+        loader,
+        base_url,
+        handler,
+        websocket,
+        completion,
+        webgl,
+        engine,
+        style,
+        encoding,
+        None,
+    )
+}
+
+/// The WebGL census reads this separately from ordinary WPT completion and
+/// result delivery. No Khronos reporter is installed for ordinary WPT runs.
+#[derive(Default)]
+pub(crate) struct KhronosCapture {
+    pub(crate) result: Option<Result<String, String>>,
+}
+
+impl KhronosCapture {
+    fn install<E: ScriptEngine>(rt: &mut Runtime<E>) -> Result<(), String> {
+        rt.eval(include_str!("webgl_census/reporter.js"))
+            .map(|_| ())
+            .map_err(|error| format!("install the Khronos reporter: {error:?}"))
+    }
+
+    fn read<E: ScriptEngine>(&mut self, rt: &mut Runtime<E>) {
+        self.result = Some(
+            rt.eval("globalThis.__genetReadKhronosReport()")
+                .and_then(|value| rt.value_to_string(&value))
+                .map_err(|error| format!("read the Khronos reporter: {error:?}")),
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_test_with_capture(
+    testharness_js: &str,
+    html: &str,
+    loader: &dyn ScriptSrcLoader,
+    base_url: Option<&str>,
+    handler: Option<Box<dyn FetchHandler>>,
+    websocket: Option<Box<dyn WebSocketHandler>>,
+    completion: Option<&dyn CompletionSource>,
+    webgl: Option<WebGlFactory>,
+    engine: Engine,
+    style: StyleRoute,
+    encoding: script_runtime_api::DocumentEncoding,
+    capture: Option<&mut KhronosCapture>,
+) -> HarnessOutcome {
     let route = loader.resource_route();
 
     match engine {
@@ -603,6 +627,7 @@ pub fn run_test_with_encoding_and_style(
             style,
             route,
             encoding,
+            capture,
         ),
         Engine::Nova => run_with::<script_engine_nova::NovaEngine>(
             testharness_js,
@@ -616,6 +641,7 @@ pub fn run_test_with_encoding_and_style(
             style,
             route,
             encoding,
+            capture,
         ),
     }
 }
@@ -745,6 +771,7 @@ impl NovaHarnessTemplate {
                 style,
                 route,
                 encoding,
+                None,
             );
         }
         let mut rt = match self.rt.snapshot_clone() {
@@ -832,6 +859,7 @@ fn run_with<E: ScriptEngine>(
     style: StyleRoute,
     route: Option<Box<dyn ScriptResourceLoader>>,
     encoding: script_runtime_api::DocumentEncoding,
+    mut capture: Option<&mut KhronosCapture>,
 ) -> HarnessOutcome {
     let mut rt = match Runtime::<E>::with_clock(
         script_runtime_api::SharedClock::skipping(),
@@ -839,22 +867,18 @@ fn run_with<E: ScriptEngine>(
         Ok(rt) => rt,
         Err(e) => return HarnessOutcome::Threw(format!("runtime init: {e:?}")),
     };
-    if looks_like_xml(html) {
+    let xml_scripts = if looks_like_xml(html) {
         let doc = parse_doc(html);
         let mut scripts = Vec::new();
         collect_scripts(&doc, doc.document(), loader, &mut scripts);
-        let test_src = scripts.join("\n;\n");
         rt.load_dom(&doc);
-        rt.set_document_encoding(encoding);
-        prepare_runtime(&mut rt, base_url, handler, websocket, webgl, route);
-        if let Err(e) = rt.load_testharness(testharness_js) {
-            return HarnessOutcome::Threw(format!("testharness load: {e:?}"));
+        Some(scripts.join("\n;\n"))
+    } else {
+        if html_requests_long_timeout(html) {
+            load_long_timeout_metadata(&mut rt);
         }
-        return run_loaded_with(&mut rt, &test_src, completion, style);
-    }
-    if html_requests_long_timeout(html) {
-        load_long_timeout_metadata(&mut rt);
-    }
+        None
+    };
     rt.set_document_encoding(encoding);
     prepare_runtime(&mut rt, base_url, handler, websocket, webgl, route);
     // The prelude: `testharness.js` and the results bridge are installed
@@ -864,7 +888,21 @@ fn run_with<E: ScriptEngine>(
     if let Err(e) = rt.load_testharness(testharness_js) {
         return HarnessOutcome::Threw(format!("testharness load: {e:?}"));
     }
-    run_parsed_with(&mut rt, html, loader, completion, style)
+    if let Some(probe) = capture.as_deref_mut()
+        && let Err(message) = KhronosCapture::install(&mut rt)
+    {
+        probe.result = Some(Err(message.clone()));
+        return HarnessOutcome::Threw(message);
+    }
+    let outcome = if let Some(test_src) = xml_scripts {
+        run_loaded_with(&mut rt, &test_src, completion, style)
+    } else {
+        run_parsed_with(&mut rt, html, loader, completion, style)
+    };
+    if let Some(probe) = capture {
+        probe.read(&mut rt);
+    }
+    outcome
 }
 
 /// WPT's serving rule: a test whose file name carries `.https.` is served over
@@ -1675,6 +1713,30 @@ fn finish_drive<E: ScriptEngine>(rt: &Runtime<E>, stop_reason: &'static str) -> 
             message: None,
         },
     }
+}
+
+/// Only needed when a Khronos-only page finishes while the idle WPT prelude
+/// times out. A page that explicitly loads WPT still owns its WPT verdict,
+/// even if it failed before registering its first test.
+#[cfg(all(test, feature = "webgl-tests"))]
+pub(crate) fn declares_wpt_harness(html: &str) -> bool {
+    let document = parse_doc(html);
+    let mut pending = vec![document.document()];
+    let namespace = Namespace::default();
+    let src = LocalName::from("src");
+    while let Some(node) = pending.pop() {
+        if document
+            .element_name(node)
+            .is_some_and(|name| name.local.as_str() == "script")
+            && document
+                .attribute(node, &namespace, &src)
+                .is_some_and(is_harness_src)
+        {
+            return true;
+        }
+        pending.extend(document.dom_children(node));
+    }
+    false
 }
 
 /// Give the harness real long-timeout metadata before it caches its deadline.

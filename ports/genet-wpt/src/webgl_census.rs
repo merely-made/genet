@@ -19,14 +19,14 @@ use netrender::NetrenderOptions;
 use script_runtime_api::WebGlFactory;
 use serde_json::{Value, json};
 
+mod reporting;
+use reporting::{CaseReports, record};
+
 use crate::harness::{
-    DiskLoader, Engine, HarnessOutcome, StyleRoute, run_test_with_encoding_and_style,
-    run_test_with_webgl, set_drive_deadline_secs,
+    DiskLoader, Engine, KhronosCapture, StyleRoute, run_test_with_capture, set_drive_deadline_secs,
 };
 use crate::net::{self, ServerCtx};
 
-const FAILURE_SAMPLE: usize = 8;
-const MESSAGE_CHARS: usize = 300;
 const GL_CLEAR: &str = "conformance/rendering/gl-clear.html";
 
 fn wpt_root() -> PathBuf {
@@ -73,14 +73,15 @@ fn run_served(
     page: net::LoadedHtmlDocument,
     server: &ServerCtx,
     engine: Engine,
-) -> HarnessOutcome {
+) -> CaseReports {
     let loader = server.loader(&page.final_url, page.headers);
     let (event_tx, event_rx) = mpsc::channel::<net::FetchEvent>();
     let fetch = net::NetFetchHandler::new(event_tx.clone());
     let sockets = net::NetWebSocketHandler::new(event_tx);
     let completion = net::ChannelCompletion::new(event_rx);
 
-    run_test_with_encoding_and_style(
+    let mut capture = KhronosCapture::default();
+    let outcome = run_test_with_capture(
         testharness,
         &page.document.source,
         &loader,
@@ -92,7 +93,9 @@ fn run_served(
         engine,
         StyleRoute::Livery,
         page.document.encoding,
-    )
+        Some(&mut capture),
+    );
+    CaseReports::from_capture(outcome, capture, &page.document.source)
 }
 
 fn served_page(server: &ServerCtx, rel: &str, profile: &str) -> Option<net::LoadedHtmlDocument> {
@@ -101,7 +104,7 @@ fn served_page(server: &ServerCtx, rel: &str, profile: &str) -> Option<net::Load
     net::http_get_document(&server.doc_url(&location), Default::default())
 }
 
-fn run_disk(testharness: &str, rel: &str, profile: &str, engine: Engine) -> Option<HarnessOutcome> {
+fn run_disk(testharness: &str, rel: &str, profile: &str, engine: Engine) -> Option<CaseReports> {
     let root = wpt_root().join("webgl/tests");
     let test_path = root.join(rel);
     let base_dir = test_path.parent().expect("test directory");
@@ -111,64 +114,22 @@ fn run_disk(testharness: &str, rel: &str, profile: &str, engine: Engine) -> Opti
         .append_pair("webglVersion", profile)
         .append_pair("quiet", "1");
     let loader = DiskLoader::new(base_dir, &root);
-    Some(run_test_with_webgl(
+    let mut capture = KhronosCapture::default();
+    let outcome = run_test_with_capture(
         testharness,
         &html,
         &loader,
         Some(url.as_str()),
         None,
         None,
+        None,
         Some(webgl_factory()),
         engine,
-    ))
-}
-
-fn clip(s: &str) -> String {
-    s.chars().take(MESSAGE_CHARS).collect()
-}
-
-fn subtest(result: &script_runtime_api::TestResult) -> Value {
-    json!({
-        "name": clip(&result.name),
-        "status": result.status,
-        "message": result.message.as_deref().map(clip),
-    })
-}
-
-fn record(rel: &str, profile: &str, outcome: HarnessOutcome) -> Value {
-    let (kind, reason, message, results) = match outcome {
-        HarnessOutcome::Ran(results) => ("ran", None, None, results),
-        HarnessOutcome::Stopped {
-            results,
-            reason,
-            message,
-        } => ("stopped", Some(reason), message, results),
-        HarnessOutcome::Threw(message) => ("threw", None, Some(message), Vec::new()),
-    };
-    let pass = results.iter().filter(|r| r.passed()).count();
-    let failures: Vec<_> = results
-        .iter()
-        .filter(|r| !r.passed())
-        .take(FAILURE_SAMPLE)
-        .map(subtest)
-        .collect();
-    // This Khronos wrapper test runs at completion, but represents no GL call.
-    let last_subtest = results
-        .iter()
-        .rfind(|r| r.name != "Overall test")
-        .or_else(|| results.last())
-        .map(subtest);
-    json!({
-        "test": rel,
-        "profile": profile,
-        "outcome": kind,
-        "reason": reason,
-        "message": message.as_deref().map(clip),
-        "pass": pass,
-        "fail": results.len() - pass,
-        "last_subtest": last_subtest,
-        "failures": failures,
-    })
+        StyleRoute::Livery,
+        Default::default(),
+        Some(&mut capture),
+    );
+    Some(CaseReports::from_capture(outcome, capture, &html))
 }
 
 #[test]
@@ -224,7 +185,7 @@ fn webgl_conformance_census() {
                     .or_else(|| panic.downcast_ref::<&str>().copied())
                     .unwrap_or("panic");
                 json!({
-                    "test": rel, "profile": profile, "outcome": "panic", "message": clip(message),
+                    "test": rel, "profile": profile, "outcome": "panic", "message": message.chars().take(300).collect::<String>(),
                     "pass": 0, "fail": 0,
                 })
             },
@@ -232,7 +193,7 @@ fn webgl_conformance_census() {
     }
 }
 
-fn assert_pass(test: &str, outcome: HarnessOutcome, engine: Engine) -> u64 {
+fn assert_pass(test: &str, outcome: CaseReports, engine: Engine) -> u64 {
     let verdict = record(test, "1", outcome);
     assert_eq!(verdict["outcome"], "ran", "{engine:?}: {verdict:#}");
     let passed = verdict["pass"].as_u64().unwrap_or(0);
@@ -308,3 +269,5 @@ promise_test(async () => {
         );
     }
 }
+#[cfg(test)]
+mod tests;

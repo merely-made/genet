@@ -87,49 +87,80 @@ fn all_generated_webgl2_color_tuples_write_the_expected_native_texel() {
     let mut context = make_context(4, 4);
     context.profile = Profile::WebGl2;
     for (internal_format, format, ty, expected) in cases {
-        let id = context.create_texture();
-        context.bind_texture_2d(Some(id));
         let tuple = (internal_format, format, ty);
-        assert_eq!(
-            context.dispatch(Command::TexImage2D {
-                target: TEXTURE_2D,
-                level: 0,
-                internal_format,
-                width: 1,
-                height: 1,
-                border: 0,
-                format,
-                ty,
-                pixels: Some(PixelSource {
-                    src_offset: 0,
-                    kind: PixelArrayKind::DomRgba8 {
-                        width: 1,
-                        height: 1,
-                        premultiplied: false,
-                        apply_unpack_transform: false,
-                    },
-                    bytes: opaque8.to_vec(),
+        for target in [TEXTURE_2D, 0x806f, 0x8c1a] {
+            let id = context.create_texture();
+            assert_eq!(
+                context.dispatch(Command::BindTexture {
+                    target,
+                    texture: ObjectId(id.0)
                 }),
-            }),
-            Reply::None,
-            "upload tuple {tuple:x?}: {:?}",
-            context.get_error(),
-        );
-        let storage = &context.textures[&id]
-            .gpu
-            .as_ref()
-            .expect("native texture allocated")
-            .texture;
-        let pixels = read_texture_bytes(
-            &context.canvas.device,
-            &context.canvas.queue,
-            storage,
-            0,
-            0,
-            [0, 0],
-            [1, 1],
-        )
-        .expect("physical readback of native texel");
-        assert_eq!(pixels, expected, "storage pixels for tuple {tuple:x?}");
+                Reply::None
+            );
+            let depth = if target == TEXTURE_2D { 1 } else { 2 };
+            let pixels = Some(PixelSource {
+                src_offset: 0,
+                kind: PixelArrayKind::DomRgba8 {
+                    width: 1,
+                    height: depth,
+                    premultiplied: false,
+                    apply_unpack_transform: false,
+                },
+                bytes: opaque8.repeat(depth as usize),
+            });
+            let upload = if target == TEXTURE_2D {
+                Command::TexImage2D {
+                    target,
+                    level: 0,
+                    internal_format,
+                    width: 1,
+                    height: 1,
+                    border: 0,
+                    format,
+                    ty,
+                    pixels,
+                }
+            } else {
+                Command::TexImage3D {
+                    target,
+                    level: 0,
+                    internal_format,
+                    width: 1,
+                    height: 1,
+                    depth: depth as i32,
+                    border: 0,
+                    format,
+                    ty,
+                    pixels,
+                }
+            };
+            assert_eq!(
+                context.dispatch(upload),
+                Reply::None,
+                "upload tuple {tuple:x?}, target {target:x?}: {:?}",
+                context.get_error(),
+            );
+            let storage = &context.textures[&id]
+                .gpu
+                .as_ref()
+                .expect("native texture allocated")
+                .texture;
+            for layer in 0..depth {
+                let pixels = read_texture_bytes(
+                    &context.canvas.device,
+                    &context.canvas.queue,
+                    storage,
+                    0,
+                    layer,
+                    [0, 0],
+                    [1, 1],
+                )
+                .expect("physical readback of native texel");
+                assert_eq!(
+                    pixels, expected,
+                    "storage pixels for tuple {tuple:x?}, target {target:x?}, layer {layer}"
+                );
+            }
+        }
     }
 }

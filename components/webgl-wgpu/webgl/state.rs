@@ -130,6 +130,7 @@ impl WebGlContext {
         self.canvas.resize(width, height)?;
         self.buffers.clear();
         self.textures.clear();
+        self.texture_targets.clear();
         self.texture_levels.clear();
         self.framebuffers.clear();
         self.renderbuffers.clear();
@@ -143,11 +144,15 @@ impl WebGlContext {
         self.bound_array_buffer = None;
         self.bound_texture_2d_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.bound_texture_cube_units = [None; MAX_TEXTURE_IMAGE_UNITS];
+        self.bound_texture_3d_units = [None; MAX_TEXTURE_IMAGE_UNITS];
+        self.bound_texture_array_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.active_texture_unit = 0;
         self.unpack_alignment = 4;
         self.unpack_row_length = 0;
         self.unpack_skip_pixels = 0;
         self.unpack_skip_rows = 0;
+        self.unpack_image_height = 0;
+        self.unpack_skip_images = 0;
         self.pack_alignment = 4;
         self.unpack_flip_y = false;
         self.unpack_premultiply_alpha = false;

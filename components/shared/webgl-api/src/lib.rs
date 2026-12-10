@@ -4,6 +4,9 @@
 //! The WebGL dispatch boundary. These are WebIDL-converted values, not a
 //! renderer API: enumerants are raw and validation belongs to the context.
 
+mod pixels;
+pub use pixels::{PixelArrayKind, PixelSource, ReadDestination};
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Profile {
     #[default]
@@ -85,40 +88,6 @@ pub enum ObjectKind {
 pub enum BufferData {
     Size(i64),
     Bytes(Vec<u8>),
-}
-
-#[derive(Debug, PartialEq)]
-pub enum ReadDestination {
-    Null,
-    Bytes(u64),
-    OtherView,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PixelArrayKind {
-    Byte,
-    SignedByte,
-    UnsignedShort,
-    SignedShort,
-    UnsignedInt,
-    SignedInt,
-    Float32,
-    DomRgba8 {
-        width: u32,
-        height: u32,
-        premultiplied: bool,
-        apply_unpack_transform: bool,
-    },
-    UnavailableDom,
-    Other,
-}
-
-#[derive(Debug, PartialEq)]
-pub struct PixelSource {
-    pub kind: PixelArrayKind,
-    pub bytes: Vec<u8>,
-    /// Typed-array source offset in elements; DOM sources use zero.
-    pub src_offset: u64,
 }
 
 #[derive(Debug, PartialEq)]
@@ -492,6 +461,50 @@ pub enum Command {
         level: i32,
         x_offset: i32,
         y_offset: i32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    },
+    TexImage3D {
+        target: u32,
+        level: i32,
+        internal_format: u32,
+        width: i32,
+        height: i32,
+        depth: i32,
+        border: i32,
+        format: u32,
+        ty: u32,
+        pixels: Option<PixelSource>,
+    },
+    TexSubImage3D {
+        target: u32,
+        level: i32,
+        x_offset: i32,
+        y_offset: i32,
+        z_offset: i32,
+        width: i32,
+        height: i32,
+        depth: i32,
+        format: u32,
+        ty: u32,
+        pixels: Option<PixelSource>,
+    },
+    TexStorage3D {
+        target: u32,
+        levels: i32,
+        internal_format: u32,
+        width: i32,
+        height: i32,
+        depth: i32,
+    },
+    CopyTexSubImage3D {
+        target: u32,
+        level: i32,
+        x_offset: i32,
+        y_offset: i32,
+        z_offset: i32,
         x: i32,
         y: i32,
         width: i32,

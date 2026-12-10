@@ -91,7 +91,7 @@ impl WebGlContext {
         Ok(())
     }
 
-    fn copy_framebuffer_pixels(
+    pub(super) fn copy_framebuffer_pixels(
         &self,
         destination: WebGlTextureId,
         level: i32,

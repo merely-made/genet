@@ -112,6 +112,27 @@ impl WebGlContext {
             0x0cf4 if self.profile == Profile::WebGl2 => {
                 Reply::Int(i64::from(self.unpack_skip_pixels))
             },
+            0x806d if self.profile == Profile::WebGl2 => {
+                Reply::Int(i64::from(self.unpack_skip_images))
+            },
+            0x806e if self.profile == Profile::WebGl2 => {
+                Reply::Int(i64::from(self.unpack_image_height))
+            },
+            0x8073 if self.profile == Profile::WebGl2 => Reply::Int(i64::from(
+                self.canvas.device.limits().max_texture_dimension_3d,
+            )),
+            0x88ff if self.profile == Profile::WebGl2 => Reply::Int(i64::from(
+                self.canvas.device.limits().max_texture_array_layers,
+            )),
+            0x806a | 0x8c1d if self.profile == Profile::WebGl2 => {
+                let kind = if name == 0x806a {
+                    TextureKind::Texture3D
+                } else {
+                    TextureKind::Texture2DArray
+                };
+                self.texture_units(kind)[self.active_texture_unit as usize]
+                    .map_or(Reply::Null, |id| Reply::Object(ObjectId(id.0)))
+            },
             0x9240 => Reply::Bool(self.unpack_flip_y),
             0x9241 => Reply::Bool(self.unpack_premultiply_alpha),
             0x9243 => Reply::Int(i64::from(self.unpack_color_conversion)),

@@ -42,7 +42,9 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        self.bound_texture_2d_units[self.active_texture_unit as usize] = texture;
+        if let Err(error) = self.set_texture_binding(TextureKind::Texture2D, texture) {
+            self.record_error(error);
+        }
     }
 
     pub fn bind_texture_cube(&mut self, texture: Option<WebGlTextureId>) {
@@ -50,7 +52,42 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        self.bound_texture_cube_units[self.active_texture_unit as usize] = texture;
+        if let Err(error) = self.set_texture_binding(TextureKind::TextureCube, texture) {
+            self.record_error(error);
+        }
+    }
+
+    pub(super) fn texture_units(
+        &self,
+        kind: TextureKind,
+    ) -> &[Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS] {
+        match kind {
+            TextureKind::Texture2D => &self.bound_texture_2d_units,
+            TextureKind::TextureCube => &self.bound_texture_cube_units,
+            TextureKind::Texture3D => &self.bound_texture_3d_units,
+            TextureKind::Texture2DArray => &self.bound_texture_array_units,
+        }
+    }
+
+    pub(super) fn set_texture_binding(
+        &mut self,
+        kind: TextureKind,
+        texture: Option<WebGlTextureId>,
+    ) -> Result<(), WebGlError> {
+        if let Some(id) = texture {
+            let previous = self.texture_targets.entry(id).or_insert(kind);
+            if *previous != kind {
+                return Err(WebGlError::InvalidOperation);
+            }
+        }
+        let units = match kind {
+            TextureKind::Texture2D => &mut self.bound_texture_2d_units,
+            TextureKind::TextureCube => &mut self.bound_texture_cube_units,
+            TextureKind::Texture3D => &mut self.bound_texture_3d_units,
+            TextureKind::Texture2DArray => &mut self.bound_texture_array_units,
+        };
+        units[self.active_texture_unit as usize] = texture;
+        Ok(())
     }
 
     pub fn active_texture(&mut self, unit: u32) {
@@ -181,6 +218,7 @@ impl WebGlContext {
                     kind: TextureKind::TextureCube,
                     renderable: false,
                     size: (width, height),
+                    depth_or_layers: 6,
                     immutable_levels: 0,
                 },
             );

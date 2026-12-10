@@ -34,6 +34,8 @@ impl WebGlContext {
                 let id = WebGlTextureId(object.0);
                 if self.bound_texture_2d_units.contains(&Some(id))
                     || self.bound_texture_cube_units.contains(&Some(id))
+                    || self.bound_texture_3d_units.contains(&Some(id))
+                    || self.bound_texture_array_units.contains(&Some(id))
                     || self
                         .framebuffers
                         .values()
@@ -42,6 +44,7 @@ impl WebGlContext {
                     return false;
                 }
                 self.textures.remove(&id);
+                self.texture_targets.remove(&id);
                 self.texture_levels.remove(&id);
             },
             ObjectKind::Framebuffer => {

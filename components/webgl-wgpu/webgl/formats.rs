@@ -75,6 +75,10 @@ impl FormatRow {
         self.ty
     }
 
+    pub(super) fn source_pixel_width(self) -> usize {
+        self.source_bytes_per_pixel as usize
+    }
+
     pub(super) fn same_cube_format(self, other: Self) -> bool {
         self.internal == other.internal
             && self.storage == other.storage
@@ -499,6 +503,7 @@ impl FormatRow {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct UnpackLayout {
     pub(super) alignment: u32,
     pub(super) row_length: u32,

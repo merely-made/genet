@@ -16,6 +16,7 @@ mod cube;
 #[cfg(test)]
 mod tests;
 mod unpack;
+mod volume;
 
 #[derive(Clone, Copy)]
 struct Region {
@@ -148,19 +149,22 @@ impl WebGlContext {
     }
 
     fn bound_image_texture(&self, kind: TextureKind) -> Result<WebGlTextureId, WebGlError> {
-        let bindings = match kind {
-            TextureKind::Texture2D => &self.bound_texture_2d_units,
-            TextureKind::TextureCube => &self.bound_texture_cube_units,
-        };
-        bindings[self.active_texture_unit as usize].ok_or(WebGlError::InvalidOperation)
+        self.texture_units(kind)[self.active_texture_unit as usize]
+            .ok_or(WebGlError::InvalidOperation)
+    }
+
+    pub(super) fn texture_binding_kind(&self, target: u32) -> Result<TextureKind, WebGlError> {
+        match target {
+            TEXTURE_2D => Ok(TextureKind::Texture2D),
+            TEXTURE_CUBE_MAP => Ok(TextureKind::TextureCube),
+            0x806f if self.profile == Profile::WebGl2 => Ok(TextureKind::Texture3D),
+            0x8c1a if self.profile == Profile::WebGl2 => Ok(TextureKind::Texture2DArray),
+            _ => Err(WebGlError::InvalidEnum),
+        }
     }
 
     fn texture_parameter(&self, target: u32, pname: u32) -> Result<Reply, WebGlError> {
-        let kind = match target {
-            TEXTURE_2D => TextureKind::Texture2D,
-            TEXTURE_CUBE_MAP => TextureKind::TextureCube,
-            _ => return Err(WebGlError::InvalidEnum),
-        };
+        let kind = self.texture_binding_kind(target)?;
         if self.profile != Profile::WebGl2 || !matches!(pname, 0x912f | 0x82df) {
             return Err(WebGlError::InvalidEnum);
         }
@@ -408,6 +412,9 @@ impl WebGlContext {
                 None if level == 0 => (base.filter(|object| object.kind == kind), layer),
                 _ => (None, 0),
             },
+            TextureKind::Texture3D | TextureKind::Texture2DArray => {
+                return Err(WebGlError::InvalidEnum);
+            },
         };
         let object = object.ok_or(WebGlError::InvalidOperation)?;
         Ok(ImageView {
@@ -491,6 +498,7 @@ impl WebGlContext {
             gpu,
             kind,
             size: (width, height),
+            depth_or_layers: layers,
             immutable_levels,
         })
     }

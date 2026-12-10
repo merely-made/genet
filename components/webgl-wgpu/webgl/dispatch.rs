@@ -7,8 +7,6 @@ use webgl_api::{Command, ContextRequest, ReadDestination, Reply};
 
 const RGBA: u32 = 0x1908;
 const UNSIGNED_BYTE: u32 = 0x1401;
-const TEXTURE_2D: u32 = 0x0de1;
-const TEXTURE_CUBE_MAP: u32 = 0x8513;
 const DEPTH_TEST: u32 = 0x0b71;
 const DITHER: u32 = 0x0bd0;
 const SCISSOR_TEST: u32 = 0x0c11;
@@ -411,11 +409,7 @@ impl WebGlContext {
                 let id = self
                     .optional_object(texture, ObjectKind::Texture)?
                     .map(WebGlTextureId);
-                match target {
-                    TEXTURE_2D => self.bind_texture_2d(id),
-                    TEXTURE_CUBE_MAP => self.bind_texture_cube(id),
-                    _ => return Err(WebGlError::InvalidEnum),
-                }
+                self.set_texture_binding(self.texture_binding_kind(target)?, id)?;
                 Reply::None
             },
             ActiveTexture(unit) => {
@@ -443,6 +437,14 @@ impl WebGlContext {
                             _ => self.unpack_skip_pixels = value,
                         }
                     },
+                    0x806d | 0x806e if self.profile == Profile::WebGl2 => {
+                        let value = u32::try_from(value).map_err(|_| WebGlError::InvalidValue)?;
+                        if pname == 0x806d {
+                            self.unpack_skip_images = value;
+                        } else {
+                            self.unpack_image_height = value;
+                        }
+                    },
                     0x9240 => self.unpack_flip_y = value != 0,
                     0x9241 => self.unpack_premultiply_alpha = value != 0,
                     0x9243 if matches!(value, 0 | 0x9244) => self.unpack_color_conversion = value,
@@ -456,6 +458,10 @@ impl WebGlContext {
             | TexStorage2D { .. }
             | CopyTexImage2D { .. }
             | CopyTexSubImage2D { .. }) => self.texture_image_command(command)?,
+            command @ (TexImage3D { .. }
+            | TexSubImage3D { .. }
+            | TexStorage3D { .. }
+            | CopyTexSubImage3D { .. }) => self.volume_texture_command(command)?,
             command @ (DrawArrays { .. } | DrawElements { .. }) => {
                 self.execute_draw_command(command)?
             },

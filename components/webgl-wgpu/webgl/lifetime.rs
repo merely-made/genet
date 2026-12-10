@@ -1,0 +1,101 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+use super::*;
+
+impl WebGlContext {
+    pub(super) fn collect_retired_objects(&mut self) {
+        // Program and framebuffer retirement can release shaders and attachments.
+        // Recheck retained names until those dependencies have settled.
+        let mut retained = std::mem::take(&mut self.retired_objects);
+        loop {
+            let before = retained.len();
+            retained.retain(|&(object, kind)| !self.release_unreferenced(object, kind));
+            if retained.len() == before {
+                break;
+            }
+        }
+        self.retired_objects = retained;
+    }
+
+    fn release_unreferenced(&mut self, object: ObjectId, kind: ObjectKind) -> bool {
+        match kind {
+            ObjectKind::Buffer => {
+                let id = WebGlBufferId(object.0);
+                if self.bound_array_buffer == Some(id)
+                    || self.bound_element_array_buffer == Some(id)
+                    || self.attribs.iter().any(|attrib| attrib.buffer == Some(id))
+                {
+                    return false;
+                }
+                self.buffers.remove(&id);
+            },
+            ObjectKind::Texture => {
+                let id = WebGlTextureId(object.0);
+                if self.bound_texture_2d_units.contains(&Some(id))
+                    || self.bound_texture_cube_units.contains(&Some(id))
+                    || self
+                        .framebuffers
+                        .values()
+                        .any(|fbo| fbo.color_texture == Some(id))
+                {
+                    return false;
+                }
+                self.textures.remove(&id);
+            },
+            ObjectKind::Framebuffer => {
+                let id = WebGlFramebufferId(object.0);
+                if self.bound_framebuffer == Some(id) {
+                    return false;
+                }
+                self.framebuffers.remove(&id);
+            },
+            ObjectKind::Renderbuffer => {
+                let id = WebGlRenderbufferId(object.0);
+                if self.bound_renderbuffer == Some(id)
+                    || self
+                        .framebuffers
+                        .values()
+                        .any(|fbo| fbo.color_renderbuffer == Some(id))
+                {
+                    return false;
+                }
+                self.renderbuffers.remove(&id);
+            },
+            ObjectKind::Shader => {
+                let id = WebGlShaderId(object.0);
+                if self.programs.values().any(|program| {
+                    program.attached_vertex_shader == Some(id)
+                        || program.attached_fragment_shader == Some(id)
+                }) {
+                    return false;
+                }
+                self.shaders.remove(&id);
+            },
+            ObjectKind::Program => {
+                let id = WebGlProgramId(object.0);
+                if self.current_program == Some(id) {
+                    return false;
+                }
+                self.programs.remove(&id);
+                self.uniform_locations.retain(|handle, (location, _)| {
+                    if location.program == id {
+                        self.objects.remove(handle);
+                        false
+                    } else {
+                        true
+                    }
+                });
+            },
+            ObjectKind::UniformLocation => {
+                self.uniform_locations.remove(&object);
+            },
+            ObjectKind::VertexArray
+            | ObjectKind::Sampler
+            | ObjectKind::Query
+            | ObjectKind::Sync
+            | ObjectKind::TransformFeedback => {},
+        }
+        true
+    }
+}

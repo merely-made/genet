@@ -129,6 +129,7 @@ pub use parse::{NoScriptLoader, ParseReport, ParserScriptLoader};
 pub use timing::{SharedClock, TimeResolution};
 pub use platform::StorageProvider;
 pub use webgl::{WebGlFactory, WebGlHandler};
+pub use webgl_api;
 pub use genet_canvas2d::{CanvasBackendPolicy, CanvasSurface, SurfaceFactory};
 pub use websocket::{WebSocketHandler, WebSocketRequest};
 pub use worker::{ScriptResourceLoader, WorkerPolicy, WorkerShutdownReport};
@@ -380,7 +381,7 @@ pub struct HostState {
     /// Live WebGL contexts, indexed by the id in the JS bootstrap's private
     /// context brand. Each captured `__webgl_*` sink routes by its leading
     /// context-id argument. Grows by one per `getContext('webgl')`.
-    pub webgl_contexts: Vec<Option<Box<dyn WebGlHandler>>>,
+    pub(crate) webgl_contexts: Vec<Option<webgl::ContextSlot>>,
     /// While the host device is detached, creation is refused in this realm.
     pub webgl_suspended: bool,
     /// Canvas elements that have minted a live drawing context, by raw node id.

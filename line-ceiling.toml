@@ -514,10 +514,6 @@ path = "components/script-runtime-api/tests/top_level_navigation.rs"
 reason = "The top-level browsing context navigates the way a child does. Existing source-size debt; a responsibility split must preserve Journal, Pages, HistoryReply and existing module visibility."
 
 [[exception]]
-path = "components/script-runtime-api/tests/webgl_binding.rs"
-reason = "End-to-end smoke for the JS WebGLRenderingContext surface against a real webgl-wgpu context. Existing source-size debt; a responsibility split must preserve WgpuWebGl and existing module visibility."
-
-[[exception]]
 path = "components/script-runtime-api/tests/websocket_binding.rs"
 reason = "The WebSocket host object over its own host seam. Existing source-size debt; a responsibility split must preserve Op, Recorder and existing module visibility."
 
@@ -572,10 +568,6 @@ reason = "WebGL validator layer above the typecheck pass. Existing source-size d
 [[exception]]
 path = "components/webgl-wgpu/shader/tests.rs"
 reason = "Translation receipts after the switch-over to webgl-essl. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
-
-[[exception]]
-path = "components/webgl-wgpu/webgl.rs"
-reason = "Webgl. Existing source-size debt; a responsibility split must preserve WebGlBufferId, WebGlTextureId, WebGlFramebufferId and existing module visibility."
 
 [[exception]]
 path = "components/webgl-wgpu/webgl/tests_widened.rs"

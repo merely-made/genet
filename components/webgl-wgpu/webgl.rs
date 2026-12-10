@@ -8,6 +8,7 @@ use crate::shader::{
 };
 use crate::{WebGlCanvas, WebGlCanvasDescriptor, WebGlCanvasError};
 use std::collections::HashMap;
+use webgl_api::{ContextAttributes, ObjectId, ObjectKind, Profile};
 
 const MAX_VERTEX_ATTRIBS: usize = 16;
 const MAX_TEXTURE_IMAGE_UNITS: usize = 8;
@@ -50,13 +51,14 @@ enum UniformSlot {
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[repr(u32)]
 pub enum WebGlError {
-    NoError,
-    InvalidEnum,
-    InvalidValue,
-    InvalidOperation,
-    InvalidFramebufferOperation,
-    ContextLostWebgl,
+    NoError = 0,
+    InvalidEnum = 0x0500,
+    InvalidValue = 0x0501,
+    InvalidOperation = 0x0502,
+    InvalidFramebufferOperation = 0x0506,
+    ContextLostWebgl = 0x9242,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -207,7 +209,7 @@ struct TextureObject {
     size: (u32, u32),
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 enum TextureKind {
     Texture2D,
     TextureCube,
@@ -269,9 +271,13 @@ struct VertexPipelineKey {
     /// [`color_mask_bits`]). Part of the cache key so changing
     /// the mask rebakes the pipeline with a new `write_mask`.
     color_write_mask: u8,
+    blend: Option<wgpu::BlendState>,
+    front_face: wgpu::FrontFace,
+    cull_face: Option<wgpu::Face>,
 }
 
 struct ProgramObject {
+    link_revision: u64,
     attached_vertex_shader: Option<WebGlShaderId>,
     attached_fragment_shader: Option<WebGlShaderId>,
     translated: Option<TranslatedProgram>,
@@ -292,9 +298,18 @@ struct ProgramObject {
 
 pub struct WebGlContext {
     canvas: WebGlCanvas,
-    attributes: WebGlContextAttributes,
+    profile: Profile,
+    context_options: ContextAttributes,
+    clear_color: [f32; 4],
+    dither_enabled: bool,
+    blend_enabled: bool,
+    blend: wgpu::BlendState,
+    cull_enabled: bool,
+    cull_face: Option<wgpu::Face>,
+    front_face: wgpu::FrontFace,
     buffers: HashMap<WebGlBufferId, BufferObject>,
     textures: HashMap<WebGlTextureId, TextureObject>,
+    incomplete_textures: HashMap<TextureKind, wgpu::TextureView>,
     framebuffers: HashMap<WebGlFramebufferId, FramebufferObject>,
     renderbuffers: HashMap<WebGlRenderbufferId, RenderbufferObject>,
     shaders: HashMap<WebGlShaderId, ShaderObject>,
@@ -309,14 +324,12 @@ pub struct WebGlContext {
     bound_framebuffer: Option<WebGlFramebufferId>,
     bound_renderbuffer: Option<WebGlRenderbufferId>,
     current_program: Option<WebGlProgramId>,
-    next_buffer_id: u64,
-    next_texture_id: u64,
-    next_framebuffer_id: u64,
-    next_renderbuffer_id: u64,
-    next_shader_id: u64,
-    next_program_id: u64,
-    viewport: [u32; 4],
-    scissor_box: [u32; 4],
+    next_object_id: u64,
+    objects: HashMap<ObjectId, ObjectKind>,
+    retired_objects: Vec<(ObjectId, ObjectKind)>,
+    uniform_locations: HashMap<ObjectId, (WebGlUniformLocation, u64)>,
+    viewport: [i32; 4],
+    scissor_box: [i32; 4],
     scissor_test_enabled: bool,
     depth_test_enabled: bool,
     depth_func: DepthFunc,
@@ -363,12 +376,16 @@ pub(super) fn unpack_color_mask(bits: u8) -> [bool; 4] {
     [bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0]
 }
 
+mod clear;
+mod dispatch;
 mod draw;
+mod lifetime;
 mod objects;
 mod pipeline;
 mod programs;
 mod readback;
 mod state;
+mod uniforms;
 
 #[cfg(test)]
 mod test_support;
@@ -395,9 +412,26 @@ impl WebGlContext {
         let (width, height) = canvas.texture().size;
         Self {
             canvas,
-            attributes,
+            profile: Profile::WebGl1,
+            context_options: ContextAttributes {
+                alpha: attributes.alpha,
+                depth: attributes.depth,
+                stencil: attributes.stencil,
+                antialias: attributes.antialias,
+                premultiplied_alpha: attributes.premultiplied_alpha,
+                preserve_drawing_buffer: attributes.preserve_drawing_buffer,
+                ..ContextAttributes::default()
+            },
+            clear_color: [0.0; 4],
+            dither_enabled: true,
+            blend_enabled: false,
+            blend: wgpu::BlendState::REPLACE,
+            cull_enabled: false,
+            cull_face: Some(wgpu::Face::Back),
+            front_face: wgpu::FrontFace::Ccw,
             buffers: HashMap::new(),
             textures: HashMap::new(),
+            incomplete_textures: HashMap::new(),
             framebuffers: HashMap::new(),
             renderbuffers: HashMap::new(),
             shaders: HashMap::new(),
@@ -412,14 +446,12 @@ impl WebGlContext {
             bound_framebuffer: None,
             bound_renderbuffer: None,
             current_program: None,
-            next_buffer_id: 1,
-            next_texture_id: 1,
-            next_framebuffer_id: 1,
-            next_renderbuffer_id: 1,
-            next_shader_id: 1,
-            next_program_id: 1,
-            viewport: [0, 0, width, height],
-            scissor_box: [0, 0, width, height],
+            next_object_id: 1,
+            objects: HashMap::new(),
+            retired_objects: Vec::new(),
+            uniform_locations: HashMap::new(),
+            viewport: [0, 0, width as i32, height as i32],
+            scissor_box: [0, 0, width as i32, height as i32],
             scissor_test_enabled: false,
             depth_test_enabled: false,
             depth_func: DepthFunc::Less,
@@ -445,7 +477,15 @@ impl WebGlContext {
     }
 
     pub fn context_attributes(&self) -> WebGlContextAttributes {
-        self.attributes
+        let options = self.context_options;
+        WebGlContextAttributes {
+            alpha: options.alpha,
+            depth: options.depth,
+            stencil: options.stencil,
+            antialias: options.antialias,
+            premultiplied_alpha: options.premultiplied_alpha,
+            preserve_drawing_buffer: options.preserve_drawing_buffer,
+        }
     }
 
     pub fn texture(&self) -> &crate::WebGlCanvasTexture {
@@ -462,205 +502,4 @@ impl WebGlContext {
         // state and keep their caller-established values.
         Ok(())
     }
-
-    pub fn clear(&mut self, color: wgpu::Color) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
-            self.record_error(WebGlError::InvalidFramebufferOperation);
-            return;
-        }
-        let Some((view, format, _)) = self.current_color_target_view() else {
-            self.record_error(WebGlError::InvalidFramebufferOperation);
-            return;
-        };
-        // A partial color mask can't go through `LoadOp::Clear` (wgpu clears
-        // all channels regardless of mask). Emulate it with a full-viewport
-        // quad that writes the clear color through the masked channels only,
-        // preserving the rest.
-        if self.color_mask != [true; 4] {
-            self.masked_clear(&view, format, color);
-            if self.bound_framebuffer.is_none() {
-                self.canvas.output.damage =
-                    Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
-            }
-            return;
-        }
-        let mut encoder =
-            self.canvas
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("webgl-wgpu context clear encoder"),
-                });
-        {
-            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("webgl-wgpu context clear"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(color),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-        }
-        self.canvas.queue.submit([encoder.finish()]);
-        if self.bound_framebuffer.is_none() {
-            self.canvas.output.damage =
-                Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
-        }
-    }
-
-    /// Emulate a color-masked `clear` by drawing a full-viewport solid-color
-    /// quad with the pipeline `write_mask` set to the enabled channels and
-    /// `LoadOp::Load` (preserve). The clear color rides in a uniform buffer.
-    /// Used only when `color_mask` is partial; an all-true mask takes the
-    /// faster `LoadOp::Clear` path.
-    fn masked_clear(
-        &mut self,
-        view: &wgpu::TextureView,
-        format: wgpu::TextureFormat,
-        color: wgpu::Color,
-    ) {
-        let device = &self.canvas.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("webgl-wgpu masked-clear shader"),
-            source: wgpu::ShaderSource::Wgsl(MASKED_CLEAR_WGSL.into()),
-        });
-        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("webgl-wgpu masked-clear bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("webgl-wgpu masked-clear layout"),
-            bind_group_layouts: &[Some(&bgl)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("webgl-wgpu masked-clear pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::REPLACE),
-                    write_mask: color_writes_from_mask(self.color_mask),
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let color_bytes: [f32; 4] = [
-            color.r as f32,
-            color.g as f32,
-            color.b as f32,
-            color.a as f32,
-        ];
-        let mut raw = Vec::with_capacity(16);
-        for c in color_bytes {
-            raw.extend_from_slice(&c.to_ne_bytes());
-        }
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("webgl-wgpu masked-clear color"),
-            size: raw.len() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: true,
-        });
-        buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("map range")
-            .copy_from_slice(&raw);
-        buffer.unmap();
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("webgl-wgpu masked-clear bind group"),
-            layout: &bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buffer.as_entire_binding(),
-            }],
-        });
-        let mut encoder =
-            self.canvas
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("webgl-wgpu masked-clear encoder"),
-                });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("webgl-wgpu masked-clear pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &bind_group, &[]);
-            pass.draw(0..3, 0..1);
-        }
-        self.canvas.queue.submit([encoder.finish()]);
-    }
 }
-
-/// Full-viewport solid-color shader for masked clears. The vertex stage emits
-/// a single oversized triangle covering the viewport; the fragment stage
-/// outputs the uniform clear color (the pipeline's `write_mask` restricts it
-/// to the enabled channels).
-const MASKED_CLEAR_WGSL: &str = r#"
-@group(0) @binding(0) var<uniform> clear_color: vec4<f32>;
-
-@vertex
-fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
-    var p = array<vec2<f32>, 3>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>( 3.0, -1.0),
-        vec2<f32>(-1.0,  3.0),
-    );
-    return vec4<f32>(p[vi], 0.0, 1.0);
-}
-
-@fragment
-fn fs_main() -> @location(0) vec4<f32> {
-    return clear_color;
-}
-"#;

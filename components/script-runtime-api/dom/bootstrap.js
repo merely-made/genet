@@ -3982,14 +3982,16 @@
       if (canvas2dBridge.has && canvas2dBridge.has(this)) return null;
       // `experimental-webgl` is the legacy alias retained by most browsers for
       // the WebGL 1.0 context; the conformance tests use both spellings.
-      if (t !== 'webgl' && t !== 'experimental-webgl') return null;
-      if (this.__webglContext) return this.__webglContext;
+      if (t !== 'webgl' && t !== 'experimental-webgl' && t !== 'webgl2') return null;
+      var profile = t === 'webgl2' ? 2 : 1;
+      if (this.__webglContext)
+        return webglCanvasBridge.profile(this.__webglContext) === profile ? this.__webglContext : null;
       if (typeof globalThis.WebGLRenderingContext !== 'function') return null;
       var create = globalThis.__createWebGLContext;
       if (typeof create !== 'function') return null;
       var w = parseInt(this.getAttribute('width'), 10); if (!(w >= 0)) w = 300;
       var h = parseInt(this.getAttribute('height'), 10); if (!(h >= 0)) h = 150;
-      var context = create(w, h);
+      var context = create(w, h, profile, options);
       if (context === null) return null;
       this.__webglContext = context;
       // WebGL helpers use the standard back-reference for drawing-buffer

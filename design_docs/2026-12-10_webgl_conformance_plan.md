@@ -1,5 +1,7 @@
 # WebGL conformance plan (2026-12-10)
 
+**Status (2026-12-10): in progress.** D1 to D6 remain the acceptance gates.
+
 Carries Genet's WebGL from the first census
 ([2026-12-10_webgl_conformance_census.md](2026-12-10_webgl_conformance_census.md):
 174 of 966 WebGL 1 pages, no WebGL 2 context) to the Khronos suites. It is the
@@ -171,8 +173,9 @@ denominators come from `00_test_list.txt` version rules.
   bind group (`rendering/texture-switch-performance`).
 - Deleted objects stay alive while bound or attached; `isBuffer` and friends
   answer false after deletion regardless.
-- `gl.canvas` must be set on every context-creation route, including the
-  detached-canvas route the `ogles` helpers use (117 pages).
+- `gl.canvas` must refer to the originating canvas, attached or detached,
+  for each profile. Keep identity checks independent of the `ogles`
+  shader-loading failures below.
 - Shaders the validator must reject or survive within the page deadline:
   the four "should-not-crash" pages that hang or crash today.
 
@@ -202,4 +205,67 @@ denominators come from `00_test_list.txt` version rules.
 
 ## Open questions
 
-None. O1 to O4 were ruled as W5 to W8.
+O1 to O4 were ruled as W5 to W8.
+
+- **O5. W6 storage binding budget.** A direct capture needs one input and
+  four output storage bindings for the required separate-output case.
+  The wgpu downlevel preset allows four. Decide between a packed GPU
+  capture buffer followed by scatter and requiring at least five bindings
+  on the device for WebGL 2 qualification. Both keep capture on the GPU.
+
+## Implementation ownership
+
+| Work | Owner and boundary | Acceptance |
+| --- | --- | --- |
+| Served production baseline and headed references | `genet-wpt` owns manifest parsing, serving, page outcomes and comparison. It creates a production `WebGlHost`, without duplicating GL behavior. | D1 and D6. Retain the pre-dispatch baseline separately from runs with feature changes. |
+| Command and context path | `webgl-api` owns the wire types, `script-runtime-api` does WebIDL conversion, `webgl-wgpu` owns dispatch and GL state, `genet-render-host` owns texture registration and presentation. | D2 on actual state-dependent pixels and profile checks; both script engines. |
+| Shader compiler | `webgl-essl` owns source validation and ESSL lowering. `webgl-wgpu` sets the allowed language profile and retains reflection for the linked program. | G2 behavior through D3 and D5, using compiled and linked verdicts rather than parse counts. |
+| WebGL object, draw and format catalog | `webgl-wgpu` owns bindings, queries, format selection, copies, draw state and backend limits across both profiles. The runtime exposes the corresponding WebIDL surface. | D3 to D5, including the generated 925-page texture-format matrix. |
+| WebGL 2 execution and extensions | `webgl-wgpu` owns queries, sync, capture and extension admission by actual device capabilities. `webgl-essl` supplies the capture lowering under W6. | D5 and D6. Do not count an advertised feature until its conformance coverage runs and passes. |
+
+## Findings
+
+- 2026-12-10: The pinned import contains 2,939 unique URLs. Inherited
+  manifest rules select 966 cases at WebGL 1.0.4 and 2,857 at WebGL 2.0.1
+  (884 shared URLs run in both profiles). The old 1,973 figure counts
+  WebGL-2-only URLs, not all WebGL 2.0.1 cases. At 2.0.0 the count is 2,665.
+- 2026-12-10: In the disk `ogles` comparison failures, `run()` has already
+  checked `gl.canvas.width` and started both shader loads. When a load
+  fails, `runProgram` returns no result, so `compareResults` reads
+  `expected.width` on an undefined result. This is a served resource
+  check, separate from the drawing-context back-reference.
+- 2026-12-10: Khronos WebGL 2.0 requires ETC2/EAC or the complete
+  S3TC/S3TC-sRGB/RGTC group. The pinned `required-extensions.html`
+  checks that rule. An adapter missing both groups can run the suite,
+  but its result cannot qualify as WebGL 2.0 conformance.
+- 2026-12-10: The headed reference completed a single dEQP framebuffer
+  page with 4,000,303 reported assertions. Reference aggregation is
+  bounded; Genet still materializes a WPT result per assertion. Before D5
+  can use those successful pages, have Genet count the official Khronos
+  callbacks directly and keep WPT completion status as a separate signal.
+
+## Progress
+
+- 2026-12-10: Numeric constructors share type and component rules between
+  ESSL checking and lowering. Both shader link paths reject mixed ESSL
+  versions. Focused compiler gates passed before integration; the
+  production Khronos page delta remains unmeasured.
+- 2026-12-10: Lazy logical operators and vector subscript reads lower
+  through the real shader compiler (504 compiler tests in the lane).
+- 2026-12-10: File-scope ESSL constants fold before shader emission.
+  The pinned constructor generators supplied 1,275 shader-stage checks
+  across 12 pages with zero compile-verdict mismatches. This did not
+  measure page completion, program linking, or pixels.
+- 2026-12-10: The served census now uses `WebGlHost`. The baseline gate
+  passed the pinned clear page on disk and served with both engines, and
+  passed served XHR and fetch with a missing-resource control. The
+  served `ogles` comparison advances past shader loading. The same
+  pinned clear page passed headed Chromium and Firefox on hardware.
+  Full four-way counts are still owed.
+- 2026-12-10: The runtime and production host use the shared command
+  crate and one dispatch path. The backend owns resource IDs, errors,
+  and the implemented GL state. HTML canvases create distinct WebGL 1
+  and WebGL 2 contexts; WebGL 1 rejects ESSL 3.00. The focused gate
+  covers both engines, cross-realm dispatch, device recovery, signed
+  scissor/readback, and pixels dependent on depth, blend, and culling.
+  This does not close D2's full capability gate or D4's format matrix.

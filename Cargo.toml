@@ -4,6 +4,7 @@ members = [
     "components/shared/browsing-context",
     "components/media/examples",
     "components/shared/engine-observables-api",
+    "components/shared/webgl-api",
     "components/shared/document-session-api",
     "components/shared/paint-types",
     "components/shared/css-flow",
@@ -407,6 +408,7 @@ servo-media-streams = { version = ">=0.2.0,<0.3.0", path = "components/media/str
 servo-media-traits = { version = ">=0.2.0,<0.3.0", path = "components/media/traits" }
 servo-media-webrtc = { version = ">=0.2.0,<0.3.0", path = "components/media/webrtc" }
 webgl_wgpu = { package = "genet-webgl", version = ">=0.2.0,<0.3.0", path = "components/webgl-wgpu" }
+webgl_api = { package = "genet-webgl-api", version = ">=0.2.0,<0.3.0", path = "components/shared/webgl-api" }
 xpath = { package = "genet-xpath", version = ">=0.2.1,<0.3.0", path = "components/xpath" }
 # End workspace-version dependencies - Don't change this comment, we grep for it in scripts!
 

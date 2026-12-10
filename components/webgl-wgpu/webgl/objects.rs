@@ -4,31 +4,26 @@
 
 use super::pipeline::{f32_slice_to_bytes, u16_slice_to_bytes};
 use super::*;
+use webgl_api::BufferData;
+use wgpu::util::DeviceExt;
 
 impl WebGlContext {
     pub fn create_buffer(&mut self) -> WebGlBufferId {
-        let id = WebGlBufferId(self.next_buffer_id);
-        self.next_buffer_id += 1;
-        id
+        WebGlBufferId(self.allocate_object(ObjectKind::Buffer).0)
     }
 
     pub fn create_texture(&mut self) -> WebGlTextureId {
-        let id = WebGlTextureId(self.next_texture_id);
-        self.next_texture_id += 1;
-        id
+        WebGlTextureId(self.allocate_object(ObjectKind::Texture).0)
     }
 
     pub fn create_framebuffer(&mut self) -> WebGlFramebufferId {
-        let id = WebGlFramebufferId(self.next_framebuffer_id);
-        self.next_framebuffer_id += 1;
+        let id = WebGlFramebufferId(self.allocate_object(ObjectKind::Framebuffer).0);
         self.framebuffers.insert(id, FramebufferObject::default());
         id
     }
 
     pub fn create_renderbuffer(&mut self) -> WebGlRenderbufferId {
-        let id = WebGlRenderbufferId(self.next_renderbuffer_id);
-        self.next_renderbuffer_id += 1;
-        id
+        WebGlRenderbufferId(self.allocate_object(ObjectKind::Renderbuffer).0)
     }
 
     pub fn bind_buffer(&mut self, target: BufferTarget, buffer: Option<WebGlBufferId>) {
@@ -336,11 +331,9 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        if width == 0 || height == 0 {
-            self.record_error(WebGlError::InvalidValue);
-            return;
+        if let Err(error) = self.viewport_signed(x as i32, y as i32, width as i32, height as i32) {
+            self.record_error(error);
         }
-        self.viewport = [x, y, width, height];
     }
 
     pub fn scissor(&mut self, x: u32, y: u32, width: u32, height: u32) {
@@ -348,11 +341,116 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        if width == 0 || height == 0 {
-            self.record_error(WebGlError::InvalidValue);
-            return;
+        if let Err(error) = self.scissor_signed(x as i32, y as i32, width as i32, height as i32) {
+            self.record_error(error);
+        }
+    }
+
+    pub(super) fn viewport_signed(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> Result<(), WebGlError> {
+        if width < 0 || height < 0 {
+            return Err(WebGlError::InvalidValue);
+        }
+        let limit = self.canvas.device.limits().max_texture_dimension_2d as i32;
+        self.viewport = [x, y, width.min(limit), height.min(limit)];
+        Ok(())
+    }
+
+    pub(super) fn scissor_signed(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> Result<(), WebGlError> {
+        if width < 0 || height < 0 {
+            return Err(WebGlError::InvalidValue);
         }
         self.scissor_box = [x, y, width, height];
+        Ok(())
+    }
+
+    pub(super) fn upload_base_rgba8(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: Option<&[u8]>,
+    ) -> Result<(), WebGlError> {
+        let limit = self.canvas.device.limits().max_texture_dimension_2d;
+        if width > limit || height > limit {
+            return Err(WebGlError::InvalidValue);
+        }
+        let byte_len = width as usize * height as usize * 4;
+        if pixels.is_some_and(|bytes| bytes.len() < byte_len) {
+            return Err(WebGlError::InvalidOperation);
+        }
+        match pixels {
+            Some(bytes) => self.tex_image_2d_rgba8(width, height, &bytes[..byte_len]),
+            None => self.tex_image_2d_rgba8(width, height, &vec![0; byte_len]),
+        }
+        Ok(())
+    }
+
+    pub(super) fn buffer_data_raw(
+        &mut self,
+        target: BufferTarget,
+        data: BufferData,
+    ) -> Result<(), WebGlError> {
+        let id = self
+            .bound_buffer_for_target(target)
+            .ok_or(WebGlError::InvalidOperation)?;
+        let byte_len = match &data {
+            BufferData::Size(size) => u64::try_from(*size).map_err(|_| WebGlError::InvalidValue)?,
+            BufferData::Bytes(data) => data.len() as u64,
+        };
+        let aligned = byte_len.checked_add(3).ok_or(WebGlError::InvalidValue)? & !3;
+        if aligned > self.canvas.device.limits().max_buffer_size {
+            return Err(WebGlError::InvalidValue);
+        }
+        let usage =
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST;
+        let buffer = match &data {
+            BufferData::Size(_) => self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("WebGL buffer"),
+                size: aligned,
+                usage,
+                mapped_at_creation: false,
+            }),
+            BufferData::Bytes(bytes) => {
+                self.canvas
+                    .device
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("WebGL buffer"),
+                        contents: bytes,
+                        usage,
+                    })
+            },
+        };
+        let index_u16 = if target == BufferTarget::ElementArrayBuffer {
+            Some(match data {
+                BufferData::Size(_) => vec![0; byte_len as usize / 2],
+                BufferData::Bytes(bytes) => bytes
+                    .chunks_exact(2)
+                    .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
+                    .collect(),
+            })
+        } else {
+            None
+        };
+        self.buffers.insert(
+            id,
+            BufferObject {
+                buffer,
+                byte_len,
+                index_u16,
+            },
+        );
+        Ok(())
     }
 
     pub fn set_scissor_test_enabled(&mut self, enabled: bool) {

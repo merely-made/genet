@@ -27,6 +27,7 @@ canvas-codecs = ["dep:image"]
 
 [dependencies]
 genet-host-api = { workspace = true }
+webgl_api = { workspace = true }
 # The IndexedDB engine the indexeddb binding forwards to (no script dependency).
 genet-idb = { workspace = true }
 base64 = { workspace = true }

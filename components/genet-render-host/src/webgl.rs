@@ -17,27 +17,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use script_runtime_api::WebGlHandler;
-use webgl_wgpu::{WebGlCanvasDescriptor, WebGlContext};
+use webgl_api::ContextRequest;
+use webgl_wgpu::WebGlContext;
 
 mod handler;
 use handler::NativeWebGl;
 #[cfg(test)]
 mod tests;
-
-const GL_ARRAY_BUFFER: u32 = 0x8892;
-const GL_COLOR_BUFFER_BIT: u32 = 0x4000;
-const GL_DITHER: u32 = 0x0BD0;
-const GL_ELEMENT_ARRAY_BUFFER: u32 = 0x8893;
-const GL_FRAGMENT_SHADER: u32 = 0x8B30;
-const GL_INVALID_ENUM: u32 = 0x0500;
-const GL_INVALID_FRAMEBUFFER_OPERATION: u32 = 0x0506;
-const GL_INVALID_OPERATION: u32 = 0x0502;
-const GL_INVALID_VALUE: u32 = 0x0501;
-const GL_NO_ERROR: u32 = 0;
-const GL_SCISSOR_TEST: u32 = 0x0C11;
-const GL_TRIANGLES: u32 = 0x0004;
-const GL_VERTEX_SHADER: u32 = 0x8B31;
-const GL_CONTEXT_LOST_WEBGL: u32 = 0x9242;
 
 type Context = Arc<Mutex<WebGlContext>>;
 
@@ -69,8 +55,8 @@ impl WebGlHost {
     }
 
     /// Create a script handler and register its default framebuffer.
-    pub fn create_handler(&self, width: u32, height: u32) -> Option<Box<dyn WebGlHandler>> {
-        self.make_handler(width, height)
+    pub fn create_handler(&self, request: ContextRequest) -> Option<Box<dyn WebGlHandler>> {
+        self.make_handler(request)
             .map(|handler| Box::new(handler) as Box<dyn WebGlHandler>)
     }
 
@@ -79,20 +65,9 @@ impl WebGlHost {
         &self.device == device && &self.queue == queue
     }
 
-    fn make_handler(&self, width: u32, height: u32) -> Option<NativeWebGl> {
-        let width = width.max(1);
-        let height = height.max(1);
-        let max_dimension = self.device.limits().max_texture_dimension_2d;
-        if width > max_dimension || height > max_dimension {
-            return None;
-        }
+    fn make_handler(&self, request: ContextRequest) -> Option<NativeWebGl> {
         let context = Arc::new(Mutex::new(
-            WebGlContext::from_wgpu_handles(
-                self.device.clone(),
-                self.queue.clone(),
-                WebGlCanvasDescriptor::new(width, height),
-            )
-            .ok()?,
+            WebGlContext::create(self.device.clone(), self.queue.clone(), request).ok()?,
         ));
         // Scene keys can survive device replacement in retained documents.
         // Never allocate a previous device's key to a new drawing buffer.
@@ -105,12 +80,12 @@ impl WebGlHost {
                 content_generation: content_generation.clone(),
             },
         );
-        Some(NativeWebGl::new(
+        Some(NativeWebGl {
             context,
-            key,
-            self.contexts.clone(),
+            external_key: key,
+            registry: self.contexts.clone(),
             content_generation,
-        ))
+        })
     }
 
     /// Context handlers retaining the host device.

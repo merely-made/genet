@@ -369,8 +369,8 @@ fn make_engine(
 fn scripted_document_options(slots: &GraphicsSlots) -> genet_scripted::ScriptedDocumentOptions {
     let host: WebGlSlot = slots.webgl.clone();
     genet_scripted::ScriptedDocumentOptions {
-        webgl: Some(Box::new(move |width, height| {
-            host.lock().expect("Ortet WebGL slot").as_ref()?.create_handler(width, height)
+        webgl: Some(Box::new(move |request| {
+            host.lock().expect("Ortet WebGL slot").as_ref()?.create_handler(request)
         })),
         canvas_gpu: slots
             .canvas2d

@@ -75,11 +75,21 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        let Some(view) = self.canvas.depth_view() else {
+        if !self.canvas.has_depth() {
             self.record_error(WebGlError::InvalidOperation);
             return;
+        }
+        self.clear_default_depth(self.depth_clear_value);
+    }
+
+    pub(super) fn initialize_default_depth(&self) {
+        self.clear_default_depth(1.0);
+    }
+
+    fn clear_default_depth(&self, clear: f32) {
+        let Some(view) = self.canvas.depth_view() else {
+            return;
         };
-        let clear = self.depth_clear_value;
         let mut encoder =
             self.canvas
                 .device
@@ -120,6 +130,9 @@ impl WebGlContext {
         self.renderbuffers.clear();
         self.shaders.clear();
         self.programs.clear();
+        self.objects.clear();
+        self.retired_objects.clear();
+        self.uniform_locations.clear();
         self.translated_programs.clear();
         self.attribs = [VertexAttribState::default(); MAX_VERTEX_ATTRIBS];
         self.bound_array_buffer = None;
@@ -131,8 +144,15 @@ impl WebGlContext {
         self.bound_framebuffer = None;
         self.bound_renderbuffer = None;
         self.current_program = None;
-        self.viewport = [0, 0, width, height];
-        self.scissor_box = [0, 0, width, height];
+        self.viewport = [0, 0, width as i32, height as i32];
+        self.scissor_box = [0, 0, width as i32, height as i32];
+        self.clear_color = [0.0; 4];
+        self.dither_enabled = true;
+        self.blend_enabled = false;
+        self.blend = wgpu::BlendState::REPLACE;
+        self.cull_enabled = false;
+        self.cull_face = Some(wgpu::Face::Back);
+        self.front_face = wgpu::FrontFace::Ccw;
         self.scissor_test_enabled = false;
         self.lost = false;
         Ok(())
@@ -252,22 +272,52 @@ impl WebGlContext {
         program.info_log = message.to_string();
     }
 
-    pub(super) fn apply_draw_state<'pass>(&self, pass: &mut wgpu::RenderPass<'pass>) {
+    pub(super) fn draw_scissor(&self, extent: (u32, u32)) -> [u32; 4] {
+        if !self.scissor_test_enabled {
+            return [0, 0, extent.0, extent.1];
+        }
+        let [x, y, width, height] = self.scissor_box.map(i64::from);
+        let (target_width, target_height) = (i64::from(extent.0), i64::from(extent.1));
+        let left = x.clamp(0, target_width);
+        let right = (x + width).clamp(0, target_width);
+        let bottom = y.clamp(0, target_height);
+        let top = (y + height).clamp(0, target_height);
+        [
+            left as u32,
+            (target_height - top) as u32,
+            (right - left) as u32,
+            (top - bottom) as u32,
+        ]
+    }
+
+    pub(super) fn apply_draw_state(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        extent: (u32, u32),
+    ) -> bool {
+        let [x, y, width, height] = self.viewport.map(i64::from);
+        let (target_width, target_height) = (i64::from(extent.0), i64::from(extent.1));
+        let [sx, sy, sw, sh] = self.draw_scissor(extent);
+        if x >= target_width
+            || x + width <= 0
+            || y >= target_height
+            || y + height <= 0
+            || width == 0
+            || height == 0
+            || sw == 0
+            || sh == 0
+        {
+            return false;
+        }
         pass.set_viewport(
-            self.viewport[0] as f32,
-            self.viewport[1] as f32,
-            self.viewport[2] as f32,
-            self.viewport[3] as f32,
+            x as f32,
+            (target_height - y - height) as f32,
+            width as f32,
+            height as f32,
             0.0,
             1.0,
         );
-        if self.scissor_test_enabled {
-            pass.set_scissor_rect(
-                self.scissor_box[0],
-                self.scissor_box[1],
-                self.scissor_box[2],
-                self.scissor_box[3],
-            );
-        }
+        pass.set_scissor_rect(sx, sy, sw, sh);
+        true
     }
 }

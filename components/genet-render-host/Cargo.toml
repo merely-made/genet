@@ -32,7 +32,7 @@ default = ["classic-vello"]
 # every RenderCore path is unreachable, so classic Vello, wgpu boot and
 # composition drop out of the build. Required off wasm.
 classic-vello = ["netrender/classic-vello"]
-native-webgl = ["dep:genet-runtime", "dep:webgl_wgpu"]
+native-webgl = ["dep:genet-runtime", "dep:webgl_api", "dep:webgl_wgpu"]
 # GPU-backed Canvas 2D bitmaps on the shared device.
 native-canvas2d = ["dep:genet-canvas2d", "netrender/vello-cpu", "netrender/vello-hybrid"]
 # Explicit actual-WebGPU acquired-surface diagnostics; ordinary hosts unchanged.
@@ -41,6 +41,7 @@ browser-surface-readback-diagnostics = []
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 genet-runtime = { version = ">=0.2.0,<0.3.0", path = "../script-runtime-api", optional = true }
 webgl_wgpu = { workspace = true, optional = true }
+webgl_api = { workspace = true, optional = true }
 genet-canvas2d = { version = ">=0.1.0", path = "../genet-canvas2d", optional = true }
 
 [lints.rust]

@@ -48,13 +48,7 @@ fn recover<E: ScriptEngine>() {
         });
     "#).unwrap();
     rt.webgl_device_lost().unwrap();
-    assert!(
-        rt.host()
-            .borrow()
-            .webgl_contexts
-            .iter()
-            .all(Option::is_none)
-    );
+    assert!(!rt.host().borrow().has_live_webgl_contexts());
     // Repeated host observations of the same loss must not redispatch it.
     rt.webgl_device_lost().unwrap();
     rt.eval(r#"

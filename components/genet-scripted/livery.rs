@@ -46,12 +46,7 @@ use script_runtime_api::{
 /// Author markup may name a texture key, but only a key minted by this
 /// runtime's live WebGL contexts is eligible for paint emission.
 fn trusted_canvas_textures(host: &HostState) -> HashMap<NodeId, u64> {
-    let allowed: HashSet<u64> = host
-        .webgl_contexts
-        .iter()
-        .flatten()
-        .filter_map(|context| context.external_texture_key())
-        .collect();
+    let allowed: HashSet<u64> = host.webgl_texture_keys().collect();
     if allowed.is_empty() {
         return HashMap::new();
     }

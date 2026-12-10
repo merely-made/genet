@@ -8,7 +8,7 @@
   'use strict';
   var O = Object, W = WeakMap, N = Number, S = String;
   var create = O.create, define = O.defineProperty;
-  var floor = Math.floor, max = Math.max, min = Math.min, parseInteger = parseInt;
+  var max = Math.max, parseInteger = parseInt;
   var charCode = S.prototype.charCodeAt;
   var wmGet = W.prototype.get, wmSet = W.prototype.set;
   var wmHas = W.prototype.has, apply = Reflect.apply;
@@ -21,7 +21,6 @@
   var instances = [];
   var Weak = typeof WeakRef === 'function' ? WeakRef : null;
   var deref = Weak && Weak.prototype.deref;
-  var staleResource = {};
   var contexts = agent.webglContexts || (agent.webglContexts = new W());
   var resources = agent.webglResources || (agent.webglResources = new W());
   var lifetimes = agent.webglRealmLifetimes || (agent.webglRealmLifetimes = create(null));
@@ -37,13 +36,37 @@
   }
   // Surface::set_function makes these setup-only globals configurable. After
   // capture, authored script cannot call the registry-indexed native sinks.
-  var native = create(null);
-  var sinkNames = 'create_context restore_context external_texture_key resize_context clear_color clear enable disable is_enabled color_mask viewport get_error read_pixels_rgba8 create_buffer bind_buffer buffer_data_f32 create_shader shader_source compile_shader get_shader_compile_status get_shader_info_log create_program attach_shader link_program get_program_link_status get_program_info_log use_program get_attrib_location get_uniform_location enable_vertex_attrib_array vertex_attrib_pointer uniform4f uniform_matrix4fv uniform1i create_texture bind_texture_2d active_texture tex_image_2d_rgba8 draw_arrays'.split(' ');
-  for (var si = 0; si < sinkNames.length; si++) {
-    var name = '__webgl_' + sinkNames[si];
-    native[sinkNames[si]] = globalThis[name];
-    if (typeof native[sinkNames[si]] !== 'function' || !delete globalThis[name])
+  function sink(name) {
+    var fn = globalThis[name];
+    if (typeof fn !== 'function' || !delete globalThis[name])
       throw new TypeError('WebGL native sink was not hidden');
+    return fn;
+  }
+  var createContext = sink('__webgl_create_context');
+  var restoreContext = sink('__webgl_restore_context');
+  var nativeDispatch = sink('__webgl_dispatch');
+  function send(ctx, command, ...args) {
+    return ctx.dispatch(S(ctx.id), command, ...args);
+  }
+  function setDrawingBuffer(state, reply) {
+    if (!reply) return;
+    var fields = reply.split(',');
+    state.width = N(fields[0]);
+    state.height = N(fields[1]);
+    state.externalTextureKey = fields[2];
+  }
+  var attributeNames = ['alpha', 'depth', 'stencil', 'antialias', 'premultipliedAlpha',
+    'preserveDrawingBuffer', 'failIfMajorPerformanceCaveat', 'desynchronized'];
+  function contextOptions(options) {
+    var flags = 0, defaults = 27, options = options == null ? {} : O(options);
+    for (var i = 0; i < attributeNames.length; i++) {
+      var value = options[attributeNames[i]], bit = 1 << i;
+      if (value === undefined ? defaults & bit : value) flags |= bit;
+    }
+    var power = options.powerPreference === undefined ? 'default' : S(options.powerPreference);
+    if (power !== 'default' && power !== 'low-power' && power !== 'high-performance')
+      throw new TypeError('Invalid WebGL power preference');
+    return [flags, power];
   }
   // -----------------------------------------------------------------
   // GLenum constants. Numbers only — JS spec values; the host
@@ -66,6 +89,9 @@
     DITHER: 0x0BD0, SCISSOR_TEST: 0x0C11, STENCIL_TEST: 0x0B90,
     POLYGON_OFFSET_FILL: 0x8037, SAMPLE_ALPHA_TO_COVERAGE: 0x809E,
     SAMPLE_COVERAGE: 0x80A0,
+    FRONT: 0x0404, BACK: 0x0405, FRONT_AND_BACK: 0x0408,
+    CW: 0x0900, CCW: 0x0901,
+    ZERO: 0, ONE: 1, SRC_ALPHA: 0x0302, ONE_MINUS_SRC_ALPHA: 0x0303,
     // Textures.
     TEXTURE_2D: 0x0DE1, TEXTURE_CUBE_MAP: 0x8513, RGBA: 0x1908, RGB: 0x1907,
     TEXTURE0: 0x84C0, TEXTURE1: 0x84C1, TEXTURE2: 0x84C2,
@@ -88,342 +114,239 @@
     if (!state.life.live) throw new TypeError('WebGL context is gone');
     return state;
   }
-  function checkedSink(state, sink) {
-    return function() {
-      if (!state.life.live) throw new TypeError('WebGL context is gone');
-      return apply(sink, undefined, arguments);
-    };
-  }
-  function checkedOps(state) {
-    var ops = create(null);
-    for (var i = 0; i < sinkNames.length; i++) {
-      var name = sinkNames[i];
-      ops[name] = checkedSink(state, native[name]);
-    }
-    return ops;
-  }
-  function resourceState(ctx, value, kind) {
-    if (!has(resources, value)) throw new TypeError('Invalid WebGL resource');
-    var state = get(resources, value);
-    if (state.owner === ctx && state.generation !== ctx.generation) {
-      ctx.pendingError = K.INVALID_OPERATION;
-      throw staleResource;
-    }
-    if (state.kind !== kind || state.owner !== ctx || !state.live)
-      throw new TypeError('WebGL resource belongs to another context or is deleted');
-    return state;
-  }
+  var FOREIGN_ID = '18446744073709551615';
   function resourceId(ctx, value, kind, nullable) {
     if (nullable && value == null) return '0';
-    return resourceState(ctx, value, kind).id;
-  }
-  function makeResource(ctx, constructor, kind, id, program) {
-    if (!ctx.lost && id === '0' && kind !== 'uniform') return null;
-    var value = create(constructor.prototype);
-    set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id, live: true,
-      program: program || null, epoch: program ? program.epoch : 0 });
-    return value;
-  }
-  function isResource(ctx, value, kind) {
-    var state = has(resources, value) ? get(resources, value) : null;
-    return !!(state && state.kind === kind && state.owner === ctx && state.generation === ctx.generation && state.live);
-  }
-  function deleteResource(ctx, value, kind) {
-    if (value == null) return;
-    var state = resourceState(ctx, value, kind);
-    state.live = false;
-    if (kind === 'program') state.epoch++;
-  }
-  function locationId(ctx, loc) {
-    var state = resourceState(ctx, loc, 'uniform');
-    if (!state.program.live || state.program.epoch !== state.epoch)
-      throw new TypeError('Stale WebGL uniform location');
+    var state = get(resources, value);
+    if (!state || state.kind !== kind) throw new TypeError('Invalid WebGL resource');
+    if (state.owner !== ctx || state.generation !== ctx.generation) return FOREIGN_ID;
     return state.id;
   }
-  function finite(value) {
-    var n = N(value);
-    if (!N.isFinite(n)) throw new TypeError('Finite WebGL number required');
-    return n;
+  function makeResource(ctx, constructor, kind, id) {
+    if (id == null) return null;
+    var value = create(constructor.prototype);
+    set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id });
+    return value;
   }
-  function number(value) { return N(value); }
-  function u32(value) {
-    var n = finite(value);
-    if (n < 0 || n > 4294967295 || floor(n) !== n)
-      throw new TypeError('WebGL unsigned integer required');
-    return n;
+  function number(value) { return +value; }
+  function u32(value) { return number(value) >>> 0; }
+  function i32(value) { return number(value) | 0; }
+  var F32 = Float32Array, U8 = Uint8Array, AB = ArrayBuffer;
+  var typedArrayName = O.getOwnPropertyDescriptor(O.getPrototypeOf(U8.prototype), Symbol.toStringTag).get;
+  var isView = AB.isView;
+  function bytes(view) {
+    if (isView(view)) return new U8(view.buffer, view.byteOffset, view.byteLength);
+    if (view instanceof AB) return new U8(view);
+    if (Array.isArray(view)) return bytes(new F32(view));
+    throw new TypeError('WebGL buffer source required');
   }
-  function i32(value) {
-    var n = finite(value);
-    if (n < -2147483648 || n > 2147483647 || floor(n) !== n)
-      throw new TypeError('WebGL signed integer required');
-    return n;
-  }
-  var F32 = Float32Array, U8 = Uint8Array;
-  function floatView(value) {
-    var view;
-    if (typeof value === 'number') {
-      var bytes = u32(value);
-      if (bytes % 4) throw new TypeError('WebGL buffer byte size must be divisible by four');
-      view = new F32(bytes / 4);
-    } else {
-      if (value == null) throw new TypeError('WebGL buffer data required');
-      view = new F32(value);
-    }
-    return view;
-  }
-
-  // -----------------------------------------------------------------
-  // Readback still crosses as a byte string until the sink's return
-  // shape becomes a native Uint8Array. Input views cross as genuine views.
-  // -----------------------------------------------------------------
-  function unpackBinary(s) {
-    var n = s.length | 0;
-    var out = new U8(n);
-    for (var i = 0; i < n; i++) out[i] = apply(charCode, s, [i]) & 0xFF;
-    return out;
-  }
-  // -----------------------------------------------------------------
-  // WebGLRenderingContext: the Triangle-class subset. Native ids are
-  // only reachable through the context's private state.
-  // -----------------------------------------------------------------
   var constructionToken = {};
-  function WebGLRenderingContext(token, contextId, width, height) {
+  function initContext(token, self, id, width, height, profile, attributes) {
     if (token !== constructionToken) throw new TypeError('Illegal constructor');
-    // GLenum constants on the instance, per the WebGL IDL.
-    for (var k in K) { if (K.hasOwnProperty(k)) this[k] = K[k]; }
-    // Creation is attempted before this constructor runs, so an unavailable
-    // host context never becomes a context-shaped JS object.
-    var state = { id: contextId, life: lifetime(), generation: 0, lost: false,
-      notify: false, eligible: false, pendingError: 0, canvas: null, width: width, height: height };
-    instances[instances.length] = Weak ? new Weak(this) : this;
-    state.ops = checkedOps(state);
-    set(contexts, this, state);
-    define(this, 'drawingBufferWidth', { get: function() { var s = contextState(this); return s.lost ? 0 : s.width; } });
-    define(this, 'drawingBufferHeight', { get: function() { var s = contextState(this); return s.lost ? 0 : s.height; } });
-    define(this, 'canvas', { get: function() { return contextState(this).canvas; } });
-    state.externalTextureKey = state.ops.external_texture_key(S(contextId));
-    define(this, '_externalTextureKey', { configurable: false,
-      get: function() { return contextState(this).externalTextureKey; } });
+    var state = { id: id, life: lifetime(), generation: 0, lost: false,
+      notify: false, eligible: false, pendingError: 0, canvas: null, width: width, height: height,
+      profile: profile, attributes: attributes, externalTextureKey: '', dispatch: nativeDispatch };
+    instances[instances.length] = Weak ? new Weak(self) : self;
+    set(contexts, self, state);
+    setDrawingBuffer(state, send(state, 'drawingBuffer'));
+    define(self, '_externalTextureKey', { get: function() { return contextState(this).externalTextureKey; } });
   }
-  var P = WebGLRenderingContext.prototype;
-
+  function WebGLRenderingContext(token, id, w, h, attributes) {
+    initContext(token, this, id, w, h, 1, attributes);
+  }
+  function WebGL2RenderingContext(token, id, w, h, attributes) {
+    initContext(token, this, id, w, h, 2, attributes);
+  }
+  var P = {};
+  function inheritBase(constructor) {
+    constructor.prototype = create(P);
+    define(constructor.prototype, 'constructor', { value: constructor, writable: true, configurable: true });
+    for (var k in K) define(constructor, k, { value: K[k], enumerable: true });
+  }
+  inheritBase(WebGLRenderingContext);
+  inheritBase(WebGL2RenderingContext);
   P._resizeDrawingBuffer = function(width, height) {
     var ctx = contextState(this), w = max(1, u32(width)), h = max(1, u32(height));
-    ctx.ops.resize_context(S(ctx.id), w, h);
-    ctx.width = w;
-    ctx.height = h;
+    ctx.width = w; ctx.height = h;
+    if (!ctx.lost) setDrawingBuffer(ctx, send(ctx, 'resize', w, h));
   };
 
   // State / framebuffer.
   P.clearColor = function(r, g, b, a) {
     var ctx = contextState(this);
-    ctx.ops.clear_color(S(ctx.id), number(r), number(g), number(b), number(a));
+    send(ctx, 'clearColor', number(r), number(g), number(b), number(a));
   };
-  P.clear = function(mask) { var ctx = contextState(this); ctx.ops.clear(S(ctx.id), u32(mask)); };
-  P.enable = function(cap) { var ctx = contextState(this); ctx.ops.enable(S(ctx.id), u32(cap)); };
-  P.disable = function(cap) { var ctx = contextState(this); ctx.ops.disable(S(ctx.id), u32(cap)); };
+  P.clear = function(mask) { var ctx = contextState(this); send(ctx, 'clear', u32(mask)); };
+  P.enable = function(cap) { var ctx = contextState(this); send(ctx, 'enable', u32(cap)); };
+  P.disable = function(cap) { var ctx = contextState(this); send(ctx, 'disable', u32(cap)); };
   P.isEnabled = function(cap) {
     var ctx = contextState(this);
-    return ctx.ops.is_enabled(S(ctx.id), u32(cap)) === '1';
+    return send(ctx, 'isEnabled', u32(cap)) === '1';
   };
+  P.blendFunc = function(src, dst) { send(contextState(this), 'blendFunc', u32(src), u32(dst)); };
+  P.cullFace = function(mode) { send(contextState(this), 'cullFace', u32(mode)); };
+  P.frontFace = function(mode) { send(contextState(this), 'frontFace', u32(mode)); };
   P.colorMask = function(r, g, b, a) {
     var ctx = contextState(this);
-    ctx.ops.color_mask(S(ctx.id),
+    send(ctx, 'colorMask',
       r ? '1' : '0', g ? '1' : '0', b ? '1' : '0', a ? '1' : '0');
   };
   P.viewport = function(x, y, w, h) {
     var ctx = contextState(this);
-    ctx.ops.viewport(S(ctx.id), i32(x), i32(y), u32(w), u32(h));
+    send(ctx, 'viewport', i32(x), i32(y), i32(w), i32(h));
   };
-  P.isContextLost = function() { return contextState(this).lost; };
+  P.isContextLost = function() { var ctx = contextState(this); return ctx.lost || send(ctx, 'isContextLost') === '1'; };
   P.getError = function() {
     var ctx = contextState(this), error = ctx.pendingError;
     ctx.pendingError = K.NO_ERROR;
-    return error || (ctx.lost ? K.NO_ERROR : parseInteger(ctx.ops.get_error(S(ctx.id)), 10) | 0);
+    return error || (ctx.lost ? K.NO_ERROR : parseInteger(send(ctx, 'getError'), 10) | 0);
   };
   P.readPixels = function(x, y, w, h, format, type, dst) {
-    // The smoke uses RGBA / UNSIGNED_BYTE only — a richer pixel-pack
-    // path lands with the broader read-back conformance.
-    var ctx = contextState(this);
-    var packed = ctx.ops.read_pixels_rgba8(S(ctx.id), i32(x), i32(y), u32(w), u32(h));
-    var bytes = unpackBinary(packed);
-    if (dst) {
-      var n = min(dst.length | 0, bytes.length | 0);
-      for (var i = 0; i < n; i++) dst[i] = bytes[i];
+    var ctx = contextState(this), width = i32(w), height = i32(h);
+    if (dst != null && !isView(dst)) throw new TypeError('WebGL ArrayBufferView required');
+    var viewName = dst == null ? null : apply(typedArrayName, dst, []);
+    var kind = dst == null ? 0 : viewName === 'Uint8Array' || viewName === 'Uint8ClampedArray' ? 1 : 2;
+    var reply = send(ctx, 'readPixels', i32(x), i32(y), width, height, u32(format), u32(type),
+      kind === 1 ? dst.byteLength : 0, kind);
+    if (!reply) return;
+    var start = reply.indexOf(';') + 1;
+    var fields = reply.slice(0, start - 1).split(',');
+    var left = N(fields[0]), bottom = N(fields[1]), rowBytes = N(fields[2]), stride = width * 4;
+    var rows = (reply.length - start) / rowBytes;
+    for (var row = 0; row < rows; row++) {
+      var offset = (bottom + row) * stride + left * 4;
+      for (var i = 0; i < rowBytes; i++) dst[offset + i] = apply(charCode, reply, [start++]);
     }
-    return bytes;
+  };
+  P.scissor = function(x, y, w, h) { send(contextState(this), 'scissor', i32(x), i32(y), i32(w), i32(h)); };
+  P.getContextAttributes = function() {
+    var reply = send(contextState(this), 'getContextAttributes');
+    if (!reply) return null;
+    var fields = reply.split(','), result = { powerPreference: fields[1] };
+    for (var i = 0; i < attributeNames.length; i++) result[attributeNames[i]] = fields[0][i] === '1';
+    return result;
   };
 
   // Buffers.
   P.createBuffer = function() {
     var ctx = contextState(this);
-    return makeResource(ctx, WebGLBuffer, 'buffer', ctx.ops.create_buffer(S(ctx.id)));
+    return makeResource(ctx, WebGLBuffer, 'buffer', send(ctx, 'createBuffer'));
   };
   P.bindBuffer = function(target, buf) {
     var ctx = contextState(this);
     var targetValue = u32(target);
-    ctx.ops.bind_buffer(S(ctx.id), targetValue, resourceId(ctx, buf, 'buffer', true));
+    send(ctx, 'bindBuffer', targetValue, resourceId(ctx, buf, 'buffer', true));
   };
-  P.bufferData = function(target, srcOrSize, usage) {
-    var ctx = contextState(this);
-    ctx.ops.buffer_data_f32(S(ctx.id), u32(target), floatView(srcOrSize),
-      usage === undefined ? K.STATIC_DRAW : u32(usage));
+  P.bufferData = function(target, value, usage) {
+    var ctx = contextState(this), source = typeof value === 'object' && value !== null;
+    send(ctx, 'bufferData', u32(target), source ? bytes(value) : number(value), u32(usage), +source);
   };
 
   // Shaders.
   P.createShader = function(stage) {
     var ctx = contextState(this);
-    return makeResource(ctx, WebGLShader, 'shader', ctx.ops.create_shader(S(ctx.id), u32(stage)));
+    return makeResource(ctx, WebGLShader, 'shader', send(ctx, 'createShader', u32(stage)));
   };
   P.shaderSource = function(shader, source) {
     var ctx = contextState(this);
     var text = S(source);
-    ctx.ops.shader_source(S(ctx.id), resourceId(ctx, shader, 'shader'), text);
+    send(ctx, 'shaderSource', resourceId(ctx, shader, 'shader'), text);
   };
   P.compileShader = function(shader) {
     var ctx = contextState(this);
-    ctx.ops.compile_shader(S(ctx.id), resourceId(ctx, shader, 'shader'));
+    send(ctx, 'compileShader', resourceId(ctx, shader, 'shader'));
   };
   P.getShaderParameter = function(shader, pname) {
-    var ctx = contextState(this), id = resourceId(ctx, shader, 'shader');
-    if (pname === K.COMPILE_STATUS) {
-      return ctx.ops.get_shader_compile_status(S(ctx.id), id) === '1';
-    }
-    return null;
+    var ctx = contextState(this), reply = send(ctx, 'getShaderParameter', resourceId(ctx, shader, 'shader'), u32(pname));
+    return reply === null ? null : reply === '1';
   };
   P.getShaderInfoLog = function(shader) {
     var ctx = contextState(this);
-    return ctx.ops.get_shader_info_log(S(ctx.id), resourceId(ctx, shader, 'shader'));
+    return send(ctx, 'getShaderInfoLog', resourceId(ctx, shader, 'shader'));
   };
 
   // Programs.
   P.createProgram = function() {
     var ctx = contextState(this);
-    var program = makeResource(ctx, WebGLProgram, 'program', ctx.ops.create_program(S(ctx.id)));
-    if (program) get(resources, program).epoch = 0;
-    return program;
+    return makeResource(ctx, WebGLProgram, 'program', send(ctx, 'createProgram'));
   };
   P.attachShader = function(program, shader) {
     var ctx = contextState(this);
-    ctx.ops.attach_shader(S(ctx.id), resourceId(ctx, program, 'program'), resourceId(ctx, shader, 'shader'));
+    send(ctx, 'attachShader', resourceId(ctx, program, 'program'), resourceId(ctx, shader, 'shader'));
   };
   P.linkProgram = function(program) {
-    var ctx = contextState(this), state = resourceState(ctx, program, 'program');
-    state.epoch++;
-    ctx.ops.link_program(S(ctx.id), state.id);
+    var ctx = contextState(this);
+    send(ctx, 'linkProgram', resourceId(ctx, program, 'program'));
   };
   P.getProgramParameter = function(program, pname) {
-    var ctx = contextState(this), id = resourceId(ctx, program, 'program');
-    if (pname === K.LINK_STATUS) {
-      return ctx.ops.get_program_link_status(S(ctx.id), id) === '1';
-    }
-    return null;
+    var ctx = contextState(this), reply = send(ctx, 'getProgramParameter', resourceId(ctx, program, 'program'), u32(pname));
+    return reply === null ? null : reply === '1';
   };
   P.getProgramInfoLog = function(program) {
     var ctx = contextState(this);
-    return ctx.ops.get_program_info_log(S(ctx.id), resourceId(ctx, program, 'program'));
+    return send(ctx, 'getProgramInfoLog', resourceId(ctx, program, 'program'));
   };
   P.useProgram = function(program) {
     var ctx = contextState(this);
-    ctx.ops.use_program(S(ctx.id), resourceId(ctx, program, 'program', true));
+    send(ctx, 'useProgram', resourceId(ctx, program, 'program', true));
   };
 
   // Attributes / uniforms.
   P.getAttribLocation = function(program, name) {
     var ctx = contextState(this);
     var text = S(name);
-    var s = ctx.ops.get_attrib_location(S(ctx.id), resourceId(ctx, program, 'program'), text);
+    var s = send(ctx, 'getAttribLocation', resourceId(ctx, program, 'program'), text);
     return parseInteger(s, 10) | 0;
   };
   P.getUniformLocation = function(program, name) {
-    var ctx = contextState(this), text = S(name);
-    var state = resourceState(ctx, program, 'program');
-    var s = ctx.ops.get_uniform_location(S(ctx.id), state.id, text);
-    var loc = parseInteger(s, 10) | 0;
-    return loc < 0 ? null : makeResource(ctx, WebGLUniformLocation, 'uniform', S(loc), state);
+    var ctx = contextState(this);
+    var id = send(ctx, 'getUniformLocation', resourceId(ctx, program, 'program'), S(name));
+    return makeResource(ctx, WebGLUniformLocation, 'uniform', id);
   };
   P.enableVertexAttribArray = function(index) {
     var ctx = contextState(this);
-    ctx.ops.enable_vertex_attrib_array(S(ctx.id), u32(index));
+    send(ctx, 'enableVertexAttribArray', u32(index));
   };
   P.vertexAttribPointer = function(index, size, type, normalized, stride, offset) {
-    // type is always FLOAT for the Triangle-class smoke; the broader
-    // surface gates on it.
-    if (u32(type) !== K.FLOAT) {
-      throw new TypeError('vertexAttribPointer: only FLOAT supported at this layer');
-    }
-    var ctx = contextState(this);
-    ctx.ops.vertex_attrib_pointer(
-      S(ctx.id), u32(index), u32(size),
-      normalized ? '1' : '0',
-      u32(stride), u32(offset)
-    );
+    send(contextState(this), 'vertexAttribPointer', u32(index), i32(size), u32(type), +!!normalized, i32(stride), number(offset));
   };
   P.uniform4f = function(loc, x, y, z, w) {
     var ctx = contextState(this);
-    if (loc == null) return;
-    var values = [number(x), number(y), number(z), number(w)];
-    ctx.ops.uniform4f(S(ctx.id), i32(locationId(ctx, loc)),
-      values[0], values[1], values[2], values[3]);
+    send(ctx, 'uniform4f', resourceId(ctx, loc, 'uniform', true), number(x), number(y), number(z), number(w));
   };
   P.uniformMatrix4fv = function(loc, transpose, value) {
     var ctx = contextState(this);
-    if (loc == null) return;
-    var matrix = floatView(value);
-    if (matrix.length < 16) throw new TypeError('At least 16 matrix values required');
-    ctx.ops.uniform_matrix4fv(S(ctx.id), i32(locationId(ctx, loc)),
-      transpose ? '1' : '0', matrix);
+    send(ctx, 'uniformMatrix4fv', resourceId(ctx, loc, 'uniform', true), +!!transpose, new F32(value));
   };
-  P.uniform1i = function(loc, v) {
+  P.uniform1i = function(loc, value) {
     var ctx = contextState(this);
-    if (loc == null) return;
-    var value = i32(v);
-    ctx.ops.uniform1i(S(ctx.id), i32(locationId(ctx, loc)), value);
+    send(ctx, 'uniform1i', resourceId(ctx, loc, 'uniform', true), i32(value));
   };
 
   // Textures.
   P.createTexture = function() {
     var ctx = contextState(this);
-    return makeResource(ctx, WebGLTexture, 'texture', ctx.ops.create_texture(S(ctx.id)));
+    return makeResource(ctx, WebGLTexture, 'texture', send(ctx, 'createTexture'));
   };
-  P.bindTexture = function(target, tex) {
-    // Only TEXTURE_2D is wired through this layer; cube maps land with
-    // the broader texture conformance.
+  P.bindTexture = function(target, texture) {
     var ctx = contextState(this);
-    if (u32(target) !== K.TEXTURE_2D) return;
-    ctx.ops.bind_texture_2d(S(ctx.id), resourceId(ctx, tex, 'texture', true));
+    send(ctx, 'bindTexture', u32(target), resourceId(ctx, texture, 'texture', true));
   };
-  P.activeTexture = function(unit) {
-    // unit is TEXTURE0 + n; the host wants the 0-based index.
-    var ctx = contextState(this), value = u32(unit);
-    if (value < K.TEXTURE0) throw new TypeError('Invalid texture unit');
-    ctx.ops.active_texture(S(ctx.id), u32(value - K.TEXTURE0));
-  };
-  // texParameteri is accepted but a no-op: webgl-wgpu samples NEAREST /
-  // CLAMP_TO_EDGE today, which matches the conformance smoke's needs.
-  P.texParameteri = function(target, pname, param) { contextState(this); };
-  P.texImage2D = function() {
-    var ctx = contextState(this);
-    // Support the 9-arg pixel-store form
-    //   texImage2D(target, level, internalformat, width, height, border,
-    //              format, type, pixels)
-    // with an RGBA / UNSIGNED_BYTE Uint8Array (or null for an allocate).
-    var a = arguments;
-    if (a.length < 9) {
-      throw new TypeError('texImage2D: only the 9-arg RGBA8 form is supported here');
-    }
-    if (u32(a[0]) !== K.TEXTURE_2D) return;
-    var width = u32(a[3]), height = u32(a[4]);
-    var pixels = a[8] == null ? new U8(0) : new U8(a[8]);
-    if (pixels.length && pixels.length !== width * height * 4)
-      throw new TypeError('WebGL texture byte length mismatch');
-    ctx.ops.tex_image_2d_rgba8(S(ctx.id), width, height, pixels);
+  P.activeTexture = function(unit) { send(contextState(this), 'activeTexture', u32(unit)); };
+  P.texParameteri = function() { contextState(this); };
+  P.texImage2D = function(target, level, internal, w, h, border, format, type, pixels) {
+    if (arguments.length < 9) throw new TypeError('Unsupported WebGL texture source overload');
+    send(contextState(this), 'texImage2D', u32(target), i32(level), u32(internal), i32(w), i32(h),
+      i32(border), u32(format), u32(type), pixels == null ? null : bytes(pixels), +(pixels != null));
   };
 
   // Draw.
+  P.drawElements = function(mode, count, type, offset) {
+    send(contextState(this), 'drawElements', u32(mode), i32(count), u32(type), number(offset));
+  };
   P.drawArrays = function(mode, first, count) {
     var ctx = contextState(this);
-    ctx.ops.draw_arrays(S(ctx.id), u32(mode), i32(first), i32(count));
+    send(ctx, 'drawArrays', u32(mode), i32(first), i32(count));
   };
 
   // -----------------------------------------------------------------
@@ -442,7 +365,7 @@
   // webgl-essl assigns attribute locations in declaration order, which
   // matches how the utils bind them (0, 1, ...), so this is a safe no-op.
   P.bindAttribLocation = function(program, index, name) {
-    resourceState(contextState(this), program, 'program');
+    resourceId(contextState(this), program, 'program');
   };
   // Sampler/pixel-store parameters: we sample NEAREST / CLAMP and treat
   // RGBA8 tightly-packed, which covers the smoke.
@@ -450,14 +373,14 @@
   P.pixelStorei = function(pname, param) { contextState(this); };
   // Object deletion: the backend reclaims on context drop; explicit
   // deletes are accepted as no-ops so teardown code runs.
-  P.deleteProgram = function(p) { deleteResource(contextState(this), p, 'program'); };
-  P.deleteShader = function(s) { deleteResource(contextState(this), s, 'shader'); };
-  P.deleteBuffer = function(b) { deleteResource(contextState(this), b, 'buffer'); };
-  P.deleteTexture = function(t) { deleteResource(contextState(this), t, 'texture'); };
-  P.isProgram = function(p) { return isResource(contextState(this), p, 'program'); };
-  P.isShader = function(s) { return isResource(contextState(this), s, 'shader'); };
-  P.isBuffer = function(b) { return isResource(contextState(this), b, 'buffer'); };
-  P.isTexture = function(t) { return isResource(contextState(this), t, 'texture'); };
+  P.deleteProgram = function(p) { var ctx = contextState(this); send(ctx, 'delete', 'program', resourceId(ctx, p, 'program', true)); };
+  P.deleteShader = function(s) { var ctx = contextState(this); send(ctx, 'delete', 'shader', resourceId(ctx, s, 'shader', true)); };
+  P.deleteBuffer = function(b) { var ctx = contextState(this); send(ctx, 'delete', 'buffer', resourceId(ctx, b, 'buffer', true)); };
+  P.deleteTexture = function(t) { var ctx = contextState(this); send(ctx, 'delete', 'texture', resourceId(ctx, t, 'texture', true)); };
+  P.isProgram = function(p) { var ctx = contextState(this); return send(ctx, 'isObject', 'program', resourceId(ctx, p, 'program', true)) === '1'; };
+  P.isShader = function(s) { var ctx = contextState(this); return send(ctx, 'isObject', 'shader', resourceId(ctx, s, 'shader', true)) === '1'; };
+  P.isBuffer = function(b) { var ctx = contextState(this); return send(ctx, 'isObject', 'buffer', resourceId(ctx, b, 'buffer', true)) === '1'; };
+  P.isTexture = function(t) { var ctx = contextState(this); return send(ctx, 'isObject', 'texture', resourceId(ctx, t, 'texture', true)) === '1'; };
   // Cooperative scheduling hooks some tests call; harmless here.
   P.flush = function() { contextState(this); };
   P.finish = function() { contextState(this); };
@@ -468,7 +391,7 @@
   var unavailable = { __proto__: null, getProgramParameter: null,
     getShaderParameter: null, getUniformLocation: null, getAttribLocation: -1,
     getProgramInfoLog: null, getShaderInfoLog: null, getExtension: null,
-    getSupportedExtensions: null, getParameter: null, isEnabled: false,
+    getSupportedExtensions: null, getParameter: null, getContextAttributes: null, isEnabled: false,
     isProgram: false, isShader: false, isBuffer: false, isTexture: false };
   function guarded(name, original) {
     return function() {
@@ -487,8 +410,7 @@
           default: return unavailable[name];
         }
       }
-      try { return apply(original, this, arguments); }
-      catch (error) { if (error !== staleResource) throw error; return unavailable[name]; }
+      return apply(original, this, arguments);
     };
   }
   for (var method in P) {
@@ -496,9 +418,16 @@
       P[method] = guarded(method, P[method]);
     }
   }
+  for (var k in K) define(P, k, { value: K[k], enumerable: true });
+  define(P, 'canvas', { enumerable: true, configurable: true, get: function() { return contextState(this).canvas; } });
+  define(P, 'drawingBufferWidth', { enumerable: true, configurable: true,
+    get: function() { var ctx = contextState(this); return ctx.lost ? 0 : ctx.width; } });
+  define(P, 'drawingBufferHeight', { enumerable: true, configurable: true,
+    get: function() { var ctx = contextState(this); return ctx.lost ? 0 : ctx.height; } });
   canvasBridge.bind = function(context, canvas) {
     if (has(contexts, context)) get(contexts, context).canvas = canvas;
   };
+  canvasBridge.profile = function(context) { return contextState(context).profile; };
   globalThis.__webglDeviceTransition = function(phase) {
     var count = 0;
     for (var i = 0, length = instances.length; i < length; i++) {
@@ -518,11 +447,11 @@
         state.notify = false;
         state.eligible = !!state.canvas && !canvasBridge.event(state.canvas, 'webglcontextlost');
       } else if (phase === 'restore' && state.lost && state.eligible) {
-        if (native.restore_context(S(state.id), state.width, state.height) !== '1') continue;
+        if (restoreContext(S(state.id), state.width, state.height, state.profile, state.attributes[0], state.attributes[1]) !== '1') continue;
         state.lost = false;
         state.eligible = false;
         state.pendingError = K.NO_ERROR;
-        state.externalTextureKey = native.external_texture_key(S(state.id));
+        setDrawingBuffer(state, send(state, 'drawingBuffer'));
         canvasBridge.update(state.canvas, state.externalTextureKey);
         canvasBridge.event(state.canvas, 'webglcontextrestored');
       }
@@ -534,6 +463,7 @@
 
   // Constructors on the global so tests can `instanceof` them.
   globalThis.WebGLRenderingContext = WebGLRenderingContext;
+  globalThis.WebGL2RenderingContext = WebGL2RenderingContext;
   globalThis.WebGLBuffer = WebGLBuffer;
   globalThis.WebGLShader = WebGLShader;
   globalThis.WebGLProgram = WebGLProgram;
@@ -543,15 +473,16 @@
   // Host / test helper: a bare context at the given drawing-buffer size
   // (defaults to the HTML canvas 300x150). A missing or refusing factory
   // returns null without constructing a JS context.
-  globalThis.__createWebGLContext = function(width, height) {
+  globalThis.__createWebGLContext = function(width, height, profile = 1, options = undefined) {
     lifetime();
     // A canvas resize can deliberately pass zero, which the host clamps to
     // one pixel. Keep the same dimensions for bare and canvas contexts.
     var w = width === undefined ? 300 : max(1, u32(width));
     var h = height === undefined ? 150 : max(1, u32(height));
-    lifetime();
-    var contextId = parseInteger(native.create_context(w, h), 10);
-    if (!(contextId >= 0)) return null;
-    return new WebGLRenderingContext(constructionToken, contextId, w, h);
+    var attributes = contextOptions(options);
+    var contextId = createContext(w, h, profile, attributes[0], attributes[1]);
+    if (contextId === null) return null;
+    var constructor = profile === 2 ? WebGL2RenderingContext : WebGLRenderingContext;
+    return new constructor(constructionToken, contextId, w, h, attributes);
   };
 })();

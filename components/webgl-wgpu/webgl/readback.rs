@@ -5,6 +5,7 @@
 use std::sync::mpsc;
 
 use super::*;
+use webgl_api::Reply;
 
 impl WebGlContext {
     pub fn read_pixels(
@@ -26,7 +27,11 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return Ok(Vec::new());
         };
-        if width == 0 || height == 0 || x + width > target_width || y + height > target_height {
+        if width == 0
+            || height == 0
+            || width > target_width.saturating_sub(x)
+            || height > target_height.saturating_sub(y)
+        {
             self.record_error(WebGlError::InvalidValue);
             return Ok(Vec::new());
         }
@@ -39,6 +44,58 @@ impl WebGlContext {
             width,
             height,
         ))
+    }
+
+    pub(super) fn read_webgl_rgba8(
+        &self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> Result<Reply, WebGlError> {
+        if width < 0 || height < 0 {
+            return Err(WebGlError::InvalidValue);
+        }
+        if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
+            return Err(WebGlError::InvalidFramebufferOperation);
+        }
+        let (texture, (target_width, target_height)) = self
+            .current_readback_texture()
+            .ok_or(WebGlError::InvalidFramebufferOperation)?;
+        let (x, y) = (i64::from(x), i64::from(y));
+        let (target_width, target_height) = (i64::from(target_width), i64::from(target_height));
+        let left = x.clamp(0, target_width);
+        let right = (x + i64::from(width)).clamp(0, target_width);
+        let bottom = y.clamp(0, target_height);
+        let top = (y + i64::from(height)).clamp(0, target_height);
+        if left == right || bottom == top {
+            return Ok(Reply::None);
+        }
+        let width = (right - left) as u32;
+        let rows = (top - bottom) as u32;
+        let mut bytes = read_texture_rect_rgba8(
+            &self.canvas.device,
+            &self.canvas.queue,
+            texture,
+            left as u32,
+            (target_height - top) as u32,
+            width,
+            rows,
+        );
+        let row_bytes = width * 4;
+        // Wgpu copies from the top edge; WebGL packs from the bottom edge.
+        for row in 0..(rows / 2) as usize {
+            let stride = row_bytes as usize;
+            let other = (rows as usize - 1 - row) * stride;
+            let (first, second) = bytes.split_at_mut(other);
+            first[row * stride..(row + 1) * stride].swap_with_slice(&mut second[..stride]);
+        }
+        Ok(Reply::PixelRows {
+            x: (left - x) as u32,
+            y: (bottom - y) as u32,
+            row_bytes,
+            bytes,
+        })
     }
 }
 

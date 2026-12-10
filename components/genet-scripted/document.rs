@@ -2377,7 +2377,7 @@ fn decode_script_bytes(bytes: &[u8], charset: Option<&str>) -> String {
 mod tests {
     use super::*;
     use script_engine_boa::BoaEngine;
-    use script_runtime_api::WebGlHandler;
+    use script_runtime_api::{webgl_api::{Command, Reply}, WebGlHandler};
 
     struct NullWebGl(Option<std::rc::Rc<std::cell::Cell<usize>>>);
 
@@ -2390,77 +2390,15 @@ mod tests {
     }
 
     impl WebGlHandler for NullWebGl {
-        fn external_texture_key(&self) -> Option<u64> {
-            Some(17)
-        }
-        fn clear_color(&mut self, _r: f32, _g: f32, _b: f32, _a: f32) {}
-        fn clear(&mut self, _mask: u32) {}
-        fn viewport(&mut self, _x: i32, _y: i32, _width: u32, _height: u32) {}
-        fn enable(&mut self, _cap: u32) {}
-        fn disable(&mut self, _cap: u32) {}
-        fn is_enabled(&mut self, _cap: u32) -> bool {
-            false
-        }
-        fn color_mask(&mut self, _r: bool, _g: bool, _b: bool, _a: bool) {}
-        fn create_buffer(&mut self) -> u64 {
-            1
-        }
-        fn bind_buffer(&mut self, _target: u32, _buffer: Option<u64>) {}
-        fn buffer_data_f32(&mut self, _target: u32, _data: &[f32], _usage: u32) {}
-        fn create_shader(&mut self, _stage: u32) -> u64 {
-            1
-        }
-        fn shader_source(&mut self, _shader: u64, _source: &str) {}
-        fn compile_shader(&mut self, _shader: u64) {}
-        fn get_shader_compile_status(&mut self, _shader: u64) -> bool {
-            true
-        }
-        fn get_shader_info_log(&mut self, _shader: u64) -> String {
-            String::new()
-        }
-        fn create_program(&mut self) -> u64 {
-            1
-        }
-        fn attach_shader(&mut self, _program: u64, _shader: u64) {}
-        fn link_program(&mut self, _program: u64) {}
-        fn get_program_link_status(&mut self, _program: u64) -> bool {
-            true
-        }
-        fn get_program_info_log(&mut self, _program: u64) -> String {
-            String::new()
-        }
-        fn use_program(&mut self, _program: Option<u64>) {}
-        fn get_attrib_location(&mut self, _program: u64, _name: &str) -> i32 {
-            0
-        }
-        fn get_uniform_location(&mut self, _program: u64, _name: &str) -> i32 {
-            -1
-        }
-        fn enable_vertex_attrib_array(&mut self, _index: u32) {}
-        fn vertex_attrib_pointer_f32(
-            &mut self,
-            _index: u32,
-            _size: u32,
-            _normalized: bool,
-            _stride: u32,
-            _offset: u32,
-        ) {
-        }
-        fn uniform4f(&mut self, _location: i32, _x: f32, _y: f32, _z: f32, _w: f32) {}
-        fn uniform_matrix4fv(&mut self, _location: i32, _transpose: bool, _value: &[f32]) {}
-        fn uniform1i(&mut self, _location: i32, _value: i32) {}
-        fn create_texture(&mut self) -> u64 {
-            1
-        }
-        fn bind_texture_2d(&mut self, _texture: Option<u64>) {}
-        fn active_texture(&mut self, _unit: u32) {}
-        fn tex_image_2d_rgba8(&mut self, _width: u32, _height: u32, _pixels: &[u8]) {}
-        fn draw_arrays(&mut self, _mode: u32, _first: i32, _count: i32) {}
-        fn get_error(&mut self) -> u32 {
-            0
-        }
-        fn read_pixels_rgba8(&mut self, _x: i32, _y: i32, _width: u32, _height: u32) -> Vec<u8> {
-            Vec::new()
+        fn dispatch(&mut self, command: Command) -> Reply {
+            match command {
+                Command::DrawingBufferInfo => Reply::DrawingBuffer {
+                    width: 300,
+                    height: 150,
+                    external_texture_key: Some(17),
+                },
+                _ => Reply::None,
+            }
         }
     }
 
@@ -2475,7 +2413,7 @@ mod tests {
         </script></body>"#;
         let _doc = ScriptedDocument::<E>::parse_with_webgl_factory(
             html,
-            Box::new(move |_width, _height| {
+            Box::new(move |_| {
                 marker.set(true);
                 Some(Box::new(NullWebGl(None)))
             }),
@@ -2507,7 +2445,7 @@ mod tests {
                 EmptyResourceFetcher,
                 "https://example.test/",
                 ScriptedDocumentOptions {
-                    webgl: Some(Box::new(move |_width, _height| {
+                    webgl: Some(Box::new(move |_| {
                         marker.set(true);
                         Some(Box::new(NullWebGl(Some(recorded_drops.clone()))))
                     })),

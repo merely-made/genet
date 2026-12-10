@@ -122,7 +122,7 @@ pub(super) fn build_render_pipeline(
         };
         group_zero_entries.push(wgpu::BindGroupLayoutEntry {
             binding: sampler.image_binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: true },
                 view_dimension,
@@ -132,7 +132,7 @@ pub(super) fn build_render_pipeline(
         });
         group_zero_entries.push(wgpu::BindGroupLayoutEntry {
             binding: sampler.sampler_binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             count: None,
         });
@@ -180,7 +180,7 @@ pub(super) fn build_render_pipeline(
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: Some(wgpu::BlendState::REPLACE),
+                blend: pipeline_key.blend,
                 write_mask: color_writes_from_mask(unpack_color_mask(
                     pipeline_key.color_write_mask,
                 )),
@@ -188,6 +188,8 @@ pub(super) fn build_render_pipeline(
         }),
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: pipeline_key.front_face,
+            cull_mode: pipeline_key.cull_face,
             ..Default::default()
         },
         depth_stencil,
@@ -218,7 +220,7 @@ pub(super) fn build_group_zero_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform_block_bytes: Option<&[u8]>,
-    sampler_views: &[(u32, u32, &wgpu::TextureView)],
+    sampler_views: &[(u32, u32, wgpu::TextureView)],
 ) -> GroupZero {
     let uniform_buffer = uniform_block_bytes.map(|bytes| {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -239,7 +241,7 @@ pub(super) fn build_group_zero_bind_group(
         .iter()
         .map(|_| {
             device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("webgl-wgpu fragment sampler"),
+                label: Some("webgl-wgpu sampler"),
                 mag_filter: wgpu::FilterMode::Nearest,
                 min_filter: wgpu::FilterMode::Nearest,
                 mipmap_filter: wgpu::MipmapFilterMode::Nearest,

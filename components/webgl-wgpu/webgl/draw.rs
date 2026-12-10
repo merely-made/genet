@@ -112,6 +112,13 @@ impl WebGlContext {
             attribute_layouts: attribute_layouts.clone(),
             depth_state,
             color_write_mask: color_mask_bits(self.color_mask),
+            blend: self.blend_enabled.then_some(self.blend),
+            front_face: self.front_face,
+            cull_face: if self.cull_enabled {
+                self.cull_face
+            } else {
+                None
+            },
         };
 
         let topology = match mode {
@@ -125,23 +132,18 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        let Some((view, target_format, _)) = self.current_color_target_view() else {
+        let Some((view, target_format, extent)) = self.current_color_target_view() else {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         };
 
-        // Resolve sampler texture views before borrowing the
-        // pipeline-cache slot mutably. Each sampler that has a
-        // bound texture-unit + texture contributes one
-        // (image_binding, sampler_binding, &view) row.
-        let sampler_texture_ids =
-            match self.resolve_sampler_texture_ids(&reflection, &sampler_texture_units) {
-                Ok(v) => v,
-                Err(error) => {
-                    self.record_error(error);
-                    return;
-                },
-            };
+        let sampler_views = match self.resolve_sampler_views(&reflection, &sampler_texture_units) {
+            Ok(v) => v,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
 
         let needs_pipeline = self.programs.get(&program_id).map_or(true, |program| {
             !program.pipelines.contains_key(&pipeline_key)
@@ -169,14 +171,6 @@ impl WebGlContext {
             return;
         };
 
-        let sampler_views: Vec<(u32, u32, &wgpu::TextureView)> = sampler_texture_ids
-            .iter()
-            .filter_map(|(image, sampler, id)| {
-                self.textures
-                    .get(id)
-                    .map(|texture| (*image, *sampler, &texture.view))
-            })
-            .collect();
         let group_zero = pipeline.group_zero_layout.as_ref().map(|layout| {
             build_group_zero_bind_group(
                 &self.canvas.device,
@@ -231,7 +225,11 @@ impl WebGlContext {
             if let Some(group) = group_zero.as_ref() {
                 pass.set_bind_group(0, &group.bind_group, &[]);
             }
-            self.apply_draw_state(&mut pass);
+            if (self.cull_enabled && self.cull_face.is_none())
+                || !self.apply_draw_state(&mut pass, extent)
+            {
+                return;
+            }
             for (slot, resolution) in resolutions.iter().enumerate() {
                 let Some(buffer) = self.buffers.get(&resolution.buffer_id) else {
                     continue;
@@ -325,6 +323,13 @@ impl WebGlContext {
             attribute_layouts: attribute_layouts.clone(),
             depth_state,
             color_write_mask: color_mask_bits(self.color_mask),
+            blend: self.blend_enabled.then_some(self.blend),
+            front_face: self.front_face,
+            cull_face: if self.cull_enabled {
+                self.cull_face
+            } else {
+                None
+            },
         };
 
         let topology = match mode {
@@ -338,19 +343,18 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        let Some((view, target_format, _)) = self.current_color_target_view() else {
+        let Some((view, target_format, extent)) = self.current_color_target_view() else {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         };
 
-        let sampler_texture_ids =
-            match self.resolve_sampler_texture_ids(&reflection, &sampler_texture_units) {
-                Ok(v) => v,
-                Err(error) => {
-                    self.record_error(error);
-                    return;
-                },
-            };
+        let sampler_views = match self.resolve_sampler_views(&reflection, &sampler_texture_units) {
+            Ok(v) => v,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
 
         let needs_pipeline = self.programs.get(&program_id).map_or(true, |program| {
             !program.pipelines.contains_key(&pipeline_key)
@@ -378,14 +382,6 @@ impl WebGlContext {
             return;
         };
 
-        let sampler_views: Vec<(u32, u32, &wgpu::TextureView)> = sampler_texture_ids
-            .iter()
-            .filter_map(|(image, sampler, id)| {
-                self.textures
-                    .get(id)
-                    .map(|texture| (*image, *sampler, &texture.view))
-            })
-            .collect();
         let group_zero = pipeline.group_zero_layout.as_ref().map(|layout| {
             build_group_zero_bind_group(
                 &self.canvas.device,
@@ -440,7 +436,11 @@ impl WebGlContext {
             if let Some(group) = group_zero.as_ref() {
                 pass.set_bind_group(0, &group.bind_group, &[]);
             }
-            self.apply_draw_state(&mut pass);
+            if (self.cull_enabled && self.cull_face.is_none())
+                || !self.apply_draw_state(&mut pass, extent)
+            {
+                return;
+            }
             for (slot, resolution) in resolutions.iter().enumerate() {
                 let Some(buffer) = self.buffers.get(&resolution.buffer_id) else {
                     continue;
@@ -459,54 +459,89 @@ impl WebGlContext {
         }
     }
 
-    /// Resolve each sampler's bound texture by *unit*, not by
-    /// view reference. Holding raw `WebGlTextureId`s here lets
-    /// the caller continue mutating `self.programs` (e.g. to
-    /// insert a new pipeline-cache entry) before turning them
-    /// into `&wgpu::TextureView`s at bind-group-build time.
-    /// Dispatches on `sampler.kind`: a `sampler2D` reads from
-    /// `bound_texture_2d_units`, a `samplerCube` from
-    /// `bound_texture_cube_units`.
-    fn resolve_sampler_texture_ids(
-        &self,
+    /// A sampler always gets a complete bind-group entry. An unbound or
+    /// uninitialized GL texture samples opaque black.
+    fn resolve_sampler_views(
+        &mut self,
         reflection: &ProgramReflection,
         sampler_texture_units: &[Option<u32>],
-    ) -> Result<Vec<(u32, u32, WebGlTextureId)>, WebGlError> {
-        let mut ids = Vec::with_capacity(reflection.samplers.len());
+    ) -> Result<Vec<(u32, u32, wgpu::TextureView)>, WebGlError> {
+        let mut views = Vec::with_capacity(reflection.samplers.len());
         for (index, sampler) in reflection.samplers.iter().enumerate() {
             let unit = sampler_texture_units
                 .get(index)
                 .copied()
                 .flatten()
-                .ok_or(WebGlError::InvalidOperation)?;
-            let unit_slot = match sampler.kind {
-                crate::shader::UniformKind::Sampler2D => self
-                    .bound_texture_2d_units
-                    .get(unit as usize)
-                    .ok_or(WebGlError::InvalidOperation)?,
-                crate::shader::UniformKind::SamplerCube => self
-                    .bound_texture_cube_units
-                    .get(unit as usize)
-                    .ok_or(WebGlError::InvalidOperation)?,
+                .ok_or(WebGlError::InvalidOperation)? as usize;
+            let (kind, slots) = match sampler.kind {
+                crate::shader::UniformKind::Sampler2D => {
+                    (TextureKind::Texture2D, &self.bound_texture_2d_units)
+                },
+                crate::shader::UniformKind::SamplerCube => {
+                    (TextureKind::TextureCube, &self.bound_texture_cube_units)
+                },
                 _ => return Err(WebGlError::InvalidOperation),
             };
-            let texture_id = unit_slot.ok_or(WebGlError::InvalidOperation)?;
-            // Verify the bound texture's kind agrees with the
-            // sampler's declared kind — catches the case where
-            // a 2D texture got bound to the CUBE slot or vice
-            // versa.
-            if let Some(texture) = self.textures.get(&texture_id) {
-                let expected = match sampler.kind {
-                    crate::shader::UniformKind::Sampler2D => TextureKind::Texture2D,
-                    crate::shader::UniformKind::SamplerCube => TextureKind::TextureCube,
-                    _ => return Err(WebGlError::InvalidOperation),
-                };
-                if texture.kind != expected {
-                    return Err(WebGlError::InvalidOperation);
-                }
-            }
-            ids.push((sampler.image_binding, sampler.sampler_binding, texture_id));
+            let id = slots.get(unit).ok_or(WebGlError::InvalidOperation)?;
+            let view = match id.and_then(|id| self.textures.get(&id)) {
+                Some(texture) if texture.kind != kind => return Err(WebGlError::InvalidOperation),
+                Some(texture) => texture.view.clone(),
+                None => self
+                    .incomplete_textures
+                    .entry(kind)
+                    .or_insert_with(|| {
+                        incomplete_texture(&self.canvas.device, &self.canvas.queue, kind)
+                    })
+                    .clone(),
+            };
+            views.push((sampler.image_binding, sampler.sampler_binding, view));
         }
-        Ok(ids)
+        Ok(views)
     }
+}
+
+fn incomplete_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    kind: TextureKind,
+) -> wgpu::TextureView {
+    let layers = if kind == TextureKind::TextureCube {
+        6
+    } else {
+        1
+    };
+    let size = wgpu::Extent3d {
+        width: 1,
+        height: 1,
+        depth_or_array_layers: layers,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("WebGL incomplete texture"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &[0, 0, 0, 255].repeat(layers as usize),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4),
+            rows_per_image: Some(1),
+        },
+        size,
+    );
+    let dimension = if kind == TextureKind::TextureCube {
+        wgpu::TextureViewDimension::Cube
+    } else {
+        wgpu::TextureViewDimension::D2
+    };
+    texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(dimension),
+        ..Default::default()
+    })
 }

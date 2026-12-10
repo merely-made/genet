@@ -1,0 +1,262 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+//! The WebGL dispatch boundary. These are WebIDL-converted values, not a
+//! renderer API: enumerants are raw and validation belongs to the context.
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Profile {
+    #[default]
+    WebGl1,
+    WebGl2,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ContextRequest {
+    pub width: u32,
+    pub height: u32,
+    pub profile: Profile,
+    pub attributes: ContextAttributes,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ContextAttributes {
+    pub alpha: bool,
+    pub depth: bool,
+    pub stencil: bool,
+    pub antialias: bool,
+    pub premultiplied_alpha: bool,
+    pub preserve_drawing_buffer: bool,
+    pub fail_if_major_performance_caveat: bool,
+    pub desynchronized: bool,
+    pub power_preference: PowerPreference,
+}
+
+impl Default for ContextAttributes {
+    fn default() -> Self {
+        Self {
+            alpha: true,
+            depth: true,
+            stencil: false,
+            antialias: true,
+            premultiplied_alpha: true,
+            preserve_drawing_buffer: false,
+            fail_if_major_performance_caveat: false,
+            desynchronized: false,
+            power_preference: PowerPreference::Default,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PowerPreference {
+    #[default]
+    Default,
+    LowPower,
+    HighPerformance,
+}
+
+/// A handle issued by one context. Zero is the WebIDL null object.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub struct ObjectId(pub u64);
+
+impl ObjectId {
+    pub const NULL: Self = Self(0);
+    pub const FOREIGN: Self = Self(u64::MAX);
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ObjectKind {
+    Buffer,
+    Shader,
+    Program,
+    Texture,
+    Framebuffer,
+    Renderbuffer,
+    UniformLocation,
+    VertexArray,
+    Sampler,
+    Query,
+    Sync,
+    TransformFeedback,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum BufferData {
+    Size(i64),
+    Bytes(Vec<u8>),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ReadDestination {
+    Null,
+    Bytes(u64),
+    OtherView,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Command {
+    DrawingBufferInfo,
+    Resize {
+        width: u32,
+        height: u32,
+    },
+    GetContextAttributes,
+    GetError,
+    IsContextLost,
+    Delete {
+        kind: ObjectKind,
+        object: ObjectId,
+    },
+    IsObject {
+        kind: ObjectKind,
+        object: ObjectId,
+    },
+    ClearColor([f32; 4]),
+    Clear(u32),
+    Enable(u32),
+    Disable(u32),
+    IsEnabled(u32),
+    BlendFunc {
+        src: u32,
+        dst: u32,
+    },
+    CullFace(u32),
+    FrontFace(u32),
+    ColorMask([bool; 4]),
+    Viewport {
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    },
+    Scissor {
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    },
+    CreateBuffer,
+    BindBuffer {
+        target: u32,
+        buffer: ObjectId,
+    },
+    BufferData {
+        target: u32,
+        data: BufferData,
+        usage: u32,
+    },
+    CreateShader(u32),
+    ShaderSource {
+        shader: ObjectId,
+        source: String,
+    },
+    CompileShader(ObjectId),
+    GetShaderParameter {
+        shader: ObjectId,
+        pname: u32,
+    },
+    GetShaderInfoLog(ObjectId),
+    CreateProgram,
+    AttachShader {
+        program: ObjectId,
+        shader: ObjectId,
+    },
+    LinkProgram(ObjectId),
+    GetProgramParameter {
+        program: ObjectId,
+        pname: u32,
+    },
+    GetProgramInfoLog(ObjectId),
+    UseProgram(ObjectId),
+    GetAttribLocation {
+        program: ObjectId,
+        name: String,
+    },
+    GetUniformLocation {
+        program: ObjectId,
+        name: String,
+    },
+    EnableVertexAttribArray(u32),
+    VertexAttribPointer {
+        index: u32,
+        size: i32,
+        ty: u32,
+        normalized: bool,
+        stride: i32,
+        offset: i64,
+    },
+    Uniform4f {
+        location: ObjectId,
+        values: [f32; 4],
+    },
+    UniformMatrix4fv {
+        location: ObjectId,
+        transpose: bool,
+        values: Vec<f32>,
+    },
+    Uniform1i {
+        location: ObjectId,
+        value: i32,
+    },
+    CreateTexture,
+    BindTexture {
+        target: u32,
+        texture: ObjectId,
+    },
+    ActiveTexture(u32),
+    TexImage2D {
+        target: u32,
+        level: i32,
+        internal_format: u32,
+        width: i32,
+        height: i32,
+        border: i32,
+        format: u32,
+        ty: u32,
+        pixels: Option<Vec<u8>>,
+    },
+    DrawArrays {
+        mode: u32,
+        first: i32,
+        count: i32,
+    },
+    DrawElements {
+        mode: u32,
+        count: i32,
+        ty: u32,
+        offset: i64,
+    },
+    ReadPixels {
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        format: u32,
+        ty: u32,
+        destination: ReadDestination,
+    },
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Reply {
+    None,
+    Null,
+    Bool(bool),
+    Int(i64),
+    Text(String),
+    Object(ObjectId),
+    Attributes(ContextAttributes),
+    DrawingBuffer {
+        width: u32,
+        height: u32,
+        external_texture_key: Option<u64>,
+    },
+    PixelRows {
+        /// Offset of the first pixel written, relative to the requested rectangle.
+        x: u32,
+        y: u32,
+        row_bytes: u32,
+        bytes: Vec<u8>,
+    },
+}

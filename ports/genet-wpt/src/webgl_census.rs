@@ -51,7 +51,7 @@ fn webgl_factory() -> WebGlFactory {
         eprintln!("WebGL production host: {adapter:?}");
         WebGlHost::new(core.device().clone(), core.queue().clone())
     });
-    Box::new(move |width, height| host.create_handler(width, height))
+    Box::new(move |request| host.create_handler(request))
 }
 
 fn connect_server(origin: String) -> ServerCtx {

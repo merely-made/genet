@@ -2066,12 +2066,8 @@ fn compound_op_to_bin(op: &AssignOp) -> BinOp {
     }
 }
 
-/// Emit a binary op on two SSA values (no `Expr` plumbing).
-/// Handles the common scalar / vector / int cases that compound
-/// assigns need: same-kind arithmetic for float / vec / int, and
-/// vector-times-scalar for `vec_n * float` (a common
-/// `v.color *= 0.5` shape). Mixed combinations beyond these
-/// surface as `UnsupportedShape`.
+/// Emit scalar or vector arithmetic for both expressions and compound
+/// assignments. ESSL broadcasts a scalar of the same element type.
 fn emit_binary_on_values(
     ctx: &mut Ctx,
     op: BinOp,
@@ -2084,33 +2080,47 @@ fn emit_binary_on_values(
     if integers::width(lhs_kind).is_some() && integers::width(rhs_kind).is_some() {
         return integers::emit(ctx, op, (lhs_kind, lhs_id), (rhs_kind, rhs_id), result_ty);
     }
-    let is_float = matches!(lhs_kind, TypeKind::Float);
-    let is_vec = matches!(lhs_kind, TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4);
-    let r = match (op, is_float, is_vec, lhs_kind == rhs_kind) {
-        (BinOp::Add, true, _, true) | (BinOp::Add, _, true, true) => {
-            ctx.b.f_add(result_ty, None, lhs_id, rhs_id)
-        },
-        (BinOp::Sub, true, _, true) | (BinOp::Sub, _, true, true) => {
-            ctx.b.f_sub(result_ty, None, lhs_id, rhs_id)
-        },
-        (BinOp::Mul, true, _, true) | (BinOp::Mul, _, true, true) => {
-            ctx.b.f_mul(result_ty, None, lhs_id, rhs_id)
-        },
-        (BinOp::Div, true, _, true) | (BinOp::Div, _, true, true) => {
-            ctx.b.f_div(result_ty, None, lhs_id, rhs_id)
-        },
-        (BinOp::Mul, _, true, false) if rhs_kind == TypeKind::Float => {
-            ctx.b.vector_times_scalar(result_ty, None, lhs_id, rhs_id)
-        },
-        _ => {
-            return Err(LoweringError::UnsupportedShape {
-                what: format!(
-                    "compound binary `{op:?}` on {lhs_kind:?} and {rhs_kind:?} is not lowered"
-                ),
-            });
-        },
+    let invalid = || LoweringError::UnsupportedShape {
+        what: format!("binary `{op:?}` on {lhs_kind:?} and {rhs_kind:?} is not lowered"),
     };
-    r.map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
+    let emit_error = |error| LoweringError::SpirvBuild(format!("{error:?}"));
+    let vector_and_scalar = match (lhs_kind, rhs_kind) {
+        (TypeKind::Float, kind) if is_float_vector(kind) => Some((rhs_id, lhs_id, kind)),
+        (kind, TypeKind::Float) if is_float_vector(kind) => Some((lhs_id, rhs_id, kind)),
+        _ => None,
+    };
+    let (lhs, rhs) = if let Some((vector, scalar, kind)) = vector_and_scalar {
+        if op == BinOp::Mul {
+            // SPIR-V provides multiplication's vector-scalar fast path.
+            return ctx
+                .b
+                .vector_times_scalar(result_ty, None, vector, scalar)
+                .map_err(emit_error);
+        }
+        let broadcast = splat_scalar_to_vector(ctx, scalar, kind)?;
+        // Preserve order for subtraction and division.
+        if lhs_kind == TypeKind::Float {
+            (broadcast, vector)
+        } else {
+            (vector, broadcast)
+        }
+    } else if lhs_kind == rhs_kind && (lhs_kind == TypeKind::Float || is_float_vector(lhs_kind)) {
+        (lhs_id, rhs_id)
+    } else {
+        return Err(invalid());
+    };
+    let result = match op {
+        BinOp::Add => ctx.b.f_add(result_ty, None, lhs, rhs),
+        BinOp::Sub => ctx.b.f_sub(result_ty, None, lhs, rhs),
+        BinOp::Mul => ctx.b.f_mul(result_ty, None, lhs, rhs),
+        BinOp::Div => ctx.b.f_div(result_ty, None, lhs, rhs),
+        _ => return Err(invalid()),
+    };
+    result.map_err(emit_error)
+}
+
+fn is_float_vector(kind: TypeKind) -> bool {
+    matches!(kind, TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4)
 }
 
 /// Load via the given access-chain pointer, fold in `rhs` via
@@ -3623,9 +3633,9 @@ fn lower_binary(
         // (e.g. when no diagnostics were emitted but the span did not
         // make it into the types map). Conservative.
         match (op, lhs_kind, rhs_kind) {
-            (BinOp::Mul | BinOp::Div, TypeKind::Float, k)
-            | (BinOp::Mul | BinOp::Div, k, TypeKind::Float)
-                if matches!(k, TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4) =>
+            (BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div, TypeKind::Float, k)
+            | (BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div, k, TypeKind::Float)
+                if is_float_vector(k) =>
             {
                 Some(k)
             },
@@ -3645,21 +3655,22 @@ fn lower_binary(
     let lhs_id = lower_expr(ctx, lhs)?;
     let rhs_id = lower_expr(ctx, rhs)?;
 
-    // Dispatch on the operand type pair. ESSL 3.00 integer ops are
-    // queued; today's matrix is float-family only.
     let scalar_lhs = matches!(lhs_kind, TypeKind::Float);
     let scalar_rhs = matches!(rhs_kind, TypeKind::Float);
-    let vec_lhs = matches!(lhs_kind, TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4);
-    let vec_rhs = matches!(rhs_kind, TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4);
+    let vec_lhs = is_float_vector(lhs_kind);
+    let vec_rhs = is_float_vector(rhs_kind);
     let mat_lhs = lhs_kind.matrix_dimensions().is_some();
     let mat_rhs = rhs_kind.matrix_dimensions().is_some();
+    if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div)
+        && (scalar_lhs || vec_lhs)
+        && (scalar_rhs || vec_rhs)
+    {
+        return emit_binary_on_values(ctx, op, lhs_id, lhs_kind, rhs_id, rhs_kind, result_ty);
+    }
 
     match op {
         BinOp::Add | BinOp::Sub => {
-            if (scalar_lhs && scalar_rhs)
-                || (vec_lhs && vec_rhs && lhs_kind == rhs_kind)
-                || (mat_lhs && mat_rhs && lhs_kind == rhs_kind)
-            {
+            if mat_lhs && mat_rhs && lhs_kind == rhs_kind {
                 let r = if op == BinOp::Add {
                     ctx.b.f_add(result_ty, None, lhs_id, rhs_id)
                 } else {
@@ -3669,31 +3680,6 @@ fn lower_binary(
             }
         },
         BinOp::Mul => {
-            if scalar_lhs && scalar_rhs {
-                return ctx
-                    .b
-                    .f_mul(result_ty, None, lhs_id, rhs_id)
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-            }
-            if vec_lhs && vec_rhs && lhs_kind == rhs_kind {
-                return ctx
-                    .b
-                    .f_mul(result_ty, None, lhs_id, rhs_id)
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-            }
-            if vec_lhs && scalar_rhs {
-                return ctx
-                    .b
-                    .vector_times_scalar(result_ty, None, lhs_id, rhs_id)
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-            }
-            if scalar_lhs && vec_rhs {
-                // OpVectorTimesScalar wants (vec, scalar) order; swap.
-                return ctx
-                    .b
-                    .vector_times_scalar(result_ty, None, rhs_id, lhs_id)
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-            }
             // mat_n * vec_n -> OpMatrixTimesVector when dimensions
             // match (mat4 * vec4, mat3 * vec3, mat2 * vec2).
             if mat_lhs && vec_rhs && product_kind.is_some() {
@@ -3727,20 +3713,6 @@ fn lower_binary(
                 return ctx
                     .b
                     .matrix_times_scalar(result_ty, None, rhs_id, lhs_id)
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-            }
-        },
-        BinOp::Div => {
-            if scalar_lhs && scalar_rhs {
-                return ctx
-                    .b
-                    .f_div(result_ty, None, lhs_id, rhs_id)
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-            }
-            if vec_lhs && vec_rhs && lhs_kind == rhs_kind {
-                return ctx
-                    .b
-                    .f_div(result_ty, None, lhs_id, rhs_id)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
         },

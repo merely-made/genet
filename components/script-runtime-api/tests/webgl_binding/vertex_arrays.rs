@@ -13,6 +13,12 @@ fn verify_vertex_arrays<E: ScriptEngine>() {
         var old = __createWebGLContext(4, 4, 1);
         var foreign = __createWebGLContext(4, 4, 2);
         function check(condition, label) { if (!condition) throw new Error(label); }
+        for (var ctx of [old, gl]) {
+          check(ctx.getParameter(ctx.FRAMEBUFFER_BINDING) === null && ctx.getError() === ctx.NO_ERROR,
+            'default framebuffer query left an error');
+          check(ctx.getParameter(0) === null && ctx.getError() === ctx.INVALID_ENUM,
+            'unknown binding query did not report INVALID_ENUM');
+        }
         check(old.createVertexArray === undefined && old.VERTEX_ARRAY_BINDING === undefined,
           'vertex arrays are not core WebGL 1');
         var typeError = false;

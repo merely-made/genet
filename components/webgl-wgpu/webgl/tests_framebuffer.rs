@@ -7,6 +7,25 @@ use super::*;
 use crate::{CANONICAL_TRIANGLE_FRAGMENT_SHADER, CANONICAL_TRIANGLE_VERTEX_SHADER};
 
 #[test]
+fn framebuffer_binding_reports_the_current_framebuffer() {
+    use webgl_api::{Command, Reply};
+
+    let mut context = make_context(4, 4);
+    let binding = || Command::GetParameter(0x8ca6);
+    assert_eq!(context.dispatch(binding()), Reply::Null);
+
+    let framebuffer = context.create_framebuffer();
+    context.bind_framebuffer(Some(framebuffer));
+    assert_eq!(
+        context.dispatch(binding()),
+        Reply::Object(ObjectId(framebuffer.0))
+    );
+    context.bind_framebuffer(None);
+    assert_eq!(context.dispatch(binding()), Reply::Null);
+    assert_eq!(context.get_error(), WebGlError::NoError);
+}
+
+#[test]
 fn webgl_context_draws_into_texture_framebuffer() {
     let mut context = make_context(8, 8);
     let texture = context.create_texture();

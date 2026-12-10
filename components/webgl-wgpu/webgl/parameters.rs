@@ -112,6 +112,9 @@ impl WebGlContext {
             0x8869 => Reply::Int(MAX_VERTEX_ATTRIBS as i64),
             0x8894 => vertex_arrays::buffer_binding(self.bound_array_buffer),
             0x8895 => vertex_arrays::buffer_binding(self.vertex_array().element_buffer),
+            0x8ca6 => self
+                .bound_framebuffer
+                .map_or(Reply::Null, |id| Reply::Object(ObjectId(id.0))),
             0x85b5 if self.profile == Profile::WebGl2 => {
                 self.bound_vertex_array.map_or(Reply::Null, Reply::Object)
             },

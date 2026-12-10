@@ -79,6 +79,7 @@
     TRIANGLES: 0x0004, TRIANGLE_STRIP: 0x0005, TRIANGLE_FAN: 0x0006,
     ARRAY_BUFFER: 0x8892, ELEMENT_ARRAY_BUFFER: 0x8893,
     ARRAY_BUFFER_BINDING: 0x8894, ELEMENT_ARRAY_BUFFER_BINDING: 0x8895,
+    FRAMEBUFFER_BINDING: 0x8CA6,
     VERTEX_ATTRIB_ARRAY_ENABLED: 0x8622, VERTEX_ATTRIB_ARRAY_SIZE: 0x8623,
     VERTEX_ATTRIB_ARRAY_STRIDE: 0x8624, VERTEX_ATTRIB_ARRAY_TYPE: 0x8625,
     CURRENT_VERTEX_ATTRIB: 0x8626, VERTEX_ATTRIB_ARRAY_POINTER: 0x8645,
@@ -128,6 +129,7 @@
   function WebGLUniformLocation() { throw new TypeError('Illegal constructor'); }
   function WebGLActiveInfo() { throw new TypeError('Illegal constructor'); }
   function WebGLVertexArrayObject() { throw new TypeError('Illegal constructor'); }
+  function WebGLFramebuffer() { throw new TypeError('Illegal constructor'); }
   var activeInfos = new W();
   ['name', 'size', 'type'].forEach(function(name, index) {
     define(WebGLActiveInfo.prototype, name, { enumerable: true, configurable: true,
@@ -156,7 +158,7 @@
     if (id == null) return null;
     var value = create(constructor.prototype);
     set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id });
-    if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray')) {
+    if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'framebuffer')) {
       var cache = ctx.queryWrappers;
       var entry = cache[id] = Weak ? new Weak(value) : value;
       if (registry) apply(register, registry, [value, { cache: cache, id: id, entry: entry }]);
@@ -406,7 +408,8 @@
     if (id === null) return null;
     var entry = ctx.queryWrappers[id];
     var found = entry && (Weak ? apply(deref, entry, []) : entry);
-    return found || makeResource(ctx, kind === 'vertexArray' ? WebGLVertexArrayObject : WebGLBuffer, kind, id);
+    var constructor = kind === 'vertexArray' ? WebGLVertexArrayObject : kind === 'framebuffer' ? WebGLFramebuffer : WebGLBuffer;
+    return found || makeResource(ctx, constructor, kind, id);
   }
   function decodeQuery(ctx, reply, kind) {
     if (reply === null) return null;
@@ -421,7 +424,8 @@
   }
   P.getParameter = function(pname) {
     var ctx = contextState(this), name = u32(pname);
-    return decodeQuery(ctx, send(ctx, 'getParameter', name), name === 0x85B5 ? 'vertexArray' : 'buffer');
+    var kind = name === core2.VERTEX_ARRAY_BINDING ? 'vertexArray' : name === K.FRAMEBUFFER_BINDING ? 'framebuffer' : 'buffer';
+    return decodeQuery(ctx, send(ctx, 'getParameter', name), kind);
   };
   P.bindAttribLocation = function(program, index, name) {
     var ctx = contextState(this);
@@ -528,6 +532,7 @@
   globalThis.WebGLUniformLocation = WebGLUniformLocation;
   globalThis.WebGLActiveInfo = WebGLActiveInfo;
   globalThis.WebGLVertexArrayObject = WebGLVertexArrayObject;
+  globalThis.WebGLFramebuffer = WebGLFramebuffer;
 
   // Host / test helper: a bare context at the given drawing-buffer size
   // (defaults to the HTML canvas 300x150). A missing or refusing factory

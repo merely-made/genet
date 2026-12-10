@@ -441,6 +441,7 @@ struct InputBinding {
     /// ESSL value type of the assembled binding. For a matrix
     /// input this is `Mat_n`, not the column type.
     kind: TypeKind,
+    storage: StorageClass,
 }
 
 #[derive(Clone)]
@@ -790,7 +791,9 @@ fn build_spirv(
     };
     let mut interface: Vec<Word> = Vec::new();
     for b in ctx.inputs.values() {
-        interface.extend(b.vars.iter().copied());
+        if b.storage == StorageClass::Input {
+            interface.extend(b.vars.iter().copied());
+        }
     }
     for b in ctx.outputs.values() {
         if b.storage == StorageClass::Output {
@@ -1991,24 +1994,29 @@ fn register_inputs(
         let Some((column_type, column_count)) = types.location_type(kind) else {
             continue;
         };
-        let base_location = plan
-            .and_then(|p| {
-                p.varyings
-                    .iter()
-                    .find(|v| v.name == g.name)
-                    .map(|v| v.location)
-            })
-            .unwrap_or(location);
-        let ptr_ty = b.type_pointer(None, StorageClass::Input, column_type);
+        let linked_varying = plan.and_then(|plan| plan.varyings.iter().find(|v| v.name == g.name));
+        let base_location = linked_varying.map_or(location, |varying| varying.location);
+        // An unread fragment input need not have a matching vertex output.
+        // An uncalled function may still mention it in emitted code, so keep
+        // a private value without exposing an unlinked stage input.
+        let storage =
+            if stage == ShaderStage::Fragment && plan.is_some() && linked_varying.is_none() {
+                StorageClass::Private
+            } else {
+                StorageClass::Input
+            };
+        let ptr_ty = b.type_pointer(None, storage, column_type);
         let mut vars = Vec::with_capacity(column_count as usize);
         for column in 0..column_count {
-            let var = b.variable(ptr_ty, None, StorageClass::Input, None);
-            b.decorate(
-                var,
-                Decoration::Location,
-                [Operand::LiteralBit32(base_location + column)],
-            );
-            stage_io::interpolation(b, var, g);
+            let var = b.variable(ptr_ty, None, storage, None);
+            if storage == StorageClass::Input {
+                b.decorate(
+                    var,
+                    Decoration::Location,
+                    [Operand::LiteralBit32(base_location + column)],
+                );
+                stage_io::interpolation(b, var, g);
+            }
             vars.push(var);
         }
         location = location.max(base_location + column_count);
@@ -2018,6 +2026,7 @@ fn register_inputs(
                 vars,
                 pointee_type: column_type,
                 kind,
+                storage,
             },
         );
     }

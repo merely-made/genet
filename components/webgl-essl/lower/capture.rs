@@ -309,7 +309,12 @@ mod tests {
         let vertex = compile_artifact(VERTEX, ShaderStage::Vertex).expect("ordinary vertex");
         let fragment =
             compile_artifact(FRAGMENT, ShaderStage::Fragment).expect("ordinary fragment");
-        let plan = plan_link(&vertex.prepared.tu, &fragment.prepared.tu).expect("linked stages");
+        let plan = plan_link(
+            &vertex.prepared.tu,
+            &fragment.prepared.tu,
+            &fragment.prepared.reachable_globals,
+        )
+        .expect("linked stages");
         assert_eq!(
             plan.varyings.len(),
             1,

@@ -25,11 +25,13 @@ use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
 mod registry;
 mod typing;
+mod uses;
 
 use crate::constructors::ConstructorShape;
 pub use registry::Signature;
 use registry::{LookupOutcome, Registry};
 use typing::{binary_result, constructor_result, swizzle_result, unary_result};
+use uses::ShaderUses;
 
 pub(crate) fn is_constant_builtin(name: &str, args: &[TypeKind]) -> bool {
     static BUILTINS: std::sync::LazyLock<Registry> =
@@ -49,6 +51,7 @@ pub fn check(tu: &TranslationUnit) -> CheckResult {
     CheckResult {
         types: tc.types,
         diagnostics: tc.diagnostics,
+        reachable_globals: tc.uses.reachable_globals(),
     }
 }
 
@@ -61,6 +64,7 @@ pub struct CheckResult {
     /// will need to grow into a node id.
     pub types: HashMap<Span, TypeKind>,
     pub diagnostics: Vec<TypeDiagnostic>,
+    pub(crate) reachable_globals: std::collections::HashSet<Span>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -250,12 +254,13 @@ struct TypeChecker {
     types: HashMap<Span, TypeKind>,
     diagnostics: Vec<TypeDiagnostic>,
     registry: Registry,
+    uses: ShaderUses,
     /// User-defined function signatures, accumulated by the
     /// forward-reference pre-pass. Keyed by name with a `Vec` per
     /// entry so two `float helper(...)` declarations with
     /// distinct parameter types overload rather than overwriting
     /// each other.
-    user_functions: HashMap<String, Vec<crate::check::registry::Signature>>,
+    user_functions: HashMap<String, Vec<(Signature, Span)>>,
     /// User-defined struct registry. Index matches
     /// [`TypeKind::Struct`]'s index; each entry stores the field
     /// list in source order. Built at translation-unit Pre time
@@ -281,6 +286,7 @@ impl TypeChecker {
             types: HashMap::new(),
             diagnostics: Vec::new(),
             registry: Registry::with_builtins(),
+            uses: ShaderUses::default(),
             user_functions: HashMap::new(),
             structs: Vec::new(),
             struct_name_to_idx: HashMap::new(),
@@ -366,7 +372,7 @@ impl TypeChecker {
                 self.user_functions
                     .entry(f.name.clone())
                     .or_default()
-                    .push(signature.clone());
+                    .push((signature.clone(), f.name_span));
                 self.define_in_current(
                     &f.name,
                     ScopeEntry {
@@ -428,6 +434,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
     fn visit_function_def(&mut self, fd: &'tree FunctionDef, visit: Visit) -> Walk {
         match visit {
             Visit::Pre => {
+                self.uses.enter(fd);
                 // Function name is already in the global scope from the
                 // pre-pass in visit_translation_unit; just push the body
                 // scope and seed params.
@@ -439,7 +446,10 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     );
                 }
             },
-            Visit::Post => self.pop_scope(),
+            Visit::Post => {
+                self.uses.leave();
+                self.pop_scope();
+            },
             Visit::In => {},
         }
         Walk::Continue
@@ -450,6 +460,17 @@ impl<'tree> Visitor<'tree> for TypeChecker {
             Visit::Pre => self.push_scope(),
             Visit::Post => self.pop_scope(),
             Visit::In => {},
+        }
+        Walk::Continue
+    }
+
+    fn visit_stmt(&mut self, statement: &'tree Stmt, visit: Visit) -> Walk {
+        if matches!(statement, Stmt::For { .. }) {
+            match visit {
+                Visit::Pre => self.push_scope(),
+                Visit::Post => self.pop_scope(),
+                Visit::In => {},
+            }
         }
         Walk::Continue
     }
@@ -480,10 +501,13 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     self.types.insert(*span, TypeKind::Bool);
                 },
                 Expr::Ident { name, span } => {
-                    let ty = self.lookup(name).map(|e| e.ty);
-                    match ty {
-                        Some(ty) => {
+                    let resolved = self.lookup(name).map(|e| (e.ty, e.decl_span, e.kind));
+                    match resolved {
+                        Some((ty, declaration, kind)) => {
                             self.types.insert(*span, ty);
+                            if kind == SymbolKind::Global {
+                                self.uses.reference(declaration);
+                            }
                         },
                         None => {
                             self.diagnostics.push(TypeDiagnostic {
@@ -722,15 +746,19 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     // 3. User-defined function via the overload set.
                     let overloads = self.user_functions.get(callee).cloned();
                     match overloads {
-                        Some(sigs) => match sigs.iter().find(|s| s.matches(&arg_types)) {
-                            Some(sig) => {
+                        Some(sigs) => match sigs.iter().find(|(s, _)| s.matches(&arg_types)) {
+                            Some((sig, declaration)) => {
                                 self.types.insert(*span, sig.result);
+                                self.uses.call(*declaration);
                             },
                             None => {
                                 self.diagnostics.push(TypeDiagnostic {
                                     kind: TypeDiagnosticKind::CallSignatureMismatch {
                                         name: callee.clone(),
-                                        candidates: sigs,
+                                        candidates: sigs
+                                            .into_iter()
+                                            .map(|(signature, _)| signature)
+                                            .collect(),
                                         actual: arg_types,
                                     },
                                     span: *span,

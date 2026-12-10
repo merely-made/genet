@@ -50,7 +50,7 @@ pub use ast::TranslationUnit;
 pub use error::{Error, ErrorKind};
 pub use span::Span;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ast::TypeKind;
 
@@ -67,6 +67,7 @@ struct PreparedShader {
     stage: validate::ShaderStage,
     tu: TranslationUnit,
     types: HashMap<Span, TypeKind>,
+    reachable_globals: HashSet<Span>,
 }
 
 impl CompiledShader {
@@ -106,6 +107,7 @@ pub fn compile_artifact(
             stage,
             tu,
             types: checked.types,
+            reachable_globals: checked.reachable_globals,
         },
         wgsl,
         info_log: validation.info_log,
@@ -128,7 +130,7 @@ pub fn compile_linked(
     if !fragment_checked.diagnostics.is_empty() {
         return Err(LinkedCompileError::Check(fragment_checked.diagnostics));
     }
-    let plan = plan_link(&vertex, &fragment)?;
+    let plan = plan_link(&vertex, &fragment, &fragment_checked.reachable_globals)?;
     let vv = validate::validate_with_types(
         &vertex,
         vertex_source,
@@ -152,12 +154,14 @@ pub fn compile_linked(
         stage: validate::ShaderStage::Vertex,
         tu: vertex,
         types: vertex_checked.types,
+        reachable_globals: vertex_checked.reachable_globals,
     };
     let fragment = PreparedShader {
         source: fragment_source.to_owned(),
         stage: validate::ShaderStage::Fragment,
         tu: fragment,
         types: fragment_checked.types,
+        reachable_globals: fragment_checked.reachable_globals,
     };
     lower_linked(&vertex, &fragment, &plan)
 }
@@ -173,13 +177,18 @@ pub fn link_compiled(
     {
         return Err(LinkedCompileError::Link("shader stage mismatch".into()));
     }
-    let plan = plan_link(&vertex.prepared.tu, &fragment.prepared.tu)?;
+    let plan = plan_link(
+        &vertex.prepared.tu,
+        &fragment.prepared.tu,
+        &fragment.prepared.reachable_globals,
+    )?;
     lower_linked(&vertex.prepared, &fragment.prepared, &plan)
 }
 
 fn plan_link(
     vertex: &TranslationUnit,
     fragment: &TranslationUnit,
+    fragment_uses: &HashSet<Span>,
 ) -> Result<reflect::LinkedProgramPlan, LinkedCompileError> {
     let vertex_version = vertex.effective_version();
     let fragment_version = fragment.effective_version();
@@ -188,7 +197,7 @@ fn plan_link(
             "shader language version mismatch: vertex ESSL {vertex_version}, fragment ESSL {fragment_version}"
         )));
     }
-    reflect::LinkedProgramPlan::build(vertex, fragment)
+    reflect::LinkedProgramPlan::build(vertex, fragment, fragment_uses)
         .map_err(|_| LinkedCompileError::Link("stage interface or uniform type conflict".into()))
 }
 
@@ -231,17 +240,20 @@ fn lower_linked(
             matrix_stride,
         });
     }
+    let mut reflection = reflect::LinkedProgramReflection {
+        attributes: vertex_reflection.inputs,
+        uniforms,
+        uniform_block_size: vertex_block_size,
+        varyings: plan.varyings.clone(),
+        samplers: plan.samplers.clone(),
+        fragment_float_precision: fragment.tu.fragment_float_precision(),
+        ..Default::default()
+    };
+    reflection.record_activity(vertex, fragment, plan);
     Ok(LinkedCompileResult {
         vertex_wgsl,
         fragment_wgsl,
-        reflection: reflect::LinkedProgramReflection {
-            attributes: vertex_reflection.inputs,
-            uniforms,
-            uniform_block_size: vertex_block_size,
-            varyings: plan.varyings.clone(),
-            samplers: plan.samplers.clone(),
-            fragment_float_precision: fragment.tu.fragment_float_precision(),
-        },
+        reflection,
     })
 }
 

@@ -52,6 +52,7 @@ pub(super) fn builtin_input(b: &mut Builder, builtin: BuiltIn, ty: Word) -> Inpu
         vars: vec![var],
         pointee_type: ty,
         kind: TypeKind::Int,
+        storage: StorageClass::Input,
     }
 }
 

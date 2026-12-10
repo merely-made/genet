@@ -18,7 +18,11 @@
 //! @location(N) decorations the lowering produces against
 //! [`reflect`]'s assignments.
 
+use std::collections::HashSet;
+
+use crate::PreparedShader;
 use crate::ast::{ExternalDecl, PrecisionQualifier, StorageQualifier, TranslationUnit, TypeKind};
+use crate::span::Span;
 use crate::validate::ShaderStage;
 
 /// One immutable layout decision shared by both stages of a linked program.
@@ -53,22 +57,147 @@ pub struct LinkedUniformLayout {
     pub matrix_stride: Option<u32>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveAttribute {
+    pub name: String,
+    pub kind: TypeKind,
+    pub location: u32,
+    pub size: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveUniform {
+    pub name: String,
+    pub kind: TypeKind,
+    /// Size reported by an active-uniform query, in shader elements.
+    pub size: u32,
+    /// Declared array length (including one-element arrays), when applicable.
+    pub array_length: Option<u32>,
+    pub storage: UniformStorage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UniformStorage {
+    Block {
+        member_index: u32,
+        byte_offset: u32,
+        array_stride: Option<u32>,
+        matrix_stride: Option<u32>,
+    },
+    Sampler {
+        sampler_index: u32,
+    },
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LinkedProgramReflection {
+    /// Physical shader resources, preserving the linked storage layout.
     pub attributes: Vec<InputBinding>,
     pub uniforms: Vec<LinkedUniformLayout>,
     pub uniform_block_size: u32,
     pub varyings: Vec<LinkedVarying>,
     pub samplers: Vec<SamplerBinding>,
     pub fragment_float_precision: Option<PrecisionQualifier>,
+    /// Statically reachable declarations, referencing the physical layout above.
+    pub active_attributes: Vec<ActiveAttribute>,
+    pub active_uniforms: Vec<ActiveUniform>,
+    /// Written user-defined fragment outputs and their emitted locations.
+    pub fragment_outputs: Vec<OutputBinding>,
+}
+
+impl LinkedProgramReflection {
+    pub(crate) fn record_activity(
+        &mut self,
+        vertex: &PreparedShader,
+        fragment: &PreparedShader,
+        plan: &LinkedProgramPlan,
+    ) {
+        let active_attributes = reachable_names(&vertex.tu, &vertex.reachable_globals, |storage| {
+            matches!(storage, StorageQualifier::Attribute | StorageQualifier::In)
+        });
+        self.active_attributes = self
+            .attributes
+            .iter()
+            .filter(|attribute| active_attributes.contains(attribute.name.as_str()))
+            .map(|attribute| ActiveAttribute {
+                name: attribute.name.clone(),
+                kind: attribute.kind,
+                location: attribute.location,
+                size: 1,
+            })
+            .collect();
+
+        let uniforms = |storage| storage == StorageQualifier::Uniform;
+        let mut active_uniforms = reachable_names(&vertex.tu, &vertex.reachable_globals, uniforms);
+        active_uniforms.extend(reachable_names(
+            &fragment.tu,
+            &fragment.reachable_globals,
+            uniforms,
+        ));
+        self.active_uniforms = plan
+            .uniforms
+            .iter()
+            .filter(|uniform| active_uniforms.contains(uniform.name.as_str()))
+            .filter_map(|uniform| {
+                // The query identity comes from the linked emitted block or
+                // linked sampler binding, never a parallel location allocator.
+                let storage = if let Some(index) = uniform.member_index {
+                    let layout = self
+                        .uniforms
+                        .iter()
+                        .find(|layout| layout.member_index == index)?;
+                    UniformStorage::Block {
+                        member_index: layout.member_index,
+                        byte_offset: layout.byte_offset,
+                        array_stride: None,
+                        matrix_stride: layout.matrix_stride,
+                    }
+                } else {
+                    let index = self
+                        .samplers
+                        .iter()
+                        .position(|sampler| sampler.name == uniform.name)?;
+                    UniformStorage::Sampler {
+                        sampler_index: index as u32,
+                    }
+                };
+                Some(ActiveUniform {
+                    name: uniform.name.clone(),
+                    kind: uniform.kind,
+                    size: 1,
+                    array_length: None,
+                    storage,
+                })
+            })
+            .collect();
+
+        let active_outputs =
+            reachable_names(&fragment.tu, &fragment.reachable_globals, |storage| {
+                storage == StorageQualifier::Out
+            });
+        self.fragment_outputs = reflect(&fragment.tu, fragment.stage)
+            .outputs
+            .into_iter()
+            .filter(|output| active_outputs.contains(output.name.as_str()))
+            .collect();
+    }
 }
 
 impl LinkedProgramPlan {
     /// Build shared ordering from vertex then fragment declarations and match
     /// varyings by name, independent of declaration order in either stage.
-    pub(crate) fn build(vertex: &TranslationUnit, fragment: &TranslationUnit) -> Result<Self, ()> {
+    pub(crate) fn build(
+        vertex: &TranslationUnit,
+        fragment: &TranslationUnit,
+        fragment_uses: &HashSet<Span>,
+    ) -> Result<Self, ()> {
         let vr = reflect(vertex, ShaderStage::Vertex);
-        let fr = reflect(fragment, ShaderStage::Fragment);
+        let mut fr = reflect(fragment, ShaderStage::Fragment);
+        let active_inputs = reachable_names(fragment, fragment_uses, |storage| {
+            matches!(storage, StorageQualifier::In | StorageQualifier::Varying)
+        });
+        fr.inputs
+            .retain(|input| active_inputs.contains(input.name.as_str()));
         let mut varyings = Vec::new();
         for input in &fr.inputs {
             let output = vr
@@ -136,6 +265,24 @@ impl LinkedProgramPlan {
             samplers,
         })
     }
+}
+
+pub(crate) fn reachable_names<'a>(
+    tu: &'a TranslationUnit,
+    references: &HashSet<Span>,
+    qualifies: impl Fn(StorageQualifier) -> bool,
+) -> HashSet<&'a str> {
+    tu.decls
+        .iter()
+        .filter_map(|decl| match decl {
+            ExternalDecl::Global(global)
+                if references.contains(&global.name_span) && qualifies(global.storage) =>
+            {
+                Some(global.name.as_str())
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 /// Everything a consumer needs to wire up vertex buffers,

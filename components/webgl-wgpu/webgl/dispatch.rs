@@ -445,7 +445,8 @@ impl WebGlContext {
                 }
                 Reply::None
             },
-            command @ (TexImage2D { .. }
+            command @ (GetTexParameter { .. }
+            | TexImage2D { .. }
             | TexSubImage2D { .. }
             | TexStorage2D { .. }
             | CopyTexImage2D { .. }

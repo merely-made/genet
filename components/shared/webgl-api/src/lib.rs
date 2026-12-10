@@ -467,6 +467,10 @@ pub enum Command {
         width: i32,
         height: i32,
     },
+    GetTexParameter {
+        target: u32,
+        pname: u32,
+    },
     CopyTexImage2D {
         target: u32,
         level: i32,

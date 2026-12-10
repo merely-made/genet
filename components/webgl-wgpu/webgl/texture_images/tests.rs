@@ -164,6 +164,57 @@ fn immutable_2d_levels_are_zeroed_and_subimage_writes_only_one_level() {
 }
 
 #[test]
+fn immutable_texture_parameter_queries_report_bound_object_state() {
+    let immutable = |target| Command::GetTexParameter {
+        target,
+        pname: 0x912f,
+    };
+    let levels = |target| Command::GetTexParameter {
+        target,
+        pname: 0x82df,
+    };
+    let mut old = make_context(4, 4);
+    allocate(&mut old, TEXTURE_2D);
+    rejects(&mut old, immutable(TEXTURE_2D), WebGlError::InvalidEnum);
+
+    let mut context = webgl2();
+    rejects(
+        &mut context,
+        levels(TEXTURE_2D),
+        WebGlError::InvalidOperation,
+    );
+    let id = allocate(&mut context, TEXTURE_2D);
+    assert_eq!(context.dispatch(immutable(TEXTURE_2D)), Reply::Bool(false));
+    assert_eq!(context.dispatch(levels(TEXTURE_2D)), Reply::Int(0));
+    ok(&mut context, storage(TEXTURE_2D, 3, RGBA8));
+    assert_eq!(context.dispatch(immutable(TEXTURE_2D)), Reply::Bool(true));
+    assert_eq!(context.dispatch(levels(TEXTURE_2D)), Reply::Int(3));
+    allocate(&mut context, TEXTURE_2D);
+    assert_eq!(context.dispatch(levels(TEXTURE_2D)), Reply::Int(0));
+    ok(
+        &mut context,
+        Command::BindTexture {
+            target: TEXTURE_2D,
+            texture: ObjectId(id.0),
+        },
+    );
+    assert_eq!(context.dispatch(levels(TEXTURE_2D)), Reply::Int(3));
+    rejects(
+        &mut context,
+        levels(FIRST_CUBE_FACE),
+        WebGlError::InvalidEnum,
+    );
+    rejects(
+        &mut context,
+        Command::GetTexParameter {
+            target: TEXTURE_2D,
+            pname: 0,
+        },
+        WebGlError::InvalidEnum,
+    );
+}
+
+#[test]
 fn cubemap_storage_and_subimage_resolve_the_requested_mip_and_face() {
     let mut context = webgl2();
     let id = allocate(&mut context, TEXTURE_CUBE_MAP);

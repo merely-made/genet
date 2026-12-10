@@ -9,6 +9,8 @@ const TEXTURE_2D: u32 = 0x0de1;
 const TEXTURE_CUBE_MAP: u32 = 0x8513;
 const FIRST_CUBE_FACE: u32 = 0x8515;
 
+#[cfg(test)]
+mod catalog_tests;
 mod copy;
 mod cube;
 #[cfg(test)]
@@ -56,6 +58,9 @@ impl Region {
 impl WebGlContext {
     pub(super) fn texture_image_command(&mut self, command: Command) -> Result<Reply, WebGlError> {
         match command {
+            Command::GetTexParameter { target, pname } => {
+                return self.texture_parameter(target, pname);
+            },
             Command::TexImage2D {
                 target,
                 level,
@@ -148,6 +153,27 @@ impl WebGlContext {
             TextureKind::TextureCube => &self.bound_texture_cube_units,
         };
         bindings[self.active_texture_unit as usize].ok_or(WebGlError::InvalidOperation)
+    }
+
+    fn texture_parameter(&self, target: u32, pname: u32) -> Result<Reply, WebGlError> {
+        let kind = match target {
+            TEXTURE_2D => TextureKind::Texture2D,
+            TEXTURE_CUBE_MAP => TextureKind::TextureCube,
+            _ => return Err(WebGlError::InvalidEnum),
+        };
+        if self.profile != Profile::WebGl2 || !matches!(pname, 0x912f | 0x82df) {
+            return Err(WebGlError::InvalidEnum);
+        }
+        let id = self.bound_image_texture(kind)?;
+        let levels = self
+            .textures
+            .get(&id)
+            .map_or(0, |image| image.immutable_levels);
+        Ok(if pname == 0x912f {
+            Reply::Bool(levels != 0)
+        } else {
+            Reply::Int(i64::from(levels))
+        })
     }
 
     fn require_mutable_texture(&self, id: WebGlTextureId) -> Result<(), WebGlError> {

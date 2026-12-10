@@ -4,7 +4,7 @@
 use super::*;
 use webgl_api::{
     ContextAttributes, ObjectId, ObjectKind, PixelArrayKind, PixelSource, PowerPreference, Profile,
-    ReadDestination,
+    ReadDestination, UniformIntList,
 };
 
 pub(super) struct CreateContext;
@@ -225,6 +225,38 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         "uniform1i" => Uniform1i {
             location: id!(2),
             value: n!(3, i32),
+        },
+        "uniform2i" => Uniform2i {
+            location: id!(2),
+            values: [n!(3, i32), n!(4, i32)],
+        },
+        "uniform3i" => Uniform3i {
+            location: id!(2),
+            values: [n!(3, i32), n!(4, i32), n!(5, i32)],
+        },
+        "uniform4i" => Uniform4i {
+            location: id!(2),
+            values: [n!(3, i32), n!(4, i32), n!(5, i32), n!(6, i32)],
+        },
+        "uniform1iv" | "uniform2iv" | "uniform3iv" | "uniform4iv" => {
+            let location = id!(2);
+            let view = cx.arg(3);
+            let bytes = cx.copy_uint8_array(&view)?;
+            let (words, remainder) = bytes.as_chunks::<4>();
+            if !remainder.is_empty() {
+                return Err(cx.error("invalid WebGL integer list storage"));
+            }
+            let data = UniformIntList {
+                values: words.iter().map(|&word| i32::from_ne_bytes(word)).collect(),
+                src_offset: n!(4, f64).trunc().rem_euclid(2.0f64.powi(64)) as u64,
+                src_length: n!(5, u32),
+            };
+            match name.as_str() {
+                "uniform1iv" => Uniform1iv { location, data },
+                "uniform2iv" => Uniform2iv { location, data },
+                "uniform3iv" => Uniform3iv { location, data },
+                _ => Uniform4iv { location, data },
+            }
         },
         "createTexture" => CreateTexture,
         "bindTexture" => BindTexture {

@@ -324,20 +324,23 @@ fn cache_key_normalizes_on_source_text() {
 }
 
 #[test]
-fn linked_program_allows_unused_bool_uniform() {
+fn unused_boolean_has_physical_storage_but_is_not_active() {
     let fragment = r#"
 precision mediump float;
 uniform bool u_unused;
 void main() { gl_FragColor = vec4(1.0); }
 "#;
     let translated = translate_canonical_essl_pair(CANONICAL_TRIANGLE_VERTEX_SHADER, fragment)
-        .expect("unused bool uniform is outside the uniform block");
-    assert!(translated.reflection.uniforms.is_empty());
-    assert_eq!(translated.reflection.uniform_block_size, 0);
+        .expect("unused Boolean declaration still links");
+    assert!(translated.reflection.active_uniforms.is_empty());
+    let uniform = &translated.reflection.uniforms[0];
+    assert_eq!(uniform.kind, UniformKind::Bool);
+    assert_eq!(uniform.block_offset, 0);
+    assert_eq!(uniform.block_size, 4);
 }
 
 #[test]
-fn unsupported_uniform_before_supported_uniform_does_not_shift_member_index() {
+fn active_scalar_reflects_its_offset_after_an_inactive_boolean() {
     let fragment = r#"
 precision mediump float;
 uniform bool u_unused;
@@ -345,11 +348,13 @@ uniform float u_alpha;
 void main() { gl_FragColor = vec4(u_alpha); }
 "#;
     let translated = translate_canonical_essl_pair(CANONICAL_TRIANGLE_VERTEX_SHADER, fragment)
-        .expect("unsupported unused uniform does not disturb linked block members");
-    assert_eq!(translated.reflection.uniforms.len(), 1);
-    assert_eq!(translated.reflection.uniforms[0].name, "u_alpha");
-    assert_eq!(translated.reflection.uniforms[0].member_index, 0);
-    assert_eq!(translated.reflection.uniforms[0].block_offset, 0);
+        .expect("linked Boolean and scalar share the emitted uniform block");
+    assert_eq!(translated.reflection.active_uniforms.len(), 1);
+    assert_eq!(translated.reflection.active_uniforms[0].name, "u_alpha");
+    assert_eq!(translated.reflection.uniforms.len(), 2);
+    assert_eq!(translated.reflection.uniforms[1].name, "u_alpha");
+    assert_eq!(translated.reflection.uniforms[1].member_index, 1);
+    assert_eq!(translated.reflection.uniforms[1].block_offset, 4);
 }
 
 #[test]

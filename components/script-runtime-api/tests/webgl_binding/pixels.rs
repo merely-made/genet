@@ -34,6 +34,8 @@ fn active_info_uses_the_linked_program() {
             throw new Error('wrong active attribute');
         if (!(uniform instanceof WebGLActiveInfo) || uniform.name !== 'color' || uniform.type !== gl.FLOAT_VEC4 || uniform.size !== 1)
             throw new Error('wrong active uniform');
+        if (gl.getUniformLocation(program, 'unusedUniform') !== null)
+            throw new Error('inactive uniform returned a location');
         if (gl.getActiveUniform(program, 1) !== null || gl.getError() !== gl.INVALID_VALUE)
             throw new Error('out-of-range active index accepted');
 
@@ -55,7 +57,12 @@ fn active_info_uses_the_linked_program() {
 
 #[test]
 fn linked_uniform_locations_address_distinct_array_elements_and_struct_leaves() {
-    let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
+    array_and_struct_uniform_pixels::<BoaEngine>();
+    array_and_struct_uniform_pixels::<NovaEngine>();
+}
+
+fn array_and_struct_uniform_pixels<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
     rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
     run_in_top(
         &mut rt,
@@ -113,6 +120,80 @@ fn linked_uniform_locations_address_distinct_array_elements_and_struct_leaves() 
         if (gl.getError() !== gl.INVALID_VALUE) throw new Error('partial float vector accepted');
         gl.uniform1f(gain, 0.5);
         if (pixel(0) !== '0,0,128,128') throw new Error('struct leaf offset did not reach storage');
+    "#,
+    );
+}
+
+#[test]
+fn signed_integer_and_boolean_uniform_slots_reach_the_draw() {
+    signed_integer_and_boolean_uniform_pixels::<BoaEngine>();
+    signed_integer_and_boolean_uniform_pixels::<NovaEngine>();
+}
+
+fn signed_integer_and_boolean_uniform_pixels<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    run_in_top(
+        &mut rt,
+        r#"
+        function checkProfile(api) {
+            var canvas = document.createElement('canvas'); canvas.width = canvas.height = 4;
+            var gl = canvas.getContext(api);
+            function shader(stage, source) {
+                var shader = gl.createShader(stage);
+                gl.shaderSource(shader, source);
+                gl.compileShader(shader);
+                if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+                return shader;
+            }
+            var program = gl.createProgram();
+            gl.attachShader(program, shader(gl.VERTEX_SHADER,
+                'attribute vec2 position; void main(){gl_Position=vec4(position,0.0,1.0);}'));
+            gl.attachShader(program, shader(gl.FRAGMENT_SHADER,
+                'precision mediump float; precision mediump int; uniform ivec2 bands[2]; uniform bvec2 gate;' +
+                'void main(){ vec4 c=vec4(0.0,0.0,0.0,1.0);' +
+                'if(bands[0].x == -19 && bands[1].y == -7 && gate.x && !gate.y)c.g=1.0;' +
+                'if(bands[1].x == 5 && !gate.x && gate.y)c.b=1.0; gl_FragColor=c; }'));
+            gl.linkProgram(program);
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+            gl.useProgram(program);
+            var first = gl.getUniformLocation(program, 'bands');
+            var second = gl.getUniformLocation(program, 'bands[1]');
+            var gate = gl.getUniformLocation(program, 'gate');
+            if (first === null || second === null || gate === null) throw new Error('missing linked integer or Boolean slot');
+            var buffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+            var position = gl.getAttribLocation(program, 'position');
+            gl.enableVertexAttribArray(position);
+            gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+            function pixel() {
+                gl.drawArrays(gl.TRIANGLES, 0, 3);
+                var dst = new Uint8Array(4);
+                gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dst);
+                if (gl.getError() !== gl.NO_ERROR) throw new Error('draw or uniform error');
+                return dst.join(',');
+            }
+            if (api === 'webgl2') {
+                gl.uniform2iv(first, new Int32Array([42, -19, 22, -3, -7, 42]), 1, 4);
+                gl.uniform2iv(second, [1, 2], -1, 2);
+                if (gl.getError() !== gl.INVALID_VALUE) throw new Error('negative source offset accepted');
+            } else {
+                gl.uniform2iv(first, new Int32Array([-19, 22, -3, -7]), 14, 11);
+            }
+            gl.uniform2i(gate, -3, 0);
+            if (pixel() !== '0,255,0,255') throw new Error('integer array or Boolean int conversion');
+            gl.uniform2iv(second, [99]);
+            if (gl.getError() !== gl.INVALID_VALUE) throw new Error('partial integer vector accepted');
+            gl.uniform2f(second, 1, 2);
+            if (gl.getError() !== gl.INVALID_OPERATION || pixel() !== '0,255,0,255')
+                throw new Error('integer slot changed after rejected writes');
+            gl.uniform2iv(second, [5, 1, 99, 99]);
+            gl.uniform2fv(gate, [-0.0, -0.5]);
+            if (pixel() !== '0,0,255,255') throw new Error('Boolean float conversion or incorrect integer offset');
+        }
+        checkProfile('webgl');
+        checkProfile('webgl2');
     "#,
     );
 }

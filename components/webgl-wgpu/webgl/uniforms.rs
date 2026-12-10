@@ -5,9 +5,29 @@ use std::mem::size_of;
 
 use super::pipeline::f32_slice_to_bytes;
 use super::*;
-use webgl_api::Command;
+use webgl_api::{Command, UniformIntList};
+
+const FLOAT_KINDS: [UniformKind; 4] = [
+    UniformKind::Float32,
+    UniformKind::Float32x2,
+    UniformKind::Float32x3,
+    UniformKind::Float32x4,
+];
+const INT_KINDS: [UniformKind; 4] = [
+    UniformKind::Int,
+    UniformKind::Int2,
+    UniformKind::Int3,
+    UniformKind::Int4,
+];
+const BOOL_KINDS: [UniformKind; 4] = [
+    UniformKind::Bool,
+    UniformKind::Bool2,
+    UniformKind::Bool3,
+    UniformKind::Bool4,
+];
 
 struct UniformElement {
+    kind: UniformKind,
     offset: usize,
     size: usize,
     matrix_stride: Option<usize>,
@@ -15,6 +35,77 @@ struct UniformElement {
 }
 
 impl WebGlContext {
+    pub(super) fn dispatch_int_uniform(&mut self, command: Command) -> Result<(), WebGlError> {
+        use Command::*;
+        match command {
+            Uniform1i { location, value } => self.set_int_uniform(location, 1, &[value]),
+            Uniform2i { location, values } => self.set_int_uniform(location, 2, &values),
+            Uniform3i { location, values } => self.set_int_uniform(location, 3, &values),
+            Uniform4i { location, values } => self.set_int_uniform(location, 4, &values),
+            Uniform1iv { location, data } => self.set_int_list(location, 1, data),
+            Uniform2iv { location, data } => self.set_int_list(location, 2, data),
+            Uniform3iv { location, data } => self.set_int_list(location, 3, data),
+            Uniform4iv { location, data } => self.set_int_list(location, 4, data),
+            _ => unreachable!("only signed integer uniform commands reach this dispatcher"),
+        }
+    }
+
+    fn set_int_uniform(
+        &mut self,
+        handle: ObjectId,
+        rows: usize,
+        values: &[i32],
+    ) -> Result<(), WebGlError> {
+        if let Some(location) = self.checked_uniform(handle)? {
+            self.store_int_values(location, rows, values)?;
+        }
+        Ok(())
+    }
+
+    fn set_int_list(
+        &mut self,
+        handle: ObjectId,
+        rows: usize,
+        data: UniformIntList,
+    ) -> Result<(), WebGlError> {
+        let Some(location) = self.checked_uniform(handle)? else {
+            return Ok(());
+        };
+        let offset = usize::try_from(data.src_offset).map_err(|_| WebGlError::InvalidValue)?;
+        let available = data.values.get(offset..).ok_or(WebGlError::InvalidValue)?;
+        let count = if data.src_length == 0 {
+            available.len()
+        } else {
+            data.src_length as usize
+        };
+        let values = available.get(..count).ok_or(WebGlError::InvalidValue)?;
+        self.store_int_values(location, rows, values)
+    }
+
+    fn store_int_values(
+        &mut self,
+        location: WebGlUniformLocation,
+        rows: usize,
+        values: &[i32],
+    ) -> Result<(), WebGlError> {
+        if values.is_empty() || !values.len().is_multiple_of(rows) {
+            return Err(WebGlError::InvalidValue);
+        }
+        if matches!(location.slot, UniformSlot::Sampler { .. }) {
+            let [value] = values else {
+                return Err(WebGlError::InvalidOperation);
+            };
+            self.uniform1i(location, *value);
+            return Ok(());
+        }
+        let bytes: Vec<u8> = values
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect();
+        self.store_uniform_values(location, INT_KINDS[rows - 1], &bytes, rows, 1);
+        Ok(())
+    }
+
     pub(super) fn dispatch_float_uniform(&mut self, command: Command) -> Result<(), WebGlError> {
         use Command::*;
         use UniformKind::*;
@@ -78,8 +169,21 @@ impl WebGlContext {
             return Err(WebGlError::InvalidValue);
         }
         let bytes = f32_slice_to_bytes(values);
-        self.write_block_member_with(location, kind, &bytes, |block, member, bytes| {
-            let row_bytes = rows * size_of::<f32>();
+        self.store_uniform_values(location, kind, &bytes, rows, columns);
+        Ok(())
+    }
+
+    fn store_uniform_values(
+        &mut self,
+        location: WebGlUniformLocation,
+        kind: UniformKind,
+        bytes: &[u8],
+        rows: usize,
+        columns: usize,
+    ) {
+        let bool_kind = (columns == 1).then(|| BOOL_KINDS[rows - 1]);
+        self.write_block_member_with(location, kind, bool_kind, bytes, |block, member, bytes| {
+            let row_bytes = rows * size_of::<i32>();
             let element_bytes = row_bytes * columns;
             let array_count = bytes.len() / element_bytes;
             let count = match member.remaining {
@@ -99,13 +203,30 @@ impl WebGlContext {
                 for column in 0..columns {
                     let input = element * element_bytes + column * row_bytes;
                     let output = member.offset + element * member.size + column * matrix_stride;
-                    block[output..output + row_bytes]
-                        .copy_from_slice(&bytes[input..input + row_bytes]);
+                    let source = &bytes[input..input + row_bytes];
+                    let target = &mut block[output..output + row_bytes];
+                    if bool_kind == Some(member.kind) {
+                        let source_is_float = FLOAT_KINDS.contains(&kind);
+                        for (source, target) in source
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .zip(target.as_chunks_mut::<4>().0)
+                        {
+                            let nonzero = if source_is_float {
+                                f32::from_ne_bytes(*source) != 0.0
+                            } else {
+                                i32::from_ne_bytes(*source) != 0
+                            };
+                            *target = i32::from(nonzero).to_ne_bytes();
+                        }
+                    } else {
+                        target.copy_from_slice(source);
+                    }
                 }
             }
             true
         });
-        Ok(())
     }
 
     pub fn uniform1f(&mut self, location: WebGlUniformLocation, x: f32) {
@@ -164,18 +285,24 @@ impl WebGlContext {
         expected_kind: UniformKind,
         bytes: &[u8],
     ) {
-        self.write_block_member_with(location, expected_kind, bytes, |buffer, uniform, bytes| {
-            let offset = uniform.offset;
-            let size = uniform.size;
-            let Some(end) = offset.checked_add(bytes.len()) else {
-                return false;
-            };
-            if bytes.len() > size || end > buffer.len() {
-                return false;
-            }
-            buffer[offset..end].copy_from_slice(bytes);
-            true
-        });
+        self.write_block_member_with(
+            location,
+            expected_kind,
+            None,
+            bytes,
+            |buffer, uniform, bytes| {
+                let offset = uniform.offset;
+                let size = uniform.size;
+                let Some(end) = offset.checked_add(bytes.len()) else {
+                    return false;
+                };
+                if bytes.len() > size || end > buffer.len() {
+                    return false;
+                }
+                buffer[offset..end].copy_from_slice(bytes);
+                true
+            },
+        );
     }
 
     fn write_matrix_member(
@@ -186,44 +313,53 @@ impl WebGlContext {
         columns: usize,
         rows: usize,
     ) {
-        self.write_block_member_with(location, expected_kind, bytes, |buffer, uniform, bytes| {
-            let Some(stride) = uniform.matrix_stride else {
-                return false;
-            };
-            let Some(column_bytes) = rows.checked_mul(std::mem::size_of::<f32>()) else {
-                return false;
-            };
-            let Some(member_bytes) = stride.checked_mul(columns) else {
-                return false;
-            };
-            let Some(payload_bytes) = column_bytes.checked_mul(columns) else {
-                return false;
-            };
-            if stride < column_bytes || bytes.len() != payload_bytes || member_bytes > uniform.size
-            {
-                return false;
-            }
-            let offset = uniform.offset;
-            let Some(member_end) = offset.checked_add(member_bytes) else {
-                return false;
-            };
-            if member_end > buffer.len() {
-                return false;
-            }
-            for column in 0..columns {
-                let source_start = column * column_bytes;
-                let destination_start = offset + column * stride;
-                buffer[destination_start..destination_start + column_bytes]
-                    .copy_from_slice(&bytes[source_start..source_start + column_bytes]);
-            }
-            true
-        });
+        self.write_block_member_with(
+            location,
+            expected_kind,
+            None,
+            bytes,
+            |buffer, uniform, bytes| {
+                let Some(stride) = uniform.matrix_stride else {
+                    return false;
+                };
+                let Some(column_bytes) = rows.checked_mul(std::mem::size_of::<f32>()) else {
+                    return false;
+                };
+                let Some(member_bytes) = stride.checked_mul(columns) else {
+                    return false;
+                };
+                let Some(payload_bytes) = column_bytes.checked_mul(columns) else {
+                    return false;
+                };
+                if stride < column_bytes
+                    || bytes.len() != payload_bytes
+                    || member_bytes > uniform.size
+                {
+                    return false;
+                }
+                let offset = uniform.offset;
+                let Some(member_end) = offset.checked_add(member_bytes) else {
+                    return false;
+                };
+                if member_end > buffer.len() {
+                    return false;
+                }
+                for column in 0..columns {
+                    let source_start = column * column_bytes;
+                    let destination_start = offset + column * stride;
+                    buffer[destination_start..destination_start + column_bytes]
+                        .copy_from_slice(&bytes[source_start..source_start + column_bytes]);
+                }
+                true
+            },
+        );
     }
 
     fn write_block_member_with(
         &mut self,
         location: WebGlUniformLocation,
         expected_kind: UniformKind,
+        bool_kind: Option<UniformKind>,
         bytes: &[u8],
         writer: impl FnOnce(&mut [u8], UniformElement, &[u8]) -> bool,
     ) {
@@ -251,12 +387,15 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        if uniform.kind != expected_kind || element >= uniform.array_length.unwrap_or(1) {
+        if (uniform.kind != expected_kind && bool_kind != Some(uniform.kind))
+            || element >= uniform.array_length.unwrap_or(1)
+        {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }
         let stride = uniform.array_stride.unwrap_or(0) as usize;
         let element = UniformElement {
+            kind: uniform.kind,
             offset: uniform.block_offset as usize + element as usize * stride,
             size: uniform.array_stride.unwrap_or(uniform.block_size) as usize,
             matrix_stride: uniform.matrix_stride.map(|stride| stride as usize),
@@ -271,7 +410,7 @@ impl WebGlContext {
 
     pub fn uniform1i(&mut self, location: WebGlUniformLocation, value: i32) {
         if matches!(location.slot, UniformSlot::BlockMember { .. }) {
-            self.write_block_member(location, UniformKind::Int, &value.to_ne_bytes());
+            self.store_uniform_values(location, UniformKind::Int, &value.to_ne_bytes(), 1, 1);
             return;
         }
         if self.lost {

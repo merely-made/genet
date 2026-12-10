@@ -108,6 +108,13 @@ pub struct PixelSource {
 }
 
 #[derive(Debug, PartialEq)]
+pub struct UniformIntList {
+    pub values: Vec<i32>,
+    pub src_offset: u64,
+    pub src_length: u32,
+}
+
+#[derive(Debug, PartialEq)]
 pub enum Command {
     DrawingBufferInfo,
     Resize {
@@ -262,6 +269,34 @@ pub enum Command {
     Uniform1i {
         location: ObjectId,
         value: i32,
+    },
+    Uniform2i {
+        location: ObjectId,
+        values: [i32; 2],
+    },
+    Uniform3i {
+        location: ObjectId,
+        values: [i32; 3],
+    },
+    Uniform4i {
+        location: ObjectId,
+        values: [i32; 4],
+    },
+    Uniform1iv {
+        location: ObjectId,
+        data: UniformIntList,
+    },
+    Uniform2iv {
+        location: ObjectId,
+        data: UniformIntList,
+    },
+    Uniform3iv {
+        location: ObjectId,
+        data: UniformIntList,
+    },
+    Uniform4iv {
+        location: ObjectId,
+        data: UniformIntList,
     },
     CreateTexture,
     BindTexture {

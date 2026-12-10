@@ -116,6 +116,13 @@ pub(crate) enum UniformKind {
     Matrix3,
     Matrix4,
     Int,
+    Int2,
+    Int3,
+    Int4,
+    Bool,
+    Bool2,
+    Bool3,
+    Bool4,
     Sampler2D,
     SamplerCube,
 }

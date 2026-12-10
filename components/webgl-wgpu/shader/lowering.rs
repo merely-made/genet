@@ -144,10 +144,10 @@ fn build_program_reflection(
         let kind = uniform_kind_from_essl(active.kind)
             .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?;
         let size = match kind {
-            UniformKind::Float32 | UniformKind::Int => Some(4),
-            UniformKind::Float32x2 => Some(8),
-            UniformKind::Float32x3 => Some(12),
-            UniformKind::Float32x4 => Some(16),
+            UniformKind::Float32 | UniformKind::Int | UniformKind::Bool => Some(4),
+            UniformKind::Float32x2 | UniformKind::Int2 | UniformKind::Bool2 => Some(8),
+            UniformKind::Float32x3 | UniformKind::Int3 | UniformKind::Bool3 => Some(12),
+            UniformKind::Float32x4 | UniformKind::Int4 | UniformKind::Bool4 => Some(16),
             UniformKind::Matrix2 => matrix_stride.map(|stride| stride * 2),
             UniformKind::Matrix3 => matrix_stride.map(|stride| stride * 3),
             UniformKind::Matrix4 => matrix_stride.map(|stride| stride * 4),
@@ -218,6 +218,13 @@ fn uniform_kind_from_essl(kind: EsslTypeKind) -> Option<UniformKind> {
         EsslTypeKind::Mat3 => Some(UniformKind::Matrix3),
         EsslTypeKind::Mat4 => Some(UniformKind::Matrix4),
         EsslTypeKind::Int => Some(UniformKind::Int),
+        EsslTypeKind::Ivec2 => Some(UniformKind::Int2),
+        EsslTypeKind::Ivec3 => Some(UniformKind::Int3),
+        EsslTypeKind::Ivec4 => Some(UniformKind::Int4),
+        EsslTypeKind::Bool => Some(UniformKind::Bool),
+        EsslTypeKind::Bvec2 => Some(UniformKind::Bool2),
+        EsslTypeKind::Bvec3 => Some(UniformKind::Bool3),
+        EsslTypeKind::Bvec4 => Some(UniformKind::Bool4),
         EsslTypeKind::Sampler2D => Some(UniformKind::Sampler2D),
         EsslTypeKind::SamplerCube => Some(UniformKind::SamplerCube),
         _ => None,

@@ -331,10 +331,15 @@ impl WebGlContext {
                 self.dispatch_float_uniform(command)?;
                 Reply::None
             },
-            Uniform1i { location, value } => {
-                if let Some(location) = self.checked_uniform(location)? {
-                    self.uniform1i(location, value);
-                }
+            command @ (Uniform1i { .. }
+            | Uniform2i { .. }
+            | Uniform3i { .. }
+            | Uniform4i { .. }
+            | Uniform1iv { .. }
+            | Uniform2iv { .. }
+            | Uniform3iv { .. }
+            | Uniform4iv { .. }) => {
+                self.dispatch_int_uniform(command)?;
                 Reply::None
             },
             CreateTexture => Reply::Object(ObjectId(self.create_texture().0)),

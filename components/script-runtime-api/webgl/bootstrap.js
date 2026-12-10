@@ -69,10 +69,7 @@
       throw new TypeError('Invalid WebGL power preference');
     return [flags, power];
   }
-  // -----------------------------------------------------------------
-  // GLenum constants. Numbers only — JS spec values; the host
-  // re-maps them to its own enums.
-  // -----------------------------------------------------------------
+  // WebGL enum values; the backend validates them by profile.
   var K = {
     DEPTH_BUFFER_BIT: 0x0100, STENCIL_BUFFER_BIT: 0x0400, COLOR_BUFFER_BIT: 0x4000,
     POINTS: 0x0000, LINES: 0x0001, LINE_LOOP: 0x0002, LINE_STRIP: 0x0003,
@@ -84,6 +81,8 @@
     COMPILE_STATUS: 0x8B81, LINK_STATUS: 0x8B82,
     ATTACHED_SHADERS: 0x8B85, ACTIVE_UNIFORMS: 0x8B86, ACTIVE_ATTRIBUTES: 0x8B89,
     FLOAT_VEC2: 0x8B50, FLOAT_VEC3: 0x8B51, FLOAT_VEC4: 0x8B52,
+    INT_VEC2: 0x8B53, INT_VEC3: 0x8B54, INT_VEC4: 0x8B55,
+    BOOL: 0x8B56, BOOL_VEC2: 0x8B57, BOOL_VEC3: 0x8B58, BOOL_VEC4: 0x8B59,
     NO_ERROR: 0x0000, INVALID_ENUM: 0x0500, INVALID_VALUE: 0x0501,
     INVALID_OPERATION: 0x0502, INVALID_FRAMEBUFFER_OPERATION: 0x0506,
     CONTEXT_LOST_WEBGL: 0x9242,
@@ -112,9 +111,7 @@
     NEAREST: 0x2600, LINEAR: 0x2601, CLAMP_TO_EDGE: 0x812F, REPEAT: 0x2901,
   };
 
-  // -----------------------------------------------------------------
   // Public constructors carry no authority. Only the private maps do.
-  // -----------------------------------------------------------------
   function WebGLBuffer() { throw new TypeError('Illegal constructor'); }
   function WebGLShader() { throw new TypeError('Illegal constructor'); }
   function WebGLProgram() { throw new TypeError('Illegal constructor'); }
@@ -154,7 +151,8 @@
   function number(value) { return +value; }
   function u32(value) { return number(value) >>> 0; }
   function i32(value) { return number(value) | 0; }
-  var F32 = Float32Array, U8 = Uint8Array, AB = ArrayBuffer;
+  var F32 = Float32Array, I32 = Int32Array, U8 = Uint8Array, AB = ArrayBuffer;
+  var iterator = Symbol.iterator;
   var typedArrayName = O.getOwnPropertyDescriptor(O.getPrototypeOf(U8.prototype), Symbol.toStringTag).get;
   var isView = AB.isView;
   function bytes(view) {
@@ -393,6 +391,33 @@
     var ctx = contextState(this);
     send(ctx, 'uniform1i', resourceId(ctx, loc, 'uniform', true), i32(value));
   };
+  P.uniform2i = function(loc, x, y) {
+    var ctx = contextState(this);
+    send(ctx, 'uniform2i', resourceId(ctx, loc, 'uniform', true), i32(x), i32(y));
+  };
+  P.uniform3i = function(loc, x, y, z) {
+    var ctx = contextState(this);
+    send(ctx, 'uniform3i', resourceId(ctx, loc, 'uniform', true), i32(x), i32(y), i32(z));
+  };
+  P.uniform4i = function(loc, x, y, z, w) {
+    var ctx = contextState(this);
+    send(ctx, 'uniform4i', resourceId(ctx, loc, 'uniform', true), i32(x), i32(y), i32(z), i32(w));
+  };
+  ['uniform1iv', 'uniform2iv', 'uniform3iv', 'uniform4iv'].forEach(function(name) {
+    P[name] = function(loc, value, srcOffset, srcLength) {
+      var ctx = contextState(this), id = resourceId(ctx, loc, 'uniform', true);
+      if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
+        throw new TypeError('WebGL integer list required');
+      var input = apply(typedArrayName, value, []) === 'Int32Array' ? value : null;
+      if (input === null) {
+        var iter = value[iterator];
+        if (typeof iter !== 'function') throw new TypeError('WebGL integer list required');
+        input = new I32({ [iterator]: function() { return apply(iter, value, []); } });
+      }
+      send(ctx, name, id, bytes(input), ctx.profile === 2 ? number(srcOffset) : 0,
+        ctx.profile === 2 ? u32(srcLength) : 0);
+    };
+  });
 
   // Textures.
   P.createTexture = function() {
@@ -424,13 +449,7 @@
     send(ctx, 'drawArrays', u32(mode), i32(first), i32(count));
   };
 
-  // -----------------------------------------------------------------
-  // Best-effort conveniences the Khronos test utilities reach for.
-  // None have a backend effect yet; they exist so create3DContext /
-  // setupProgram / setupTexturedQuad run instead of throwing on a
-  // missing method.
-  // -----------------------------------------------------------------
-  // No extensions are exposed at this layer.
+  // Extensions are not exposed yet.
   P.getExtension = function(name) { contextState(this); return null; };
   P.getSupportedExtensions = function() { contextState(this); return []; };
   P.getParameter = function(pname) {
@@ -448,12 +467,8 @@
   P.bindAttribLocation = function(program, index, name) {
     resourceId(contextState(this), program, 'program');
   };
-  // Sampler/pixel-store parameters: we sample NEAREST / CLAMP and treat
-  // RGBA8 tightly-packed, which covers the smoke.
   P.texParameterf = function(target, pname, param) { contextState(this); };
   P.pixelStorei = function(pname, param) { send(contextState(this), 'pixelStorei', u32(pname), i32(param)); };
-  // Object deletion: the backend reclaims on context drop; explicit
-  // deletes are accepted as no-ops so teardown code runs.
   P.deleteProgram = function(p) { var ctx = contextState(this); send(ctx, 'delete', 'program', resourceId(ctx, p, 'program', true)); };
   P.deleteShader = function(s) { var ctx = contextState(this); send(ctx, 'delete', 'shader', resourceId(ctx, s, 'shader', true)); };
   P.deleteBuffer = function(b) { var ctx = contextState(this); send(ctx, 'delete', 'buffer', resourceId(ctx, b, 'buffer', true)); };
@@ -462,7 +477,6 @@
   P.isShader = function(s) { var ctx = contextState(this); return send(ctx, 'isObject', 'shader', resourceId(ctx, s, 'shader', true)) === '1'; };
   P.isBuffer = function(b) { var ctx = contextState(this); return send(ctx, 'isObject', 'buffer', resourceId(ctx, b, 'buffer', true)) === '1'; };
   P.isTexture = function(t) { var ctx = contextState(this); return send(ctx, 'isObject', 'texture', resourceId(ctx, t, 'texture', true)) === '1'; };
-  // Cooperative scheduling hooks some tests call; harmless here.
   P.flush = function() { contextState(this); };
   P.finish = function() { contextState(this); };
 

@@ -281,10 +281,12 @@ O1 to O4 were ruled as W5 to W8.
   introspection, separately from the physical descriptor inventory.
   WebGL 2 also reads fragment output locations from the linker. Fixed
   numeric arrays carry their emitted element stride through individual
-  locations and float-vector and square-matrix setters. The remaining
-  integer/bool setter surface is still open. Fixed nested numeric struct
-  leaves report and update their emitted offsets, verified in framebuffer
-  pixels. Arrays of structs and array-valued fields remain open.
+  locations and float-vector and square-matrix setters. Fixed nested
+  numeric struct leaves report and update their emitted offsets. Signed
+  integer and Boolean vector setters, including WebGL 2 integer list
+  subranges and float-to-Boolean conversion, passed framebuffer checks
+  on both script engines. Unsigned uniforms, arrays of structs and
+  array-valued fields remain open.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
   compiler work; it does not expose a capture ABI or submit GPU work.

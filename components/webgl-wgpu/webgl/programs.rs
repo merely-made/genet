@@ -345,6 +345,16 @@ impl WebGlContext {
             Some((base, element)) => (base, element.parse::<u32>().ok()?),
             None => (name, 0),
         };
+        let active = reflection.active_uniforms.iter().find(|uniform| {
+            if uniform.array_length.is_some() {
+                uniform.name.strip_suffix("[0]") == Some(base)
+            } else {
+                indexed_name.is_none() && uniform.name == name
+            }
+        })?;
+        if element >= active.size {
+            return None;
+        }
         if let Some((index, uniform)) = reflection
             .uniforms
             .iter()

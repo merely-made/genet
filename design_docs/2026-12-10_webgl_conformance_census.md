@@ -175,9 +175,13 @@ advanced to a WebGL resource validation failure on both engines. This
 checks the serving diagnosis, not the page's rendering.
 
 The same pinned clear page passed headed Chromium and Firefox on the
-RTX 4060. The full reference and exact-pin Genet results are kept
-separate from these controls. At last check the references were still
-running, and a common Genet dependency resolution had not been selected.
+RTX 4060. The full Chromium run (Chrome 158.0.8127.108, ANGLE D3D11)
+recorded 961 all-pass pages of 966 WebGL 1.0.4 cases and 2,802 of 2,857
+WebGL 2.0.1 cases. Two WebGL 1 and 43 WebGL 2 pages stopped without a
+completed result. An interrupted journal write was recovered by resuming
+the same shard; all 3,823 manifest keys are present exactly once. These
+are raw Chromium counts. The Firefox run and the exact-pin Genet runs
+are not yet complete, so the two-reference classification is still open.
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1
 cases. There are 884 shared URLs, for 2,939 unique URLs and 3,823

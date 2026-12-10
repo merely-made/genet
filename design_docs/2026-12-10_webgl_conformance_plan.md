@@ -287,6 +287,10 @@ O1 to O4 were ruled as W5 to W8.
   subranges and float-to-Boolean conversion, passed framebuffer checks
   on both script engines. Unsigned uniforms, arrays of structs and
   array-valued fields remain open.
+- 2026-12-10: `getUniform` reads the linked program's stored values even
+  when that program is not current. The engine binding returns the WebGL
+  scalar and vector types, preserves float bit patterns, and rejects a
+  location from a prior link. Both script engines passed these controls.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
   compiler work; it does not expose a capture ABI or submit GPU work.

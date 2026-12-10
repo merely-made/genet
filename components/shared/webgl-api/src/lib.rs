@@ -210,6 +210,10 @@ pub enum Command {
         program: ObjectId,
         name: String,
     },
+    GetUniform {
+        program: ObjectId,
+        location: ObjectId,
+    },
     EnableVertexAttribArray(u32),
     VertexAttribPointer {
         index: u32,
@@ -349,6 +353,7 @@ pub enum Reply {
     Int(i64),
     Text(String),
     Object(ObjectId),
+    Uniform(UniformValue),
     Attributes(ContextAttributes),
     ActiveInfo {
         name: String,
@@ -368,4 +373,11 @@ pub enum Reply {
         destination_stride: u64,
         bytes: Vec<u8>,
     },
+}
+
+#[derive(Debug, PartialEq)]
+pub enum UniformValue {
+    Float(Vec<f32>),
+    Int(Vec<i32>),
+    Bool(Vec<bool>),
 }

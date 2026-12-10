@@ -127,6 +127,22 @@ pub(crate) enum UniformKind {
     SamplerCube,
 }
 
+impl UniformKind {
+    pub(crate) fn block_shape(self) -> Option<(u32, u32)> {
+        use UniformKind::*;
+        Some(match self {
+            Float32 | Int | Bool => (1, 1),
+            Float32x2 | Int2 | Bool2 => (2, 1),
+            Float32x3 | Int3 | Bool3 => (3, 1),
+            Float32x4 | Int4 | Bool4 => (4, 1),
+            Matrix2 => (2, 2),
+            Matrix3 => (3, 3),
+            Matrix4 => (4, 4),
+            Sampler2D | SamplerCube => return None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(crate) enum ShaderTranslationError {
     UnsupportedCanonicalPair,

@@ -151,7 +151,7 @@
   function number(value) { return +value; }
   function u32(value) { return number(value) >>> 0; }
   function i32(value) { return number(value) | 0; }
-  var F32 = Float32Array, I32 = Int32Array, U8 = Uint8Array, AB = ArrayBuffer;
+  var F32 = Float32Array, I32 = Int32Array, U32 = Uint32Array, U8 = Uint8Array, AB = ArrayBuffer;
   var iterator = Symbol.iterator;
   var typedArrayName = O.getOwnPropertyDescriptor(O.getPrototypeOf(U8.prototype), Symbol.toStringTag).get;
   var isView = AB.isView;
@@ -352,6 +352,15 @@
     var id = send(ctx, 'getUniformLocation', resourceId(ctx, program, 'program'), S(name));
     return makeResource(ctx, WebGLUniformLocation, 'uniform', id);
   };
+  P.getUniform = function(program, location) {
+    var ctx = contextState(this);
+    var reply = send(ctx, 'getUniform', resourceId(ctx, program, 'program'), resourceId(ctx, location, 'uniform'));
+    if (reply === null) return null;
+    var result = parseJSON(reply), data = result[1];
+    if (result[0] === 'f') data = new F32(new U32(data).buffer);
+    if (data.length === 1) return data[0];
+    return result[0] === 'i' ? new I32(data) : data;
+  };
   P.enableVertexAttribArray = function(index) {
     var ctx = contextState(this);
     send(ctx, 'enableVertexAttribArray', u32(index));
@@ -483,7 +492,7 @@
   // Loss suppresses commands and uses the WebGL return values for the
   // represented getter types. Invalidated resources on a restored context
   // report INVALID_OPERATION without issuing their old numeric handle.
-  var unavailable = { __proto__: null, getProgramParameter: null,
+  var unavailable = { __proto__: null, getProgramParameter: null, getUniform: null,
     getShaderParameter: null, getUniformLocation: null, getAttribLocation: -1,
     getActiveAttrib: null, getActiveUniform: null,
     getProgramInfoLog: null, getShaderInfoLog: null, getExtension: null,

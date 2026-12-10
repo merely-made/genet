@@ -143,17 +143,15 @@ fn build_program_reflection(
         }
         let kind = uniform_kind_from_essl(active.kind)
             .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?;
-        let size = match kind {
-            UniformKind::Float32 | UniformKind::Int | UniformKind::Bool => Some(4),
-            UniformKind::Float32x2 | UniformKind::Int2 | UniformKind::Bool2 => Some(8),
-            UniformKind::Float32x3 | UniformKind::Int3 | UniformKind::Bool3 => Some(12),
-            UniformKind::Float32x4 | UniformKind::Int4 | UniformKind::Bool4 => Some(16),
-            UniformKind::Matrix2 => matrix_stride.map(|stride| stride * 2),
-            UniformKind::Matrix3 => matrix_stride.map(|stride| stride * 3),
-            UniformKind::Matrix4 => matrix_stride.map(|stride| stride * 4),
-            _ => None,
-        }
-        .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?;
+        let (rows, columns) = kind
+            .block_shape()
+            .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?;
+        let row_stride = if columns == 1 {
+            rows * std::mem::size_of::<i32>() as u32
+        } else {
+            matrix_stride.ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?
+        };
+        let size = row_stride * columns;
         uniforms.push(UniformReflection {
             name: active.name.clone(),
             binding: 0,

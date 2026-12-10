@@ -5,7 +5,8 @@ use std::mem::size_of;
 
 use super::pipeline::f32_slice_to_bytes;
 use super::*;
-use webgl_api::{Command, UniformIntList};
+use crate::shader::UniformReflection;
+use webgl_api::{Command, UniformIntList, UniformValue};
 
 const FLOAT_KINDS: [UniformKind; 4] = [
     UniformKind::Float32,
@@ -34,7 +35,91 @@ struct UniformElement {
     remaining: Option<usize>,
 }
 
+impl UniformElement {
+    fn at(uniform: &UniformReflection, element: u32) -> Option<Self> {
+        if element >= uniform.array_length.unwrap_or(1) {
+            return None;
+        }
+        let stride = uniform.array_stride.unwrap_or(0) as usize;
+        Some(Self {
+            kind: uniform.kind,
+            offset: uniform.block_offset as usize + element as usize * stride,
+            size: uniform.array_stride.unwrap_or(uniform.block_size) as usize,
+            matrix_stride: uniform.matrix_stride.map(|stride| stride as usize),
+            remaining: uniform
+                .array_length
+                .map(|length| (length - element) as usize),
+        })
+    }
+}
+
 impl WebGlContext {
+    fn checked_uniform(&self, id: ObjectId) -> Result<Option<WebGlUniformLocation>, WebGlError> {
+        if id == ObjectId::NULL {
+            return Ok(None);
+        }
+        let location = self.live_uniform(id)?;
+        if self.current_program != Some(location.program) {
+            return Err(WebGlError::InvalidOperation);
+        }
+        Ok(Some(location))
+    }
+
+    pub(super) fn get_uniform(
+        &self,
+        program_id: WebGlProgramId,
+        handle: ObjectId,
+    ) -> Result<UniformValue, WebGlError> {
+        let location = self.live_uniform(handle)?;
+        if location.program != program_id {
+            return Err(WebGlError::InvalidOperation);
+        }
+        let program = &self.programs[&program_id];
+        let (index, element) = match location.slot {
+            UniformSlot::BlockMember { index, element } => (index, element),
+            UniformSlot::Sampler { index } => {
+                let unit = program
+                    .sampler_texture_units
+                    .get(index as usize)
+                    .ok_or(WebGlError::InvalidOperation)?;
+                return Ok(UniformValue::Int(vec![unit.unwrap_or(0) as i32]));
+            },
+        };
+        let member = program
+            .reflection
+            .as_ref()
+            .and_then(|reflection| reflection.uniforms.get(index as usize))
+            .and_then(|member| UniformElement::at(member, element))
+            .ok_or(WebGlError::InvalidOperation)?;
+        let (rows, columns) = member
+            .kind
+            .block_shape()
+            .ok_or(WebGlError::InvalidOperation)?;
+        let row_bytes = rows as usize * size_of::<i32>();
+        let stride = member.matrix_stride.unwrap_or(row_bytes);
+        let mut words = Vec::with_capacity((rows * columns) as usize);
+        for column in 0..columns as usize {
+            let start = member.offset + column * stride;
+            let bytes = program
+                .uniform_block_bytes
+                .get(start..start + row_bytes)
+                .ok_or(WebGlError::InvalidOperation)?;
+            words.extend_from_slice(bytes.as_chunks::<4>().0);
+        }
+        Ok(if BOOL_KINDS.contains(&member.kind) {
+            UniformValue::Bool(
+                words
+                    .into_iter()
+                    .map(|word| i32::from_ne_bytes(word) != 0)
+                    .collect(),
+            )
+        } else if INT_KINDS.contains(&member.kind) {
+            UniformValue::Int(words.into_iter().map(i32::from_ne_bytes).collect())
+        } else {
+            UniformValue::Float(words.into_iter().map(f32::from_ne_bytes).collect())
+        })
+    }
+
     pub(super) fn dispatch_int_uniform(&mut self, command: Command) -> Result<(), WebGlError> {
         use Command::*;
         match command {
@@ -387,22 +472,14 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        if (uniform.kind != expected_kind && bool_kind != Some(uniform.kind))
-            || element >= uniform.array_length.unwrap_or(1)
-        {
+        let Some(element) = UniformElement::at(uniform, element) else {
+            self.record_error(WebGlError::InvalidOperation);
+            return;
+        };
+        if element.kind != expected_kind && bool_kind != Some(element.kind) {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }
-        let stride = uniform.array_stride.unwrap_or(0) as usize;
-        let element = UniformElement {
-            kind: uniform.kind,
-            offset: uniform.block_offset as usize + element as usize * stride,
-            size: uniform.array_stride.unwrap_or(uniform.block_size) as usize,
-            matrix_stride: uniform.matrix_stride.map(|stride| stride as usize),
-            remaining: uniform
-                .array_length
-                .map(|length| (length - element) as usize),
-        };
         if !writer(&mut program.uniform_block_bytes, element, bytes) {
             self.record_error(WebGlError::InvalidOperation);
         }

@@ -321,6 +321,21 @@ impl WebGlContext {
             .map_or(-1, |attribute| attribute.location as i32)
     }
 
+    pub(super) fn live_uniform(&self, id: ObjectId) -> Result<WebGlUniformLocation, WebGlError> {
+        let &(location, revision) = self
+            .uniform_locations
+            .get(&id)
+            .ok_or(WebGlError::InvalidOperation)?;
+        let program = self
+            .programs
+            .get(&location.program)
+            .ok_or(WebGlError::InvalidOperation)?;
+        if program.link_revision != revision {
+            return Err(WebGlError::InvalidOperation);
+        }
+        Ok(location)
+    }
+
     pub fn get_uniform_location(
         &mut self,
         program: WebGlProgramId,

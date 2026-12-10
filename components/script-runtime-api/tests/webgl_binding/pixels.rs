@@ -120,6 +120,18 @@ fn array_and_struct_uniform_pixels<E: ScriptEngine>() {
         if (gl.getError() !== gl.INVALID_VALUE) throw new Error('partial float vector accepted');
         gl.uniform1f(gain, 0.5);
         if (pixel(0) !== '0,0,128,128') throw new Error('struct leaf offset did not reach storage');
+        var firstColor = gl.getUniform(program, loc0);
+        if (!(firstColor instanceof Float32Array) || firstColor.join(',') !== '0,0,1,1')
+            throw new Error('wrong float vector return type or storage');
+        gl.uniform1f(gain, -0);
+        if (!Object.is(gl.getUniform(program, gain), -0)) throw new Error('negative zero lost');
+        gl.uniform1f(gain, Infinity);
+        if (gl.getUniform(program, gain) !== Infinity) throw new Error('Infinity lost');
+        gl.useProgram(null);
+        if (gl.getUniform(program, selected) !== 0) throw new Error('getUniform requires a current program');
+        gl.linkProgram(program);
+        if (gl.getUniform(program, selected) !== null || gl.getError() !== gl.INVALID_OPERATION)
+            throw new Error('getUniform accepted a stale link revision');
     "#,
     );
 }
@@ -161,6 +173,9 @@ fn signed_integer_and_boolean_uniform_pixels<E: ScriptEngine>() {
             var second = gl.getUniformLocation(program, 'bands[1]');
             var gate = gl.getUniformLocation(program, 'gate');
             if (first === null || second === null || gate === null) throw new Error('missing linked integer or Boolean slot');
+            var unset = gl.getUniform(program, gate);
+            if (!Array.isArray(unset) || unset[0] !== false || unset[1] !== false)
+                throw new Error('wrong default Boolean vector');
             var buffer = gl.createBuffer();
             gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
             gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
@@ -183,6 +198,9 @@ fn signed_integer_and_boolean_uniform_pixels<E: ScriptEngine>() {
             }
             gl.uniform2i(gate, -3, 0);
             if (pixel() !== '0,255,0,255') throw new Error('integer array or Boolean int conversion');
+            var stored = gl.getUniform(program, second);
+            if (!(stored instanceof Int32Array) || stored.join(',') !== '-3,-7' ||
+                gl.getUniform(program, gate).join(',') !== 'true,false') throw new Error('getUniform read the wrong slots');
             gl.uniform2iv(second, [99]);
             if (gl.getError() !== gl.INVALID_VALUE) throw new Error('partial integer vector accepted');
             gl.uniform2f(second, 1, 2);

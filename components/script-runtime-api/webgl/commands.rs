@@ -4,7 +4,7 @@
 use super::*;
 use webgl_api::{
     ContextAttributes, ObjectId, ObjectKind, PixelArrayKind, PixelSource, PowerPreference, Profile,
-    ReadDestination, UniformIntList,
+    ReadDestination, UniformIntList, UniformValue,
 };
 
 pub(super) struct CreateContext;
@@ -196,6 +196,10 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         "getUniformLocation" => GetUniformLocation {
             program: id!(2),
             name: string::<E>(cx, 3)?,
+        },
+        "getUniform" => GetUniform {
+            program: id!(2),
+            location: id!(3),
         },
         "enableVertexAttribArray" => EnableVertexAttribArray(n!(2, u32)),
         "vertexAttribPointer" => VertexAttribPointer {
@@ -393,6 +397,14 @@ fn encode<E: ScriptEngine>(cx: &mut E::CallCx<'_>, reply: Reply) -> Result<E::Va
         Reply::Int(value) => value.to_string(),
         Reply::Text(value) => value,
         Reply::Object(value) => value.0.to_string(),
+        Reply::Uniform(value) => match value {
+            UniformValue::Float(values) => {
+                let bits: Vec<u32> = values.into_iter().map(f32::to_bits).collect();
+                serde_json::json!(["f", bits]).to_string()
+            },
+            UniformValue::Int(values) => serde_json::json!(["i", values]).to_string(),
+            UniformValue::Bool(values) => serde_json::json!(["b", values]).to_string(),
+        },
         Reply::ActiveInfo { name, size, ty } => serde_json::json!([name, size, ty]).to_string(),
         Reply::Attributes(value) => {
             let power = match value.power_preference {

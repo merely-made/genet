@@ -290,6 +290,10 @@ impl WebGlContext {
                 self.uniform_locations.insert(handle, (location, revision));
                 Reply::Object(handle)
             },
+            GetUniform { program, location } => {
+                let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
+                Reply::Uniform(self.get_uniform(id, location)?)
+            },
             EnableVertexAttribArray(index) => {
                 self.enable_vertex_attrib_array(index);
                 Reply::None
@@ -493,27 +497,6 @@ impl WebGlContext {
             return Ok(None);
         }
         self.require_object(object, kind).map(Some)
-    }
-
-    pub(super) fn checked_uniform(
-        &self,
-        id: ObjectId,
-    ) -> Result<Option<WebGlUniformLocation>, WebGlError> {
-        if id == ObjectId::NULL {
-            return Ok(None);
-        }
-        let &(location, revision) = self
-            .uniform_locations
-            .get(&id)
-            .ok_or(WebGlError::InvalidOperation)?;
-        let program = self
-            .programs
-            .get(&location.program)
-            .ok_or(WebGlError::InvalidOperation)?;
-        if program.link_revision != revision || self.current_program != Some(location.program) {
-            return Err(WebGlError::InvalidOperation);
-        }
-        Ok(Some(location))
     }
 
     fn drawing_buffer_info(&self) -> Reply {

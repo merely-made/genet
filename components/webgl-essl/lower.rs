@@ -41,8 +41,8 @@ use crate::constructors::{matrix_product, numeric_constructor};
 use crate::span::Span;
 use crate::validate::ShaderStage;
 
-#[cfg(test)]
 mod capture;
+mod capture_compute;
 mod constants;
 mod constructors;
 mod index;
@@ -54,6 +54,10 @@ mod uniforms;
 
 use stage_io::{CaptureLocations, StageTypes};
 use texture::SamplerBinding;
+
+pub use capture_compute::{
+    CAPTURE_WORKGROUP_SIZE, CaptureInput, CaptureShader, CaptureVarying, compile_capture,
+};
 
 #[derive(Debug)]
 pub enum LoweringError {

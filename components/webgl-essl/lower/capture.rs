@@ -251,6 +251,7 @@ fn word_count(kind: TypeKind) -> Result<u32, LoweringError> {
 fn scalar_kind(kind: TypeKind) -> ScalarKind {
     match ConstructorShape::of(kind).map(ConstructorShape::element) {
         Some(TypeKind::Int) => ScalarKind::Sint,
+        Some(TypeKind::Uint) => ScalarKind::Uint,
         Some(TypeKind::Float) => ScalarKind::Float,
         _ => unreachable!("capture shapes check supported scalar kinds"),
     }

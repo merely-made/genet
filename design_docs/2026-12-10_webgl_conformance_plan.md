@@ -41,7 +41,9 @@ how it clips and blends, and which generation is presented. Genet owns what
   normal pipeline. Capture order, buffer offsets, `SEPARATE_ATTRIBS` and
   `INTERLEAVED_ATTRIBS` layouts, primitive counting for
   `TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN`, and `RASTERIZER_DISCARD` are the
-  backend's to implement. 39 pages test it.
+  backend's to implement. Capture writes to a packed GPU buffer, then
+  scatters on the GPU to the bound ranges. This supports four separate
+  outputs without requiring five simultaneous storage bindings. 39 pages test it.
 - **W7. Extensions follow the adapter.** Every extension wgpu can back on the
   running adapter is exposed, decided per adapter from its features and
   limits. One table maps each extension name to the wgpu features, limits or
@@ -54,6 +56,14 @@ how it clips and blends, and which generation is presented. Genet owns what
   Chromium and Firefox on the same pinned import, served, headed, on the
   real GPU. A page the two browsers disagree on is flagged as a suspect
   test, and a page both fail is not counted as Genet's gap.
+- **W9. Exact native integer sampling.** Keep native integer textures.
+  Lower normalized-coordinate integer sampling to integer loads using the
+  linked sampler's wrap and mip state, with explicit cube-face addressing.
+  This applies to the 104 generated D4 integer sampling cases.
+- **W10. Texture-backed framebuffer origin.** Texture upload, framebuffer
+  storage and sampling keep GL row zero at physical row zero. Adapt FBO
+  rasterization and transfers to that storage convention. The displayed
+  drawing buffer remains top-first.
 
 ## What existed at the first census
 
@@ -204,28 +214,9 @@ denominators come from `00_test_list.txt` version rules.
   under `Code/testing/genet/`, and the versioned Khronos suites are the
   release evidence.
 
-## Open questions
+## Closed questions
 
-O1 to O4 were ruled as W5 to W8.
-
-- **O5. W6 storage binding budget.** A direct capture needs one input and
-  four output storage bindings for the required separate-output case.
-  The wgpu downlevel preset allows four. Decide between a packed GPU
-  capture buffer followed by scatter and requiring at least five bindings
-  on the device for WebGL 2 qualification. Both keep capture on the GPU.
-- **O6. D4 integer sampling.** The 104 generated integer cases call
-  `texture()` on unsigned samplers. WGSL can load integers, but its
-  normalized-coordinate sampling operations take floating-point or depth
-  textures. Decide between exact integer loads using linked sampler state
-  and cube face addressing, and a second GPU sample representation that
-  encodes integer bits into floating-point channels. Native typed loads
-  and reflection are independent of this decision.
-- **O7. FBO image row order.** Upload and sampling currently put GL row
-  zero at physical row zero, while framebuffer rendering and readback
-  assume top-origin storage. The pinned typed-unpack page detects the
-  mismatch after attaching an uploaded texture. Decide whether to keep
-  the texture row order and adapt FBO raster/transfer coordinates, or
-  use top-origin storage everywhere and adapt upload and shader access.
+O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
 
 ## Implementation ownership
 

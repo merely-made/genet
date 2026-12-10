@@ -1,16 +1,113 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
+use std::mem::size_of;
+
 use super::pipeline::f32_slice_to_bytes;
 use super::*;
+use webgl_api::Command;
 
 struct UniformElement {
     offset: usize,
     size: usize,
     matrix_stride: Option<usize>,
+    remaining: Option<usize>,
 }
 
 impl WebGlContext {
+    pub(super) fn dispatch_float_uniform(&mut self, command: Command) -> Result<(), WebGlError> {
+        use Command::*;
+        use UniformKind::*;
+        match command {
+            Uniform1f { location, value } => {
+                self.set_float_uniform(location, Float32, &[value], 1, 1, false)
+            },
+            Uniform2f { location, values } => {
+                self.set_float_uniform(location, Float32x2, &values, 2, 1, false)
+            },
+            Uniform3f { location, values } => {
+                self.set_float_uniform(location, Float32x3, &values, 3, 1, false)
+            },
+            Uniform4f { location, values } => {
+                self.set_float_uniform(location, Float32x4, &values, 4, 1, false)
+            },
+            Uniform1fv { location, values } => {
+                self.set_float_uniform(location, Float32, &values, 1, 1, false)
+            },
+            Uniform2fv { location, values } => {
+                self.set_float_uniform(location, Float32x2, &values, 2, 1, false)
+            },
+            Uniform3fv { location, values } => {
+                self.set_float_uniform(location, Float32x3, &values, 3, 1, false)
+            },
+            Uniform4fv { location, values } => {
+                self.set_float_uniform(location, Float32x4, &values, 4, 1, false)
+            },
+            UniformMatrix2fv {
+                location,
+                transpose,
+                values,
+            } => self.set_float_uniform(location, Matrix2, &values, 2, 2, transpose),
+            UniformMatrix3fv {
+                location,
+                transpose,
+                values,
+            } => self.set_float_uniform(location, Matrix3, &values, 3, 3, transpose),
+            UniformMatrix4fv {
+                location,
+                transpose,
+                values,
+            } => self.set_float_uniform(location, Matrix4, &values, 4, 4, transpose),
+            _ => unreachable!("only the float uniform command family reaches this dispatcher"),
+        }
+    }
+
+    fn set_float_uniform(
+        &mut self,
+        handle: ObjectId,
+        kind: UniformKind,
+        values: &[f32],
+        rows: usize,
+        columns: usize,
+        transpose: bool,
+    ) -> Result<(), WebGlError> {
+        let Some(location) = self.checked_uniform(handle)? else {
+            return Ok(());
+        };
+        if transpose || values.is_empty() || !values.len().is_multiple_of(rows * columns) {
+            return Err(WebGlError::InvalidValue);
+        }
+        let bytes = f32_slice_to_bytes(values);
+        self.write_block_member_with(location, kind, &bytes, |block, member, bytes| {
+            let row_bytes = rows * size_of::<f32>();
+            let element_bytes = row_bytes * columns;
+            let array_count = bytes.len() / element_bytes;
+            let count = match member.remaining {
+                Some(remaining) => array_count.min(remaining),
+                None if array_count == 1 => 1,
+                None => return false,
+            };
+            let matrix_stride = member.matrix_stride.unwrap_or(row_bytes);
+            let used_size = (columns - 1) * matrix_stride + row_bytes;
+            if count == 0
+                || used_size > member.size
+                || member.offset + (count - 1) * member.size + used_size > block.len()
+            {
+                return false;
+            }
+            for element in 0..count {
+                for column in 0..columns {
+                    let input = element * element_bytes + column * row_bytes;
+                    let output = member.offset + element * member.size + column * matrix_stride;
+                    block[output..output + row_bytes]
+                        .copy_from_slice(&bytes[input..input + row_bytes]);
+                }
+            }
+            true
+        });
+        Ok(())
+    }
+
     pub fn uniform1f(&mut self, location: WebGlUniformLocation, x: f32) {
         self.write_block_member(location, UniformKind::Float32, &x.to_ne_bytes());
     }
@@ -163,6 +260,9 @@ impl WebGlContext {
             offset: uniform.block_offset as usize + element as usize * stride,
             size: uniform.array_stride.unwrap_or(uniform.block_size) as usize,
             matrix_stride: uniform.matrix_stride.map(|stride| stride as usize),
+            remaining: uniform
+                .array_length
+                .map(|length| (length - element) as usize),
         };
         if !writer(&mut program.uniform_block_bytes, element, bytes) {
             self.record_error(WebGlError::InvalidOperation);

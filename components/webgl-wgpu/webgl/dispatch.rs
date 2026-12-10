@@ -317,26 +317,18 @@ impl WebGlContext {
                 );
                 Reply::None
             },
-            Uniform4f {
-                location,
-                values: [x, y, z, w],
-            } => {
-                if let Some(location) = self.checked_uniform(location)? {
-                    self.uniform4f(location, x, y, z, w);
-                }
-                Reply::None
-            },
-            UniformMatrix4fv {
-                location,
-                transpose,
-                values,
-            } => {
-                if let Some(location) = self.checked_uniform(location)? {
-                    if transpose || values.is_empty() || values.len() % 16 != 0 {
-                        return Err(WebGlError::InvalidValue);
-                    }
-                    self.uniform_matrix4fv(location, values[..16].try_into().expect("one matrix"));
-                }
+            command @ (Uniform1f { .. }
+            | Uniform2f { .. }
+            | Uniform3f { .. }
+            | Uniform4f { .. }
+            | Uniform1fv { .. }
+            | Uniform2fv { .. }
+            | Uniform3fv { .. }
+            | Uniform4fv { .. }
+            | UniformMatrix2fv { .. }
+            | UniformMatrix3fv { .. }
+            | UniformMatrix4fv { .. }) => {
+                self.dispatch_float_uniform(command)?;
                 Reply::None
             },
             Uniform1i { location, value } => {
@@ -498,7 +490,10 @@ impl WebGlContext {
         self.require_object(object, kind).map(Some)
     }
 
-    fn checked_uniform(&self, id: ObjectId) -> Result<Option<WebGlUniformLocation>, WebGlError> {
+    pub(super) fn checked_uniform(
+        &self,
+        id: ObjectId,
+    ) -> Result<Option<WebGlUniformLocation>, WebGlError> {
         if id == ObjectId::NULL {
             return Ok(None);
         }

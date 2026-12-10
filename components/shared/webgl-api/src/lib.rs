@@ -212,9 +212,47 @@ pub enum Command {
         stride: i32,
         offset: i64,
     },
+    Uniform1f {
+        location: ObjectId,
+        value: f32,
+    },
+    Uniform2f {
+        location: ObjectId,
+        values: [f32; 2],
+    },
+    Uniform3f {
+        location: ObjectId,
+        values: [f32; 3],
+    },
     Uniform4f {
         location: ObjectId,
         values: [f32; 4],
+    },
+    Uniform1fv {
+        location: ObjectId,
+        values: Vec<f32>,
+    },
+    Uniform2fv {
+        location: ObjectId,
+        values: Vec<f32>,
+    },
+    Uniform3fv {
+        location: ObjectId,
+        values: Vec<f32>,
+    },
+    Uniform4fv {
+        location: ObjectId,
+        values: Vec<f32>,
+    },
+    UniformMatrix2fv {
+        location: ObjectId,
+        transpose: bool,
+        values: Vec<f32>,
+    },
+    UniformMatrix3fv {
+        location: ObjectId,
+        transpose: bool,
+        values: Vec<f32>,
     },
     UniformMatrix4fv {
         location: ObjectId,

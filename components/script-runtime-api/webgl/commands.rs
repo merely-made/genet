@@ -206,6 +206,18 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             stride: n!(6, i32),
             offset: n!(7, i64),
         },
+        "uniform1f" => Uniform1f {
+            location: id!(2),
+            value: n!(3, f32),
+        },
+        "uniform2f" => Uniform2f {
+            location: id!(2),
+            values: [n!(3, f32), n!(4, f32)],
+        },
+        "uniform3f" => Uniform3f {
+            location: id!(2),
+            values: [n!(3, f32), n!(4, f32), n!(5, f32)],
+        },
         "uniform4f" => Uniform4f {
             location: id!(2),
             values: [n!(3, f32), n!(4, f32), n!(5, f32), n!(6, f32)],
@@ -276,12 +288,38 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                 usage: n!(4, u32),
             }
         },
-        "uniformMatrix4fv" => {
+        "uniform1fv" | "uniform2fv" | "uniform3fv" | "uniform4fv" => {
+            let input = cx.arg(3);
+            let location = id!(2);
+            let values = cx.copy_float32_array(&input)?;
+            match name.as_str() {
+                "uniform1fv" => Uniform1fv { location, values },
+                "uniform2fv" => Uniform2fv { location, values },
+                "uniform3fv" => Uniform3fv { location, values },
+                _ => Uniform4fv { location, values },
+            }
+        },
+        "uniformMatrix2fv" | "uniformMatrix3fv" | "uniformMatrix4fv" => {
             let input = cx.arg(4);
-            UniformMatrix4fv {
-                location: id!(2),
-                transpose: n!(3, u32) != 0,
-                values: cx.copy_float32_array(&input)?,
+            let location = id!(2);
+            let transpose = n!(3, u32) != 0;
+            let values = cx.copy_float32_array(&input)?;
+            match name.as_str() {
+                "uniformMatrix2fv" => UniformMatrix2fv {
+                    location,
+                    transpose,
+                    values,
+                },
+                "uniformMatrix3fv" => UniformMatrix3fv {
+                    location,
+                    transpose,
+                    values,
+                },
+                _ => UniformMatrix4fv {
+                    location,
+                    transpose,
+                    values,
+                },
             }
         },
         "texImage2D" => {

@@ -279,8 +279,8 @@ O1 to O4 were ruled as W5 to W8.
   introspection, separately from the physical descriptor inventory.
   WebGL 2 also reads fragment output locations from the linker. Fixed
   numeric arrays carry their emitted element stride through individual
-  locations and writes. Bulk array setters and aggregate uniforms
-  remain open.
+  locations and float-vector and square-matrix setters. The remaining
+  integer/bool setter surface and aggregate uniforms are still open.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
   compiler work; it does not expose a capture ABI or submit GPU work.

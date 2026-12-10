@@ -361,14 +361,34 @@
   P.vertexAttribPointer = function(index, size, type, normalized, stride, offset) {
     send(contextState(this), 'vertexAttribPointer', u32(index), i32(size), u32(type), +!!normalized, i32(stride), number(offset));
   };
+  P.uniform1f = function(loc, x) {
+    var ctx = contextState(this);
+    send(ctx, 'uniform1f', resourceId(ctx, loc, 'uniform', true), number(x));
+  };
+  P.uniform2f = function(loc, x, y) {
+    var ctx = contextState(this);
+    send(ctx, 'uniform2f', resourceId(ctx, loc, 'uniform', true), number(x), number(y));
+  };
+  P.uniform3f = function(loc, x, y, z) {
+    var ctx = contextState(this);
+    send(ctx, 'uniform3f', resourceId(ctx, loc, 'uniform', true), number(x), number(y), number(z));
+  };
   P.uniform4f = function(loc, x, y, z, w) {
     var ctx = contextState(this);
     send(ctx, 'uniform4f', resourceId(ctx, loc, 'uniform', true), number(x), number(y), number(z), number(w));
   };
-  P.uniformMatrix4fv = function(loc, transpose, value) {
-    var ctx = contextState(this);
-    send(ctx, 'uniformMatrix4fv', resourceId(ctx, loc, 'uniform', true), +!!transpose, new F32(value));
-  };
+  ['uniform1fv', 'uniform2fv', 'uniform3fv', 'uniform4fv'].forEach(function(name) {
+    P[name] = function(loc, value) {
+      var ctx = contextState(this);
+      send(ctx, name, resourceId(ctx, loc, 'uniform', true), new F32(value));
+    };
+  });
+  ['uniformMatrix2fv', 'uniformMatrix3fv', 'uniformMatrix4fv'].forEach(function(name) {
+    P[name] = function(loc, transpose, value) {
+      var ctx = contextState(this);
+      send(ctx, name, resourceId(ctx, loc, 'uniform', true), +!!transpose, new F32(value));
+    };
+  });
   P.uniform1i = function(loc, value) {
     var ctx = contextState(this);
     send(ctx, 'uniform1i', resourceId(ctx, loc, 'uniform', true), i32(value));

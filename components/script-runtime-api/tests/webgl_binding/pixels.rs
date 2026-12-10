@@ -100,6 +100,12 @@ fn numeric_uniform_locations_address_distinct_array_elements() {
         }
         if (pixel(-1) !== '0,255,0,255' || pixel(0) !== '255,0,0,255' || gl.getError() !== gl.NO_ERROR)
             throw new Error('array elements or signed scalar uniform share the wrong storage');
+        gl.uniform4fv(loc0, new Float32Array([0,0,1,1, 1,1,0,1]));
+        gl.uniform4fv(loc1, [1,0,1,1, 0,0,0,0]);
+        if (pixel(-1) !== '255,0,255,255' || pixel(0) !== '0,0,255,255' || gl.getError() !== gl.NO_ERROR)
+            throw new Error('bulk writes did not use the reflected slot bounds and stride');
+        gl.uniform4fv(loc1, new Float32Array([1,0,1]));
+        if (gl.getError() !== gl.INVALID_VALUE) throw new Error('partial float vector accepted');
     "#,
     );
 }

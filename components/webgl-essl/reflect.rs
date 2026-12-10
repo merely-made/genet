@@ -26,6 +26,7 @@ use crate::validate::ShaderStage;
 pub(crate) struct LinkedProgramPlan {
     pub(crate) uniforms: Vec<LinkedUniform>,
     pub(crate) varyings: Vec<LinkedVarying>,
+    pub(crate) samplers: Vec<SamplerBinding>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -116,7 +117,24 @@ impl LinkedProgramPlan {
                 }
             }
         }
-        Ok(Self { uniforms, varyings })
+        let mut samplers = Vec::new();
+        for uniform in &uniforms {
+            if matches!(uniform.kind, TypeKind::Sampler2D | TypeKind::SamplerCube) {
+                let image_binding = 1 + 2 * samplers.len() as u32;
+                samplers.push(SamplerBinding {
+                    name: uniform.name.clone(),
+                    kind: uniform.kind,
+                    image_binding,
+                    sampler_binding: image_binding + 1,
+                    descriptor_set: 0,
+                });
+            }
+        }
+        Ok(Self {
+            uniforms,
+            varyings,
+            samplers,
+        })
     }
 }
 

@@ -29,8 +29,7 @@ use rspirv::binary::Assemble;
 use rspirv::dr::{Builder, Module, Operand};
 use rspirv::spirv::{
     AddressingModel, BuiltIn, Capability, Decoration, Dim, ExecutionMode, ExecutionModel,
-    FunctionControl, ImageFormat, ImageOperands, LoopControl, MemoryModel, SelectionControl,
-    StorageClass, Word,
+    FunctionControl, ImageFormat, LoopControl, MemoryModel, SelectionControl, StorageClass, Word,
 };
 
 use crate::ast::{
@@ -45,6 +44,7 @@ mod constants;
 mod constructors;
 mod index;
 mod logic;
+mod texture;
 
 #[derive(Debug)]
 pub enum LoweringError {
@@ -320,6 +320,8 @@ fn find_main(tu: &TranslationUnit) -> Result<&FunctionDef, LoweringError> {
 
 struct Ctx<'a> {
     b: Builder,
+    stage: ShaderStage,
+    version: u32,
     type_void: Word,
     type_float: Word,
     type_int: Word,
@@ -585,7 +587,14 @@ fn build_spirv(
     // variables (image + sampler) decorated with consecutive
     // bindings starting at 1 (Binding 0 is the uniform block
     // when present).
-    let samplers = register_samplers(&mut b, tu, type_image_2d, type_image_cube, type_sampler);
+    let samplers = register_samplers(
+        &mut b,
+        tu,
+        type_image_2d,
+        type_image_cube,
+        type_sampler,
+        plan,
+    );
 
     // Detect ESSL 3.00 fragment shaders that declare their own
     // `out` outputs. In that mode the `gl_FragColor` builtin is
@@ -626,6 +635,8 @@ fn build_spirv(
 
     let mut ctx = Ctx {
         b,
+        stage,
+        version: tu.effective_version(),
         type_void,
         type_float,
         type_int,
@@ -1738,6 +1749,7 @@ fn register_samplers(
     type_image_2d: Word,
     type_image_cube: Word,
     type_sampler: Word,
+    plan: Option<&crate::reflect::LinkedProgramPlan>,
 ) -> HashMap<String, SamplerBinding> {
     let mut samplers = HashMap::new();
     // Binding 0 is reserved for the uniform Block. Each ESSL
@@ -1756,6 +1768,11 @@ fn register_samplers(
             TypeKind::SamplerCube => (type_image_cube, type_sampled_image_cube),
             _ => continue,
         };
+        let image_binding = plan
+            .and_then(|plan| plan.samplers.iter().find(|linked| linked.name == g.name))
+            .map_or(binding, |linked| linked.image_binding);
+        let sampler_binding = image_binding + 1;
+        binding += 2;
         let ptr_image = b.type_pointer(None, StorageClass::UniformConstant, image_type);
         let image_var = b.variable(ptr_image, None, StorageClass::UniformConstant, None);
         b.decorate(
@@ -1766,9 +1783,8 @@ fn register_samplers(
         b.decorate(
             image_var,
             Decoration::Binding,
-            [Operand::LiteralBit32(binding)],
+            [Operand::LiteralBit32(image_binding)],
         );
-        binding += 1;
         let ptr_sampler = b.type_pointer(None, StorageClass::UniformConstant, type_sampler);
         let sampler_var = b.variable(ptr_sampler, None, StorageClass::UniformConstant, None);
         b.decorate(
@@ -1779,9 +1795,8 @@ fn register_samplers(
         b.decorate(
             sampler_var,
             Decoration::Binding,
-            [Operand::LiteralBit32(binding)],
+            [Operand::LiteralBit32(sampler_binding)],
         );
-        binding += 1;
         samplers.insert(
             g.name.clone(),
             SamplerBinding {
@@ -3156,48 +3171,12 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                 // OpCompositeConstruct the result matrix.
                 return lower_matrix_comp_mult(ctx, args, *span);
             }
-            // ESSL §8.7 texture lookup. `texture2D` /
-            // `textureCube` 2-arg form is implicit Lod; 3-arg
-            // form is implicit Lod with a bias. `texture2DLod` /
-            // `textureCubeLod` use explicit Lod.
-            if matches!(callee.as_str(), "texture2D" | "textureCube") {
-                if args.len() == 2 || args.len() == 3 {
-                    let sampled_image = lower_expr(ctx, &args[0])?;
-                    let coord = lower_expr(ctx, &args[1])?;
-                    let (image_operands, operands) = if args.len() == 3 {
-                        let bias = lower_expr(ctx, &args[2])?;
-                        (Some(ImageOperands::BIAS), vec![Operand::IdRef(bias)])
-                    } else {
-                        (None, Vec::new())
-                    };
-                    return ctx
-                        .b
-                        .image_sample_implicit_lod(
-                            ctx.type_vec4,
-                            None,
-                            sampled_image,
-                            coord,
-                            image_operands,
-                            operands,
-                        )
-                        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-                }
-            }
-            if matches!(callee.as_str(), "texture2DLod" | "textureCubeLod") && args.len() == 3 {
-                let sampled_image = lower_expr(ctx, &args[0])?;
-                let coord = lower_expr(ctx, &args[1])?;
-                let lod = lower_expr(ctx, &args[2])?;
-                return ctx
-                    .b
-                    .image_sample_explicit_lod(
-                        ctx.type_vec4,
-                        None,
-                        sampled_image,
-                        coord,
-                        ImageOperands::LOD,
-                        [Operand::IdRef(lod)],
-                    )
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
+            match callee.as_str() {
+                "texture2D" | "textureCube" => return texture::sample(ctx, args, false),
+                "texture2DLod" | "textureCubeLod" => return texture::sample(ctx, args, true),
+                "texture" if ctx.version == 300 => return texture::sample(ctx, args, false),
+                "textureLod" if ctx.version == 300 => return texture::sample(ctx, args, true),
+                _ => {},
             }
             // ESSL §8.6 vector relational. lessThan / equal / etc.
             // map to ordered-float compares with a bvec result;

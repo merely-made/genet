@@ -213,7 +213,6 @@ fn lower_linked(
         ));
     }
     let vertex_reflection = reflect::reflect(&vertex.tu, vertex.stage);
-    let fragment_reflection = reflect::reflect(&fragment.tu, fragment.stage);
     let mut uniforms = Vec::new();
     for uniform in plan.uniforms.iter().filter(|u| u.member_index.is_some()) {
         let member_index = uniform.member_index.expect("filtered linked block member");
@@ -240,7 +239,7 @@ fn lower_linked(
             uniforms,
             uniform_block_size: vertex_block_size,
             varyings: plan.varyings.clone(),
-            samplers: fragment_reflection.samplers,
+            samplers: plan.samplers.clone(),
             fragment_float_precision: fragment.tu.fragment_float_precision(),
         },
     })

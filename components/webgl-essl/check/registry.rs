@@ -204,4 +204,9 @@ fn populate(r: &mut Registry) {
     r.register("textureCube", vec![SamplerCube, Vec3], Vec4);
     r.register("textureCube", vec![SamplerCube, Vec3, Float], Vec4);
     r.register("textureCubeLod", vec![SamplerCube, Vec3, Float], Vec4);
+    for (sampler, coord) in [(Sampler2D, Vec2), (SamplerCube, Vec3)] {
+        r.register("texture", vec![sampler, coord], Vec4);
+        r.register("texture", vec![sampler, coord, Float], Vec4);
+        r.register("textureLod", vec![sampler, coord, Float], Vec4);
+    }
 }

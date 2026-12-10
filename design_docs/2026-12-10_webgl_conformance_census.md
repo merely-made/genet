@@ -11,7 +11,13 @@ the buckets below are the ones its G6 asks for.
 | --- | --- | --- | --- |
 | WebGL 1 (`conformance/`) | 935 | 174 (18.6%) | 6,971 of 11,603 reported |
 | WebGL 2 (`conformance2/`) | 1,180 | 4, all vacuous | 1,288 of 3,070 reported |
-| dEQP (`deqp/`, GLES3) | 824 | 0 | 824 of 1,584 reported |
+| dEQP (`deqp/`) | 824 | 0 | 824 of 1,584 reported |
+
+The dEQP manifest is split by version: `data/gles2/shaders` (31 pages) applies
+to WebGL 1.0.4 to 1.x, the other 793 to WebGL 2. The WebGL 1 denominator is
+therefore 966 pages, of which 174 pass (18.0%). All 31 GLES2 pages stop on an
+unbound method. A release denominator comes from the manifest's version rules,
+not from the directory names (corrected 2026-12-10).
 
 Subtest totals undercount the gap: a page that throws stops reporting, so its
 remaining subtests never enter the denominator. Page counts are the honest
@@ -52,6 +58,12 @@ Limits of this instrument:
   `viewport` and every primitive mode except `TRIANGLES`. The production
   handler was not measured.
 - Nothing was compared against a reference browser run of the same import.
+- A page records where it first stopped. A fix that moves a page to a later
+  failure does not show up in these counts.
+- The production handler keeps `DEPTH_TEST`, `BLEND` and `CULL_FACE` in a set
+  that never reaches the draw, so `isEnabled` can pass over a rendering
+  defect. State-query pages need a paired draw whose pixels depend on the
+  state.
 
 ## The three layers and where each stops
 
@@ -142,7 +154,7 @@ needs several, so the counts overlap.
 11. **Harness.** Server mode for the census so XHR, image, video and worker
     pages can be scored; about 108 WebGL 1 pages.
 12. **WebGL 2 (plan G5).** Not started: no context, no interface. All 1,180
-    `conformance2` pages and all 824 dEQP pages are blocked on it. 925 of the
+    `conformance2` pages and the 793 GLES3 dEQP pages are blocked on it. 925 of the
     `conformance2` pages are the generated texture-format matrix. The plan's
     own gate (W5) holds WebGL 2 until the WebGL 1 ladder above is further
     along; that ordering is Mark's to change.

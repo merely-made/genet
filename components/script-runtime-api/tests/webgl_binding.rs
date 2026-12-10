@@ -97,6 +97,9 @@ mod stencil;
 #[path = "webgl_binding/textures.rs"]
 mod textures;
 
+#[path = "webgl_binding/sync.rs"]
+mod sync;
+
 #[path = "webgl_binding/vertex_arrays.rs"]
 mod vertex_arrays;
 

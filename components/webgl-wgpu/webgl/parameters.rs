@@ -85,6 +85,10 @@ impl WebGlContext {
 
     pub(super) fn parameter(&mut self, name: u32) -> Result<Reply, WebGlError> {
         let result = match name {
+            sync::MAX_CLIENT_WAIT_TIMEOUT_WEBGL if self.profile == Profile::WebGl2 => {
+                Reply::Int(sync::MAX_CLIENT_WAIT_TIMEOUT as i64)
+            },
+            sync::MAX_SERVER_WAIT_TIMEOUT if self.profile == Profile::WebGl2 => Reply::Int(0),
             0x1f00 => Reply::Text("Genet".into()),
             0x1f01 => Reply::Text("WebGL over wgpu".into()),
             0x1f02 => Reply::Text(

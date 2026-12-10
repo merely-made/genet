@@ -45,6 +45,7 @@ impl WebGlContext {
         if matches!(command, Command::IsContextLost) {
             return Reply::Bool(self.lost);
         }
+        let client_wait = matches!(command, Command::ClientWaitSync { .. });
         if self.lost {
             return match command {
                 Command::DrawingBufferInfo | Command::Resize { .. } => Reply::DrawingBuffer {
@@ -57,6 +58,7 @@ impl WebGlContext {
                 },
                 Command::GetVertexAttribOffset { .. } => Reply::Int(0),
                 Command::IsEnabled(_) | Command::IsObject { .. } => Reply::Bool(false),
+                Command::ClientWaitSync { .. } => Reply::Int(i64::from(sync::WAIT_FAILED)),
                 _ => Reply::Null,
             };
         }
@@ -76,7 +78,11 @@ impl WebGlContext {
             Ok(reply) => reply,
             Err(error) => {
                 self.record_error(error);
-                Reply::Null
+                if client_wait {
+                    Reply::Int(i64::from(sync::WAIT_FAILED))
+                } else {
+                    Reply::Null
+                }
             },
         }
     }
@@ -88,12 +94,16 @@ impl WebGlContext {
                 command,
                 CreateVertexArray
                     | BindVertexArray(_)
+                    | FenceSync { .. }
+                    | ClientWaitSync { .. }
+                    | WaitSync { .. }
+                    | GetSyncParameter { .. }
                     | Delete {
-                        kind: ObjectKind::VertexArray,
+                        kind: ObjectKind::VertexArray | ObjectKind::Sync,
                         ..
                     }
                     | IsObject {
-                        kind: ObjectKind::VertexArray,
+                        kind: ObjectKind::VertexArray | ObjectKind::Sync,
                         ..
                     }
             )
@@ -115,6 +125,26 @@ impl WebGlContext {
             GetContextAttributes => Reply::Attributes(self.context_options),
             GetParameter(name) => self.parameter(name)?,
             GetError | IsContextLost => unreachable!("handled before execution"),
+            Flush => {
+                self.flush_commands();
+                Reply::None
+            },
+            Finish => {
+                self.finish_commands()?;
+                Reply::None
+            },
+            FenceSync { condition, flags } => Reply::Object(self.fence_sync(condition, flags)?),
+            ClientWaitSync { sync, flags, timeout } => {
+                Reply::Int(i64::from(self.client_wait_sync(sync, flags, timeout)?))
+            },
+            WaitSync { sync, flags, timeout } => {
+                self.wait_sync(sync, flags, timeout)?;
+                Reply::None
+            },
+            GetSyncParameter { sync, pname } => {
+                Reply::Int(i64::from(self.sync_parameter(sync, pname)?))
+            },
+            PublishSyncs => Reply::Bool(self.publish_syncs()),
             ClearColor(value) => {
                 self.clear_color = value.map(|channel| channel.clamp(0.0, 1.0));
                 Reply::None
@@ -497,32 +527,6 @@ impl WebGlContext {
             },
         };
         Ok(result)
-    }
-
-    pub(super) fn allocate_object(&mut self, kind: ObjectKind) -> ObjectId {
-        let id = ObjectId(self.next_object_id);
-        self.next_object_id += 1;
-        self.objects.insert(id, kind);
-        id
-    }
-
-    fn require_object(&self, object: ObjectId, kind: ObjectKind) -> Result<u64, WebGlError> {
-        if self.objects.get(&object) == Some(&kind) {
-            Ok(object.0)
-        } else {
-            Err(WebGlError::InvalidOperation)
-        }
-    }
-
-    fn optional_object(
-        &self,
-        object: ObjectId,
-        kind: ObjectKind,
-    ) -> Result<Option<u64>, WebGlError> {
-        if object == ObjectId::NULL {
-            return Ok(None);
-        }
-        self.require_object(object, kind).map(Some)
     }
 
     fn drawing_buffer_info(&self) -> Reply {

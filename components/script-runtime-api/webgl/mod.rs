@@ -21,6 +21,7 @@ pub trait WebGlHandler {
 pub(crate) struct ContextSlot {
     handler: Box<dyn WebGlHandler>,
     external_texture_key: Option<u64>,
+    pending_syncs: bool,
 }
 
 impl ContextSlot {
@@ -35,13 +36,16 @@ impl ContextSlot {
         Self {
             handler,
             external_texture_key,
+            pending_syncs: false,
         }
     }
 
     fn dispatch(&mut self, command: Command) -> Reply {
         let updates_drawing_buffer =
             matches!(command, Command::DrawingBufferInfo | Command::Resize { .. });
+        let creates_sync = matches!(command, Command::FenceSync { .. });
         let reply = self.handler.dispatch(command);
+        self.pending_syncs |= creates_sync && matches!(reply, Reply::Object(_));
         if updates_drawing_buffer {
             self.external_texture_key = match &reply {
                 Reply::DrawingBuffer {
@@ -132,12 +136,47 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
         include_str!("stencil.js"),
         include_str!("textures.js"),
         include_str!("vertex-arrays.js"),
+        include_str!("sync.js"),
         "\n})();"
     ))?;
     Ok(())
 }
 
 impl<E: ScriptEngine> crate::Runtime<E> {
+    pub(crate) fn publish_webgl_syncs(&mut self) {
+        let hosts: Vec<_> = {
+            let agent = self.agent.borrow();
+            if agent.event_task_depth.get() != 0 || agent.performing_microtask_checkpoint.get() {
+                return;
+            }
+            agent
+                .host_lifetimes
+                .iter()
+                .filter_map(|host| host.upgrade())
+                .collect()
+        };
+        if !hosts.iter().any(|host| {
+            host.borrow()
+                .webgl_contexts
+                .iter()
+                .flatten()
+                .any(|slot| slot.pending_syncs)
+        }) {
+            return;
+        }
+        // If the embedder hasn't drained the previous task yet, its jobs
+        // must still see that task's fence status.
+        self.perform_microtask_checkpoint();
+        for host in hosts {
+            for slot in host.borrow_mut().webgl_contexts.iter_mut().flatten() {
+                if slot.pending_syncs {
+                    slot.pending_syncs =
+                        matches!(slot.dispatch(Command::PublishSyncs), Reply::Bool(true));
+                }
+            }
+        }
+    }
+
     /// Release every backing handler before the host acknowledges device loss.
     /// Give every live realm its lost state before calling the first listener.
     pub fn webgl_device_lost(&mut self) -> Result<(), script_engine_api::RealmError> {

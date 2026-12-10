@@ -4,6 +4,36 @@
 use super::*;
 
 impl WebGlContext {
+    pub(super) fn allocate_object(&mut self, kind: ObjectKind) -> ObjectId {
+        let id = ObjectId(self.next_object_id);
+        self.next_object_id += 1;
+        self.objects.insert(id, kind);
+        id
+    }
+
+    pub(super) fn require_object(
+        &self,
+        object: ObjectId,
+        kind: ObjectKind,
+    ) -> Result<u64, WebGlError> {
+        if self.objects.get(&object) == Some(&kind) {
+            Ok(object.0)
+        } else {
+            Err(WebGlError::InvalidOperation)
+        }
+    }
+
+    pub(super) fn optional_object(
+        &self,
+        object: ObjectId,
+        kind: ObjectKind,
+    ) -> Result<Option<u64>, WebGlError> {
+        if object == ObjectId::NULL {
+            return Ok(None);
+        }
+        self.require_object(object, kind).map(Some)
+    }
+
     pub(super) fn collect_retired_objects(&mut self) {
         // Program and framebuffer retirement can release shaders and attachments.
         // Recheck retained names until those dependencies have settled.
@@ -97,10 +127,10 @@ impl WebGlContext {
             ObjectKind::VertexArray => {
                 self.vertex_arrays.remove(&object);
             },
-            ObjectKind::Sampler
-            | ObjectKind::Query
-            | ObjectKind::Sync
-            | ObjectKind::TransformFeedback => {},
+            ObjectKind::Sync => {
+                self.pending_syncs.remove(&object.0);
+            },
+            ObjectKind::Sampler | ObjectKind::Query | ObjectKind::TransformFeedback => {},
         }
         true
     }

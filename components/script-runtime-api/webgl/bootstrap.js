@@ -475,8 +475,8 @@
   P.isShader = function(s) { var ctx = contextState(this); return send(ctx, 'isObject', 'shader', resourceId(ctx, s, 'shader', true)) === '1'; };
   P.isBuffer = function(b) { var ctx = contextState(this); return send(ctx, 'isObject', 'buffer', resourceId(ctx, b, 'buffer', true)) === '1'; };
   P.isTexture = function(t) { var ctx = contextState(this); return send(ctx, 'isObject', 'texture', resourceId(ctx, t, 'texture', true)) === '1'; };
-  P.flush = function() { contextState(this); };
-  P.finish = function() { contextState(this); };
+  P.flush = function() { send(contextState(this), 'flush'); };
+  P.finish = function() { send(contextState(this), 'finish'); };
 
   // Loss suppresses commands and uses the WebGL return values for the
   // represented getter types. Invalidated resources on a restored context

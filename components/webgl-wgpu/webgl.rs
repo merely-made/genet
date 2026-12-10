@@ -7,7 +7,7 @@ use crate::shader::{
     canonical_essl_cache_key, compile_canonical_source, translate_compiled_essl_pair,
 };
 use crate::{WebGlCanvas, WebGlCanvasDescriptor, WebGlCanvasError};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use webgl_api::{ContextAttributes, ObjectId, ObjectKind, Profile};
 
 const MAX_VERTEX_ATTRIBS: usize = 16;
@@ -338,6 +338,9 @@ pub struct WebGlContext {
     translated_programs: HashMap<ProgramCacheKey, TranslatedProgram>,
     default_vertex_array: vertex_arrays::VertexArrayState,
     vertex_arrays: HashMap<ObjectId, vertex_arrays::VertexArrayState>,
+    // Handle IDs follow submission order. An existing sync missing from
+    // this map has already published completion.
+    pending_syncs: BTreeMap<u64, wgpu::SubmissionIndex>,
     bound_vertex_array: Option<ObjectId>,
     generic_attribs: [[f32; 4]; MAX_VERTEX_ATTRIBS],
     bound_array_buffer: Option<WebGlBufferId>,
@@ -423,6 +426,7 @@ mod readback;
 mod samplers;
 mod state;
 mod stencil;
+mod sync;
 mod texture_images;
 mod uniforms;
 mod vertex_arrays;
@@ -482,6 +486,7 @@ impl WebGlContext {
             translated_programs: HashMap::new(),
             default_vertex_array: vertex_arrays::VertexArrayState::default(),
             vertex_arrays: HashMap::new(),
+            pending_syncs: BTreeMap::new(),
             bound_vertex_array: None,
             generic_attribs: [[0.0, 0.0, 0.0, 1.0]; MAX_VERTEX_ATTRIBS],
             bound_array_buffer: None,

@@ -1276,6 +1276,7 @@ impl<E: ScriptEngine> Runtime<E> {
         name: &'static str,
         args: &[&str],
     ) -> Result<E::Value, RealmError> {
+        self.publish_webgl_syncs();
         let _task = checkpoint::EventTask::enter(&self.agent);
         self.call_task(realm, name, args)
     }
@@ -2266,6 +2267,9 @@ impl<E: ScriptEngine> Runtime<E> {
             "start",
             Some(format!("now_ms={now_ms}")),
         );
+        // All callbacks in this rendering update share the same publication
+        // boundary, despite the microtask checkpoints between callbacks.
+        self.publish_webgl_syncs();
         let mut ran = 0usize;
         loop {
             // Step 3: "For each handle in callbackHandles, if handle exists in
@@ -2338,6 +2342,7 @@ impl<E: ScriptEngine> Runtime<E> {
         if now_ms.is_none() && self.pending_fetches() > 0 {
             return Ok(0);
         }
+        self.publish_webgl_syncs();
         let now_text = now_ms.map(|now| now.to_string());
         let args = match now_text.as_deref() {
             Some(now) => vec!["1", now],

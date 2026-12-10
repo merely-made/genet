@@ -110,6 +110,29 @@ pub enum Command {
     GetParameter(u32),
     GetError,
     IsContextLost,
+    Flush,
+    Finish,
+    FenceSync {
+        condition: u32,
+        flags: u32,
+    },
+    ClientWaitSync {
+        sync: ObjectId,
+        flags: u32,
+        timeout: u64,
+    },
+    WaitSync {
+        sync: ObjectId,
+        flags: u32,
+        timeout: i64,
+    },
+    GetSyncParameter {
+        sync: ObjectId,
+        pname: u32,
+    },
+    /// Publish native sync completions between tasks (host only).
+    /// Replies with whether any fences are still pending.
+    PublishSyncs,
     Delete {
         kind: ObjectKind,
         object: ObjectId,

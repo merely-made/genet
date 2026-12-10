@@ -8,6 +8,7 @@ use webgl_api::{
 };
 
 mod stencil;
+mod sync;
 mod textures;
 
 pub(super) struct CreateContext;
@@ -164,6 +165,11 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         "getParameter" => GetParameter(n!(2, u32)),
         "getError" => GetError,
         "isContextLost" => IsContextLost,
+        "flush" => Flush,
+        "finish" => Finish,
+        "fenceSync" | "clientWaitSync" | "waitSync" | "getSyncParameter" => {
+            return sync::decode::<E>(cx, &name);
+        },
         "clearColor" => ClearColor([n!(2, f32), n!(3, f32), n!(4, f32), n!(5, f32)]),
         "clearDepth" => ClearDepth(n!(2, f32)),
         "clear" => Clear(n!(2, u32)),
@@ -392,6 +398,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                 "program" => ObjectKind::Program,
                 "texture" => ObjectKind::Texture,
                 "vertexArray" => ObjectKind::VertexArray,
+                "sync" => ObjectKind::Sync,
                 _ => return Err(cx.error("invalid WebGL object kind")),
             };
             let object = id!(3);

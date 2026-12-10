@@ -108,6 +108,9 @@ fn build_program_reflection(
     }
     let mut uniforms: Vec<UniformReflection> = Vec::new();
     for u in &linked.uniforms {
+        if matches!(u.kind, EsslTypeKind::Struct(_)) {
+            continue;
+        }
         let kind = uniform_kind_from_essl(u.kind)
             .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?;
         uniforms.push(UniformReflection {
@@ -120,6 +123,47 @@ fn build_program_reflection(
             array_length: u.array_length,
             array_stride: u.array_stride,
             matrix_stride: u.matrix_stride,
+        });
+    }
+    for active in &linked.active_uniforms {
+        use webgl_essl::reflect::UniformStorage;
+        let UniformStorage::Block {
+            member_index,
+            byte_offset,
+            array_stride,
+            matrix_stride,
+        } = active.storage
+        else {
+            continue;
+        };
+        if !linked.uniforms.iter().any(|root| {
+            root.member_index == member_index && matches!(root.kind, EsslTypeKind::Struct(_))
+        }) {
+            continue;
+        }
+        let kind = uniform_kind_from_essl(active.kind)
+            .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?;
+        let size = match kind {
+            UniformKind::Float32 | UniformKind::Int => Some(4),
+            UniformKind::Float32x2 => Some(8),
+            UniformKind::Float32x3 => Some(12),
+            UniformKind::Float32x4 => Some(16),
+            UniformKind::Matrix2 => matrix_stride.map(|stride| stride * 2),
+            UniformKind::Matrix3 => matrix_stride.map(|stride| stride * 3),
+            UniformKind::Matrix4 => matrix_stride.map(|stride| stride * 4),
+            _ => None,
+        }
+        .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?;
+        uniforms.push(UniformReflection {
+            name: active.name.clone(),
+            binding: 0,
+            kind,
+            member_index,
+            block_offset: byte_offset,
+            block_size: size,
+            array_length: active.array_length,
+            array_stride,
+            matrix_stride,
         });
     }
     let uniform_block_size = linked.uniform_block_size;

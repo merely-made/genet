@@ -240,9 +240,11 @@ O1 to O4 were ruled as W5 to W8.
   but its result cannot qualify as WebGL 2.0 conformance.
 - 2026-12-10: The headed reference completed a single dEQP framebuffer
   page with 4,000,303 reported assertions. Reference aggregation is
-  bounded; Genet still materializes a WPT result per assertion. Before D5
-  can use those successful pages, have Genet count the official Khronos
-  callbacks directly and keep WPT completion status as a separate signal.
+  bounded. Genet's census now also counts the official Khronos callbacks
+  directly, keeping WPT completion status as a separate signal. Bole and
+  Vano each counted four million callbacks in the boundedness control.
+  An authored WPT exception or timeout still fails the page after Khronos
+  reports success.
 
 ## Progress
 
@@ -280,7 +282,9 @@ O1 to O4 were ruled as W5 to W8.
   WebGL 2 also reads fragment output locations from the linker. Fixed
   numeric arrays carry their emitted element stride through individual
   locations and float-vector and square-matrix setters. The remaining
-  integer/bool setter surface and aggregate uniforms are still open.
+  integer/bool setter surface is still open. Fixed nested numeric struct
+  leaves report and update their emitted offsets, verified in framebuffer
+  pixels. Arrays of structs and array-valued fields remain open.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
   compiler work; it does not expose a capture ABI or submit GPU work.

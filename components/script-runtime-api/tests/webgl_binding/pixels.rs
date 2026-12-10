@@ -54,7 +54,7 @@ fn active_info_uses_the_linked_program() {
 }
 
 #[test]
-fn numeric_uniform_locations_address_distinct_array_elements() {
+fn linked_uniform_locations_address_distinct_array_elements_and_struct_leaves() {
     let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
     rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
     run_in_top(
@@ -74,15 +74,20 @@ fn numeric_uniform_locations_address_distinct_array_elements() {
             'attribute vec2 position; void main(){ gl_Position=vec4(position,0.0,1.0); }'));
         gl.attachShader(program, shader(gl.FRAGMENT_SHADER,
             'precision mediump float; uniform vec4 colors[2]; uniform int selected;' +
-            'void main(){ if(selected<0){gl_FragColor=colors[1];}else{gl_FragColor=colors[0];} }'));
+            'struct Light { float gain; }; struct Settings { Light light; }; uniform Settings settings;' +
+            'void main(){ if(selected<0){gl_FragColor=colors[1]*settings.light.gain;}' +
+            'else{gl_FragColor=colors[0]*settings.light.gain;} }'));
         gl.linkProgram(program);
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
         gl.useProgram(program);
         var loc0 = gl.getUniformLocation(program, 'colors');
         var loc1 = gl.getUniformLocation(program, 'colors[1]');
         var selected = gl.getUniformLocation(program, 'selected');
-        if (loc0 === null || loc1 === null || selected === null || gl.getUniformLocation(program, 'colors[2]') !== null)
-            throw new Error('incorrect array locations');
+        var gain = gl.getUniformLocation(program, 'settings.light.gain');
+        if (loc0 === null || loc1 === null || selected === null || gain === null ||
+            gl.getUniformLocation(program, 'colors[2]') !== null || gl.getUniformLocation(program, 'settings') !== null)
+            throw new Error('incorrect array or struct locations');
+        gl.uniform1f(gain, 1);
         gl.uniform4f(loc0, 1, 0, 0, 1);
         gl.uniform4f(loc1, 0, 1, 0, 1);
         var buffer = gl.createBuffer();
@@ -106,6 +111,8 @@ fn numeric_uniform_locations_address_distinct_array_elements() {
             throw new Error('bulk writes did not use the reflected slot bounds and stride');
         gl.uniform4fv(loc1, new Float32Array([1,0,1]));
         if (gl.getError() !== gl.INVALID_VALUE) throw new Error('partial float vector accepted');
+        gl.uniform1f(gain, 0.5);
+        if (pixel(0) !== '0,0,128,128') throw new Error('struct leaf offset did not reach storage');
     "#,
     );
 }

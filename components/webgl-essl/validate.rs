@@ -60,11 +60,9 @@ fn slot_count_for(ty: TypeKind) -> u32 {
         | TypeKind::Uvec2
         | TypeKind::Uvec3
         | TypeKind::Uvec4 => 1,
-        TypeKind::Mat2 => 2,
-        TypeKind::Mat3 => 3,
-        TypeKind::Mat4 => 4,
         TypeKind::Void | TypeKind::Sampler2D | TypeKind::SamplerCube => 0,
         TypeKind::Struct(_) => 1,
+        _ => ty.matrix_dimensions().map_or(0, |(columns, _)| columns),
     }
 }
 
@@ -79,13 +77,12 @@ fn struct_components(tu: &TranslationUnit) -> Vec<u32> {
         let words = decl.fields.iter().fold(0u32, |total, field| {
             let count = match field.ty.kind {
                 TypeKind::Struct(index) => counts.get(index as usize).copied().unwrap_or(0),
-                TypeKind::Mat2 => 4,
-                TypeKind::Mat3 => 9,
-                TypeKind::Mat4 => 16,
                 TypeKind::Vec2 | TypeKind::Ivec2 | TypeKind::Bvec2 | TypeKind::Uvec2 => 2,
                 TypeKind::Vec3 | TypeKind::Ivec3 | TypeKind::Bvec3 | TypeKind::Uvec3 => 3,
                 TypeKind::Vec4 | TypeKind::Ivec4 | TypeKind::Bvec4 | TypeKind::Uvec4 => 4,
-                other => slot_count_for(other),
+                other => other
+                    .matrix_dimensions()
+                    .map_or_else(|| slot_count_for(other), |(columns, rows)| columns * rows),
             };
             total.saturating_add(count)
         });
@@ -1442,14 +1439,8 @@ fn stmt_path_returns(s: &Stmt) -> bool {
 fn is_float_family(ty: TypeKind) -> bool {
     matches!(
         ty,
-        TypeKind::Float
-            | TypeKind::Vec2
-            | TypeKind::Vec3
-            | TypeKind::Vec4
-            | TypeKind::Mat2
-            | TypeKind::Mat3
-            | TypeKind::Mat4
-    )
+        TypeKind::Float | TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4
+    ) || ty.matrix_dimensions().is_some()
 }
 
 // ---------- R5: Reserved identifier prefix check ----------------------

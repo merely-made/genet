@@ -31,7 +31,7 @@ impl Folder<'_> {
         {
             return self.compose(result, values);
         }
-        if !crate::check::is_constant_builtin(name, &types) {
+        if !crate::check::is_constant_builtin(name, &types, self.version) {
             return Err(format!("`{name}` is not a constant built-in"));
         }
         match (name, values.as_slice()) {
@@ -49,12 +49,25 @@ impl Folder<'_> {
                     expr,
                 });
             },
+            ("transpose", &[matrix]) => {
+                let (columns, rows) = result
+                    .matrix_dimensions()
+                    .ok_or("expected transpose matrix")?;
+                let mut components = Vec::with_capacity((columns * rows) as usize);
+                for column in 0..columns {
+                    for row in 0..rows {
+                        let source_column = self.access(matrix, row)?;
+                        components.push(self.access(source_column, column)?);
+                    }
+                }
+                return self.compose_matrix(result, rows, &components);
+            },
             ("matrixCompMult", &[left, right]) => {
-                let Some(ConstructorShape::Matrix(width)) = ConstructorShape::of(result) else {
+                let Some((column_count, _)) = result.matrix_dimensions() else {
                     return Err("expected a matrix".into());
                 };
                 let mut columns = Vec::new();
-                for index in 0..width {
+                for index in 0..column_count {
                     let left = self.access(left, index)?;
                     let right = self.access(right, index)?;
                     columns.push(self.binary(BinaryOperator::Multiply, left, right)?);
@@ -126,13 +139,13 @@ impl Folder<'_> {
                     let scalar = self.convert(value, element)?;
                     return self.compose(result, vec![scalar; width as usize]);
                 },
-                (ConstructorShape::Matrix(width), ConstructorShape::Scalar(_)) => {
+                (ConstructorShape::Matrix { .. }, ConstructorShape::Scalar(_)) => {
                     let scalar = self.convert(value, TypeKind::Float)?;
-                    return self.reshape_matrix(result, width, scalar, None);
+                    return self.reshape_matrix(result, scalar, None);
                 },
-                (ConstructorShape::Matrix(width), ConstructorShape::Matrix(source_width)) => {
+                (ConstructorShape::Matrix { .. }, ConstructorShape::Matrix { columns, rows }) => {
                     let one = self.append(Expression::Literal(Literal::F32(1.0)))?;
-                    return self.reshape_matrix(result, width, one, Some((value, source_width)));
+                    return self.reshape_matrix(result, one, Some((value, columns, rows)));
                 },
                 _ => {},
             }
@@ -146,9 +159,9 @@ impl Folder<'_> {
                 let component = match source {
                     ConstructorShape::Scalar(_) => value,
                     ConstructorShape::Vector { .. } => self.access(value, index)?,
-                    ConstructorShape::Matrix(width) => {
-                        let column = self.access(value, index / width)?;
-                        self.access(column, index % width)?
+                    ConstructorShape::Matrix { rows, .. } => {
+                        let column = self.access(value, index / rows)?;
+                        self.access(column, index % rows)?
                     },
                 };
                 components.push(self.convert(component, target.element())?);
@@ -157,7 +170,7 @@ impl Folder<'_> {
         match target {
             ConstructorShape::Scalar(_) => Ok(components[0]),
             ConstructorShape::Vector { .. } => self.compose(result, components),
-            ConstructorShape::Matrix(width) => self.compose_matrix(result, width, &components),
+            ConstructorShape::Matrix { rows, .. } => self.compose_matrix(result, rows, &components),
         }
     }
 
@@ -184,16 +197,18 @@ impl Folder<'_> {
     fn reshape_matrix(
         &mut self,
         result: TypeKind,
-        width: u32,
         diagonal: Folded,
-        source: Option<(Folded, u32)>,
+        source: Option<(Folded, u32, u32)>,
     ) -> FoldResult {
         let zero = self.append(Expression::Literal(Literal::F32(0.0)))?;
-        let mut components = Vec::with_capacity((width * width) as usize);
-        for column in 0..width {
-            for row in 0..width {
+        let (columns, rows) = result.matrix_dimensions().expect("matrix shape");
+        let mut components = Vec::with_capacity((columns * rows) as usize);
+        for column in 0..columns {
+            for row in 0..rows {
                 let value = match source {
-                    Some((matrix, source_width)) if column < source_width && row < source_width => {
+                    Some((matrix, source_columns, source_rows))
+                        if column < source_columns && row < source_rows =>
+                    {
                         let column = self.access(matrix, column)?;
                         self.access(column, row)?
                     },
@@ -203,7 +218,7 @@ impl Folder<'_> {
                 components.push(value);
             }
         }
-        self.compose_matrix(result, width, &components)
+        self.compose_matrix(result, rows, &components)
     }
 
     fn compose_matrix(
@@ -274,7 +289,6 @@ fn math_function(name: &str, args: usize) -> Option<MathFunction> {
         "sqrt" => Sqrt,
         "step" => Step,
         "tan" => Tan,
-        "transpose" => Transpose,
         _ => return None,
     })
 }

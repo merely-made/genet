@@ -38,15 +38,15 @@ pub(super) fn lower_constructor(
                 let result_ty = spv_type_for_kind(ctx, kind).expect("numeric type");
                 return compose(ctx, result_ty, vec![converted; width as usize]);
             },
-            (ConstructorShape::Matrix(width), ConstructorShape::Scalar(from)) => {
+            (ConstructorShape::Matrix { .. }, ConstructorShape::Scalar(from)) => {
                 let value = lower_expr(ctx, arg)?;
                 let diagonal = convert_scalar(ctx, value, from, TypeKind::Float)?;
-                return reshape_matrix(ctx, kind, width, diagonal, None);
+                return reshape_matrix(ctx, kind, diagonal, None);
             },
-            (ConstructorShape::Matrix(width), ConstructorShape::Matrix(source_width)) => {
+            (ConstructorShape::Matrix { .. }, ConstructorShape::Matrix { columns, rows }) => {
                 let value = lower_expr(ctx, arg)?;
                 let one = ctx.b.constant_bit32(ctx.type_float, 1.0f32.to_bits());
-                return reshape_matrix(ctx, kind, width, one, Some((value, source_width)));
+                return reshape_matrix(ctx, kind, one, Some((value, columns, rows)));
             },
             _ => {},
         }
@@ -75,7 +75,7 @@ pub(super) fn lower_constructor(
     match shape {
         ConstructorShape::Scalar(_) => Ok(components[0]),
         ConstructorShape::Vector { .. } => compose(ctx, result_ty, components),
-        ConstructorShape::Matrix(width) => compose_matrix(ctx, result_ty, width, &components),
+        ConstructorShape::Matrix { rows, .. } => compose_matrix(ctx, result_ty, rows, &components),
     }
 }
 
@@ -91,9 +91,9 @@ fn extract(
         ConstructorShape::Vector { .. } => {
             ctx.b.composite_extract(element_ty, None, value, [index])
         },
-        ConstructorShape::Matrix(width) => {
+        ConstructorShape::Matrix { rows, .. } => {
             ctx.b
-                .composite_extract(element_ty, None, value, [index / width, index % width])
+                .composite_extract(element_ty, None, value, [index / rows, index % rows])
         },
     };
     result.map_err(|err| LoweringError::SpirvBuild(format!("{err:?}")))
@@ -138,18 +138,21 @@ fn convert_scalar(
 fn reshape_matrix(
     ctx: &mut Ctx,
     kind: TypeKind,
-    width: u32,
     diagonal: Word,
-    source: Option<(Word, u32)>,
+    source: Option<(Word, u32, u32)>,
 ) -> Result<Word, LoweringError> {
     let zero = ctx.b.constant_bit32(ctx.type_float, 0);
-    let mut components = Vec::with_capacity((width * width) as usize);
-    for column in 0..width {
-        for row in 0..width {
+    let (columns, rows) = kind.matrix_dimensions().expect("matrix shape");
+    let mut components = Vec::with_capacity((columns * rows) as usize);
+    for column in 0..columns {
+        for row in 0..rows {
             let component = match source {
-                Some((value, source_width)) if column < source_width && row < source_width => {
-                    let index = column * source_width + row;
-                    extract(ctx, ConstructorShape::Matrix(source_width), value, index)?
+                Some((value, source_columns, source_rows))
+                    if column < source_columns && row < source_rows =>
+                {
+                    ctx.b
+                        .composite_extract(ctx.type_float, None, value, [column, row])
+                        .map_err(|err| LoweringError::SpirvBuild(format!("{err:?}")))?
                 },
                 _ if column == row => diagonal,
                 _ => zero,
@@ -158,23 +161,23 @@ fn reshape_matrix(
         }
     }
     let result_ty = spv_type_for_kind(ctx, kind).expect("matrix type");
-    compose_matrix(ctx, result_ty, width, &components)
+    compose_matrix(ctx, result_ty, rows, &components)
 }
 
 fn compose_matrix(
     ctx: &mut Ctx,
     result_ty: Word,
-    width: u32,
+    rows: u32,
     components: &[Word],
 ) -> Result<Word, LoweringError> {
-    let column_ty = match width {
+    let column_ty = match rows {
         2 => ctx.type_vec2,
         3 => ctx.type_vec3,
         4 => ctx.type_vec4,
-        _ => unreachable!("square matrix column width"),
+        _ => unreachable!("matrix row count"),
     };
     let columns = components
-        .chunks_exact(width as usize)
+        .chunks_exact(rows as usize)
         .map(|column| compose(ctx, column_ty, column.iter().copied()))
         .collect::<Result<Vec<_>, _>>()?;
     compose(ctx, result_ty, columns)

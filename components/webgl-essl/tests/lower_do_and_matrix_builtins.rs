@@ -76,12 +76,13 @@ void main() {
 
 #[test]
 fn transpose_mat3_lowers() {
-    let src = r#"
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform mat3 u_m;
 void main() {
     mat3 t = transpose(u_m);
-    gl_FragColor = vec4(t[0], 1.0);
+    color = vec4(t[0], 1.0);
 }
 "#;
     let r = compile(src, ShaderStage::Fragment).expect("compile");
@@ -90,12 +91,13 @@ void main() {
 
 #[test]
 fn transpose_mat4_lowers() {
-    let src = r#"
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform mat4 u_m;
 void main() {
     mat4 t = transpose(u_m);
-    gl_FragColor = t[0];
+    color = t[0];
 }
 "#;
     let r = compile(src, ShaderStage::Fragment).expect("compile");
@@ -104,12 +106,13 @@ void main() {
 
 #[test]
 fn inverse_mat4_lowers() {
-    let src = r#"
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform mat4 u_m;
 uniform vec4 u_v;
 void main() {
-    gl_FragColor = inverse(u_m) * u_v;
+    color = inverse(u_m) * u_v;
 }
 "#;
     let r = compile(src, ShaderStage::Fragment).expect("compile");
@@ -151,13 +154,14 @@ void main() {
 
 #[test]
 fn outerProduct_vec3_lowers() {
-    let src = r#"
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform vec3 u_a;
 uniform vec3 u_b;
 void main() {
     mat3 m = outerProduct(u_a, u_b);
-    gl_FragColor = vec4(m[0], 1.0);
+    color = vec4(m[0], 1.0);
 }
 "#;
     let r = compile(src, ShaderStage::Fragment).expect("compile");
@@ -166,13 +170,14 @@ void main() {
 
 #[test]
 fn outerProduct_vec4_lowers() {
-    let src = r#"
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform vec4 u_a;
 uniform vec4 u_b;
 void main() {
     mat4 m = outerProduct(u_a, u_b);
-    gl_FragColor = m[0];
+    color = m[0];
 }
 "#;
     let r = compile(src, ShaderStage::Fragment).expect("compile");

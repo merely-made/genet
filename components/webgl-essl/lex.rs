@@ -51,14 +51,7 @@ pub(crate) fn lex_version(src: &str, version: u32) -> Result<Vec<Token>, Error> 
                 i += 1;
             }
             let word = &src[word_start..i];
-            let keyword = Keyword::from_word(word).filter(|keyword| {
-                version >= 300
-                    || !matches!(
-                        keyword,
-                        Keyword::Uint | Keyword::Uvec2 | Keyword::Uvec3 | Keyword::Uvec4
-                    )
-            });
-            let kind = if let Some(k) = keyword {
+            let kind = if let Some(k) = Keyword::from_word_for_version(word, version) {
                 TokenKind::Keyword(k)
             } else {
                 TokenKind::Ident(word.to_string())

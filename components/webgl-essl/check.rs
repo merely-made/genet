@@ -33,13 +33,15 @@ use registry::{LookupOutcome, Registry};
 use typing::{binary_result, constructor_result, swizzle_result, unary_result};
 use uses::ShaderUses;
 
-pub(crate) fn is_constant_builtin(name: &str, args: &[TypeKind]) -> bool {
-    static BUILTINS: std::sync::LazyLock<Registry> =
-        std::sync::LazyLock::new(Registry::with_builtins);
+pub(crate) fn is_constant_builtin(name: &str, args: &[TypeKind], version: u32) -> bool {
+    use std::sync::LazyLock;
+    static ESSL100: LazyLock<Registry> = LazyLock::new(|| Registry::with_builtins(100));
+    static ESSL300: LazyLock<Registry> = LazyLock::new(|| Registry::with_builtins(300));
+    let builtins = if version >= 300 { &ESSL300 } else { &ESSL100 };
     !matches!(
         args.first(),
         Some(TypeKind::Sampler2D | TypeKind::SamplerCube)
-    ) && matches!(BUILTINS.lookup(name, args), LookupOutcome::Match(_))
+    ) && matches!(builtins.lookup(name, args), LookupOutcome::Match(_))
 }
 
 /// Public entry: run the first typecheck pass over a parsed
@@ -325,7 +327,7 @@ impl TypeChecker {
             scopes: Vec::new(),
             types: HashMap::new(),
             diagnostics: Vec::new(),
-            registry: Registry::with_builtins(),
+            registry: Registry::with_builtins(version),
             uses: ShaderUses::default(),
             user_functions: HashMap::new(),
             structs: Vec::new(),

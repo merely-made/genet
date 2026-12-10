@@ -37,9 +37,9 @@ pub struct Registry {
 }
 
 impl Registry {
-    pub fn with_builtins() -> Self {
+    pub fn with_builtins(version: u32) -> Self {
         let mut r = Self::default();
-        populate(&mut r);
+        populate(&mut r, version);
         r
     }
 
@@ -75,7 +75,7 @@ pub enum LookupOutcome<'a> {
 
 // ---------- ESSL 1.00 §8 ---------------------------------------------
 
-fn populate(r: &mut Registry) {
+fn populate(r: &mut Registry, version: u32) {
     use TypeKind::*;
     let vec_t: &[TypeKind] = &[Float, Vec2, Vec3, Vec4];
 
@@ -149,16 +149,24 @@ fn populate(r: &mut Registry) {
     r.register("cross", vec![Vec3, Vec3], Vec3);
 
     // §8.5 Matrix.
-    for t in [Mat2, Mat3, Mat4] {
-        r.register("matrixCompMult", vec![t, t], t);
-        r.register("transpose", vec![t], t);
-        r.register("inverse", vec![t], t);
+    for columns in 2..=4 {
+        for rows in 2..=4 {
+            let matrix = TypeKind::matrix_kind(columns, rows).expect("matrix dimensions");
+            if version >= 300 || columns == rows {
+                r.register("matrixCompMult", vec![matrix, matrix], matrix);
+            }
+            if version >= 300 {
+                let transpose = TypeKind::matrix_kind(rows, columns).expect("matrix dimensions");
+                r.register("transpose", vec![matrix], transpose);
+                if rows == columns {
+                    r.register("inverse", vec![matrix], matrix);
+                }
+                let column = TypeKind::float_vector(rows).expect("matrix column type");
+                let row = TypeKind::float_vector(columns).expect("matrix row type");
+                r.register("outerProduct", vec![column, row], matrix);
+            }
+        }
     }
-    // outerProduct: square overloads only — TypeKind has no
-    // non-square matrix variants.
-    r.register("outerProduct", vec![Vec2, Vec2], Mat2);
-    r.register("outerProduct", vec![Vec3, Vec3], Mat3);
-    r.register("outerProduct", vec![Vec4, Vec4], Mat4);
 
     // §8.6 Vector relational. Per-component compare/test on
     // vectors; the result has matching width but element type

@@ -235,7 +235,7 @@ pub(super) fn build_capture_body(
 
 fn location_count(kind: TypeKind) -> u32 {
     match ConstructorShape::of(kind) {
-        Some(ConstructorShape::Matrix(width)) => width,
+        Some(ConstructorShape::Matrix { columns, .. }) => columns,
         _ => 1,
     }
 }

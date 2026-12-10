@@ -14,6 +14,8 @@ pub(super) struct StageTypes {
     pub(super) float_types: [Word; 4],
     pub(super) int_types: [Word; 4],
     pub(super) uint_types: [Word; 4],
+    /// Indexed by column count then row count, both starting at two.
+    pub(super) matrix_types: [[Word; 3]; 3],
 }
 
 impl StageTypes {
@@ -35,10 +37,10 @@ impl StageTypes {
             Uvec2 => (uvec2, 1),
             Uvec3 => (uvec3, 1),
             Uvec4 => (uvec4, 1),
-            Mat2 => (vec2, 2),
-            Mat3 => (vec3, 3),
-            Mat4 => (vec4, 4),
-            _ => return None,
+            _ => {
+                let (columns, rows) = kind.matrix_dimensions()?;
+                (self.float_types[rows as usize - 1], columns)
+            },
         })
     }
 }

@@ -443,10 +443,7 @@ fn location_span_for(kind: TypeKind) -> u32 {
         | TypeKind::Bvec2
         | TypeKind::Bvec3
         | TypeKind::Bvec4 => 1,
-        TypeKind::Mat2 => 2,
-        TypeKind::Mat3 => 3,
-        TypeKind::Mat4 => 4,
-        TypeKind::Void | TypeKind::Sampler2D | TypeKind::SamplerCube | TypeKind::Struct(_) => 0,
+        _ => kind.matrix_dimensions().map_or(0, |(columns, _)| columns),
     }
 }
 
@@ -470,10 +467,7 @@ pub(crate) fn uniform_block_slot_for(kind: TypeKind) -> u32 {
         | TypeKind::Vec4
         | TypeKind::Ivec2
         | TypeKind::Ivec3
-        | TypeKind::Ivec4
-        | TypeKind::Mat2
-        | TypeKind::Mat3
-        | TypeKind::Mat4 => 1,
-        _ => 0,
+        | TypeKind::Ivec4 => 1,
+        _ => u32::from(kind.matrix_dimensions().is_some()),
     }
 }

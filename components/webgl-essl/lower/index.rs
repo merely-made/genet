@@ -37,8 +37,8 @@ pub(super) fn lower_index_rhs(
     })?;
     let (width, element) = match ConstructorShape::of(kind) {
         Some(ConstructorShape::Vector { width, element }) => (width, element),
-        Some(ConstructorShape::Matrix(width)) => {
-            (width, kind.matrix_column().expect("matrix column type"))
+        Some(ConstructorShape::Matrix { columns, .. }) => {
+            (columns, kind.matrix_column().expect("matrix column type"))
         },
         _ => {
             return Err(LoweringError::UnsupportedShape {
@@ -56,10 +56,8 @@ pub(super) fn lower_index_rhs(
     }
     let element_ty = spv_type_for_kind(ctx, element).expect("numeric component type");
     let Some(raw_index) = index.integer_literal() else {
-        if kind.matrix_column().is_some() {
-            return Err(LoweringError::UnsupportedShape {
-                what: "dynamic matrix subscripts are not lowered".into(),
-            });
+        if let Some((columns, rows)) = kind.matrix_dimensions() {
+            return lower_dynamic_matrix_column(ctx, base, index, element_ty, columns, rows);
         }
         let base = lower_expr(ctx, base)?;
         let index = lower_expr(ctx, index)?;
@@ -101,6 +99,53 @@ pub(super) fn lower_index_rhs(
     ctx.b
         .composite_extract(element_ty, None, base, [index])
         .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))
+}
+
+fn lower_dynamic_matrix_column(
+    ctx: &mut Ctx,
+    base: &Expr,
+    index: &Expr,
+    column_ty: Word,
+    columns: u32,
+    rows: u32,
+) -> Result<Word, LoweringError> {
+    let index_ty = if classify_arg_kind(ctx, index) == Some(TypeKind::Uint) {
+        ctx.uint_types[0]
+    } else {
+        ctx.type_int
+    };
+    let value = lower_expr(ctx, base)?;
+    let index = lower_expr(ctx, index)?;
+    let boolean = ctx.type_bool;
+    let mask = [ctx.type_bvec2, ctx.type_bvec3, ctx.type_bvec4][rows as usize - 2];
+    let error = |e| LoweringError::SpirvBuild(format!("{e:?}"));
+    // SPIR-V has no dynamic matrix extract on a value. Select among its
+    // statically extracted columns, keeping the base/index evaluation once.
+    // ESSL leaves a nonconstant out-of-range read undefined.
+    let mut selected = ctx
+        .b
+        .composite_extract(column_ty, None, value, [0])
+        .map_err(error)?;
+    for column in 1..columns {
+        let column_index = ctx.b.constant_bit32(index_ty, column);
+        let matches = ctx
+            .b
+            .i_equal(boolean, None, index, column_index)
+            .map_err(error)?;
+        let mask = ctx
+            .b
+            .composite_construct(mask, None, std::iter::repeat_n(matches, rows as usize))
+            .map_err(error)?;
+        let candidate = ctx
+            .b
+            .composite_extract(column_ty, None, value, [column])
+            .map_err(error)?;
+        selected = ctx
+            .b
+            .select(column_ty, None, mask, candidate, selected)
+            .map_err(error)?;
+    }
+    Ok(selected)
 }
 
 fn load_uniform_element(

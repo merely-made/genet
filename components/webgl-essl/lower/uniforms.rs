@@ -28,6 +28,7 @@ struct Member {
     ty: Word,
     offset: u32,
     size: u32,
+    matrix_stride: Option<u32>,
     element: Element,
 }
 
@@ -35,7 +36,6 @@ pub(super) fn register(
     b: &mut Builder,
     tu: &TranslationUnit,
     numeric: StageTypes,
-    matrices: [Word; 3],
     plan: Option<&LinkedProgramPlan>,
 ) -> Result<(HashMap<String, UniformBinding>, Option<Word>), LoweringError> {
     let declarations: Vec<_> = if let Some(plan) = plan {
@@ -79,7 +79,7 @@ pub(super) fn register(
                 what: format!("uniform structure array `{name}` is not lowered"),
             });
         }
-        let Some(element) = uniform_element(b, &shape, numeric, matrices)? else {
+        let Some(element) = uniform_element(b, &shape, numeric)? else {
             if length.is_some() {
                 return Err(LoweringError::UnsupportedShape {
                     what: format!("uniform arrays of {kind:?} are not lowered: `{name}`"),
@@ -93,11 +93,11 @@ pub(super) fn register(
         let (ty, size, align, array) = if let Some(length) = length {
             let stride = element.size.div_ceil(16) * 16;
             let size = length.checked_mul(stride).ok_or_else(too_large)?;
-            let padded = element.size < 16 && element.align < 16;
+            let padded = element.size != stride && element.align < 16;
             let array_element = if padded {
                 *padded_types
                     .entry(element.ty)
-                    .or_insert_with(|| padded_element_type(b, element.ty, element.size, index_ty))
+                    .or_insert_with(|| padded_element_type(b, &element, stride, index_ty))
             } else {
                 element.ty
             };
@@ -120,6 +120,11 @@ pub(super) fn register(
             ty,
             offset: aligned,
             size,
+            matrix_stride: if array.is_some_and(|array| array.padded) {
+                None
+            } else {
+                element.matrix_stride
+            },
             element,
         });
     }
@@ -185,7 +190,7 @@ fn emit_struct(
     }
     for (logical, (&index, member)) in value_slots.iter().zip(members).enumerate() {
         b.member_name(struct_ty, index, format!("{MEMBER_NAME_PREFIX}{logical}"));
-        if let Some(stride) = member.element.matrix_stride {
+        if let Some(stride) = member.matrix_stride {
             b.member_decorate(struct_ty, index, Decoration::ColMajor, []);
             b.member_decorate(
                 struct_ty,
@@ -202,10 +207,9 @@ fn uniform_element(
     b: &mut Builder,
     shape: &UniformShape,
     numeric: StageTypes,
-    matrices: [Word; 3],
 ) -> Result<Option<Element>, LoweringError> {
     let fields = match shape {
-        UniformShape::Value(kind) => return Ok(element_type(*kind, numeric, matrices)),
+        UniformShape::Value(kind) => return Ok(element_type(*kind, numeric)),
         UniformShape::Structure { fields, .. } => fields,
     };
     let mut members = Vec::with_capacity(fields.len());
@@ -214,11 +218,10 @@ fn uniform_element(
         what: "uniform structure is too large".into(),
     };
     for (name, field) in fields {
-        let element = uniform_element(b, field, numeric, matrices)?.ok_or_else(|| {
-            LoweringError::UnsupportedShape {
+        let element =
+            uniform_element(b, field, numeric)?.ok_or_else(|| LoweringError::UnsupportedShape {
                 what: format!("uniform structure field `{name}` is not lowered"),
-            }
-        })?;
+            })?;
         let align = element.align;
         let offset = end.checked_add(align - 1).ok_or_else(overflow)? / align * align;
         end = offset.checked_add(element.size).ok_or_else(overflow)?;
@@ -226,6 +229,7 @@ fn uniform_element(
             ty: element.ty,
             offset,
             size: element.size,
+            matrix_stride: element.matrix_stride,
             element,
         });
     }
@@ -312,7 +316,14 @@ pub(super) fn emitted_members(
             continue;
         };
         let (element_type, array_stride) = match module.types[member.ty].inner {
-            naga::TypeInner::Array { base, stride, .. } => (base, Some(stride)),
+            naga::TypeInner::Array { base, stride, .. } => {
+                // Present array wrappers always contain the value in member 0.
+                let value = match &module.types[base].inner {
+                    naga::TypeInner::Struct { members, .. } => members[0].ty,
+                    _ => base,
+                };
+                (value, Some(stride))
+            },
             _ => (member.ty, None),
         };
         let (matrix_stride, fields) = match &module.types[element_type].inner {
@@ -338,20 +349,34 @@ pub(super) fn emitted_members(
     layout
 }
 
-fn padded_element_type(b: &mut Builder, value: Word, size: u32, padding_word: Word) -> Word {
+fn padded_element_type(
+    b: &mut Builder,
+    element: &Element,
+    stride: u32,
+    padding_word: Word,
+) -> Word {
     // Explicit SPIR-V offsets alone disappear when Naga writes WGSL.
-    // Actual padding members guarantee a natural 16-byte stride in that WGSL.
-    let padding = (16 - size) / 4;
+    // Actual padding members give the element a 16-byte-aligned stride.
+    let padding = (stride - element.size) / 4;
     let ty = b.type_struct(
-        std::iter::once(value).chain(std::iter::repeat_n(padding_word, padding as usize)),
+        std::iter::once(element.ty).chain(std::iter::repeat_n(padding_word, padding as usize)),
     );
     b.member_decorate(ty, 0, Decoration::Offset, [Operand::LiteralBit32(0)]);
+    if let Some(stride) = element.matrix_stride {
+        b.member_decorate(ty, 0, Decoration::ColMajor, []);
+        b.member_decorate(
+            ty,
+            0,
+            Decoration::MatrixStride,
+            [Operand::LiteralBit32(stride)],
+        );
+    }
     for word in 0..padding {
         b.member_decorate(
             ty,
             word + 1,
             Decoration::Offset,
-            [Operand::LiteralBit32(size + 4 * word)],
+            [Operand::LiteralBit32(element.size + 4 * word)],
         );
     }
     ty
@@ -367,18 +392,20 @@ fn boolean_storage_kind(kind: TypeKind) -> Option<TypeKind> {
     }
 }
 
-fn element_type(kind: TypeKind, numeric: StageTypes, matrices: [Word; 3]) -> Option<Element> {
+fn element_type(kind: TypeKind, numeric: StageTypes) -> Option<Element> {
     let kind = boolean_storage_kind(kind).unwrap_or(kind);
     use TypeKind::*;
     let (ty, size, align, matrix_stride) = match kind {
-        Mat2 => (matrices[0], 16, 8, Some(8)),
-        Mat3 => (matrices[1], 48, 16, Some(16)),
-        Mat4 => (matrices[2], 64, 16, Some(16)),
         Float | Int | Uint => (numeric.location_type(kind)?.0, 4, 4, None),
         Vec2 | Ivec2 | Uvec2 => (numeric.location_type(kind)?.0, 8, 8, None),
         Vec3 | Ivec3 | Uvec3 => (numeric.location_type(kind)?.0, 12, 16, None),
         Vec4 | Ivec4 | Uvec4 => (numeric.location_type(kind)?.0, 16, 16, None),
-        _ => return None,
+        _ => {
+            let (columns, rows) = kind.matrix_dimensions()?;
+            let ty = numeric.matrix_types[columns as usize - 2][rows as usize - 2];
+            let stride = if rows == 2 { 8 } else { 16 };
+            (ty, stride * columns, stride, Some(stride))
+        },
     };
     Some(Element {
         ty,

@@ -8,7 +8,7 @@
 //! so the visitor can route a `None` result into a diagnostic.
 
 use crate::ast::{BinOp, TypeKind, UnaryOp};
-use crate::constructors::numeric_constructor;
+use crate::constructors::{ConstructorShape, matrix_product, numeric_constructor};
 
 /// Result type for a binary operator on already-typed operands.
 /// Returns None when the operand pair does not match any ESSL rule.
@@ -57,31 +57,21 @@ fn arithmetic_result(op: BinOp, lhs: TypeKind, rhs: TypeKind) -> Option<TypeKind
     if integer_shape(lhs).is_some() || integer_shape(rhs).is_some() {
         return common_integer_kind(lhs, rhs);
     }
-    // Same type: result is that type, modulo non-arithmetic kinds.
-    if lhs == rhs {
-        return match lhs {
-            Float | Vec2 | Vec3 | Vec4 | Mat2 | Mat3 | Mat4 => Some(lhs),
-            _ => None,
-        };
+    let left = ConstructorShape::of(lhs)?;
+    let right = ConstructorShape::of(rhs)?;
+    if left.element() != Float || right.element() != Float {
+        return None;
     }
-    // Scalar broadcast:
-    //   float-vec / float-mat: `+ - * /` produce the vec/mat type.
-    //   int-ivec: `+ - * /` produce the ivec type.
-    if lhs == Float {
-        if let Vec2 | Vec3 | Vec4 | Mat2 | Mat3 | Mat4 = rhs {
-            return Some(rhs);
-        }
-    }
-    if rhs == Float {
-        if let Vec2 | Vec3 | Vec4 | Mat2 | Mat3 | Mat4 = lhs {
-            return Some(lhs);
-        }
-    }
-    // No scalar match; check matrix-vector mul for `*` only.
-    if matches!(op, Mul) {
-        matrix_mul(lhs, rhs)
-    } else {
-        None
+    match (left, right) {
+        (ConstructorShape::Scalar(_), _) => Some(rhs),
+        (_, ConstructorShape::Scalar(_)) => Some(lhs),
+        (ConstructorShape::Matrix { .. }, _) | (_, ConstructorShape::Matrix { .. })
+            if op == Mul =>
+        {
+            matrix_product(lhs, rhs)
+        },
+        _ if lhs == rhs => Some(lhs),
+        _ => None,
     }
 }
 
@@ -106,29 +96,14 @@ fn common_integer_kind(lhs: TypeKind, rhs: TypeKind) -> Option<TypeKind> {
     }
 }
 
-fn matrix_mul(lhs: TypeKind, rhs: TypeKind) -> Option<TypeKind> {
-    use TypeKind::*;
-    match (lhs, rhs) {
-        (Mat2, Vec2) => Some(Vec2),
-        (Mat3, Vec3) => Some(Vec3),
-        (Mat4, Vec4) => Some(Vec4),
-        (Vec2, Mat2) => Some(Vec2),
-        (Vec3, Mat3) => Some(Vec3),
-        (Vec4, Mat4) => Some(Vec4),
-        _ => None,
-    }
-}
-
 /// Result type for a prefix or postfix unary operator. Returns None
 /// when the operator does not accept the operand type.
 pub(super) fn unary_result(op: UnaryOp, operand: TypeKind) -> Option<TypeKind> {
     use TypeKind::*;
     use UnaryOp::*;
     match op {
-        Neg | Pos => match operand {
-            Int | Uint | Float | Vec2 | Vec3 | Vec4 | Ivec2 | Ivec3 | Ivec4 | Uvec2 | Uvec3
-            | Uvec4 | Mat2 | Mat3 | Mat4 => Some(operand),
-            _ => None,
+        Neg | Pos | PreInc | PreDec | PostInc | PostDec => {
+            (ConstructorShape::of(operand)?.element() != Bool).then_some(operand)
         },
         Not => {
             if operand == Bool {
@@ -139,11 +114,6 @@ pub(super) fn unary_result(op: UnaryOp, operand: TypeKind) -> Option<TypeKind> {
         },
         // ESSL 3.00 only. Operand must be integer family.
         BitNot => integer_shape(operand).map(|_| operand),
-        PreInc | PreDec | PostInc | PostDec => match operand {
-            Int | Uint | Float | Vec2 | Vec3 | Vec4 | Ivec2 | Ivec3 | Ivec4 | Uvec2 | Uvec3
-            | Uvec4 | Mat2 | Mat3 | Mat4 => Some(operand),
-            _ => None,
-        },
     }
 }
 

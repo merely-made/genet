@@ -82,7 +82,9 @@ impl<'tree> ConstantBindings<'tree> {
                     .iter()
                     .map(|arg| types.get(&arg.span()).copied())
                     .collect();
-                args.is_some_and(|args| crate::check::is_constant_builtin(callee, &args))
+                args.is_some_and(|args| {
+                    crate::check::is_constant_builtin(callee, &args, self.version)
+                })
             },
             _ => false,
         }

@@ -17,11 +17,12 @@ impl Folder<'_> {
             Some(ConstructorShape::Vector { element, width }) => {
                 Some(vec![element; width as usize])
             },
-            Some(ConstructorShape::Matrix(width)) => Some(vec![
-                kind.matrix_column()
-                    .expect("matrix column type");
-                width as usize
-            ]),
+            Some(ConstructorShape::Matrix { columns, .. }) => {
+                Some(vec![
+                    kind.matrix_column().expect("matrix column type");
+                    columns as usize
+                ])
+            },
             None => match kind {
                 TypeKind::Struct(index) => Some(
                     self.structs
@@ -80,9 +81,9 @@ impl Folder<'_> {
                 size: size(width),
                 scalar: scalar(element),
             },
-            Some(ConstructorShape::Matrix(width)) => TypeInner::Matrix {
-                columns: size(width),
-                rows: size(width),
+            Some(ConstructorShape::Matrix { columns, rows }) => TypeInner::Matrix {
+                columns: size(columns),
+                rows: size(rows),
                 scalar: Scalar::F32,
             },
             None => match kind {

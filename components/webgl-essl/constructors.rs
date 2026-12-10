@@ -11,7 +11,7 @@ use crate::token::Keyword;
 pub(crate) enum ConstructorShape {
     Scalar(TypeKind),
     Vector { element: TypeKind, width: u32 },
-    Matrix(u32),
+    Matrix { columns: u32, rows: u32 },
 }
 
 impl ConstructorShape {
@@ -32,17 +32,17 @@ impl ConstructorShape {
             Bvec2 => vector(Bool, 2),
             Bvec3 => vector(Bool, 3),
             Bvec4 => vector(Bool, 4),
-            Mat2 => Self::Matrix(2),
-            Mat3 => Self::Matrix(3),
-            Mat4 => Self::Matrix(4),
-            _ => return None,
+            _ => {
+                let (columns, rows) = kind.matrix_dimensions()?;
+                Self::Matrix { columns, rows }
+            },
         })
     }
 
     pub(crate) fn element(self) -> TypeKind {
         match self {
             Self::Scalar(kind) | Self::Vector { element: kind, .. } => kind,
-            Self::Matrix(_) => TypeKind::Float,
+            Self::Matrix { .. } => TypeKind::Float,
         }
     }
 
@@ -50,7 +50,7 @@ impl ConstructorShape {
         match self {
             Self::Scalar(_) => 1,
             Self::Vector { width, .. } => width,
-            Self::Matrix(width) => width * width,
+            Self::Matrix { columns, rows } => columns * rows,
         }
     }
 
@@ -65,14 +65,14 @@ impl ConstructorShape {
             match (self, last) {
                 (Self::Scalar(_), _)
                 | (_, Self::Scalar(_))
-                | (Self::Matrix(_), Self::Matrix(_)) => return true,
+                | (Self::Matrix { .. }, Self::Matrix { .. }) => return true,
                 _ => {},
             }
         }
         // A matrix-to-matrix conversion takes one argument, not a stream of
         // components. A vector constructor can consume a matrix's components.
         let components = |shape| match (self, shape) {
-            (Self::Matrix(_), Self::Matrix(_)) => None,
+            (Self::Matrix { .. }, Self::Matrix { .. }) => None,
             (_, shape) => Some(shape.components()),
         };
         let needed = self.components();
@@ -91,9 +91,23 @@ pub(crate) fn numeric_constructor(
     name: &str,
     version: u32,
 ) -> Option<(TypeKind, ConstructorShape)> {
-    let kind = TypeKind::from_keyword(Keyword::from_word(name)?)?;
-    if version < 300 && kind.is_unsigned() {
-        return None;
-    }
+    let kind = TypeKind::from_keyword(Keyword::from_word_for_version(name, version)?)?;
     Some((kind, ConstructorShape::of(kind)?))
+}
+
+pub(crate) fn matrix_product(lhs: TypeKind, rhs: TypeKind) -> Option<TypeKind> {
+    match (lhs.matrix_dimensions(), rhs.matrix_dimensions()) {
+        (Some((left_columns, left_rows)), Some((right_columns, right_rows)))
+            if left_columns == right_rows =>
+        {
+            TypeKind::matrix_kind(right_columns, left_rows)
+        },
+        (Some((columns, rows)), None) if TypeKind::float_vector(columns) == Some(rhs) => {
+            TypeKind::float_vector(rows)
+        },
+        (None, Some((columns, rows))) if TypeKind::float_vector(rows) == Some(lhs) => {
+            TypeKind::float_vector(columns)
+        },
+        _ => None,
+    }
 }

@@ -64,6 +64,12 @@ pub enum Keyword {
     Mat2,
     Mat3,
     Mat4,
+    Mat2x3,
+    Mat2x4,
+    Mat3x2,
+    Mat3x4,
+    Mat4x2,
+    Mat4x3,
     Sampler2D,
     SamplerCube,
     // Booleans
@@ -88,6 +94,28 @@ pub enum Keyword {
 }
 
 impl Keyword {
+    pub(crate) fn from_word_for_version(word: &str, version: u32) -> Option<Self> {
+        let keyword = Self::from_word(word)?;
+        if version < 300
+            && (matches!(
+                keyword,
+                Self::Uint
+                    | Self::Uvec2
+                    | Self::Uvec3
+                    | Self::Uvec4
+                    | Self::Mat2x3
+                    | Self::Mat2x4
+                    | Self::Mat3x2
+                    | Self::Mat3x4
+                    | Self::Mat4x2
+                    | Self::Mat4x3
+            ) || matches!(word, "mat2x2" | "mat3x3" | "mat4x4"))
+        {
+            return None;
+        }
+        Some(keyword)
+    }
+
     pub fn from_word(s: &str) -> Option<Self> {
         use Keyword::*;
         Some(match s {
@@ -121,9 +149,15 @@ impl Keyword {
             "uvec2" => Uvec2,
             "uvec3" => Uvec3,
             "uvec4" => Uvec4,
-            "mat2" => Mat2,
-            "mat3" => Mat3,
-            "mat4" => Mat4,
+            "mat2" | "mat2x2" => Mat2,
+            "mat3" | "mat3x3" => Mat3,
+            "mat4" | "mat4x4" => Mat4,
+            "mat2x3" => Mat2x3,
+            "mat2x4" => Mat2x4,
+            "mat3x2" => Mat3x2,
+            "mat3x4" => Mat3x4,
+            "mat4x2" => Mat4x2,
+            "mat4x3" => Mat4x3,
             "sampler2D" => Sampler2D,
             "samplerCube" => SamplerCube,
             "true" => True,

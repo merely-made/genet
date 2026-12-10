@@ -183,6 +183,12 @@ pub enum TypeKind {
     Mat2,
     Mat3,
     Mat4,
+    Mat2x3,
+    Mat2x4,
+    Mat3x2,
+    Mat3x4,
+    Mat4x2,
+    Mat4x3,
     Sampler2D,
     SamplerCube,
     /// A user-declared struct, identified by its index in the
@@ -198,13 +204,49 @@ impl TypeKind {
         matches!(self, Self::Uint | Self::Uvec2 | Self::Uvec3 | Self::Uvec4)
     }
 
-    pub(crate) fn matrix_column(self) -> Option<Self> {
+    /// The column and row count of a matrix, in ESSL's column-major order.
+    pub fn matrix_dimensions(self) -> Option<(u32, u32)> {
         Some(match self {
-            Self::Mat2 => Self::Vec2,
-            Self::Mat3 => Self::Vec3,
-            Self::Mat4 => Self::Vec4,
+            Self::Mat2 => (2, 2),
+            Self::Mat3 => (3, 3),
+            Self::Mat4 => (4, 4),
+            Self::Mat2x3 => (2, 3),
+            Self::Mat2x4 => (2, 4),
+            Self::Mat3x2 => (3, 2),
+            Self::Mat3x4 => (3, 4),
+            Self::Mat4x2 => (4, 2),
+            Self::Mat4x3 => (4, 3),
             _ => return None,
         })
+    }
+
+    pub(crate) fn matrix_kind(columns: u32, rows: u32) -> Option<Self> {
+        Some(match (columns, rows) {
+            (2, 2) => Self::Mat2,
+            (3, 3) => Self::Mat3,
+            (4, 4) => Self::Mat4,
+            (2, 3) => Self::Mat2x3,
+            (2, 4) => Self::Mat2x4,
+            (3, 2) => Self::Mat3x2,
+            (3, 4) => Self::Mat3x4,
+            (4, 2) => Self::Mat4x2,
+            (4, 3) => Self::Mat4x3,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn float_vector(width: u32) -> Option<Self> {
+        Some(match width {
+            2 => Self::Vec2,
+            3 => Self::Vec3,
+            4 => Self::Vec4,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn matrix_column(self) -> Option<Self> {
+        let (_, rows) = self.matrix_dimensions()?;
+        Self::float_vector(rows)
     }
 
     pub fn from_keyword(k: Keyword) -> Option<Self> {
@@ -229,6 +271,12 @@ impl TypeKind {
             Keyword::Mat2 => Self::Mat2,
             Keyword::Mat3 => Self::Mat3,
             Keyword::Mat4 => Self::Mat4,
+            Keyword::Mat2x3 => Self::Mat2x3,
+            Keyword::Mat2x4 => Self::Mat2x4,
+            Keyword::Mat3x2 => Self::Mat3x2,
+            Keyword::Mat3x4 => Self::Mat3x4,
+            Keyword::Mat4x2 => Self::Mat4x2,
+            Keyword::Mat4x3 => Self::Mat4x3,
             Keyword::Sampler2D => Self::Sampler2D,
             Keyword::SamplerCube => Self::SamplerCube,
             _ => return None,

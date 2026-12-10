@@ -37,7 +37,7 @@ use crate::ast::{
     AssignOp, BinOp, Expr, ExternalDecl, ForInit, FunctionDef, Stmt, StorageQualifier,
     TranslationUnit, TypeKind, UnaryOp,
 };
-use crate::constructors::numeric_constructor;
+use crate::constructors::{matrix_product, numeric_constructor};
 use crate::span::Span;
 use crate::validate::ShaderStage;
 
@@ -348,9 +348,7 @@ struct Ctx<'a> {
     type_vec2: Word,
     type_vec3: Word,
     type_vec4: Word,
-    type_mat2: Word,
-    type_mat3: Word,
-    type_mat4: Word,
+    matrix_types: [[Word; 3]; 3],
     /// ESSL identifier name -> Input variable binding. Vertex
     /// attributes always live here; fragment varyings join when
     /// stage == Fragment.
@@ -567,9 +565,9 @@ fn build_spirv(
     let type_vec2 = b.type_vector(type_float, 2);
     let type_vec3 = b.type_vector(type_float, 3);
     let type_vec4 = b.type_vector(type_float, 4);
-    let type_mat2 = b.type_matrix(type_vec2, 2);
-    let type_mat3 = b.type_matrix(type_vec3, 3);
-    let type_mat4 = b.type_matrix(type_vec4, 4);
+    let matrix_types = [2, 3, 4].map(|columns| {
+        [type_vec2, type_vec3, type_vec4].map(|column_type| b.type_matrix(column_type, columns))
+    });
 
     // Texture + sampler types. Naga's spv-in requires the
     // SPIR-V to declare separate `OpTypeImage` + `OpTypeSampler`
@@ -602,6 +600,7 @@ fn build_spirv(
         float_types: [type_float, type_vec2, type_vec3, type_vec4],
         int_types: [type_int, type_ivec2, type_ivec3, type_ivec4],
         uint_types,
+        matrix_types,
     };
     // Inputs: vertex attributes always; fragment varyings under
     // ShaderStage::Fragment.
@@ -630,13 +629,7 @@ fn build_spirv(
     }
 
     // Uniforms wrapped in a single Block-decorated struct.
-    let (uniforms, uniform_block_var) = uniforms::register(
-        &mut b,
-        tu,
-        stage_types,
-        [type_mat2, type_mat3, type_mat4],
-        plan,
-    )?;
+    let (uniforms, uniform_block_var) = uniforms::register(&mut b, tu, stage_types, plan)?;
 
     // Sampler uniforms live in their own `UniformConstant`
     // storage class â€” they cannot go inside the Block-decorated
@@ -731,9 +724,7 @@ fn build_spirv(
         type_vec2,
         type_vec3,
         type_vec4,
-        type_mat2,
-        type_mat3,
-        type_mat4,
+        matrix_types,
         inputs,
         outputs,
         uniforms,
@@ -2265,16 +2256,12 @@ fn lower_lhs_matrix_index_compound_assignment(
             ),
         });
     }
-    let column_kind = match out.kind {
-        TypeKind::Mat2 => TypeKind::Vec2,
-        TypeKind::Mat3 => TypeKind::Vec3,
-        TypeKind::Mat4 => TypeKind::Vec4,
-        other => {
-            return Err(LoweringError::UnsupportedShape {
-                what: format!("compound matrix-index on {other:?} not lowered"),
-            });
-        },
-    };
+    let column_kind = out
+        .kind
+        .matrix_column()
+        .ok_or_else(|| LoweringError::UnsupportedShape {
+            what: format!("compound matrix-index on {:?} not lowered", out.kind),
+        })?;
     let column_ty = spv_type_for_kind(ctx, column_kind).expect("vec kind");
     let col_var = out.vars[idx_value];
     compound_via_chain(ctx, col_var, column_ty, column_kind, bin_op, rhs)
@@ -2651,23 +2638,20 @@ fn lower_outer_product_expansion(
             .ok_or_else(|| LoweringError::UnsupportedShape {
                 what: "outerProduct has no typecheck result".into(),
             })?;
-    let (column_kind, n) = match result_kind {
-        TypeKind::Mat2 => (TypeKind::Vec2, 2usize),
-        TypeKind::Mat3 => (TypeKind::Vec3, 3),
-        TypeKind::Mat4 => (TypeKind::Vec4, 4),
-        other => {
-            return Err(LoweringError::UnsupportedShape {
-                what: format!("outerProduct result {other:?} is not a matrix"),
-            });
-        },
-    };
+    let (n, rows) =
+        result_kind
+            .matrix_dimensions()
+            .ok_or_else(|| LoweringError::UnsupportedShape {
+                what: format!("outerProduct result {result_kind:?} is not a matrix"),
+            })?;
+    let column_kind = TypeKind::float_vector(rows).expect("matrix column kind");
     let col_ty = spv_type_for_kind(ctx, column_kind).expect("matrix column");
     let mat_ty = spv_type_for_kind(ctx, result_kind).expect("matrix");
-    let mut columns: Vec<Word> = Vec::with_capacity(n);
+    let mut columns: Vec<Word> = Vec::with_capacity(n as usize);
     for j in 0..n {
         let r_j = ctx
             .b
-            .composite_extract(ctx.type_float, None, r, [j as u32])
+            .composite_extract(ctx.type_float, None, r, [j])
             .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
         let col = ctx
             .b
@@ -2700,27 +2684,24 @@ fn lower_matrix_comp_mult(
             .ok_or_else(|| LoweringError::UnsupportedShape {
                 what: "matrixCompMult has no typecheck result".into(),
             })?;
-    let (column_kind, n) = match result_kind {
-        TypeKind::Mat2 => (TypeKind::Vec2, 2usize),
-        TypeKind::Mat3 => (TypeKind::Vec3, 3),
-        TypeKind::Mat4 => (TypeKind::Vec4, 4),
-        other => {
-            return Err(LoweringError::UnsupportedShape {
-                what: format!("matrixCompMult result {other:?} is not a matrix"),
-            });
-        },
-    };
+    let (n, rows) =
+        result_kind
+            .matrix_dimensions()
+            .ok_or_else(|| LoweringError::UnsupportedShape {
+                what: format!("matrixCompMult result {result_kind:?} is not a matrix"),
+            })?;
+    let column_kind = TypeKind::float_vector(rows).expect("matrix column kind");
     let col_ty = spv_type_for_kind(ctx, column_kind).expect("matrix column");
     let mat_ty = spv_type_for_kind(ctx, result_kind).expect("matrix");
-    let mut columns: Vec<Word> = Vec::with_capacity(n);
+    let mut columns: Vec<Word> = Vec::with_capacity(n as usize);
     for i in 0..n {
         let a_col = ctx
             .b
-            .composite_extract(col_ty, None, a, [i as u32])
+            .composite_extract(col_ty, None, a, [i])
             .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
         let b_col = ctx
             .b
-            .composite_extract(col_ty, None, b, [i as u32])
+            .composite_extract(col_ty, None, b, [i])
             .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
         let prod = ctx
             .b
@@ -2842,13 +2823,13 @@ fn spv_type_for_kind(ctx: &Ctx, kind: TypeKind) -> Option<Word> {
         TypeKind::Uvec2 => ctx.uint_types[1],
         TypeKind::Uvec3 => ctx.uint_types[2],
         TypeKind::Uvec4 => ctx.uint_types[3],
-        TypeKind::Mat2 => ctx.type_mat2,
-        TypeKind::Mat3 => ctx.type_mat3,
-        TypeKind::Mat4 => ctx.type_mat4,
         TypeKind::Struct(idx) => {
             return ctx.struct_types.get(idx as usize).map(|s| s.type_id);
         },
-        _ => return None,
+        _ => {
+            let (columns, rows) = kind.matrix_dimensions()?;
+            ctx.matrix_types[columns as usize - 2][rows as usize - 2]
+        },
     })
 }
 
@@ -2977,18 +2958,13 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
                 }
                 let kind = out.kind;
-                let column_kind = match kind {
-                    TypeKind::Mat2 => TypeKind::Vec2,
-                    TypeKind::Mat3 => TypeKind::Vec3,
-                    TypeKind::Mat4 => TypeKind::Vec4,
-                    _ => {
-                        return Err(LoweringError::UnsupportedShape {
+                let column_kind =
+                    kind.matrix_column()
+                        .ok_or_else(|| LoweringError::UnsupportedShape {
                             what: format!(
-                                "output `{name}` of kind {kind:?} cannot be read as a column-split"
+                                "output {name} of kind {kind:?} cannot be read as a column-split"
                             ),
-                        });
-                    },
-                };
+                        })?;
                 let col_ty = spv_type_for_kind(ctx, column_kind).expect("vec kind");
                 let vars: Vec<Word> = out.vars.clone();
                 let mut columns: Vec<Word> = Vec::with_capacity(vars.len());
@@ -3091,7 +3067,7 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                 return lower_mod_expansion(ctx, args, *span);
             }
             // ESSL Â§8.5 matrix built-ins.
-            if callee == "transpose" && args.len() == 1 {
+            if ctx.version >= 300 && callee == "transpose" && args.len() == 1 {
                 let m = lower_expr(ctx, &args[0])?;
                 let result_kind = ctx.types.get(span).copied().ok_or_else(|| {
                     LoweringError::UnsupportedShape {
@@ -3108,14 +3084,14 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .transpose(result_ty, None, m)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
-            if callee == "outerProduct" && args.len() == 2 {
+            if ctx.version >= 300 && callee == "outerProduct" && args.len() == 2 {
                 // naga rejects OpOuterProduct's WGSL emit. Inline
                 // as N columns where column j = c * r[j] (i.e.
                 // OpVectorTimesScalar of the first vector by each
                 // component of the second).
                 return lower_outer_product_expansion(ctx, args, *span);
             }
-            if callee == "inverse" && args.len() == 1 {
+            if ctx.version >= 300 && callee == "inverse" && args.len() == 1 {
                 // GLSL.std.450 MatrixInverse (34).
                 let m = lower_expr(ctx, &args[0])?;
                 let result_kind = ctx.types.get(span).copied().ok_or_else(|| {
@@ -3458,16 +3434,12 @@ fn store_to_output(
             .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
         return Ok(());
     }
-    let column_kind = match out.kind {
-        TypeKind::Mat2 => TypeKind::Vec2,
-        TypeKind::Mat3 => TypeKind::Vec3,
-        TypeKind::Mat4 => TypeKind::Vec4,
-        other => {
-            return Err(LoweringError::UnsupportedShape {
-                what: format!("output `{name}` of type {other:?} has no column kind"),
-            });
-        },
-    };
+    let column_kind = out
+        .kind
+        .matrix_column()
+        .ok_or_else(|| LoweringError::UnsupportedShape {
+            what: format!("output {name} of type {:?} has no column kind", out.kind),
+        })?;
     let column_ty =
         spv_type_for_kind(ctx, column_kind).ok_or_else(|| LoweringError::UnsupportedShape {
             what: format!("column type {column_kind:?} for output `{name}` is not lowered"),
@@ -3614,33 +3586,6 @@ fn parse_swizzle_indices(field: &str, base_size: u32) -> Option<Vec<u32>> {
     Some(out)
 }
 
-fn matches_mat_vec(lhs: TypeKind, rhs: TypeKind) -> bool {
-    matches!(
-        (lhs, rhs),
-        (TypeKind::Mat4, TypeKind::Vec4)
-            | (TypeKind::Mat3, TypeKind::Vec3)
-            | (TypeKind::Mat2, TypeKind::Vec2)
-    )
-}
-
-fn matches_vec_mat(lhs: TypeKind, rhs: TypeKind) -> bool {
-    matches!(
-        (lhs, rhs),
-        (TypeKind::Vec4, TypeKind::Mat4)
-            | (TypeKind::Vec3, TypeKind::Mat3)
-            | (TypeKind::Vec2, TypeKind::Mat2)
-    )
-}
-
-fn matches_mat_mat(lhs: TypeKind, rhs: TypeKind) -> bool {
-    matches!(
-        (lhs, rhs),
-        (TypeKind::Mat2, TypeKind::Mat2)
-            | (TypeKind::Mat3, TypeKind::Mat3)
-            | (TypeKind::Mat4, TypeKind::Mat4)
-    )
-}
-
 fn lower_binary(
     ctx: &mut Ctx,
     op: BinOp,
@@ -3672,6 +3617,7 @@ fn lower_binary(
             _ => {},
         }
     }
+    let product_kind = matrix_product(lhs_kind, rhs_kind);
     let result_kind = ctx.types.get(&span).copied().or_else(|| {
         // Fall back to a structural rule if typecheck did not annotate
         // (e.g. when no diagnostics were emitted but the span did not
@@ -3683,9 +3629,7 @@ fn lower_binary(
             {
                 Some(k)
             },
-            (BinOp::Mul, _, _) if matches_mat_vec(lhs_kind, rhs_kind) => Some(rhs_kind),
-            (BinOp::Mul, _, _) if matches_vec_mat(lhs_kind, rhs_kind) => Some(lhs_kind),
-            (BinOp::Mul, _, _) if matches_mat_mat(lhs_kind, rhs_kind) => Some(lhs_kind),
+            (BinOp::Mul, _, _) if product_kind.is_some() => product_kind,
             _ if lhs_kind == rhs_kind => Some(lhs_kind),
             _ => None,
         }
@@ -3707,8 +3651,8 @@ fn lower_binary(
     let scalar_rhs = matches!(rhs_kind, TypeKind::Float);
     let vec_lhs = matches!(lhs_kind, TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4);
     let vec_rhs = matches!(rhs_kind, TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4);
-    let mat_lhs = matches!(lhs_kind, TypeKind::Mat2 | TypeKind::Mat3 | TypeKind::Mat4);
-    let mat_rhs = matches!(rhs_kind, TypeKind::Mat2 | TypeKind::Mat3 | TypeKind::Mat4);
+    let mat_lhs = lhs_kind.matrix_dimensions().is_some();
+    let mat_rhs = rhs_kind.matrix_dimensions().is_some();
 
     match op {
         BinOp::Add | BinOp::Sub => {
@@ -3752,34 +3696,34 @@ fn lower_binary(
             }
             // mat_n * vec_n -> OpMatrixTimesVector when dimensions
             // match (mat4 * vec4, mat3 * vec3, mat2 * vec2).
-            if matches_mat_vec(lhs_kind, rhs_kind) {
+            if mat_lhs && vec_rhs && product_kind.is_some() {
                 return ctx
                     .b
                     .matrix_times_vector(result_ty, None, lhs_id, rhs_id)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
             // vec_n * mat_n -> OpVectorTimesMatrix (row-vector mul).
-            if matches_vec_mat(lhs_kind, rhs_kind) {
+            if vec_lhs && mat_rhs && product_kind.is_some() {
                 return ctx
                     .b
                     .vector_times_matrix(result_ty, None, lhs_id, rhs_id)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
             // mat_n * mat_n (same n) -> OpMatrixTimesMatrix.
-            if matches_mat_mat(lhs_kind, rhs_kind) {
+            if mat_lhs && mat_rhs && product_kind.is_some() {
                 return ctx
                     .b
                     .matrix_times_matrix(result_ty, None, lhs_id, rhs_id)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
             // mat_n * float -> OpMatrixTimesScalar.
-            if matches!(lhs_kind, TypeKind::Mat2 | TypeKind::Mat3 | TypeKind::Mat4) && scalar_rhs {
+            if lhs_kind.matrix_dimensions().is_some() && scalar_rhs {
                 return ctx
                     .b
                     .matrix_times_scalar(result_ty, None, lhs_id, rhs_id)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
-            if scalar_lhs && matches!(rhs_kind, TypeKind::Mat2 | TypeKind::Mat3 | TypeKind::Mat4) {
+            if scalar_lhs && rhs_kind.matrix_dimensions().is_some() {
                 return ctx
                     .b
                     .matrix_times_scalar(result_ty, None, rhs_id, lhs_id)

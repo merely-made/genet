@@ -18,6 +18,7 @@ pub(super) struct ShaderUses {
 struct FunctionUses {
     globals: HashSet<Span>,
     arrays: HashMap<Span, (Span, u32)>,
+    structures: HashMap<Span, (Span, Vec<u32>)>,
     calls: HashSet<Span>,
 }
 
@@ -39,6 +40,7 @@ impl ShaderUses {
         declaration: Span,
         reference: Span,
         array_length: Option<u32>,
+        structure: bool,
     ) {
         if let Some(uses) = self
             .current
@@ -48,6 +50,19 @@ impl ShaderUses {
             if let Some(size) = array_length {
                 uses.arrays.insert(reference, (declaration, size));
             }
+            if structure {
+                uses.structures.insert(reference, (declaration, Vec::new()));
+            }
+        }
+    }
+
+    pub(super) fn project_structure(&mut self, reference: Span, field: u32) {
+        if let Some(uses) = self
+            .current
+            .and_then(|function| self.functions.get_mut(&function))
+            && let Some((_, path)) = uses.structures.get_mut(&reference)
+        {
+            path.push(field);
         }
     }
 
@@ -72,11 +87,12 @@ impl ShaderUses {
 
     /// GLSL static use follows the overload that was actually resolved,
     /// excluding a declaration mentioned only in an unreachable function.
-    pub(super) fn reachable_globals(self) -> (HashSet<Span>, HashMap<Span, u32>) {
+    pub(super) fn reachable_globals(self) -> ReachableGlobals {
         let mut stack: Vec<_> = self.main.into_iter().collect();
         let mut reached = HashSet::new();
         let mut globals = HashSet::new();
         let mut array_sizes = HashMap::<Span, u32>::new();
+        let mut struct_fields = HashMap::<Span, HashSet<Vec<u32>>>::new();
         while let Some(function) = stack.pop() {
             if reached.insert(function)
                 && let Some(uses) = self.functions.get(&function)
@@ -86,9 +102,25 @@ impl ShaderUses {
                     let result = array_sizes.entry(declaration).or_default();
                     *result = (*result).max(size);
                 }
+                for (declaration, path) in uses.structures.values() {
+                    struct_fields
+                        .entry(*declaration)
+                        .or_default()
+                        .insert(path.clone());
+                }
                 stack.extend(uses.calls.iter().copied());
             }
         }
-        (globals, array_sizes)
+        ReachableGlobals {
+            globals,
+            array_sizes,
+            struct_fields,
+        }
     }
+}
+
+pub(super) struct ReachableGlobals {
+    pub(super) globals: HashSet<Span>,
+    pub(super) array_sizes: HashMap<Span, u32>,
+    pub(super) struct_fields: HashMap<Span, HashSet<Vec<u32>>>,
 }

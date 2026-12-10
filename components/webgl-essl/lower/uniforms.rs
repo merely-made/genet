@@ -3,30 +3,32 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{Decoration, StorageClass, Word};
 
 use crate::ast::{ExternalDecl, StorageQualifier, TranslationUnit, TypeKind};
-use crate::reflect::LinkedProgramPlan;
+use crate::reflect::{LinkedProgramPlan, UniformShape};
 
-use super::{LoweringError, StageTypes, UniformArray, UniformBinding};
+use super::{
+    Ctx, EmittedUniformMember, LoweringError, StageTypes, UniformArray, UniformBinding,
+    UniformField, int_constant,
+};
 
 struct Element {
     ty: Word,
     size: u32,
     align: u32,
     matrix_stride: Option<u32>,
+    fields: Rc<[UniformField]>,
 }
 
 struct Member {
-    name: String,
     ty: Word,
     offset: u32,
     size: u32,
     element: Element,
-    kind: TypeKind,
-    array: Option<UniformArray>,
 }
 
 pub(super) fn register(
@@ -39,14 +41,27 @@ pub(super) fn register(
     let declarations: Vec<_> = if let Some(plan) = plan {
         plan.uniforms
             .iter()
-            .map(|uniform| (uniform.name.as_str(), uniform.kind, uniform.array_length))
+            .map(|uniform| {
+                (
+                    uniform.name.as_str(),
+                    uniform.kind,
+                    uniform.array_length,
+                    uniform.shape.clone(),
+                )
+            })
             .collect()
     } else {
         tu.decls
             .iter()
             .filter_map(|decl| match decl {
                 ExternalDecl::Global(global) if global.storage == StorageQualifier::Uniform => {
-                    Some((global.name.as_str(), global.ty.kind, global.array_length))
+                    Some((
+                        global.name.as_str(),
+                        global.ty.kind,
+                        global.array_length,
+                        UniformShape::resolve(global.ty.kind, tu)
+                            .expect("checked uniform structure"),
+                    ))
                 },
                 _ => None,
             })
@@ -56,9 +71,15 @@ pub(super) fn register(
     let mut array_types = HashMap::new();
     let mut padded_types = HashMap::new();
     let mut members = Vec::new();
+    let mut declarations_for_members = Vec::new();
     let mut offset = 0u32;
-    for (name, kind, length) in declarations {
-        let Some(element) = element_type(kind, numeric, matrices) else {
+    for (name, kind, length, shape) in declarations {
+        if length.is_some() && matches!(kind, TypeKind::Struct(_)) {
+            return Err(LoweringError::UnsupportedShape {
+                what: format!("uniform structure array `{name}` is not lowered"),
+            });
+        }
+        let Some(element) = uniform_element(b, &shape, numeric, matrices)? else {
             if length.is_some() {
                 return Err(LoweringError::UnsupportedShape {
                     what: format!("uniform arrays of {kind:?} are not lowered: `{name}`"),
@@ -94,36 +115,66 @@ pub(super) fn register(
         };
         let aligned = offset.checked_add(align - 1).ok_or_else(too_large)? / align * align;
         offset = aligned.checked_add(size).ok_or_else(too_large)?;
+        declarations_for_members.push((name.to_owned(), kind, array));
         members.push(Member {
-            name: name.into(),
             ty,
             offset: aligned,
             size,
             element,
-            kind,
-            array,
         });
     }
 
     if members.is_empty() {
         return Ok((HashMap::new(), None));
     }
-    // Materialize gaps as part of the actual type. Otherwise Naga's WGSL
-    // writer lays an array after a scalar at offset 4 and loses the 16-byte
-    // block alignment supplied by SPIR-V.
+    let (struct_ty, value_slots) = emit_struct(b, &members, index_ty, offset);
+    b.decorate(struct_ty, Decoration::Block, []);
+    let ptr_uniform = b.type_pointer(None, StorageClass::Uniform, struct_ty);
+    let var = b.variable(ptr_uniform, None, StorageClass::Uniform, None);
+    b.decorate(var, Decoration::DescriptorSet, [Operand::LiteralBit32(0)]);
+    b.decorate(var, Decoration::Binding, [Operand::LiteralBit32(0)]);
+    let bindings = members
+        .into_iter()
+        .zip(value_slots)
+        .zip(declarations_for_members)
+        .map(|((member, index), (name, kind, array))| {
+            (
+                name,
+                UniformBinding {
+                    member_index: index,
+                    pointee_type: member.element.ty,
+                    kind,
+                    array,
+                    fields: member.element.fields,
+                },
+            )
+        })
+        .collect();
+    Ok((bindings, Some(var)))
+}
+
+fn emit_struct(
+    b: &mut Builder,
+    members: &[Member],
+    padding_word: Word,
+    size: u32,
+) -> (Word, Vec<u32>) {
+    // Materialize gaps so the intended offsets survive Naga's WGSL writer.
     let mut slots = Vec::new();
     let mut value_slots = Vec::new();
     let mut end_of_previous = 0;
-    for member in &members {
+    for member in members {
         for offset in (end_of_previous..member.offset).step_by(4) {
-            slots.push((index_ty, offset));
+            slots.push((padding_word, offset));
         }
         value_slots.push(slots.len() as u32);
         slots.push((member.ty, member.offset));
         end_of_previous = member.offset + member.size;
     }
+    for offset in (end_of_previous..size).step_by(4) {
+        slots.push((padding_word, offset));
+    }
     let struct_ty = b.type_struct(slots.iter().map(|&(ty, _)| ty));
-    b.decorate(struct_ty, Decoration::Block, []);
     for (index, (_, offset)) in slots.into_iter().enumerate() {
         b.member_decorate(
             struct_ty,
@@ -132,7 +183,7 @@ pub(super) fn register(
             [Operand::LiteralBit32(offset)],
         );
     }
-    for (logical, (&index, member)) in value_slots.iter().zip(&members).enumerate() {
+    for (logical, (&index, member)) in value_slots.iter().zip(members).enumerate() {
         b.member_name(struct_ty, index, format!("{MEMBER_NAME_PREFIX}{logical}"));
         if let Some(stride) = member.element.matrix_stride {
             b.member_decorate(struct_ty, index, Decoration::ColMajor, []);
@@ -144,29 +195,137 @@ pub(super) fn register(
             );
         }
     }
-    let ptr_uniform = b.type_pointer(None, StorageClass::Uniform, struct_ty);
-    let var = b.variable(ptr_uniform, None, StorageClass::Uniform, None);
-    b.decorate(var, Decoration::DescriptorSet, [Operand::LiteralBit32(0)]);
-    b.decorate(var, Decoration::Binding, [Operand::LiteralBit32(0)]);
-    let bindings = members
+    (struct_ty, value_slots)
+}
+
+fn uniform_element(
+    b: &mut Builder,
+    shape: &UniformShape,
+    numeric: StageTypes,
+    matrices: [Word; 3],
+) -> Result<Option<Element>, LoweringError> {
+    let fields = match shape {
+        UniformShape::Value(kind) => return Ok(element_type(*kind, numeric, matrices)),
+        UniformShape::Structure { fields, .. } => fields,
+    };
+    let mut members = Vec::with_capacity(fields.len());
+    let mut end = 0u32;
+    let overflow = || LoweringError::UnsupportedShape {
+        what: "uniform structure is too large".into(),
+    };
+    for (name, field) in fields {
+        let element = uniform_element(b, field, numeric, matrices)?.ok_or_else(|| {
+            LoweringError::UnsupportedShape {
+                what: format!("uniform structure field `{name}` is not lowered"),
+            }
+        })?;
+        let align = element.align;
+        let offset = end.checked_add(align - 1).ok_or_else(overflow)? / align * align;
+        end = offset.checked_add(element.size).ok_or_else(overflow)?;
+        members.push(Member {
+            ty: element.ty,
+            offset,
+            size: element.size,
+            element,
+        });
+    }
+    let size = end.checked_add(15).ok_or_else(overflow)? / 16 * 16;
+    let (ty, slots) = emit_struct(b, &members, numeric.int_types[0], size);
+    let fields = members
         .into_iter()
-        .zip(value_slots)
-        .map(|(member, index)| {
-            (
-                member.name,
-                UniformBinding {
-                    member_index: index,
-                    pointee_type: member.element.ty,
-                    kind: member.kind,
-                    array: member.array,
-                },
-            )
+        .zip(slots)
+        .map(|(member, index)| UniformField {
+            member_index: index,
+            pointee_type: member.element.ty,
+            fields: member.element.fields,
         })
         .collect();
-    Ok((bindings, Some(var)))
+    Ok(Some(Element {
+        ty,
+        size,
+        align: 16,
+        matrix_stride: None,
+        fields,
+    }))
 }
 
 pub(super) const MEMBER_NAME_PREFIX: &str = "essl_uniform_slot_";
+
+pub(super) fn load_value(
+    ctx: &mut Ctx,
+    kind: TypeKind,
+    pointee: Word,
+    pointer: Word,
+    fields: &[UniformField],
+) -> Result<Word, LoweringError> {
+    let build_error = |e| LoweringError::SpirvBuild(format!("{e:?}"));
+    let TypeKind::Struct(struct_index) = kind else {
+        return ctx
+            .b
+            .load(pointee, None, pointer, None, [])
+            .map_err(build_error);
+    };
+    let logical_type = ctx.struct_types[struct_index as usize].type_id;
+    let mut values = Vec::with_capacity(fields.len());
+    for (index, field) in fields.iter().enumerate() {
+        let field_kind = ctx.struct_types[struct_index as usize].field_types[index];
+        let pointer_type = ctx
+            .b
+            .type_pointer(None, StorageClass::Uniform, field.pointee_type);
+        let field_index = int_constant(ctx, field.member_index as i32);
+        let access = ctx
+            .b
+            .access_chain(pointer_type, None, pointer, [field_index])
+            .map_err(build_error)?;
+        let value = load_value(ctx, field_kind, field.pointee_type, access, &field.fields)?;
+        values.push(value);
+    }
+    ctx.b
+        .composite_construct(logical_type, None, values)
+        .map_err(build_error)
+}
+
+pub(super) fn emitted_members(
+    module: &naga::Module,
+    layouter: &naga::proc::Layouter,
+    members: &[naga::StructMember],
+) -> Vec<EmittedUniformMember> {
+    let mut layout = Vec::new();
+    for (member_index, member) in members.iter().enumerate() {
+        let Some(logical_index) = member
+            .name
+            .as_deref()
+            .and_then(|name| name.strip_prefix(MEMBER_NAME_PREFIX))
+            .and_then(|index| index.trim_end_matches('_').parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let (element_type, array_stride) = match module.types[member.ty].inner {
+            naga::TypeInner::Array { base, stride, .. } => (base, Some(stride)),
+            _ => (member.ty, None),
+        };
+        let (matrix_stride, fields) = match &module.types[element_type].inner {
+            naga::TypeInner::Matrix { columns, .. } => (
+                Some(layouter[element_type].size / u32::from(*columns)),
+                Vec::new(),
+            ),
+            naga::TypeInner::Struct { members, .. } => {
+                (None, emitted_members(module, layouter, members))
+            },
+            _ => (None, Vec::new()),
+        };
+        layout.push(EmittedUniformMember {
+            logical_index,
+            member_index: member_index as u32,
+            offset: member.offset,
+            size: layouter[member.ty].size,
+            array_stride,
+            matrix_stride,
+            fields,
+        });
+    }
+    layout
+}
 
 fn padded_element_type(b: &mut Builder, value: Word, size: u32, padding_word: Word) -> Word {
     // Explicit SPIR-V offsets alone disappear when Naga writes WGSL.
@@ -204,5 +363,6 @@ fn element_type(kind: TypeKind, numeric: StageTypes, matrices: [Word; 3]) -> Opt
         size,
         align,
         matrix_stride,
+        fields: Rc::default(),
     })
 }

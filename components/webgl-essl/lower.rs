@@ -24,6 +24,7 @@
 //! drops into the same expression-driven shape.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use rspirv::binary::Assemble;
 use rspirv::dr::{Builder, Module, Operand};
@@ -190,37 +191,10 @@ pub(crate) fn reflect_emitted_uniform_layout(
                     }
                     let ty = &module.types[global.ty];
                     if let naga::TypeInner::Struct { members, span } = &ty.inner {
-                        let mut layout = Vec::with_capacity(members.len());
-                        for (member_index, member) in members.iter().enumerate() {
-                            let Some(logical_index) = member
-                                .name
-                                .as_deref()
-                                .and_then(|name| name.strip_prefix(uniforms::MEMBER_NAME_PREFIX))
-                                .and_then(|index| index.trim_end_matches('_').parse::<u32>().ok())
-                            else {
-                                continue;
-                            };
-                            let member_layout = layouter[member.ty];
-                            let (element_type, array_stride) = match module.types[member.ty].inner {
-                                naga::TypeInner::Array { base, stride, .. } => (base, Some(stride)),
-                                _ => (member.ty, None),
-                            };
-                            let matrix_stride = match &module.types[element_type].inner {
-                                naga::TypeInner::Matrix { columns, .. } => {
-                                    Some(layouter[element_type].size / u32::from(*columns))
-                                },
-                                _ => None,
-                            };
-                            layout.push(EmittedUniformMember {
-                                logical_index,
-                                member_index: member_index as u32,
-                                offset: member.offset,
-                                size: member_layout.size,
-                                array_stride,
-                                matrix_stride,
-                            });
-                        }
-                        return Ok((layout, *span));
+                        return Ok((
+                            uniforms::emitted_members(&module, &layouter, members),
+                            *span,
+                        ));
                     }
                     return Err(LoweringError::NagaParse(
                         "uniform binding 0 is not a struct".into(),
@@ -235,7 +209,7 @@ pub(crate) fn reflect_emitted_uniform_layout(
     result.map_err(|payload| LoweringError::NagaPanic(panic_payload_msg(payload)))?
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Eq, PartialEq)]
 pub(crate) struct EmittedUniformMember {
     pub(crate) logical_index: u32,
     pub(crate) member_index: u32,
@@ -243,6 +217,7 @@ pub(crate) struct EmittedUniformMember {
     pub(crate) size: u32,
     pub(crate) array_stride: Option<u32>,
     pub(crate) matrix_stride: Option<u32>,
+    pub(crate) fields: Vec<Self>,
 }
 
 fn run_naga(bytes: &[u8]) -> Result<String, LoweringError> {
@@ -455,6 +430,7 @@ struct StructTypeInfo {
     type_id: Word,
     /// Field name → (zero-based member index, ESSL type).
     fields: HashMap<String, (u32, TypeKind)>,
+    field_types: Vec<TypeKind>,
 }
 
 struct InputBinding {
@@ -495,6 +471,13 @@ struct UniformBinding {
     /// ESSL value type. Mirror of InputBinding::kind.
     kind: TypeKind,
     array: Option<UniformArray>,
+    fields: Rc<[UniformField]>,
+}
+
+struct UniformField {
+    member_index: u32,
+    pointee_type: Word,
+    fields: Rc<[UniformField]>,
 }
 
 #[derive(Clone, Copy)]
@@ -794,7 +777,11 @@ fn build_spirv(
         if let Some(n) = &s.name {
             ctx.struct_name_to_idx.insert(n.clone(), idx);
         }
-        ctx.struct_types.push(StructTypeInfo { type_id, fields });
+        ctx.struct_types.push(StructTypeInfo {
+            type_id,
+            fields,
+            field_types: s.fields.iter().map(|field| field.ty.kind).collect(),
+        });
     }
 
     ctx.global_constants = constants::lower_globals(&mut ctx, tu)?;
@@ -3036,6 +3023,7 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                 }
                 let pointee = binding.pointee_type;
                 let member_idx = binding.member_index as i32;
+                let fields = Rc::clone(&binding.fields);
                 let block_var = ctx.uniform_block_var.ok_or_else(|| {
                     LoweringError::SpirvBuild(
                         "uniform binding present without block variable".into(),
@@ -3047,10 +3035,8 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .b
                     .access_chain(ptr_ty, None, block_var, [idx_const])
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-                return ctx
-                    .b
-                    .load(pointee, None, access, None, [])
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
+                let kind = classify_arg_kind(ctx, expr).expect("typechecked uniform reference");
+                return uniforms::load_value(ctx, kind, pointee, access, &fields);
             }
             Err(LoweringError::UnsupportedShape {
                 what: format!(

@@ -3,9 +3,12 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 use webgl_essl::ast::TypeKind;
+use webgl_essl::check::TypeDiagnosticKind;
 use webgl_essl::reflect::UniformStorage;
 use webgl_essl::validate::ShaderStage;
-use webgl_essl::{LinkedCompileError, compile_artifact, compile_linked, link_compiled};
+use webgl_essl::{
+    CompileError, LinkedCompileError, compile_artifact, compile_linked, link_compiled,
+};
 
 const VERTEX: &str = "#version 300 es\n
     in vec2 dormant;
@@ -239,4 +242,116 @@ fn incompatible_array_lengths_and_constant_out_of_bounds_reads_do_not_link() {
     ));
     let outside = "uniform float u[2]; void main() { gl_Position = vec4(u[2]); }";
     assert!(compile_artifact(outside, ShaderStage::Vertex).is_err());
+}
+
+#[test]
+fn nested_uniform_leaves_use_emitted_block_offsets_across_stages() {
+    let vertex = "
+        struct Inner { vec3 direction; float bias; };
+        struct Material { int mode; Inner inner; mat2 transform; };
+        uniform float before;
+        uniform Material material;
+        void main() { gl_Position = vec4(material.inner.direction * before, 1.0); }";
+    let fragment = "
+        precision mediump float;
+        struct First { float unused; };
+        struct Inner { vec3 direction; float bias; };
+        struct Material { int mode; Inner inner; mat2 transform; };
+        uniform Material material;
+        float uncalled() { return float(material.mode); }
+        void main() { gl_FragColor = vec4(material.transform[0], material.inner.bias, 1.0); }";
+    let linked = compile_linked(vertex, fragment).expect("same struct with different AST indices");
+    let vertex_shader = compile_artifact(vertex, ShaderStage::Vertex).expect("vertex");
+    let fragment_shader = compile_artifact(fragment, ShaderStage::Fragment).expect("fragment");
+    assert_eq!(
+        linked.reflection,
+        link_compiled(&vertex_shader, &fragment_shader)
+            .unwrap()
+            .reflection
+    );
+    let root = &linked.reflection.uniforms[1];
+    assert_eq!(root.name, "material");
+    assert!(matches!(root.kind, TypeKind::Struct(_)));
+    assert_eq!(root.byte_offset, 16);
+    assert_eq!(root.byte_size, 48);
+    assert_eq!(linked.reflection.uniform_block_size, 64);
+    let uniforms = &linked.reflection.active_uniforms;
+    assert_eq!(uniforms.len(), 4, "an unreachable field is not active");
+    for (uniform, (name, kind, start, matrix_stride)) in uniforms[1..].iter().zip([
+        ("material.inner.direction", TypeKind::Vec3, 32, None),
+        ("material.inner.bias", TypeKind::Float, 44, None),
+        ("material.transform", TypeKind::Mat2, 48, Some(8)),
+    ]) {
+        assert_eq!(
+            (uniform.name.as_str(), uniform.kind, uniform.size),
+            (name, kind, 1)
+        );
+        assert_eq!(
+            uniform.storage,
+            UniformStorage::Block {
+                member_index: root.member_index,
+                byte_offset: start,
+                array_stride: None,
+                matrix_stride,
+            }
+        );
+    }
+    let mismatched = fragment
+        .replace("float bias", "vec2 bias")
+        .replace("inner.bias,", "inner.bias.x,");
+    assert!(matches!(
+        compile_linked(vertex, &mismatched),
+        Err(LinkedCompileError::Link(_))
+    ));
+}
+
+#[test]
+fn passing_a_uniform_structure_activates_its_whole_value() {
+    let vertex = "#version 300 es\n
+        struct Transform { float scale; vec4 offset; };
+        uniform Transform transform;
+        vec4 apply(Transform value) { return value.offset * value.scale; }
+        void main() { gl_Position = apply(transform); }";
+    let fragment = "#version 300 es\n
+        precision mediump float;
+        out vec4 color;
+        void main() { color = vec4(1.0); }";
+    let linked = compile_linked(vertex, fragment).expect("whole uniform struct as value");
+    assert_eq!(
+        linked
+            .reflection
+            .active_uniforms
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect::<Vec<_>>(),
+        ["transform.scale", "transform.offset"]
+    );
+}
+
+#[test]
+fn webgl_structure_nesting_allows_four_levels() {
+    let declarations = "
+        struct First { float value; };
+        struct Second { First first; };
+        struct Third { Second second; };
+        struct Fourth { Third third; };";
+    for version in ["", "#version 300 es\n"] {
+        let vertex = format!(
+            "{version}{declarations} uniform Fourth nesting;
+             void main() {{ gl_Position = vec4(nesting.third.second.first.value); }}"
+        );
+        compile_artifact(&vertex, ShaderStage::Vertex).expect("four-level struct");
+        let invalid = format!(
+            "{version}{declarations} struct Fifth {{ Fourth fourth; }};
+             void main() {{ gl_Position = vec4(1.0); }}"
+        );
+        let Err(CompileError::Check(errors)) = compile_artifact(&invalid, ShaderStage::Vertex)
+        else {
+            panic!("five-level struct must fail WebGL type checking");
+        };
+        assert!(
+            errors.iter().any(|error| error.kind
+                == TypeDiagnosticKind::StructNestingTooDeep { depth: 5, limit: 4 })
+        );
+    }
 }

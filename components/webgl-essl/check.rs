@@ -48,12 +48,13 @@ pub(crate) fn is_constant_builtin(name: &str, args: &[TypeKind]) -> bool {
 pub fn check(tu: &TranslationUnit) -> CheckResult {
     let mut tc = TypeChecker::new();
     walk_translation_unit(&mut tc, tu);
-    let (reachable_globals, reachable_array_sizes) = tc.uses.reachable_globals();
+    let uses = tc.uses.reachable_globals();
     CheckResult {
         types: tc.types,
         diagnostics: tc.diagnostics,
-        reachable_globals,
-        reachable_array_sizes,
+        reachable_globals: uses.globals,
+        reachable_array_sizes: uses.array_sizes,
+        reachable_struct_fields: uses.struct_fields,
     }
 }
 
@@ -68,6 +69,7 @@ pub struct CheckResult {
     pub diagnostics: Vec<TypeDiagnostic>,
     pub(crate) reachable_globals: std::collections::HashSet<Span>,
     pub(crate) reachable_array_sizes: HashMap<Span, u32>,
+    pub(crate) reachable_struct_fields: HashMap<Span, std::collections::HashSet<Vec<u32>>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,7 +82,9 @@ pub struct TypeDiagnostic {
 pub enum TypeDiagnosticKind {
     /// Identifier appears in expression position without a matching
     /// declaration in the scope stack at that point.
-    UnknownIdentifier { name: String },
+    UnknownIdentifier {
+        name: String,
+    },
     /// Binary operator does not accept the operand pair under ESSL
     /// rules (e.g., `bool + bool` or `mat3 * mat4`).
     BinaryOpMismatch {
@@ -89,21 +93,39 @@ pub enum TypeDiagnosticKind {
         rhs: TypeKind,
     },
     /// Unary operator does not accept this operand type (e.g., `!float`).
-    UnaryOpMismatch { op: UnaryOp, operand: TypeKind },
+    UnaryOpMismatch {
+        op: UnaryOp,
+        operand: TypeKind,
+    },
     /// Assignment LHS / RHS type mismatch.
-    AssignTypeMismatch { lhs: TypeKind, rhs: TypeKind },
+    AssignTypeMismatch {
+        lhs: TypeKind,
+        rhs: TypeKind,
+    },
     /// Ternary condition is not `bool`.
-    TernaryCondNotBool { cond: TypeKind },
+    TernaryCondNotBool {
+        cond: TypeKind,
+    },
     /// Ternary then / else_ branches resolve to different types.
-    TernaryBranchMismatch { then: TypeKind, else_: TypeKind },
+    TernaryBranchMismatch {
+        then: TypeKind,
+        else_: TypeKind,
+    },
     /// `.field` on a base that is not a vec, or a field that is not a
     /// valid swizzle for the base's component count.
-    InvalidSwizzle { base: TypeKind, field: String },
+    InvalidSwizzle {
+        base: TypeKind,
+        field: String,
+    },
     /// A subscript must have an integer type.
-    IndexTypeMismatch { index: TypeKind },
+    IndexTypeMismatch {
+        index: TypeKind,
+    },
     /// `name(args)` where `name` is not a constructor, not a built-in,
     /// and not in scope as a user-defined function.
-    UnknownFunction { name: String },
+    UnknownFunction {
+        name: String,
+    },
     /// `name(args)` where overloads of `name` exist but none match the
     /// actual argument types.
     CallSignatureMismatch {
@@ -116,6 +138,10 @@ pub enum TypeDiagnosticKind {
     UnknownStructField {
         struct_name: Option<String>,
         field: String,
+    },
+    StructNestingTooDeep {
+        depth: usize,
+        limit: usize,
     },
 }
 
@@ -196,6 +222,12 @@ impl fmt::Display for DiagnosticDisplay<'_> {
             TypeDiagnosticKind::UnknownStructField { struct_name, field } => {
                 let tag = struct_name.as_deref().unwrap_or("<anonymous>");
                 write!(f, "{line}:{col}: struct `{tag}` has no field `{field}`")
+            },
+            TypeDiagnosticKind::StructNestingTooDeep { depth, limit } => {
+                write!(
+                    f,
+                    "{line}:{col}: struct nesting of {depth} exceeds the WebGL limit of {limit}"
+                )
             },
         }
     }
@@ -282,6 +314,7 @@ struct StructEntry {
     name: Option<String>,
     /// (field name, field type) pairs in source order.
     fields: Vec<(String, TypeKind)>,
+    depth: usize,
 }
 
 impl TypeChecker {
@@ -340,8 +373,30 @@ impl TypeChecker {
     /// `ExternalDecl::Struct` entries. The index assigned here
     /// matches the parser's `TypeKind::Struct(i)`.
     fn collect_structs(&mut self, tu: &TranslationUnit) {
+        // WebGL, Maximum Nesting of Structures in GLSL Shaders.
+        const MAX_STRUCT_DEPTH: usize = 4;
         for decl in &tu.decls {
             if let ExternalDecl::Struct(s) = decl {
+                let depth = 1 + s
+                    .fields
+                    .iter()
+                    .filter_map(|field| match field.ty.kind {
+                        TypeKind::Struct(index) => {
+                            self.structs.get(index as usize).map(|child| child.depth)
+                        },
+                        _ => None,
+                    })
+                    .max()
+                    .unwrap_or(0);
+                if depth > MAX_STRUCT_DEPTH {
+                    self.diagnostics.push(TypeDiagnostic {
+                        span: s.span,
+                        kind: TypeDiagnosticKind::StructNestingTooDeep {
+                            depth,
+                            limit: MAX_STRUCT_DEPTH,
+                        },
+                    });
+                }
                 let fields = s
                     .fields
                     .iter()
@@ -354,6 +409,7 @@ impl TypeChecker {
                 self.structs.push(StructEntry {
                     name: s.name.clone(),
                     fields,
+                    depth,
                 });
             }
         }
@@ -513,7 +569,12 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                         Some((ty, declaration, kind, array_length)) => {
                             self.types.insert(*span, ty);
                             if kind == SymbolKind::Global {
-                                self.uses.reference(declaration, *span, array_length);
+                                self.uses.reference(
+                                    declaration,
+                                    *span,
+                                    array_length,
+                                    matches!(ty, TypeKind::Struct(_)),
+                                );
                             }
                         },
                         None => {
@@ -639,11 +700,14 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                             let resolved = entry
                                 .fields
                                 .iter()
-                                .find(|(n, _)| n == field)
-                                .map(|(_, ty)| *ty);
+                                .enumerate()
+                                .find(|(_, (name, _))| name == field);
                             match resolved {
-                                Some(field_ty) => {
-                                    self.types.insert(*span, field_ty);
+                                Some((field_index, (_, field_ty))) => {
+                                    self.types.insert(*span, *field_ty);
+                                    if let Some(root) = structure_reference_root(base) {
+                                        self.uses.project_structure(root, field_index as u32);
+                                    }
                                 },
                                 None => {
                                     self.diagnostics.push(TypeDiagnostic {
@@ -827,5 +891,15 @@ impl<'tree> Visitor<'tree> for TypeChecker {
             }
         }
         Walk::Continue
+    }
+}
+
+fn structure_reference_root(mut base: &Expr) -> Option<Span> {
+    while let Expr::Member { base: parent, .. } = base {
+        base = parent;
+    }
+    match base {
+        Expr::Ident { span, .. } => Some(*span),
+        _ => None,
     }
 }

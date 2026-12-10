@@ -69,6 +69,7 @@ struct PreparedShader {
     types: HashMap<Span, TypeKind>,
     reachable_globals: HashSet<Span>,
     reachable_array_sizes: HashMap<Span, u32>,
+    reachable_struct_fields: HashMap<Span, HashSet<Vec<u32>>>,
 }
 
 impl CompiledShader {
@@ -110,6 +111,7 @@ pub fn compile_artifact(
             types: checked.types,
             reachable_globals: checked.reachable_globals,
             reachable_array_sizes: checked.reachable_array_sizes,
+            reachable_struct_fields: checked.reachable_struct_fields,
         },
         wgsl,
         info_log: validation.info_log,
@@ -132,7 +134,6 @@ pub fn compile_linked(
     if !fragment_checked.diagnostics.is_empty() {
         return Err(LinkedCompileError::Check(fragment_checked.diagnostics));
     }
-    let plan = plan_link(&vertex, &fragment, &fragment_checked.reachable_globals)?;
     let vv = validate::validate_with_types(
         &vertex,
         vertex_source,
@@ -151,6 +152,7 @@ pub fn compile_linked(
             vv.info_log, fv.info_log
         )));
     }
+    let plan = plan_link(&vertex, &fragment, &fragment_checked.reachable_globals)?;
     let vertex = PreparedShader {
         source: vertex_source.to_owned(),
         stage: validate::ShaderStage::Vertex,
@@ -158,6 +160,7 @@ pub fn compile_linked(
         types: vertex_checked.types,
         reachable_globals: vertex_checked.reachable_globals,
         reachable_array_sizes: vertex_checked.reachable_array_sizes,
+        reachable_struct_fields: vertex_checked.reachable_struct_fields,
     };
     let fragment = PreparedShader {
         source: fragment_source.to_owned(),
@@ -166,6 +169,7 @@ pub fn compile_linked(
         types: fragment_checked.types,
         reachable_globals: fragment_checked.reachable_globals,
         reachable_array_sizes: fragment_checked.reachable_array_sizes,
+        reachable_struct_fields: fragment_checked.reachable_struct_fields,
     };
     lower_linked(&vertex, &fragment, &plan)
 }
@@ -232,7 +236,6 @@ fn lower_linked(
         let emitted = vertex_layout
             .iter()
             .find(|member| member.logical_index == logical_index)
-            .copied()
             .ok_or_else(|| {
                 LinkedCompileError::Link("emitted uniform block does not match linked plan".into())
             })?;
@@ -256,7 +259,11 @@ fn lower_linked(
         fragment_float_precision: fragment.tu.fragment_float_precision(),
         ..Default::default()
     };
-    reflection.record_activity(vertex, fragment, plan);
+    reflection
+        .record_activity(vertex, fragment, plan, &vertex_layout)
+        .map_err(|_| {
+            LinkedCompileError::Link("emitted uniform block does not match linked activity".into())
+        })?;
     Ok(LinkedCompileResult {
         vertex_wgsl,
         fragment_wgsl,

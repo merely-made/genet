@@ -59,12 +59,34 @@ fn slot_count_for(ty: TypeKind) -> u32 {
         TypeKind::Mat3 => 3,
         TypeKind::Mat4 => 4,
         TypeKind::Void | TypeKind::Sampler2D | TypeKind::SamplerCube => 0,
-        // Conservative: count a struct as 1 vec4 slot. Real
-        // packing follows the struct's field layout; first-pass
-        // tolerates over-counting if anything (rarely a packing
-        // hazard for small uniform structs).
         TypeKind::Struct(_) => 1,
     }
+}
+
+/// The number of components is a lower bound independent of how the
+/// members are packed. Compute it once per named type in source order.
+fn struct_components(tu: &TranslationUnit) -> Vec<u32> {
+    let mut counts: Vec<u32> = Vec::new();
+    for declaration in &tu.decls {
+        let ExternalDecl::Struct(decl) = declaration else {
+            continue;
+        };
+        let words = decl.fields.iter().fold(0u32, |total, field| {
+            let count = match field.ty.kind {
+                TypeKind::Struct(index) => counts.get(index as usize).copied().unwrap_or(0),
+                TypeKind::Mat2 => 4,
+                TypeKind::Mat3 => 9,
+                TypeKind::Mat4 => 16,
+                TypeKind::Vec2 | TypeKind::Ivec2 | TypeKind::Bvec2 => 2,
+                TypeKind::Vec3 | TypeKind::Ivec3 | TypeKind::Bvec3 => 3,
+                TypeKind::Vec4 | TypeKind::Ivec4 | TypeKind::Bvec4 => 4,
+                other => slot_count_for(other),
+            };
+            total.saturating_add(count)
+        });
+        counts.push(words);
+    }
+    counts
 }
 use crate::span::{Span, line_column};
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
@@ -792,6 +814,7 @@ impl<'tree> ValidatorVisitor<'tree> {
         let mut first_attr: Option<Span> = None;
         let mut first_varying: Option<Span> = None;
         let mut first_uniform: Option<Span> = None;
+        let structure_sizes = struct_components(src);
         for d in &src.decls {
             let ExternalDecl::Global(g) = d else { continue };
             let slots = slot_count_for(g.ty.kind);
@@ -820,6 +843,15 @@ impl<'tree> ValidatorVisitor<'tree> {
                     first_varying.get_or_insert(g.span);
                 },
                 crate::ast::StorageQualifier::Uniform => {
+                    let slots = match g.ty.kind {
+                        TypeKind::Struct(index) => structure_sizes
+                            .get(index as usize)
+                            .copied()
+                            .unwrap_or(0)
+                            .div_ceil(4)
+                            .max(1),
+                        _ => slots,
+                    };
                     uniform_slots = uniform_slots
                         .saturating_add(slots.saturating_mul(g.array_length.unwrap_or(1)));
                     first_uniform.get_or_insert(g.span);

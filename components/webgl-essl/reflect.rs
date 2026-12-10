@@ -20,10 +20,11 @@
 
 use std::collections::HashSet;
 
-use crate::PreparedShader;
 use crate::ast::{ExternalDecl, PrecisionQualifier, StorageQualifier, TranslationUnit, TypeKind};
 use crate::span::Span;
 use crate::validate::ShaderStage;
+
+mod activity;
 
 /// One immutable layout decision shared by both stages of a linked program.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +40,41 @@ pub(crate) struct LinkedUniform {
     pub(crate) kind: TypeKind,
     pub(crate) array_length: Option<u32>,
     pub(crate) member_index: Option<u32>,
+    pub(crate) shape: UniformShape,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum UniformShape {
+    Value(TypeKind),
+    Structure {
+        name: Option<String>,
+        fields: Vec<(String, UniformShape)>,
+    },
+}
+
+impl UniformShape {
+    pub(crate) fn resolve(kind: TypeKind, tu: &TranslationUnit) -> Option<Self> {
+        let TypeKind::Struct(index) = kind else {
+            return Some(Self::Value(kind));
+        };
+        let decl = tu
+            .decls
+            .iter()
+            .filter_map(|decl| match decl {
+                ExternalDecl::Struct(decl) => Some(decl),
+                _ => None,
+            })
+            .nth(index as usize)?;
+        let fields = decl
+            .fields
+            .iter()
+            .map(|field| Some((field.name.clone(), Self::resolve(field.ty.kind, tu)?)))
+            .collect::<Option<_>>()?;
+        Some(Self::Structure {
+            name: decl.name.clone(),
+            fields,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,7 +118,9 @@ pub struct ActiveUniform {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UniformStorage {
     Block {
+        /// Index of the top-level block member, also for a nested leaf.
         member_index: u32,
+        /// Absolute byte offset from the beginning of the uniform block.
         byte_offset: u32,
         array_stride: Option<u32>,
         matrix_stride: Option<u32>,
@@ -106,93 +144,6 @@ pub struct LinkedProgramReflection {
     pub active_uniforms: Vec<ActiveUniform>,
     /// Written user-defined fragment outputs and their emitted locations.
     pub fragment_outputs: Vec<OutputBinding>,
-}
-
-impl LinkedProgramReflection {
-    pub(crate) fn record_activity(
-        &mut self,
-        vertex: &PreparedShader,
-        fragment: &PreparedShader,
-        plan: &LinkedProgramPlan,
-    ) {
-        let active_attributes = reachable_names(&vertex.tu, &vertex.reachable_globals, |storage| {
-            matches!(storage, StorageQualifier::Attribute | StorageQualifier::In)
-        });
-        self.active_attributes = self
-            .attributes
-            .iter()
-            .filter(|attribute| active_attributes.contains(attribute.name.as_str()))
-            .map(|attribute| ActiveAttribute {
-                name: attribute.name.clone(),
-                kind: attribute.kind,
-                location: attribute.location,
-                size: 1,
-            })
-            .collect();
-
-        let uniforms = |storage| storage == StorageQualifier::Uniform;
-        let mut active_uniforms = reachable_names(&vertex.tu, &vertex.reachable_globals, uniforms);
-        active_uniforms.extend(reachable_names(
-            &fragment.tu,
-            &fragment.reachable_globals,
-            uniforms,
-        ));
-        self.active_uniforms = plan
-            .uniforms
-            .iter()
-            .filter(|uniform| active_uniforms.contains(uniform.name.as_str()))
-            .filter_map(|uniform| {
-                // The query identity comes from the linked emitted block or
-                // linked sampler binding, never a parallel location allocator.
-                let storage = if uniform.member_index.is_some() {
-                    let layout = self
-                        .uniforms
-                        .iter()
-                        .find(|layout| layout.name == uniform.name)?;
-                    UniformStorage::Block {
-                        member_index: layout.member_index,
-                        byte_offset: layout.byte_offset,
-                        array_stride: layout.array_stride,
-                        matrix_stride: layout.matrix_stride,
-                    }
-                } else {
-                    let index = self
-                        .samplers
-                        .iter()
-                        .position(|sampler| sampler.name == uniform.name)?;
-                    UniformStorage::Sampler {
-                        sampler_index: index as u32,
-                    }
-                };
-                let size = uniform.array_length.map_or(1, |length| {
-                    array_extent(vertex, &uniform.name)
-                        .max(array_extent(fragment, &uniform.name))
-                        .clamp(1, length)
-                });
-                Some(ActiveUniform {
-                    name: if uniform.array_length.is_some() {
-                        format!("{}[0]", uniform.name)
-                    } else {
-                        uniform.name.clone()
-                    },
-                    kind: uniform.kind,
-                    size,
-                    array_length: uniform.array_length,
-                    storage,
-                })
-            })
-            .collect();
-
-        let active_outputs =
-            reachable_names(&fragment.tu, &fragment.reachable_globals, |storage| {
-                storage == StorageQualifier::Out
-            });
-        self.fragment_outputs = reflect(&fragment.tu, fragment.stage)
-            .outputs
-            .into_iter()
-            .filter(|output| active_outputs.contains(output.name.as_str()))
-            .collect();
-    }
 }
 
 impl LinkedProgramPlan {
@@ -242,19 +193,21 @@ impl LinkedProgramPlan {
                 }
                 let name = &global.name;
                 let kind = global.ty.kind;
+                let shape = UniformShape::resolve(kind, tu).ok_or(())?;
                 if let Some(existing) = uniforms.iter().find(|item| item.name == *name) {
-                    if existing.kind != kind || existing.array_length != global.array_length {
+                    if existing.shape != shape || existing.array_length != global.array_length {
                         return Err(());
                     }
                 } else {
-                    let member_index = (uniform_block_slot_for(kind) > 0).then(|| {
-                        uniforms.iter().filter(|u| u.member_index.is_some()).count() as u32
-                    });
+                    let member_index = (uniform_block_slot_for(kind) > 0
+                        || matches!(kind, TypeKind::Struct(_)))
+                    .then(|| uniforms.iter().filter(|u| u.member_index.is_some()).count() as u32);
                     uniforms.push(LinkedUniform {
                         name: name.clone(),
                         kind,
                         array_length: global.array_length,
                         member_index,
+                        shape,
                     });
                 }
             }
@@ -278,22 +231,6 @@ impl LinkedProgramPlan {
             samplers,
         })
     }
-}
-
-fn array_extent(shader: &PreparedShader, name: &str) -> u32 {
-    shader
-        .tu
-        .decls
-        .iter()
-        .find_map(|decl| match decl {
-            ExternalDecl::Global(global)
-                if global.name == name && global.storage == StorageQualifier::Uniform =>
-            {
-                shader.reachable_array_sizes.get(&global.name_span).copied()
-            },
-            _ => None,
-        })
-        .unwrap_or(0)
 }
 
 pub(crate) fn reachable_names<'a>(

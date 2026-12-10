@@ -213,6 +213,13 @@ O1 to O4 were ruled as W5 to W8.
   The wgpu downlevel preset allows four. Decide between a packed GPU
   capture buffer followed by scatter and requiring at least five bindings
   on the device for WebGL 2 qualification. Both keep capture on the GPU.
+- **O6. D4 integer sampling.** The 104 generated integer cases call
+  `texture()` on unsigned samplers. WGSL can load integers, but its
+  normalized-coordinate sampling operations take floating-point or depth
+  textures. Decide between exact integer loads using linked sampler state
+  and cube face addressing, and a second GPU sample representation that
+  encodes integer bits into floating-point channels. Native typed loads
+  and reflection are independent of this decision.
 
 ## Implementation ownership
 
@@ -295,7 +302,8 @@ O1 to O4 were ruled as W5 to W8.
   and four unchanged served uniform pages. `uniform-location.html`
   stopped in setup before its first check because the shared fragment
   used vector/scalar division. The compiler now links all three exact
-  setup shader pairs. The served page verdict is still separate.
+  setup shader pairs. After that fix, the original page passed its first
+  19 checks on both engines and stopped at the unimplemented `stencilMask`.
 - 2026-12-10: ESSL 3.00 unsigned uniforms retain native `u32` values into
   draws and `getUniform`; WebGL 1 exposes neither their setters nor
   the new vector enums. WebGL 2 float, signed, unsigned, and square
@@ -304,6 +312,9 @@ O1 to O4 were ruled as W5 to W8.
   padded `mat3x2` array and row-major transpose reached the expected
   framebuffer pixel in Bole and Vano; WebGL 1 does not expose the new
   setters, and still rejects `transpose=true` for square matrices.
+  Both engines passed the unchanged matrix page (25 WebGL 1 and 73
+  WebGL 2 checks) after copying shared-buffer input at the binding. Both
+  also passed all 1,594 checks on the WebGL 2 source-subrange page.
 - 2026-12-10: The WebGL 2 vertex-array state drives indexed draws, with
   context-wide generic values and backend-owned binding queries. The two
   unchanged served `conformance2/vertex_arrays/` pages passed 35/35 and

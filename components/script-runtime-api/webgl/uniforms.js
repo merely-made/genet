@@ -8,7 +8,9 @@ function installUniforms(P, P2) {
   function typedInput(value, arrayType, typeName) {
     if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
       throw new TypeError('WebGL uniform list required');
-    if (apply(typedArrayName, value, []) === typeName) return value;
+    // Snapshot typed inputs, including shared backing buffers, into the
+    // ordinary typed arrays the native bridge can copy on both engines.
+    if (apply(typedArrayName, value, []) === typeName) return new arrayType(value);
     var iter = value[iterator];
     if (typeof iter !== 'function') throw new TypeError('WebGL uniform list required');
     return new arrayType({ [iterator]: function() { return apply(iter, value, []); } });

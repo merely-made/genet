@@ -218,3 +218,43 @@ callback.notifyFinished(location.pathname);
         );
     }
 }
+
+#[test]
+#[ignore = "requires wpt serve with the WebGL import mounted"]
+fn served_classics_use_http_without_claiming_worker_or_document_requests() {
+    use crate::harness::ScriptSrcLoader as _;
+
+    let origin = std::env::var("GENET_WEBGL_CENSUS_SERVER_BASE").expect("WPT server base");
+    let server = connect_server(origin);
+    let loader = server.loader(
+        &server.doc_url("webgl/conformance2/sync/sync-webgl-specific.html"),
+        vec![],
+    );
+    let route = loader
+        .resource_route()
+        .expect("served document classic route");
+    let epilogue = server.doc_url("webgl/js/js-test-post.js");
+    let source = route
+        .load_classic_script(&epilogue, None, None)
+        .expect("existing original Khronos epilogue");
+    assert!(source.contains("notifyFinishedToHarness()"));
+    assert_eq!(
+        loader.load_script("../../js/js-test-post.js").as_deref(),
+        Some(source.as_str())
+    );
+    assert!(
+        route
+            .load_classic_script(&format!("{epilogue}.missing"), None, None)
+            .is_none()
+    );
+    assert!(
+        route
+            .load_classic_script(&epilogue, None, Some("sha256-wrong"))
+            .is_none()
+    );
+
+    // A worker fetch needs the actual response metadata, not synthetic script
+    // text. The standalone resource route must not claim it or a navigation.
+    assert!(route.load(&epilogue).is_none());
+    assert!(route.load_document(&epilogue).is_none());
+}

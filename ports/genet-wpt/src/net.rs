@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 use process_wrap::std::{ChildWrapper, CommandWrap};
 
 use script_runtime_api::{
-    FetchHandler, FetchOutcome, FetchRequest, WebSocketHandler, WebSocketRequest,
+    FetchHandler, FetchOutcome, FetchRequest, ScriptResourceLoader, WebSocketHandler,
+    WebSocketRequest,
 };
 
 use crate::harness::ScriptSrcLoader;
@@ -922,6 +923,34 @@ impl ScriptSrcLoader for ServerLoader {
         let base = url::Url::parse(&self.doc_url).ok()?;
         let abs = base.join(src).ok()?;
         http_get(abs.as_str())
+    }
+
+    fn resource_route(&self) -> Option<Box<dyn ScriptResourceLoader>> {
+        Some(Box::new(ServerClassicScripts))
+    }
+}
+
+/// The parser gets a loader directly; dynamically inserted classic scripts
+/// and nested document.write scripts instead ask the owning realm's loader.
+/// Workers and navigations keep using their request-aware network paths.
+struct ServerClassicScripts;
+
+impl ScriptResourceLoader for ServerClassicScripts {
+    fn load(&self, _url: &str) -> Option<String> {
+        None
+    }
+
+    fn load_classic_script(
+        &self,
+        url: &str,
+        _charset: Option<&str>,
+        integrity: Option<&str>,
+    ) -> Option<String> {
+        // The shared string GET does not retain bytes for SRI verification.
+        if integrity.is_some_and(|metadata| !metadata.trim().is_empty()) {
+            return None;
+        }
+        http_get(url)
     }
 }
 

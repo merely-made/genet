@@ -257,10 +257,9 @@ pub trait ScriptSrcLoader {
     /// (unresolvable, remote-in-disk-mode, or fetch failed).
     fn load_script(&self, src: &str) -> Option<String>;
 
-    /// The same route, detached from this borrow, for a worker agent to pull its
-    /// classic script and `importScripts` targets through. `None` leaves the
-    /// runtime on its `fetch()` seam, which is what server mode wants: a live
-    /// `wpt serve` generates the worker variants itself.
+    /// The route retained by the runtime for classic DOM scripts, navigations
+    /// and worker resources. A route can decline specific requests. The served
+    /// route handles only classic DOM scripts; worker requests still use fetch.
     fn resource_route(&self) -> Option<Box<dyn ScriptResourceLoader>> {
         None
     }

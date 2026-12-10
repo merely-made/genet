@@ -521,10 +521,7 @@ pub fn run_test_with_style_and_ws(
 /// `webgl-test-utils.js`) draws against a real backend. The factory is minted
 /// per `getContext`; pass `None` for the graphics-free default.
 #[allow(clippy::too_many_arguments)]
-// The free-function form of the Boa harness entry point. `run_test` is the
-// one every subcommand calls; this one takes the WebGL handler the WebGL
-// conformance lane will need and nothing drives yet.
-#[expect(dead_code, reason = "WebGL harness entry point, not yet driven")]
+#[cfg(all(test, feature = "webgl-tests"))]
 pub fn run_test_with_webgl(
     testharness_js: &str,
     html: &str,

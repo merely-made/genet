@@ -1,0 +1,293 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Drive/resume the production-host Genet WebGL census over wpt serve.
+
+Build: cargo test --release -p genet-wpt --features webgl-tests --no-run
+       cargo build --release -p genet-worker
+
+Prepare once, run the displayed wpt serve command, then use the same origin for
+both engines (run) and the two headed references (webgl_reference.mjs).
+Use a distinct output directory for incompatible build or selection changes.
+"""
+
+import argparse
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+from urllib.request import urlopen
+
+from webgl_manifest import SUITE_ROOT, file_digest, manifest, write_fixed
+
+TEST = "webgl_census::webgl_conformance_census"
+
+
+def cli():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("prepare", help="write the case manifest and wpt serve alias file")
+    comparison = commands.add_parser("compare", help="compare both engines with both headed references")
+    comparison.add_argument("--ledger", type=Path, help="write per-case classifications to a new JSONL file")
+    run = commands.add_parser("run", help="drive one Genet engine and shard")
+    run.add_argument("--binary", type=Path, required=True)
+    run.add_argument("--engine", choices=["bole", "vano"], required=True)
+    run.add_argument("--worker-helper", type=Path, help="path to the genet-worker-process binary")
+    run.add_argument("--server-base", required=True)
+    run.add_argument("--profile", choices=["all", "1", "2"], default="all")
+    run.add_argument("--match", help="case path substring, for a focused run")
+    run.add_argument("--shard", type=int, default=0)
+    run.add_argument("--shards", type=int, default=1)
+    run.add_argument("--deadline", type=int, default=10)
+    run.add_argument("--watchdog", type=int, default=90)
+    args = parser.parse_args()
+    if args.command == "run":
+        if not 0 <= args.shard < args.shards:
+            parser.error("shard index must be smaller than shard count")
+        if not 0 < args.deadline < args.watchdog:
+            parser.error("watchdog must be longer than a positive drive deadline")
+    return args
+
+
+def prepare(out, cases):
+    out.mkdir(parents=True, exist_ok=True)
+    write_fixed(out / "manifest.json", cases)
+    aliases = out / "aliases.txt"
+    expected = f"/webgl/, {SUITE_ROOT.as_posix()}\n"
+    if aliases.is_file() and aliases.read_text(encoding="utf-8") != expected:
+        raise ValueError(f"{aliases} already points to a different import mount")
+    if not aliases.exists():
+        aliases.write_text(expected, encoding="utf-8")
+    return aliases
+
+
+def check_mount(origin):
+    with urlopen(origin + "/webgl/00_test_list.txt", timeout=10) as response:
+        local = (SUITE_ROOT / "00_test_list.txt").read_text(encoding="utf-8")
+        remote = response.read().decode("utf-8").replace("\r\n", "\n")
+        if remote != local:
+            raise ValueError("the served manifest does not match the local pinned import")
+
+
+def key(record):
+    return record["profile"], record["test"]
+
+
+def read_journal(path, offset=0):
+    done = {}
+    pending = None
+    if not path.is_file():
+        return done, pending
+    with path.open("rb") as source:
+        source.seek(offset)
+        for line in source:
+            try:
+                record = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                # A killed worker can leave a torn final line.
+                continue
+            if "start" in record:
+                pending = record["profile"], record["start"]
+            elif "test" in record:
+                done[key(record)] = record
+                pending = None
+    return done, pending
+
+
+def resume_line(path):
+    if path.is_file() and path.stat().st_size > 0:
+        with path.open("r+b") as file:
+            file.seek(-1, os.SEEK_END)
+            if file.read(1) != b"\n":
+                file.write(b"\n")
+
+
+def run_worker(args, env, journal, log):
+    resume_line(journal)
+    start_offset = journal.stat().st_size if journal.is_file() else 0
+    size = start_offset
+    last_change = time.monotonic()
+    with log.open("ab") as stream:
+        worker = subprocess.Popen(
+            [str(args.binary), "--ignored", "--exact", TEST, "--nocapture"],
+            env=env, stdout=stream, stderr=subprocess.STDOUT,
+        )
+        try:
+            while worker.poll() is None:
+                current = journal.stat().st_size if journal.is_file() else 0
+                if current != size:
+                    size = current
+                    last_change = time.monotonic()
+                elif time.monotonic() - last_change > args.watchdog:
+                    worker.kill()
+                    worker.wait(timeout=10)
+                    return "hang", start_offset
+                time.sleep(0.5)
+            return ("crash" if worker.returncode else None), start_offset
+        finally:
+            if worker.poll() is None:
+                worker.kill()
+                worker.wait(timeout=10)
+
+
+def census(args, corpus):
+    origin = args.server_base.rstrip("/")
+    check_mount(origin)
+    args.binary = args.binary.resolve(strict=True)
+    helper = args.worker_helper
+    if helper is None and "GENET_WORKER_HELPER" in os.environ:
+        helper = Path(os.environ["GENET_WORKER_HELPER"])
+    if helper is not None:
+        helper = helper.resolve(strict=True)
+    else:
+        worker_exe = "genet-worker-process.exe" if os.name == "nt" else "genet-worker-process"
+        helpers = [parent / worker_exe for parent in args.binary.parents[:2]]
+        helper = next((candidate for candidate in helpers if candidate.is_file()), None)
+    cases = [
+        case for case in corpus["cases"]
+        if (args.profile == "all" or case["profile"] == args.profile)
+        and (args.match is None or args.match in case["test"])
+    ][args.shard::args.shards]
+    if not cases:
+        raise ValueError("no cases selected")
+
+    stem = args.out / f"{args.engine}-{args.shard}"
+    journal = stem.with_suffix(".jsonl")
+    log = stem.with_suffix(".log")
+    list_path = stem.with_suffix(".list")
+    write_fixed(stem.with_suffix(".json"), {
+        "binary_sha256": file_digest(args.binary),
+        "worker_helper_sha256": file_digest(helper) if helper else None,
+        "engine": args.engine,
+        "origin": origin,
+        "profile": args.profile,
+        "match": args.match,
+        "shard": args.shard,
+        "shards": args.shards,
+        "deadline": args.deadline,
+        "watchdog": args.watchdog,
+    })
+    env = dict(
+        os.environ,
+        GENET_WEBGL_CENSUS_LIST=str(list_path),
+        GENET_WEBGL_CENSUS_OUT=str(journal),
+        GENET_WEBGL_CENSUS_ENGINE=args.engine,
+        GENET_WEBGL_CENSUS_SERVER_BASE=origin,
+        GENET_WEBGL_CENSUS_DEADLINE=str(args.deadline),
+    )
+
+    if helper:
+        env["GENET_WORKER_HELPER"] = str(helper)
+
+    done, _ = read_journal(journal)
+    remaining = [case for case in cases if key(case) not in done]
+    while remaining:
+        list_path.write_text(
+            "".join(f"{profile}\t{path}\n" for profile, path in map(key, remaining)),
+            encoding="utf-8",
+        )
+        failure, start_offset = run_worker(args, env, journal, log)
+        updated, pending = read_journal(journal, start_offset)
+        in_run = {key(case) for case in remaining}
+        if failure is not None:
+            if pending not in in_run or pending in updated:
+                raise RuntimeError(f"worker {failure} outside a page; see {log}")
+            profile, path = pending
+            result = {"test": path, "profile": profile, "outcome": failure, "pass": 0, "fail": 0}
+            resume_line(journal)
+            with journal.open("a", encoding="utf-8") as file:
+                file.write(json.dumps(result) + "\n")
+            updated[pending] = result
+        remaining = [case for case in remaining if key(case) not in updated]
+        if remaining and failure is None:
+            raise RuntimeError(f"worker returned without reporting all cases; see {log}")
+        done.update(updated)
+
+    for profile in ("1", "2"):
+        results = [done[key(case)] for case in cases if case["profile"] == profile]
+        if not results:
+            continue
+        summary = Counter(record["outcome"] for record in results)
+        passes = sum(r["outcome"] == "ran" and r["pass"] > 0 and not r["fail"] for r in results)
+        print(f"{args.engine} WebGL {profile}: {passes}/{len(results)} all-pass; {dict(summary)}")
+
+
+
+def engine_reports(out, engine):
+    done = {}
+    for journal in out.glob(f"{engine}-[0-9]*.jsonl"):
+        shard, _ = read_journal(journal)
+        if done.keys() & shard.keys():
+            raise ValueError(f"overlapping shards for {engine}: {journal}")
+        done.update(shard)
+    return done
+
+
+def page_passed(report):
+    return report["outcome"] == "ran" and report["pass"] > 0 and report["fail"] == 0
+
+
+def ref_verdict(report):
+    if not report or report["outcome"] != "ran":
+        return None
+    if report["fail"]:
+        return "fail"
+    return "pass" if report["pass"] else None
+
+
+def compare(out, ledger):
+    corpus = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    engines = {
+        engine: engine_reports(out, engine)
+        for engine in ("bole", "vano", "reference-chromium", "reference-firefox")
+    }
+    summary = {(engine, profile): Counter() for engine in ("bole", "vano") for profile in ("1", "2")}
+
+    classifications = []
+    for case in corpus["cases"]:
+        target = key(case)
+        chromium = ref_verdict(engines["reference-chromium"].get(target))
+        firefox = ref_verdict(engines["reference-firefox"].get(target))
+        decisions = {}
+        for engine in ("bole", "vano"):
+            genet = engines[engine].get(target)
+            if chromium is None or firefox is None:
+                verdict = "reference-unscored"
+            elif chromium != firefox:
+                verdict = "suspect-reference-disagreement"
+            elif chromium == "fail":
+                verdict = "reference-joint-failure"
+            elif not genet:
+                verdict = "genet-unscored"
+            else:
+                verdict = "genet-pass" if page_passed(genet) else "genet-gap"
+            summary[engine, case["profile"]][verdict] += 1
+            decisions[engine] = verdict
+        classifications.append({**case, "chromium": chromium, "firefox": firefox, **decisions})
+
+    if ledger:
+        with ledger.open("x", encoding="utf-8") as stream:
+            for classification in classifications:
+                stream.write(json.dumps(classification) + "\n")
+    for (engine, profile), counts in summary.items():
+        print(f"{engine} WebGL {profile}: {json.dumps(dict(counts), sort_keys=True)}")
+
+
+def main():
+    args = cli()
+    args.out = args.out.resolve()
+    if args.command == "compare":
+        compare(args.out, args.ledger)
+        return
+    corpus = manifest()
+    aliases = prepare(args.out, corpus)
+    if args.command == "prepare":
+        print(f"From tests/wpt/tests: python wpt serve --alias_file \"{aliases}\"")
+        print(f"{corpus['unique_pages']} imported URLs; profile counts: {corpus['case_counts']}")
+    else:
+        census(args, corpus)
+
+
+if __name__ == "__main__":
+    main()

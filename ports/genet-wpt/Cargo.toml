@@ -78,18 +78,13 @@ rustls = { workspace = true, features = ["ring"], optional = true }
 webpki-roots = { workspace = true, optional = true }
 process-wrap = { version = "11", default-features = false, features = ["std", "process-group", "job-object", "kill-on-drop"], optional = true }
 
-# GPU conformance is explicitly selected for its attended validation lane.
-# The ordinary runner and focused CPU network gates omit the compositor.
-webgl_wgpu = { workspace = true, optional = true }
-pollster = { version = "1.0", optional = true }
-
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", default-features = false, features = ["signal"], optional = true }
 
 [features]
 default = ["image-decode", "webrtc"]
 webrtc = ["dep:genet-webrtc"]
-webgl-tests = ["dep:webgl_wgpu", "dep:pollster"]
+webgl-tests = ["genet-presenter/native-webgl", "netfetch"]
 netfetch = ["dep:netfetcher", "dep:tokio", "dep:bytes", "dep:url", "dep:rustls", "dep:webpki-roots", "dep:process-wrap", "dep:nix"]
 # Forwards genet-livery's image decoding; see its `image-decode` feature.
 image-decode = ["genet-livery/image-decode", "genet-scripted/image-decode", "genet-render/image-decode"]

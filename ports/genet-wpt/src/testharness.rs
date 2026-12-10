@@ -783,6 +783,7 @@ addEventListener('load',function(){for(var i=0;i<complete.length;i++)complete[i]
             engine,
             renderer: ReftestRenderer::Livery,
             device_scale: 1.0,
+            canvas_gpu: false,
             server_base: None,
             server_https_base: None,
             server_h2_base: None,

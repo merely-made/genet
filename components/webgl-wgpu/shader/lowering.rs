@@ -122,9 +122,7 @@ fn build_program_reflection(
     }
     let uniform_block_size = linked.uniform_block_size;
 
-    // Samplers only come from the fragment stage today
-    // (texture sampling is fragment-only in ESSL 1.00; ESSL
-    // 3.00 vertex texture is feature-flagged out for now).
+    // Both stages use the same linked descriptor numbers.
     let mut samplers = Vec::with_capacity(linked.samplers.len());
     for s in &linked.samplers {
         let kind = uniform_kind_from_essl(s.kind)
@@ -148,6 +146,9 @@ fn build_program_reflection(
         samplers,
         uniform_block_size,
         fragment_float_precision,
+        active_attributes: linked.active_attributes.clone(),
+        active_uniforms: linked.active_uniforms.clone(),
+        fragment_outputs: linked.fragment_outputs.clone(),
     })
 }
 

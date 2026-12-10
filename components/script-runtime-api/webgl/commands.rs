@@ -176,6 +176,18 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             pname: n!(3, u32),
         },
         "getProgramInfoLog" => GetProgramInfoLog(id!(2)),
+        "getActiveAttrib" => GetActiveAttrib {
+            program: id!(2),
+            index: n!(3, u32),
+        },
+        "getActiveUniform" => GetActiveUniform {
+            program: id!(2),
+            index: n!(3, u32),
+        },
+        "getFragDataLocation" => GetFragDataLocation {
+            program: id!(2),
+            name: string::<E>(cx, 3)?,
+        },
         "useProgram" => UseProgram(id!(2)),
         "getAttribLocation" => GetAttribLocation {
             program: id!(2),
@@ -311,6 +323,7 @@ fn encode<E: ScriptEngine>(cx: &mut E::CallCx<'_>, reply: Reply) -> Result<E::Va
         Reply::Int(value) => value.to_string(),
         Reply::Text(value) => value,
         Reply::Object(value) => value.0.to_string(),
+        Reply::ActiveInfo { name, size, ty } => serde_json::json!([name, size, ty]).to_string(),
         Reply::Attributes(value) => {
             let power = match value.power_preference {
                 PowerPreference::Default => "default",

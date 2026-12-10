@@ -5,6 +5,84 @@ use super::*;
 use webgl_api::Reply;
 
 impl WebGlContext {
+    pub(super) fn fragment_data_location(
+        &self,
+        id: WebGlProgramId,
+        name: &str,
+    ) -> Result<Reply, WebGlError> {
+        let reflection = self
+            .programs
+            .get(&id)
+            .and_then(|p| p.reflection.as_ref())
+            .ok_or(WebGlError::InvalidOperation)?;
+        let location = reflection
+            .fragment_outputs
+            .iter()
+            .find(|output| output.name == name)
+            .map_or(-1, |output| i64::from(output.location));
+        Ok(Reply::Int(location))
+    }
+
+    pub(super) fn program_parameter(
+        &self,
+        id: WebGlProgramId,
+        name: u32,
+    ) -> Result<Reply, WebGlError> {
+        let program = self.programs.get(&id).ok_or(WebGlError::InvalidOperation)?;
+        let result = match name {
+            0x8b82 => Reply::Bool(program.link_status),
+            0x8b85 => Reply::Int(
+                i64::from(program.attached_vertex_shader.is_some())
+                    + i64::from(program.attached_fragment_shader.is_some()),
+            ),
+            0x8b86 => Reply::Int(
+                program
+                    .reflection
+                    .as_ref()
+                    .map_or(0, |r| r.active_uniforms.len() as i64),
+            ),
+            0x8b89 => Reply::Int(
+                program
+                    .reflection
+                    .as_ref()
+                    .map_or(0, |r| r.active_attributes.len() as i64),
+            ),
+            _ => return Err(WebGlError::InvalidEnum),
+        };
+        Ok(result)
+    }
+
+    pub(super) fn active_info(
+        &self,
+        id: WebGlProgramId,
+        index: u32,
+        uniform: bool,
+    ) -> Result<Reply, WebGlError> {
+        let reflection = self
+            .programs
+            .get(&id)
+            .and_then(|p| p.reflection.as_ref())
+            .ok_or(WebGlError::InvalidOperation)?;
+        let (name, size, kind) = if uniform {
+            let item = reflection
+                .active_uniforms
+                .get(index as usize)
+                .ok_or(WebGlError::InvalidValue)?;
+            (&item.name, item.size, item.kind)
+        } else {
+            let item = reflection
+                .active_attributes
+                .get(index as usize)
+                .ok_or(WebGlError::InvalidValue)?;
+            (&item.name, item.size, item.kind)
+        };
+        Ok(Reply::ActiveInfo {
+            name: name.clone(),
+            size,
+            ty: variable_type(kind)?,
+        })
+    }
+
     pub(super) fn parameter(&mut self, name: u32) -> Result<Reply, WebGlError> {
         let result = match name {
             0x1f00 => Reply::Text("Genet".into()),
@@ -40,4 +118,28 @@ impl WebGlContext {
         };
         Ok(result)
     }
+}
+
+fn variable_type(kind: webgl_essl::ast::TypeKind) -> Result<u32, WebGlError> {
+    use webgl_essl::ast::TypeKind::*;
+    Ok(match kind {
+        Float => 0x1406,
+        Int => 0x1404,
+        Vec2 => 0x8b50,
+        Vec3 => 0x8b51,
+        Vec4 => 0x8b52,
+        Ivec2 => 0x8b53,
+        Ivec3 => 0x8b54,
+        Ivec4 => 0x8b55,
+        Bool => 0x8b56,
+        Bvec2 => 0x8b57,
+        Bvec3 => 0x8b58,
+        Bvec4 => 0x8b59,
+        Mat2 => 0x8b5a,
+        Mat3 => 0x8b5b,
+        Mat4 => 0x8b5c,
+        Sampler2D => 0x8b5e,
+        SamplerCube => 0x8b60,
+        Void | Struct(_) => return Err(WebGlError::InvalidOperation),
+    })
 }

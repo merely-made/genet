@@ -4,6 +4,56 @@
 use super::*;
 
 #[test]
+fn active_info_uses_the_linked_program() {
+    let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    run_in_top(
+        &mut rt,
+        r#"
+        var gl = document.createElement('canvas').getContext('webgl');
+        function shader(stage, source) {
+            var shader = gl.createShader(stage);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+            return shader;
+        }
+        var program = gl.createProgram();
+        gl.attachShader(program, shader(gl.VERTEX_SHADER,
+            'attribute vec2 position; attribute vec4 unusedAttribute; void main(){gl_Position=vec4(position,0.0,1.0);}'));
+        gl.attachShader(program, shader(gl.FRAGMENT_SHADER,
+            'precision mediump float; uniform vec4 color; uniform float unusedUniform; void main(){gl_FragColor=color;}'));
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+        if (gl.getProgramParameter(program, gl.ATTACHED_SHADERS) !== 2 ||
+            gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES) !== 1 ||
+            gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) !== 1) throw new Error('wrong active counts');
+        var attrib = gl.getActiveAttrib(program, 0);
+        var uniform = gl.getActiveUniform(program, 0);
+        if (!(attrib instanceof WebGLActiveInfo) || attrib.name !== 'position' || attrib.type !== gl.FLOAT_VEC2 || attrib.size !== 1)
+            throw new Error('wrong active attribute');
+        if (!(uniform instanceof WebGLActiveInfo) || uniform.name !== 'color' || uniform.type !== gl.FLOAT_VEC4 || uniform.size !== 1)
+            throw new Error('wrong active uniform');
+        if (gl.getActiveUniform(program, 1) !== null || gl.getError() !== gl.INVALID_VALUE)
+            throw new Error('out-of-range active index accepted');
+
+        var gl1 = gl;
+        gl = document.createElement('canvas').getContext('webgl2');
+        if (gl1.getFragDataLocation !== undefined) throw new Error('WebGL 2 query leaked onto WebGL 1');
+        var program2 = gl.createProgram();
+        gl.attachShader(program2, shader(gl.VERTEX_SHADER,
+            '#version 300 es\nvoid main(){gl_Position=vec4(0.0,0.0,0.0,1.0);}'));
+        gl.attachShader(program2, shader(gl.FRAGMENT_SHADER,
+            '#version 300 es\nprecision mediump float; out vec4 surfaceColor; void main(){surfaceColor=vec4(1.0);}'));
+        gl.linkProgram(program2);
+        if (!gl.getProgramParameter(program2, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program2));
+        if (gl.getFragDataLocation(program2, 'surfaceColor') !== 0 ||
+            gl.getFragDataLocation(program2, 'missing') !== -1) throw new Error('wrong fragment output location');
+    "#,
+    );
+}
+
+#[test]
 fn webgl_read_pixels_does_not_write_outside_the_framebuffer() {
     let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
     rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));

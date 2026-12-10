@@ -37,7 +37,7 @@ pub(crate) struct ProgramCacheKey {
     fragment: String,
 }
 
-#[derive(Debug, Clone, Eq, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ProgramReflection {
     /// Every vertex attribute the shader declared, in source order.
     pub(crate) attributes: Vec<VertexAttributeReflection>,
@@ -55,6 +55,9 @@ pub(crate) struct ProgramReflection {
     /// the program has no non-sampler uniforms.
     pub(crate) uniform_block_size: u32,
     pub(crate) fragment_float_precision: WebGlPrecision,
+    pub(crate) active_attributes: Vec<webgl_essl::reflect::ActiveAttribute>,
+    pub(crate) active_uniforms: Vec<webgl_essl::reflect::ActiveUniform>,
+    pub(crate) fragment_outputs: Vec<webgl_essl::reflect::OutputBinding>,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]

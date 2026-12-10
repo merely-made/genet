@@ -182,6 +182,18 @@ pub enum Command {
         pname: u32,
     },
     GetProgramInfoLog(ObjectId),
+    GetActiveAttrib {
+        program: ObjectId,
+        index: u32,
+    },
+    GetActiveUniform {
+        program: ObjectId,
+        index: u32,
+    },
+    GetFragDataLocation {
+        program: ObjectId,
+        name: String,
+    },
     UseProgram(ObjectId),
     GetAttribLocation {
         program: ObjectId,
@@ -265,6 +277,11 @@ pub enum Reply {
     Text(String),
     Object(ObjectId),
     Attributes(ContextAttributes),
+    ActiveInfo {
+        name: String,
+        size: u32,
+        ty: u32,
+    },
     DrawingBuffer {
         width: u32,
         height: u32,

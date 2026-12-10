@@ -52,7 +52,9 @@ impl WebGlContext {
                     height: 0,
                     external_texture_key: None,
                 },
-                Command::GetAttribLocation { .. } => Reply::Int(-1),
+                Command::GetAttribLocation { .. } | Command::GetFragDataLocation { .. } => {
+                    Reply::Int(-1)
+                },
                 Command::IsEnabled(_) | Command::IsObject { .. } => Reply::Bool(false),
                 _ => Reply::Null,
             };
@@ -245,15 +247,27 @@ impl WebGlContext {
             },
             GetProgramParameter { program, pname } => {
                 let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
-                match pname {
-                    0x8b82 => Reply::Bool(self.get_program_link_status(id)),
-                    _ => return Err(WebGlError::InvalidEnum),
-                }
+                self.program_parameter(id, pname)?
             },
             GetProgramInfoLog(program) => {
                 let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
                 self.get_program_info_log(id)
                     .map_or(Reply::Null, Reply::Text)
+            },
+            GetActiveAttrib { program, index } => {
+                let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
+                self.active_info(id, index, false)?
+            },
+            GetActiveUniform { program, index } => {
+                let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
+                self.active_info(id, index, true)?
+            },
+            GetFragDataLocation { program, name } => {
+                if self.profile != Profile::WebGl2 {
+                    return Err(WebGlError::InvalidOperation);
+                }
+                let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
+                self.fragment_data_location(id, &name)?
             },
             UseProgram(program) => {
                 let id = self

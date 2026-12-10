@@ -7,6 +7,7 @@
 (function() {
   'use strict';
   var O = Object, W = WeakMap, N = Number, S = String;
+  var parseJSON = JSON.parse;
   var create = O.create, define = O.defineProperty;
   var max = Math.max, parseInteger = parseInt;
   var charCode = S.prototype.charCodeAt;
@@ -81,6 +82,8 @@
     FLOAT: 0x1406, INT: 0x1404, UNSIGNED_BYTE: 0x1401, UNSIGNED_SHORT: 0x1403,
     VERTEX_SHADER: 0x8B31, FRAGMENT_SHADER: 0x8B30,
     COMPILE_STATUS: 0x8B81, LINK_STATUS: 0x8B82,
+    ATTACHED_SHADERS: 0x8B85, ACTIVE_UNIFORMS: 0x8B86, ACTIVE_ATTRIBUTES: 0x8B89,
+    FLOAT_VEC2: 0x8B50, FLOAT_VEC3: 0x8B51, FLOAT_VEC4: 0x8B52,
     NO_ERROR: 0x0000, INVALID_ENUM: 0x0500, INVALID_VALUE: 0x0501,
     INVALID_OPERATION: 0x0502, INVALID_FRAMEBUFFER_OPERATION: 0x0506,
     CONTEXT_LOST_WEBGL: 0x9242,
@@ -117,6 +120,17 @@
   function WebGLProgram() { throw new TypeError('Illegal constructor'); }
   function WebGLTexture() { throw new TypeError('Illegal constructor'); }
   function WebGLUniformLocation() { throw new TypeError('Illegal constructor'); }
+  function WebGLActiveInfo() { throw new TypeError('Illegal constructor'); }
+  var activeInfos = new W();
+  ['name', 'size', 'type'].forEach(function(name, index) {
+    define(WebGLActiveInfo.prototype, name, { enumerable: true, configurable: true,
+      get: function() {
+        var record = get(activeInfos, this);
+        if (!record) throw new TypeError('Illegal WebGLActiveInfo receiver');
+        return record[index];
+      }
+    });
+  });
   function contextState(value) {
     if (!has(contexts, value)) throw new TypeError('Illegal WebGL receiver');
     var state = get(contexts, value);
@@ -294,8 +308,10 @@
     send(ctx, 'linkProgram', resourceId(ctx, program, 'program'));
   };
   P.getProgramParameter = function(program, pname) {
-    var ctx = contextState(this), reply = send(ctx, 'getProgramParameter', resourceId(ctx, program, 'program'), u32(pname));
-    return reply === null ? null : reply === '1';
+    var ctx = contextState(this), name = u32(pname);
+    var reply = send(ctx, 'getProgramParameter', resourceId(ctx, program, 'program'), name);
+    if (reply === null) return null;
+    return name === K.LINK_STATUS ? reply === '1' : N(reply);
   };
   P.getProgramInfoLog = function(program) {
     var ctx = contextState(this);
@@ -305,13 +321,33 @@
     var ctx = contextState(this);
     send(ctx, 'useProgram', resourceId(ctx, program, 'program', true));
   };
+  function activeInfo(ctx, command, program, index) {
+    var reply = send(ctx, command, resourceId(ctx, program, 'program'), u32(index));
+    if (reply === null) return null;
+    var info = create(WebGLActiveInfo.prototype);
+    set(activeInfos, info, parseJSON(reply));
+    return info;
+  }
+  P.getActiveAttrib = function(program, index) {
+    return activeInfo(contextState(this), 'getActiveAttrib', program, index);
+  };
+  P.getActiveUniform = function(program, index) {
+    return activeInfo(contextState(this), 'getActiveUniform', program, index);
+  };
+  WebGL2RenderingContext.prototype.getFragDataLocation = function(program, name) {
+    var ctx = contextState(this);
+    if (ctx.profile !== 2) throw new TypeError('WebGL2RenderingContext required');
+    if (ctx.lost) return -1;
+    var reply = send(ctx, 'getFragDataLocation', resourceId(ctx, program, 'program'), S(name));
+    return reply === null ? -1 : N(reply);
+  };
 
   // Attributes / uniforms.
   P.getAttribLocation = function(program, name) {
     var ctx = contextState(this);
     var text = S(name);
     var s = send(ctx, 'getAttribLocation', resourceId(ctx, program, 'program'), text);
-    return parseInteger(s, 10) | 0;
+    return s === null ? -1 : parseInteger(s, 10) | 0;
   };
   P.getUniformLocation = function(program, name) {
     var ctx = contextState(this);
@@ -415,6 +451,7 @@
   // report INVALID_OPERATION without issuing their old numeric handle.
   var unavailable = { __proto__: null, getProgramParameter: null,
     getShaderParameter: null, getUniformLocation: null, getAttribLocation: -1,
+    getActiveAttrib: null, getActiveUniform: null,
     getProgramInfoLog: null, getShaderInfoLog: null, getExtension: null,
     getSupportedExtensions: null, getParameter: null, getContextAttributes: null, isEnabled: false,
     isProgram: false, isShader: false, isBuffer: false, isTexture: false };
@@ -494,6 +531,7 @@
   globalThis.WebGLProgram = WebGLProgram;
   globalThis.WebGLTexture = WebGLTexture;
   globalThis.WebGLUniformLocation = WebGLUniformLocation;
+  globalThis.WebGLActiveInfo = WebGLActiveInfo;
 
   // Host / test helper: a bare context at the given drawing-buffer size
   // (defaults to the HTML canvas 300x150). A missing or refusing factory

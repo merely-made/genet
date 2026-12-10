@@ -175,7 +175,8 @@
     if (id == null) return null;
     var value = create(constructor.prototype);
     set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id });
-    if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'framebuffer' || kind === 'texture')) {
+    if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'framebuffer' ||
+        kind === 'texture' || kind === 'transformFeedback')) {
       var cache = ctx.queryWrappers;
       var entry = cache[id] = Weak ? new Weak(value) : value;
       if (registry) apply(register, registry, [value, { cache: cache, id: id, entry: entry }]);
@@ -464,6 +465,7 @@
     var kind = 'buffer';
     if (name === core2.VERTEX_ARRAY_BINDING) kind = 'vertexArray';
     else if (name === K.FRAMEBUFFER_BINDING || name === core2.READ_FRAMEBUFFER_BINDING) kind = 'framebuffer';
+    else if (feedbackConstants && name === feedbackConstants.TRANSFORM_FEEDBACK_BINDING) kind = 'transformFeedback';
     else if (name === core2.TEXTURE_BINDING_3D || name === core2.TEXTURE_BINDING_2D_ARRAY) kind = 'texture';
     return decodeQuery(ctx, send(ctx, 'getParameter', name), kind);
   };

@@ -112,6 +112,7 @@ impl WebGlContext {
                 translated: None,
                 reflection: None,
                 pipelines: HashMap::new(),
+                feedback: feedback::ProgramFeedback::default(),
                 uniform_block_bytes: Vec::new(),
                 sampler_texture_units: Vec::new(),
                 link_status: false,
@@ -142,6 +143,7 @@ impl WebGlContext {
         program.translated = None;
         program.reflection = None;
         program.pipelines.clear();
+        program.feedback.install(None);
         program.uniform_block_bytes.clear();
         program.sampler_texture_units.clear();
         program.info_log.clear();
@@ -186,6 +188,19 @@ impl WebGlContext {
         }
         let vertex_compiled = vertex_shader.compiled.as_ref().expect("checked above");
         let fragment_compiled = fragment_shader.compiled.as_ref().expect("checked above");
+        let feedback = match self.programs[&program]
+            .feedback
+            .link(vertex_compiled, fragment_compiled)
+        {
+            Ok(capture) => capture,
+            Err(error) => {
+                self.set_program_link_failure(
+                    program,
+                    &format!("transform feedback link failed: {error}"),
+                );
+                return;
+            },
+        };
         debug_assert_eq!(vertex_compiled.source(), vertex_shader.source);
         debug_assert_eq!(fragment_compiled.source(), fragment_shader.source);
         let cache_key =
@@ -232,6 +247,7 @@ impl WebGlContext {
         program_object.sampler_texture_units = vec![Some(0); reflection.samplers.len()];
         program_object.reflection = Some(reflection);
         program_object.pipelines.clear();
+        program_object.feedback.install(feedback);
         program_object.link_status = true;
         program_object.info_log.clear();
     }

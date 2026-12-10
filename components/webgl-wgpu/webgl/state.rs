@@ -140,6 +140,7 @@ impl WebGlContext {
         self.objects.clear();
         self.retired_objects.clear();
         self.pending_syncs.clear();
+        self.feedback = feedback::FeedbackState::default();
         self.uniform_locations.clear();
         self.translated_programs.clear();
         self.reset_vertex_arrays();
@@ -185,6 +186,9 @@ impl WebGlContext {
             BufferTarget::ArrayBuffer => self.bound_array_buffer,
             BufferTarget::ElementArrayBuffer => self.vertex_array().element_buffer,
             BufferTarget::PixelUnpackBuffer => self.bound_pixel_unpack_buffer,
+            BufferTarget::TransformFeedbackBuffer => self.feedback.buffer,
+            BufferTarget::CopyReadBuffer => self.feedback.copy_read,
+            BufferTarget::CopyWriteBuffer => self.feedback.copy_write,
         }
     }
 
@@ -203,6 +207,7 @@ impl WebGlContext {
         program.reflection = None;
         program.attribute_locations.clear();
         program.pipelines.clear();
+        program.feedback.install(None);
         program.uniform_block_bytes.clear();
         program.sampler_texture_units.clear();
         program.link_status = false;

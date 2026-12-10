@@ -35,6 +35,9 @@ impl WebGlContext {
             BufferTarget::ArrayBuffer => self.bound_array_buffer = buffer,
             BufferTarget::ElementArrayBuffer => self.vertex_array_mut().element_buffer = buffer,
             BufferTarget::PixelUnpackBuffer => self.bound_pixel_unpack_buffer = buffer,
+            BufferTarget::TransformFeedbackBuffer => self.feedback.buffer = buffer,
+            BufferTarget::CopyReadBuffer => self.feedback.copy_read = buffer,
+            BufferTarget::CopyWriteBuffer => self.feedback.copy_write = buffer,
         }
     }
 
@@ -335,6 +338,11 @@ impl WebGlContext {
         let id = self
             .bound_buffer_for_target(target)
             .ok_or(WebGlError::InvalidOperation)?;
+        if self.feedback.output_bound(id)
+            || (target != BufferTarget::TransformFeedbackBuffer && self.feedback.bound_output(id))
+        {
+            return Err(WebGlError::InvalidOperation);
+        }
         let byte_len = match &data {
             BufferData::Size(size) => u64::try_from(*size).map_err(|_| WebGlError::InvalidValue)?,
             BufferData::Bytes(data) => data.len() as u64,
@@ -343,8 +351,10 @@ impl WebGlContext {
         if aligned > self.canvas.device.limits().max_buffer_size {
             return Err(WebGlError::InvalidValue);
         }
-        let usage =
-            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST;
+        let usage = wgpu::BufferUsages::VERTEX
+            | wgpu::BufferUsages::INDEX
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::COPY_SRC;
         let buffer = match &data {
             BufferData::Size(_) => self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("WebGL buffer"),
@@ -372,6 +382,7 @@ impl WebGlContext {
                 buffer,
                 byte_len,
                 bytes,
+                gpu_written: false,
             },
         );
         Ok(())
@@ -398,7 +409,9 @@ impl WebGlContext {
         let buffer = self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("webgl-wgpu array buffer"),
             size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: true,
         });
         buffer
@@ -413,6 +426,7 @@ impl WebGlContext {
                 buffer,
                 byte_len: bytes.len() as u64,
                 bytes: Some(bytes),
+                gpu_written: false,
             },
         );
     }
@@ -437,7 +451,9 @@ impl WebGlContext {
         let buffer = self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("webgl-wgpu element array buffer"),
             size: padded_size as u64,
-            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::INDEX
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: true,
         });
         buffer
@@ -452,6 +468,7 @@ impl WebGlContext {
                 buffer,
                 byte_len: bytes.len() as u64,
                 bytes: Some(bytes),
+                gpu_written: false,
             },
         );
     }

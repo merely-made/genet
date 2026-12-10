@@ -31,6 +31,16 @@ impl WebGlContext {
         let program = self.programs.get(&id).ok_or(WebGlError::InvalidOperation)?;
         let result = match name {
             0x8b82 => Reply::Bool(program.link_status),
+            feedback::VARYINGS if self.profile == Profile::WebGl2 => Reply::Int(
+                program
+                    .feedback
+                    .shader
+                    .as_ref()
+                    .map_or(0, |shader| shader.varyings.len() as i64),
+            ),
+            feedback::BUFFER_MODE if self.profile == Profile::WebGl2 => {
+                Reply::Int(i64::from(program.feedback.linked_mode))
+            },
             0x8b85 => Reply::Int(
                 i64::from(program.attached_vertex_shader.is_some())
                     + i64::from(program.attached_fragment_shader.is_some()),
@@ -85,6 +95,9 @@ impl WebGlContext {
 
     pub(super) fn parameter(&mut self, name: u32) -> Result<Reply, WebGlError> {
         let result = match name {
+            name if self.profile == Profile::WebGl2 && feedback::is_parameter(name) => {
+                self.feedback.parameter(name)?
+            },
             sync::MAX_CLIENT_WAIT_TIMEOUT_WEBGL if self.profile == Profile::WebGl2 => {
                 Reply::Int(sync::MAX_CLIENT_WAIT_TIMEOUT as i64)
             },
@@ -178,7 +191,7 @@ impl WebGlContext {
     }
 }
 
-fn variable_type(kind: webgl_essl::ast::TypeKind) -> Result<u32, WebGlError> {
+pub(super) fn variable_type(kind: webgl_essl::ast::TypeKind) -> Result<u32, WebGlError> {
     use webgl_essl::ast::TypeKind::*;
     Ok(match kind {
         Float => 0x1406,

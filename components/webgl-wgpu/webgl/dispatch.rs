@@ -69,6 +69,7 @@ impl WebGlContext {
                 | Command::BindTexture { .. }
                 | Command::UseProgram(_)
                 | Command::VertexAttribPointer { .. }
+                | Command::TransformFeedback(_)
         );
         let result = self.execute(command);
         if releases_bindings && !self.retired_objects.is_empty() {
@@ -94,16 +95,23 @@ impl WebGlContext {
                 command,
                 CreateVertexArray
                     | BindVertexArray(_)
+                    | TransformFeedback(_)
+                    | GetBufferSubData { .. }
+                    | DrawArraysInstanced { .. }
                     | FenceSync { .. }
                     | ClientWaitSync { .. }
                     | WaitSync { .. }
                     | GetSyncParameter { .. }
                     | Delete {
-                        kind: ObjectKind::VertexArray | ObjectKind::Sync,
+                        kind: ObjectKind::VertexArray
+                            | ObjectKind::Sync
+                            | ObjectKind::TransformFeedback,
                         ..
                     }
                     | IsObject {
-                        kind: ObjectKind::VertexArray | ObjectKind::Sync,
+                        kind: ObjectKind::VertexArray
+                            | ObjectKind::Sync
+                            | ObjectKind::TransformFeedback,
                         ..
                     }
             )
@@ -134,10 +142,16 @@ impl WebGlContext {
                 Reply::None
             },
             FenceSync { condition, flags } => Reply::Object(self.fence_sync(condition, flags)?),
-            ClientWaitSync { sync, flags, timeout } => {
-                Reply::Int(i64::from(self.client_wait_sync(sync, flags, timeout)?))
-            },
-            WaitSync { sync, flags, timeout } => {
+            ClientWaitSync {
+                sync,
+                flags,
+                timeout,
+            } => Reply::Int(i64::from(self.client_wait_sync(sync, flags, timeout)?)),
+            WaitSync {
+                sync,
+                flags,
+                timeout,
+            } => {
                 self.wait_sync(sync, flags, timeout)?;
                 Reply::None
             },
@@ -145,6 +159,7 @@ impl WebGlContext {
                 Reply::Int(i64::from(self.sync_parameter(sync, pname)?))
             },
             PublishSyncs => Reply::Bool(self.publish_syncs()),
+            TransformFeedback(command) => self.execute_feedback(command)?,
             ClearColor(value) => {
                 self.clear_color = value.map(|channel| channel.clamp(0.0, 1.0));
                 Reply::None
@@ -231,34 +246,10 @@ impl WebGlContext {
                 Reply::None
             },
             Delete { kind, object } => {
-                if object == ObjectId::FOREIGN {
-                    return Err(WebGlError::InvalidOperation);
-                }
-                if self.objects.get(&object) == Some(&kind) {
-                    self.objects.remove(&object);
-                    if kind == ObjectKind::VertexArray {
-                        self.delete_vertex_array(object);
-                    } else {
-                        if kind == ObjectKind::Buffer && self.profile == Profile::WebGl2 {
-                            self.detach_deleted_buffer(WebGlBufferId(object.0));
-                        }
-                        if kind == ObjectKind::Framebuffer {
-                            self.unbind_deleted_framebuffer(WebGlFramebufferId(object.0));
-                        }
-                        self.retired_objects.push((object, kind));
-                    }
-                }
+                self.delete_object(kind, object)?;
                 Reply::None
             },
-            IsObject {
-                kind: ObjectKind::VertexArray,
-                object,
-            } => Reply::Bool(self.is_vertex_array(object)),
-            IsObject {
-                kind: ObjectKind::Framebuffer,
-                object,
-            } => Reply::Bool(self.is_framebuffer(object)),
-            IsObject { kind, object } => Reply::Bool(self.objects.get(&object) == Some(&kind)),
+            IsObject { kind, object } => Reply::Bool(self.is_object(kind, object)),
             CreateVertexArray => Reply::Object(self.create_vertex_array()),
             BindVertexArray(id) => {
                 self.bind_vertex_array(id)?;
@@ -279,11 +270,22 @@ impl WebGlContext {
                 usage,
             } => {
                 let target = buffer_target(self.profile, target)?;
-                if !matches!(usage, 0x88e0 | 0x88e4 | 0x88e8) {
+                if !matches!(usage, 0x88e0 | 0x88e4 | 0x88e8)
+                    && !(self.profile == Profile::WebGl2
+                        && matches!(usage, 0x88e1 | 0x88e2 | 0x88e5 | 0x88e6 | 0x88e9 | 0x88ea))
+                {
                     return Err(WebGlError::InvalidEnum);
                 }
                 self.buffer_data_raw(target, data)?;
                 Reply::None
+            },
+            GetBufferSubData {
+                target,
+                offset,
+                size,
+            } => {
+                let target = buffer_target(self.profile, target)?;
+                Reply::Bytes(self.get_buffer_sub_data(target, offset, size)?)
             },
             CreateShader(stage) => {
                 let stage = match stage {
@@ -324,6 +326,9 @@ impl WebGlContext {
             },
             LinkProgram(program) => {
                 let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
+                if self.feedback.uses_program(id) {
+                    return Err(WebGlError::InvalidOperation);
+                }
                 self.programs
                     .get_mut(&id)
                     .expect("live program")
@@ -356,6 +361,9 @@ impl WebGlContext {
                 self.fragment_data_location(id, &name)?
             },
             UseProgram(program) => {
+                if self.feedback.capturing().is_some() {
+                    return Err(WebGlError::InvalidOperation);
+                }
                 let id = self
                     .optional_object(program, ObjectKind::Program)?
                     .map(WebGlProgramId);
@@ -504,7 +512,7 @@ impl WebGlContext {
             | TexSubImage3D { .. }
             | TexStorage3D { .. }
             | CopyTexSubImage3D { .. }) => self.volume_texture_command(command)?,
-            command @ (DrawArrays { .. } | DrawElements { .. }) => {
+            command @ (DrawArrays { .. } | DrawArraysInstanced { .. } | DrawElements { .. }) => {
                 self.execute_draw_command(command)?
             },
             ReadPixels {
@@ -558,6 +566,9 @@ impl WebGlContext {
             CULL_FACE => Ok(&mut self.cull_enabled),
             BLEND => Ok(&mut self.blend_enabled),
             stencil::STENCIL_TEST => Ok(&mut self.stencil.enabled),
+            feedback::RASTERIZER_DISCARD if self.profile == Profile::WebGl2 => {
+                Ok(&mut self.feedback.discard)
+            },
             _ => Err(WebGlError::InvalidEnum),
         }
     }
@@ -573,6 +584,11 @@ fn buffer_target(profile: Profile, value: u32) -> Result<BufferTarget, WebGlErro
         0x8892 => Ok(BufferTarget::ArrayBuffer),
         0x8893 => Ok(BufferTarget::ElementArrayBuffer),
         0x88ec if profile == Profile::WebGl2 => Ok(BufferTarget::PixelUnpackBuffer),
+        feedback::BUFFER_TARGET if profile == Profile::WebGl2 => {
+            Ok(BufferTarget::TransformFeedbackBuffer)
+        },
+        0x8f36 if profile == Profile::WebGl2 => Ok(BufferTarget::CopyReadBuffer),
+        0x8f37 if profile == Profile::WebGl2 => Ok(BufferTarget::CopyWriteBuffer),
         _ => Err(WebGlError::InvalidEnum),
     }
 }

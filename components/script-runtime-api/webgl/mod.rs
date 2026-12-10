@@ -138,6 +138,7 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
         include_str!("textures.js"),
         include_str!("vertex-arrays.js"),
         include_str!("sync.js"),
+        include_str!("feedback.js"),
         "\n})();"
     ))?;
     Ok(())

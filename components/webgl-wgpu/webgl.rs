@@ -67,6 +67,9 @@ pub enum BufferTarget {
     ArrayBuffer,
     ElementArrayBuffer,
     PixelUnpackBuffer,
+    TransformFeedbackBuffer,
+    CopyReadBuffer,
+    CopyWriteBuffer,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -76,7 +79,11 @@ pub enum BufferUsage {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum PrimitiveMode {
+    Points,
+    Lines,
+    LineStrip,
     Triangles,
+    TriangleStrip,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -209,6 +216,7 @@ struct BufferObject {
     byte_len: u64,
     /// Initial contents. A size-only allocation reads as zero without a CPU copy.
     bytes: Option<Vec<u8>>,
+    gpu_written: bool,
 }
 
 struct TextureObject {
@@ -276,6 +284,8 @@ struct AttributeBufferLayout {
 struct VertexPipelineKey {
     target_format: wgpu::TextureFormat,
     image_rows: bool,
+    topology: wgpu::PrimitiveTopology,
+    strip_index_format: Option<wgpu::IndexFormat>,
     /// One entry per declared vertex attribute, in declaration
     /// order. Each carries the stride / offset the WebGL caller
     /// configured via `vertexAttribPointer` — the pipeline is
@@ -302,6 +312,7 @@ struct ProgramObject {
     translated: Option<TranslatedProgram>,
     reflection: Option<ProgramReflection>,
     pipelines: HashMap<VertexPipelineKey, PipelineObject>,
+    feedback: feedback::ProgramFeedback,
     /// CPU mirror of the uniform Block buffer. Sized to the
     /// program's `uniform_block_size`. Mutated by `uniformXXX`
     /// setters at the offsets the reflection records; uploaded
@@ -342,6 +353,7 @@ pub struct WebGlContext {
     // Handle IDs follow submission order. An existing sync missing from
     // this map has already published completion.
     pending_syncs: BTreeMap<u64, wgpu::SubmissionIndex>,
+    feedback: feedback::FeedbackState,
     bound_vertex_array: Option<ObjectId>,
     generic_attribs: [[f32; 4]; MAX_VERTEX_ATTRIBS],
     bound_array_buffer: Option<WebGlBufferId>,
@@ -416,9 +428,13 @@ pub(super) fn unpack_color_mask(bits: u8) -> [bool; 4] {
     [bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0]
 }
 
+mod buffer_read;
 mod clear;
 mod dispatch;
 mod draw;
+mod feedback;
+mod feedback_draw;
+mod feedback_gpu;
 mod formats;
 mod framebuffers;
 mod lifetime;
@@ -491,6 +507,7 @@ impl WebGlContext {
             default_vertex_array: vertex_arrays::VertexArrayState::default(),
             vertex_arrays: HashMap::new(),
             pending_syncs: BTreeMap::new(),
+            feedback: feedback::FeedbackState::default(),
             bound_vertex_array: None,
             generic_attribs: [[0.0, 0.0, 0.0, 1.0]; MAX_VERTEX_ATTRIBS],
             bound_array_buffer: None,

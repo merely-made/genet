@@ -338,9 +338,23 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   table, with per-target mip dimensions and DOM slice selection. Native
   readback verified all 34 pinned format/type tuples on each target.
   Bole and Vano sampled the expected 3D and array slices, including
-  DOM flip and a framebuffer copy. The generated 2D probes now reach
-  texture assertions but report flipped rows and timeouts; they are
-  not passes, and the 442 generated 3D pages remain unscored.
+  DOM flip and a framebuffer copy. The first generated 2D probes found
+  flipped rows and timed out; the 442 generated 3D pages remain unscored.
+- 2026-12-10: The default drawing buffer now preserves raster clip Y.
+  With each engine, unchanged generated Canvas and ImageData pages pass
+  all 393 and 673 assertions respectively, including the asymmetric rows.
+  Their harnesses do not finish, so the pages remain unscored.
+- 2026-12-10: Texture-backed FBOs use GL row order for draws, readback and
+  copies; the displayed canvas stays top-first. The unchanged typed-unpack
+  page completes with 766 passes on each engine, including WebGL 2 PBO
+  offsets. Physical controls cover draw/read target selection, mip and
+  slice attachment isolation, winding and copies across origins.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
-  compiler work; it does not expose a capture ABI or submit GPU work.
+  compiler work, including a two-storage-binding compute entry point
+  for packed output. It does not by itself qualify WebGL capture.
+- 2026-12-10: Bole and Vano passed real-GPU transform feedback controls
+  with downlevel device limits: four separate ranges with GPU scatter,
+  interleaved capture, nonzero offsets, exact float and integer bits,
+  pause/resume, instancing, dropping incomplete primitives and rasterizer
+  discard. This is targeted evidence, not the full Khronos D5 result.

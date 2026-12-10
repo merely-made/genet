@@ -5,6 +5,47 @@ use super::framebuffers::FramebufferAttachment;
 use super::*;
 
 impl WebGlContext {
+    pub(super) fn is_object(&self, kind: ObjectKind, object: ObjectId) -> bool {
+        match kind {
+            ObjectKind::VertexArray => self.is_vertex_array(object),
+            ObjectKind::Framebuffer => self.is_framebuffer(object),
+            ObjectKind::TransformFeedback => self.is_feedback(object),
+            _ => self.objects.get(&object) == Some(&kind),
+        }
+    }
+
+    pub(super) fn delete_object(
+        &mut self,
+        kind: ObjectKind,
+        object: ObjectId,
+    ) -> Result<(), WebGlError> {
+        if object == ObjectId::FOREIGN {
+            return Err(WebGlError::InvalidOperation);
+        }
+        if self.objects.get(&object) != Some(&kind) {
+            return Ok(());
+        }
+        match kind {
+            ObjectKind::TransformFeedback => self.feedback.prepare_delete(object)?,
+            ObjectKind::Buffer if self.profile == Profile::WebGl2 => {
+                let id = WebGlBufferId(object.0);
+                if self.feedback.output_bound(id) {
+                    return Err(WebGlError::InvalidOperation);
+                }
+                self.detach_deleted_buffer(id);
+                self.feedback.detach_buffer(id);
+            },
+            ObjectKind::Framebuffer => {
+                self.unbind_deleted_framebuffer(WebGlFramebufferId(object.0))
+            },
+            ObjectKind::VertexArray => self.delete_vertex_array(object),
+            _ => {},
+        }
+        self.objects.remove(&object);
+        self.retired_objects.push((object, kind));
+        Ok(())
+    }
+
     pub(super) fn allocate_object(&mut self, kind: ObjectKind) -> ObjectId {
         let id = ObjectId(self.next_object_id);
         self.next_object_id += 1;
@@ -110,7 +151,7 @@ impl WebGlContext {
             },
             ObjectKind::Program => {
                 let id = WebGlProgramId(object.0);
-                if self.current_program == Some(id) {
+                if self.current_program == Some(id) || self.feedback.uses_program(id) {
                     return false;
                 }
                 self.programs.remove(&id);

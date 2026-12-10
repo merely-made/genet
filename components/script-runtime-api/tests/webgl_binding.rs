@@ -101,6 +101,8 @@ mod textures;
 
 #[path = "webgl_binding/sync.rs"]
 mod sync;
+#[path = "webgl_binding/transform_feedback.rs"]
+mod transform_feedback;
 
 #[path = "webgl_binding/vertex_arrays.rs"]
 mod vertex_arrays;

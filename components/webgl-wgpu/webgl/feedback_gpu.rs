@@ -1,0 +1,200 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+use super::pipeline::{GroupZero, build_group_zero_bind_group};
+use super::samplers::SamplerView;
+use webgl_essl::lower::{CAPTURE_WORKGROUP_SIZE, CaptureShader};
+use wgpu::util::{BufferInitDescriptor, DeviceExt};
+
+const SCATTER: &str = r#"
+struct Layout {
+    records: u32,
+    packed_stride: u32,
+    word_offset: u32,
+    word_count: u32,
+}
+
+@group(0) @binding(0) var<storage, read> packed: array<u32>;
+@group(0) @binding(1) var<storage, read_write> separate: array<u32>;
+@group(0) @binding(2) var<uniform> params: Layout;
+
+@compute @workgroup_size(64)
+fn scatter(@builtin(global_invocation_id) invocation: vec3<u32>) {
+    let vertex = invocation.x;
+    if vertex >= params.records {
+        return;
+    }
+    let start = vertex * params.packed_stride + params.word_offset;
+    for (var word = 0u; word < params.word_count; word++) {
+        separate[vertex * params.word_count + word] = packed[start + word];
+    }
+}
+"#;
+
+pub(super) struct CapturePipeline {
+    capture: wgpu::ComputePipeline,
+    scatter: wgpu::ComputePipeline,
+    resources: wgpu::BindGroupLayout,
+    records: wgpu::BindGroupLayout,
+}
+
+pub(super) struct CaptureTarget {
+    pub(super) buffer: wgpu::Buffer,
+    pub(super) offset: u64,
+    pub(super) words: u32,
+}
+
+impl CapturePipeline {
+    pub(super) fn new(
+        device: &wgpu::Device,
+        shader: &CaptureShader,
+        resources: wgpu::BindGroupLayout,
+    ) -> Self {
+        let records = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("WebGL transform feedback records"),
+            entries: &[storage_entry(0, true), storage_entry(1, false)],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("WebGL transform feedback pipeline layout"),
+            bind_group_layouts: &[Some(&resources), Some(&records)],
+            immediate_size: 0,
+        });
+        Self {
+            capture: compute_pipeline(
+                device,
+                &shader.wgsl,
+                "webgl_capture",
+                Some(&pipeline_layout),
+            ),
+            scatter: compute_pipeline(device, SCATTER, "scatter", None),
+            resources,
+            records,
+        }
+    }
+
+    pub(super) fn encode(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        resources: (Option<&[u8]>, &[SamplerView]),
+        input: &[u8],
+        vertex_count: u32,
+        targets: &[CaptureTarget],
+    ) {
+        let words: u32 = targets.iter().map(|target| target.words).sum();
+        let packed_size = u64::from(vertex_count) * u64::from(words) * 4;
+        let packed = output_buffer(device, packed_size);
+        let input = device.create_buffer_init(&BufferInitDescriptor {
+            label: Some("WebGL transform feedback input"),
+            contents: input,
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("WebGL transform feedback input and output"),
+            layout: &self.records,
+            entries: &[binding(0, &input), binding(1, &packed)],
+        });
+        let GroupZero { bind_group, .. } =
+            build_group_zero_bind_group(device, &self.resources, resources.0, resources.1);
+        let groups = vertex_count.div_ceil(CAPTURE_WORKGROUP_SIZE);
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+            pass.set_pipeline(&self.capture);
+            pass.set_bind_group(0, &bind_group, &[]);
+            pass.set_bind_group(1, &group, &[]);
+            pass.dispatch_workgroups(groups, 1, 1);
+        }
+
+        if let [target] = targets {
+            encoder.copy_buffer_to_buffer(
+                &packed,
+                0,
+                &target.buffer,
+                target.offset,
+                Some(packed_size),
+            );
+            return;
+        }
+        let layout = self.scatter.get_bind_group_layout(0);
+        let mut word_offset = 0;
+        for target in targets {
+            let size = u64::from(vertex_count) * u64::from(target.words) * 4;
+            let separate = output_buffer(device, size);
+            let mut params = Vec::with_capacity(16);
+            for value in [vertex_count, words, word_offset, target.words] {
+                params.extend_from_slice(&value.to_ne_bytes());
+            }
+            let uniform = device.create_buffer_init(&BufferInitDescriptor {
+                label: Some("WebGL transform feedback scatter offsets"),
+                contents: &params,
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("WebGL transform feedback scatter"),
+                layout: &layout,
+                entries: &[
+                    binding(0, &packed),
+                    binding(1, &separate),
+                    binding(2, &uniform),
+                ],
+            });
+            {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+                pass.set_pipeline(&self.scatter);
+                pass.set_bind_group(0, &group, &[]);
+                pass.dispatch_workgroups(groups, 1, 1);
+            }
+            encoder.copy_buffer_to_buffer(&separate, 0, &target.buffer, target.offset, Some(size));
+            word_offset += target.words;
+        }
+    }
+}
+
+fn compute_pipeline(
+    device: &wgpu::Device,
+    wgsl: &str,
+    entry: &str,
+    layout: Option<&wgpu::PipelineLayout>,
+) -> wgpu::ComputePipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(entry),
+        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+    });
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some(entry),
+        layout,
+        module: &module,
+        entry_point: Some(entry),
+        compilation_options: wgpu::PipelineCompilationOptions::default(),
+        cache: None,
+    })
+}
+
+fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn output_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("WebGL transform feedback scratch"),
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    })
+}
+
+fn binding(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry {
+        binding,
+        resource: buffer.as_entire_binding(),
+    }
+}

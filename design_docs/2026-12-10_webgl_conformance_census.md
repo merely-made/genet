@@ -180,8 +180,20 @@ recorded 961 all-pass pages of 966 WebGL 1.0.4 cases and 2,802 of 2,857
 WebGL 2.0.1 cases. Two WebGL 1 and 43 WebGL 2 pages stopped without a
 completed result. An interrupted journal write was recovered by resuming
 the same shard; all 3,823 manifest keys are present exactly once. These
-are raw Chromium counts. The Firefox run and the exact-pin Genet runs
-are not yet complete, so the two-reference classification is still open.
+are raw Chromium counts. Headed Firefox 162 on the same RTX 4060
+(D3D11) completed 940 all-pass, 3 failed and 23 stopped WebGL 1.0.4
+cases, and 2,606 all-pass, 49 failed and 202 stopped WebGL 2.0.1 cases.
+Both sealed journals contain all 3,823 manifest keys once and in order.
+
+| Profile | Both pass | Both fail (excluded) | Suspect | Unscored |
+| --- | ---: | ---: | ---: | ---: |
+| WebGL 1.0.4 | 937 | 0 | 6 | 23 |
+| WebGL 2.0.1 | 2,594 | 8 | 44 | 211 |
+
+A suspect has opposing completed verdicts, and a stopped or missing
+result leaves the case unscored. The agreement and disagreement ledgers
+retain the individual cases. Exact-pin Genet results are separate and
+not yet complete.
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1
 cases. There are 884 shared URLs, for 2,939 unique URLs and 3,823

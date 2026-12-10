@@ -99,57 +99,14 @@ pub(super) fn build_render_pipeline(
         source: wgpu::ShaderSource::Wgsl(translated.fragment_wgsl.clone().into()),
     });
 
-    // All resources go in a single `@group(0)` bind-group
-    // layout matching webgl-essl's emission: Block uniform at
-    // `@binding(0)`, then each sampler at `image_binding` +
-    // `image_binding + 1`. The Block + samplers can coexist in
-    // one bind group, so we no longer split uniform / texture
-    // into two BGLs.
-    let mut group_zero_entries: Vec<wgpu::BindGroupLayoutEntry> = Vec::new();
-    if reflection.uniform_block_size > 0 {
-        group_zero_entries.push(wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
+    let group_zero_layout = (reflection.uniform_block_size > 0 || !reflection.samplers.is_empty())
+        .then(|| {
+            program_binding_layout(
+                device,
+                reflection,
+                wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+            )
         });
-    }
-    for sampler in &reflection.samplers {
-        group_zero_entries.push(wgpu::BindGroupLayoutEntry {
-            binding: sampler.image_binding,
-            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: sample_type(sampler.kind.class),
-                view_dimension: view_dimension(sampler.kind.dimension),
-                multisampled: false,
-            },
-            count: None,
-        });
-        group_zero_entries.push(wgpu::BindGroupLayoutEntry {
-            binding: sampler.sampler_binding,
-            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(if sampler.kind.class == SamplerClass::Depth {
-                wgpu::SamplerBindingType::Comparison
-            } else {
-                wgpu::SamplerBindingType::NonFiltering
-            }),
-            count: None,
-        });
-    }
-    let group_zero_layout = if group_zero_entries.is_empty() {
-        None
-    } else {
-        Some(
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("webgl-wgpu group(0) bind group layout"),
-                entries: &group_zero_entries,
-            }),
-        )
-    };
     let bind_group_layouts: Vec<Option<&wgpu::BindGroupLayout>> = group_zero_layout
         .as_ref()
         .map(|l| vec![Some(l)])
@@ -181,7 +138,8 @@ pub(super) fn build_render_pipeline(
             })],
         }),
         primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
+            topology: pipeline_key.topology,
+            strip_index_format: pipeline_key.strip_index_format,
             front_face: pipeline_key.front_face,
             cull_mode: pipeline_key.cull_face,
             ..Default::default()
@@ -195,6 +153,54 @@ pub(super) fn build_render_pipeline(
         pipeline,
         group_zero_layout,
     }
+}
+
+pub(super) fn program_binding_layout(
+    device: &wgpu::Device,
+    reflection: &ProgramReflection,
+    visibility: wgpu::ShaderStages,
+) -> wgpu::BindGroupLayout {
+    // Group zero is part of the linked ESSL interface and is shared by both
+    // raster stages and the separate vertex-capture compute entry point.
+    let mut entries = Vec::new();
+    if reflection.uniform_block_size > 0 {
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        });
+    }
+    for sampler in &reflection.samplers {
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: sampler.image_binding,
+            visibility,
+            ty: wgpu::BindingType::Texture {
+                sample_type: sample_type(sampler.kind.class),
+                view_dimension: view_dimension(sampler.kind.dimension),
+                multisampled: false,
+            },
+            count: None,
+        });
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: sampler.sampler_binding,
+            visibility,
+            ty: wgpu::BindingType::Sampler(if sampler.kind.class == SamplerClass::Depth {
+                wgpu::SamplerBindingType::Comparison
+            } else {
+                wgpu::SamplerBindingType::NonFiltering
+            }),
+            count: None,
+        });
+    }
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("WebGL program resource layout"),
+        entries: &entries,
+    })
 }
 
 /// Build the single `@group(0)` bind group for the current

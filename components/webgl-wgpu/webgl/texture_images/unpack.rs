@@ -61,11 +61,15 @@ impl WebGlContext {
             premultiply_alpha: self.unpack_premultiply_alpha,
         };
         if let PixelArrayKind::UnpackBuffer { offset } = source.kind {
-            let buffer = self
+            let id = self
                 .bound_pixel_unpack_buffer
-                .and_then(|id| self.buffers.get(&id))
                 .ok_or(WebGlError::InvalidOperation)?;
+            if self.feedback.bound_output(id) {
+                return Err(WebGlError::InvalidOperation);
+            }
+            let buffer = self.buffers.get(&id).ok_or(WebGlError::InvalidOperation)?;
             let bytes = unpack_buffer_texture(
+                &self.canvas,
                 buffer,
                 row,
                 [upload_width, upload_height, depth],
@@ -160,6 +164,7 @@ fn unpack_element_width(kind: PixelArrayKind) -> Result<u64, WebGlError> {
 }
 
 fn unpack_buffer_texture(
+    canvas: &WebGlCanvas,
     buffer: &BufferObject,
     row: FormatRow,
     [width, height, depth]: [u32; 3],
@@ -213,15 +218,12 @@ fn unpack_buffer_texture(
         .and_then(|extent| extent.checked_add(start))
         .filter(|end| *end <= buffer.byte_len)
         .ok_or(invalid)?;
-    if let Some(bytes) = &buffer.bytes {
-        let start = usize::try_from(start).map_err(|_| invalid)?;
-        let end = usize::try_from(end).map_err(|_| invalid)?;
-        let bytes = bytes.get(start..end).ok_or(invalid)?;
+    if let Some(bytes) = buffer.cpu_bytes(canvas, start..end)? {
         layout.skip = [0, 0];
         if volume_rows.is_some() {
             return unpack_typed_volume(
                 row,
-                bytes,
+                &bytes,
                 [width, height, depth],
                 image_height,
                 0,
@@ -230,7 +232,7 @@ fn unpack_buffer_texture(
             .map(Cow::into_owned);
         }
         return row
-            .unpack_strided(bytes, [width, height], layout)
+            .unpack_strided(&bytes, [width, height], layout)
             .map(Cow::into_owned);
     }
     // A size-only allocation's contents are zero, even when unpack strides

@@ -4,8 +4,10 @@
 //! The WebGL dispatch boundary. These are WebIDL-converted values, not a
 //! renderer API: enumerants are raw and validation belongs to the context.
 
+mod feedback;
 mod pixels;
 mod reply;
+pub use feedback::TransformFeedbackCommand;
 pub use pixels::{PixelArrayKind, PixelSource, ReadDestination};
 pub use reply::{Reply, UniformValue};
 
@@ -206,6 +208,12 @@ pub enum Command {
         data: BufferData,
         usage: u32,
     },
+    GetBufferSubData {
+        target: u32,
+        offset: i64,
+        size: u64,
+    },
+    TransformFeedback(TransformFeedbackCommand),
     CreateShader(u32),
     ShaderSource {
         shader: ObjectId,
@@ -559,6 +567,12 @@ pub enum Command {
         mode: u32,
         first: i32,
         count: i32,
+    },
+    DrawArraysInstanced {
+        mode: u32,
+        first: i32,
+        count: i32,
+        instances: i32,
     },
     DrawElements {
         mode: u32,

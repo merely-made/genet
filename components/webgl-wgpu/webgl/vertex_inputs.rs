@@ -21,7 +21,7 @@ pub(super) struct IndexedInput {
     pub(super) max_vertex: u64,
     pub(super) count: u32,
     buffer: wgpu::Buffer,
-    format: wgpu::IndexFormat,
+    pub(super) format: wgpu::IndexFormat,
     offset: u64,
 }
 
@@ -38,6 +38,7 @@ impl WebGlContext {
         reflection: &ProgramReflection,
         locations: &[Option<u32>],
         max_vertex: u64,
+        instances: u32,
     ) -> Result<(Vec<AttributeBufferLayout>, Vec<VertexInput>), WebGlError> {
         let vao = self.vertex_array();
         if vao
@@ -58,7 +59,11 @@ impl WebGlContext {
                 index => {
                     let value =
                         index.map_or([0.0, 0.0, 0.0, 1.0], |index| self.generic_attribs[index]);
-                    let bytes = f32_slice_to_bytes(&value);
+                    let size = u64::from(instances) * 16;
+                    if size > self.canvas.device.limits().max_buffer_size {
+                        return Err(WebGlError::OutOfMemory);
+                    }
+                    let bytes = f32_slice_to_bytes(&value).repeat(instances as usize);
                     let layout = AttributeBufferLayout {
                         format: attribute.kind,
                         stride: 16,
@@ -83,6 +88,9 @@ impl WebGlContext {
         max_vertex: u64,
     ) -> Result<(AttributeBufferLayout, VertexInput), WebGlError> {
         let id = attrib.buffer.ok_or(WebGlError::InvalidOperation)?;
+        if self.feedback.bound_output(id) {
+            return Err(WebGlError::InvalidOperation);
+        }
         let buffer = self.buffers.get(&id).ok_or(WebGlError::InvalidOperation)?;
         let scalar = scalar_size(attrib.ty, self.profile).ok_or(WebGlError::InvalidOperation)?;
         let packed = packed_type(attrib.ty);
@@ -143,7 +151,7 @@ impl WebGlContext {
             offset: 0,
             constant: false,
         };
-        let input = if let Some(bytes) = &buffer.bytes {
+        let input = if let Some(bytes) = buffer.cpu_bytes(&self.canvas, 0..buffer.byte_len)? {
             let mut converted = Vec::with_capacity(size as usize);
             for index in 0..=max_vertex {
                 let offset = (attrib.offset + index * stride) as usize;
@@ -193,6 +201,7 @@ impl WebGlContext {
 
     pub(super) fn resolve_indexed_input(
         &self,
+        mode: PrimitiveMode,
         ty: IndexType,
         count: u32,
         offset: u64,
@@ -209,6 +218,9 @@ impl WebGlContext {
             .vertex_array()
             .element_buffer
             .ok_or(WebGlError::InvalidOperation)?;
+        if self.feedback.bound_output(id) {
+            return Err(WebGlError::InvalidOperation);
+        }
         let buffer = self.buffers.get(&id).ok_or(WebGlError::InvalidOperation)?;
         let end = offset
             .checked_add(u64::from(count) * width)
@@ -216,12 +228,9 @@ impl WebGlContext {
         if end > buffer.byte_len {
             return Err(WebGlError::InvalidOperation);
         }
-        let bytes = buffer
-            .bytes
-            .as_ref()
-            .map(|bytes| &bytes[offset as usize..end as usize]);
+        let bytes = buffer.cpu_bytes(&self.canvas, offset..end)?;
         let indices = bytes
-            .into_iter()
+            .iter()
             .flat_map(|bytes| bytes.chunks_exact(width as usize))
             .map(|bytes| match ty {
                 IndexType::UnsignedByte => u32::from(bytes[0]),
@@ -240,12 +249,20 @@ impl WebGlContext {
             .max()
             .unwrap_or(0) as u64;
         let has_restart = restart_enabled && indices.clone().any(|index| index == restart);
-        let format = if ty == IndexType::UnsignedInt {
+        let strip = matches!(
+            mode,
+            PrimitiveMode::LineStrip | PrimitiveMode::TriangleStrip
+        );
+        let widen_strip = strip
+            && !restart_enabled
+            && ty == IndexType::UnsignedShort
+            && max_vertex == u64::from(u16::MAX);
+        let format = if ty == IndexType::UnsignedInt || widen_strip {
             wgpu::IndexFormat::Uint32
         } else {
             wgpu::IndexFormat::Uint16
         };
-        if ty != IndexType::UnsignedByte && !has_restart {
+        if ty != IndexType::UnsignedByte && !widen_strip && (strip || !has_restart) {
             return Ok(Some(IndexedInput {
                 max_vertex,
                 count,
@@ -266,25 +283,35 @@ impl WebGlContext {
         let mut converted = Vec::with_capacity(size as usize);
         if bytes.is_none() {
             converted.resize(size as usize, 0);
+        } else if strip {
+            for index in indices {
+                let index = if restart_enabled && index == restart {
+                    u32::from(u16::MAX)
+                } else {
+                    index
+                };
+                append_index(&mut converted, index, format);
+            }
         } else {
-            let mut triangle = [0; 3];
+            let mut primitive = [0; 3];
             let mut cursor = 0;
-            // The backend currently supports triangle lists. Fixed restart
-            // discards the partial primitive before starting a new list.
+            let corners = match mode {
+                PrimitiveMode::Points => 1,
+                PrimitiveMode::Lines => 2,
+                PrimitiveMode::Triangles => 3,
+                _ => unreachable!("non-list modes use their native strip restart"),
+            };
+            // A list restart discards its incomplete primitive.
             for index in indices {
                 if restart_enabled && index == restart {
                     cursor = 0;
                     continue;
                 }
-                triangle[cursor] = index;
+                primitive[cursor] = index;
                 cursor += 1;
-                if cursor == triangle.len() {
-                    for index in triangle {
-                        if format == wgpu::IndexFormat::Uint16 {
-                            converted.extend_from_slice(&(index as u16).to_ne_bytes());
-                        } else {
-                            converted.extend_from_slice(&index.to_ne_bytes());
-                        }
+                if cursor == corners {
+                    for &index in &primitive[..corners] {
+                        append_index(&mut converted, index, format);
                     }
                     cursor = 0;
                 }
@@ -312,7 +339,14 @@ impl WebGlContext {
     }
 }
 
-fn float_component(bytes: &[u8], ty: u32, normalized: bool) -> f32 {
+fn append_index(bytes: &mut Vec<u8>, index: u32, format: wgpu::IndexFormat) {
+    match format {
+        wgpu::IndexFormat::Uint16 => bytes.extend_from_slice(&(index as u16).to_ne_bytes()),
+        wgpu::IndexFormat::Uint32 => bytes.extend_from_slice(&index.to_ne_bytes()),
+    }
+}
+
+pub(super) fn float_component(bytes: &[u8], ty: u32, normalized: bool) -> f32 {
     match ty {
         0x1400 | 0x1401 => integer_component(u32::from(bytes[0]), 8, ty == 0x1400, normalized),
         0x1402 | 0x1403 => {
@@ -329,7 +363,7 @@ fn float_component(bytes: &[u8], ty: u32, normalized: bool) -> f32 {
     }
 }
 
-fn integer_component(raw: u32, bits: u32, signed: bool, normalized: bool) -> f32 {
+pub(super) fn integer_component(raw: u32, bits: u32, signed: bool, normalized: bool) -> f32 {
     if signed {
         let shift = 32 - bits;
         let value = ((raw << shift) as i32 >> shift) as f32;

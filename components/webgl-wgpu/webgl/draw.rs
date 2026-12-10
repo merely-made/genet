@@ -18,6 +18,19 @@ impl WebGlContext {
                 self.draw_arrays(mode, first as u32, count as u32);
                 Reply::None
             },
+            DrawArraysInstanced {
+                mode,
+                first,
+                count,
+                instances,
+            } => {
+                let mode = primitive(mode)?;
+                if first < 0 || count < 0 || instances < 0 {
+                    return Err(WebGlError::InvalidValue);
+                }
+                self.draw_array_instances(mode, first as u32, count as u32, instances as u32);
+                Reply::None
+            },
             DrawElements {
                 mode,
                 count,
@@ -43,6 +56,16 @@ impl WebGlContext {
     }
 
     pub fn draw_arrays(&mut self, mode: PrimitiveMode, first: u32, count: u32) {
+        self.draw_array_instances(mode, first, count, 1);
+    }
+
+    fn draw_array_instances(
+        &mut self,
+        mode: PrimitiveMode,
+        first: u32,
+        count: u32,
+        instances: u32,
+    ) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
@@ -54,7 +77,7 @@ impl WebGlContext {
                 return;
             },
         };
-        if count == 0 {
+        if count == 0 || instances == 0 {
             return;
         }
         let Some(program_id) = self.current_program else {
@@ -85,6 +108,7 @@ impl WebGlContext {
             &reflection,
             &program.attribute_locations,
             max_vertex_index,
+            instances,
         ) {
             Ok(v) => v,
             Err(error) => {
@@ -92,13 +116,6 @@ impl WebGlContext {
                 return;
             },
         };
-        let topology = match mode {
-            PrimitiveMode::Triangles => wgpu::PrimitiveTopology::TriangleList,
-        };
-        if topology != wgpu::PrimitiveTopology::TriangleList {
-            self.record_error(WebGlError::InvalidEnum);
-            return;
-        }
         if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
@@ -118,6 +135,8 @@ impl WebGlContext {
         let pipeline_key = VertexPipelineKey {
             target_format,
             image_rows: self.bound_framebuffer.is_some(),
+            topology: mode.topology(),
+            strip_index_format: None,
             attribute_layouts: attribute_layouts.clone(),
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             color_write_mask: color_mask_bits(self.color_mask),
@@ -137,6 +156,22 @@ impl WebGlContext {
                 return;
             },
         };
+        if let Some(active) = self.feedback.capturing()
+            && let Err(error) = self.capture_draw_arrays(
+                active,
+                mode,
+                first..end,
+                instances,
+                &uniform_block_bytes,
+                &sampler_views,
+            )
+        {
+            self.record_error(error);
+            return;
+        }
+        if self.feedback.discard {
+            return;
+        }
 
         let needs_pipeline = self.programs.get(&program_id).map_or(true, |program| {
             !program.pipelines.contains_key(&pipeline_key)
@@ -218,7 +253,7 @@ impl WebGlContext {
             for (slot, resolution) in resolutions.iter().enumerate() {
                 resolution.bind(slot, &mut pass);
             }
-            pass.draw(first..end, 0..1);
+            pass.draw(first..end, 0..instances);
         }
         self.canvas.queue.submit([encoder.finish()]);
         if self.bound_framebuffer.is_none() {
@@ -236,6 +271,10 @@ impl WebGlContext {
     ) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
+            return;
+        }
+        if self.feedback.capturing().is_some() {
+            self.record_error(WebGlError::InvalidOperation);
             return;
         }
         let depth_stencil = match self.draw_depth_stencil() {
@@ -266,7 +305,7 @@ impl WebGlContext {
         };
         let uniform_block_bytes = program.uniform_block_bytes.clone();
         let sampler_texture_units = program.sampler_texture_units.clone();
-        let index_input = match self.resolve_indexed_input(index_type, count, offset) {
+        let index_input = match self.resolve_indexed_input(mode, index_type, count, offset) {
             Ok(Some(input)) => input,
             Ok(None) => return,
             Err(error) => {
@@ -278,6 +317,7 @@ impl WebGlContext {
             &reflection,
             &program.attribute_locations,
             index_input.max_vertex,
+            1,
         ) {
             Ok(inputs) => inputs,
             Err(error) => {
@@ -285,13 +325,7 @@ impl WebGlContext {
                 return;
             },
         };
-        let topology = match mode {
-            PrimitiveMode::Triangles => wgpu::PrimitiveTopology::TriangleList,
-        };
-        if topology != wgpu::PrimitiveTopology::TriangleList {
-            self.record_error(WebGlError::InvalidEnum);
-            return;
-        }
+        let topology = mode.topology();
         if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
@@ -311,6 +345,12 @@ impl WebGlContext {
         let pipeline_key = VertexPipelineKey {
             target_format,
             image_rows: self.bound_framebuffer.is_some(),
+            topology,
+            strip_index_format: matches!(
+                mode,
+                PrimitiveMode::LineStrip | PrimitiveMode::TriangleStrip
+            )
+            .then_some(index_input.format),
             attribute_layouts: attribute_layouts.clone(),
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             color_write_mask: color_mask_bits(self.color_mask),
@@ -330,6 +370,10 @@ impl WebGlContext {
                 return;
             },
         };
+
+        if self.feedback.discard {
+            return;
+        }
 
         let needs_pipeline = self.programs.get(&program_id).map_or(true, |program| {
             !program.pipelines.contains_key(&pipeline_key)
@@ -443,7 +487,23 @@ fn compatible_fragment_output(
 
 fn primitive(mode: u32) -> Result<PrimitiveMode, WebGlError> {
     match mode {
+        0x0000 => Ok(PrimitiveMode::Points),
+        0x0001 => Ok(PrimitiveMode::Lines),
+        0x0003 => Ok(PrimitiveMode::LineStrip),
         0x0004 => Ok(PrimitiveMode::Triangles),
+        0x0005 => Ok(PrimitiveMode::TriangleStrip),
         _ => Err(WebGlError::InvalidEnum),
+    }
+}
+
+impl PrimitiveMode {
+    fn topology(self) -> wgpu::PrimitiveTopology {
+        match self {
+            Self::Points => wgpu::PrimitiveTopology::PointList,
+            Self::Lines => wgpu::PrimitiveTopology::LineList,
+            Self::LineStrip => wgpu::PrimitiveTopology::LineStrip,
+            Self::Triangles => wgpu::PrimitiveTopology::TriangleList,
+            Self::TriangleStrip => wgpu::PrimitiveTopology::TriangleStrip,
+        }
     }
 }

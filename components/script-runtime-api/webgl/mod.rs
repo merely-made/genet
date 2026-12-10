@@ -21,7 +21,7 @@ pub trait WebGlHandler {
 pub(crate) struct ContextSlot {
     handler: Box<dyn WebGlHandler>,
     external_texture_key: Option<u64>,
-    pending_syncs: bool,
+    pending_completions: bool,
 }
 
 impl ContextSlot {
@@ -36,7 +36,7 @@ impl ContextSlot {
         Self {
             handler,
             external_texture_key,
-            pending_syncs: false,
+            pending_completions: false,
         }
     }
 
@@ -44,8 +44,10 @@ impl ContextSlot {
         let updates_drawing_buffer =
             matches!(command, Command::DrawingBufferInfo | Command::Resize { .. });
         let creates_sync = matches!(command, Command::FenceSync { .. });
+        let ends_query = matches!(command, Command::Query(webgl_api::QueryCommand::End { .. }));
         let reply = self.handler.dispatch(command);
-        self.pending_syncs |= creates_sync && matches!(reply, Reply::Object(_));
+        self.pending_completions |= (creates_sync && matches!(reply, Reply::Object(_)))
+            || (ends_query && matches!(reply, Reply::None));
         if updates_drawing_buffer {
             self.external_texture_key = match &reply {
                 Reply::DrawingBuffer {
@@ -139,13 +141,14 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
         include_str!("vertex-arrays.js"),
         include_str!("sync.js"),
         include_str!("feedback.js"),
+        include_str!("queries.js"),
         "\n})();"
     ))?;
     Ok(())
 }
 
 impl<E: ScriptEngine> crate::Runtime<E> {
-    pub(crate) fn publish_webgl_syncs(&mut self) {
+    pub(crate) fn publish_webgl_completions(&mut self) {
         let hosts: Vec<_> = {
             let agent = self.agent.borrow();
             if agent.event_task_depth.get() != 0 || agent.performing_microtask_checkpoint.get() {
@@ -162,18 +165,20 @@ impl<E: ScriptEngine> crate::Runtime<E> {
                 .webgl_contexts
                 .iter()
                 .flatten()
-                .any(|slot| slot.pending_syncs)
+                .any(|slot| slot.pending_completions)
         }) {
             return;
         }
         // If the embedder hasn't drained the previous task yet, its jobs
-        // must still see that task's fence status.
+        // must still see that task's fence and query status.
         self.perform_microtask_checkpoint();
         for host in hosts {
             for slot in host.borrow_mut().webgl_contexts.iter_mut().flatten() {
-                if slot.pending_syncs {
-                    slot.pending_syncs =
-                        matches!(slot.dispatch(Command::PublishSyncs), Reply::Bool(true));
+                if slot.pending_completions {
+                    slot.pending_completions = matches!(
+                        slot.dispatch(Command::PublishCompletions),
+                        Reply::Bool(true)
+                    );
                 }
             }
         }

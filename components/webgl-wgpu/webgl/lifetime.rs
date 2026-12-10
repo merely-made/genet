@@ -10,6 +10,7 @@ impl WebGlContext {
             ObjectKind::VertexArray => self.is_vertex_array(object),
             ObjectKind::Framebuffer => self.is_framebuffer(object),
             ObjectKind::TransformFeedback => self.is_feedback(object),
+            ObjectKind::Query => self.queries.is_query(object),
             _ => self.objects.get(&object) == Some(&kind),
         }
     }
@@ -173,7 +174,8 @@ impl WebGlContext {
             ObjectKind::Sync => {
                 self.pending_syncs.remove(&object.0);
             },
-            ObjectKind::Sampler | ObjectKind::Query | ObjectKind::TransformFeedback => {},
+            ObjectKind::Query => self.queries.delete(object),
+            ObjectKind::Sampler | ObjectKind::TransformFeedback => {},
         }
         true
     }

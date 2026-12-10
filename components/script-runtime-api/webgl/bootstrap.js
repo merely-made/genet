@@ -176,7 +176,7 @@
     var value = create(constructor.prototype);
     set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id });
     if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'framebuffer' ||
-        kind === 'texture' || kind === 'transformFeedback')) {
+        kind === 'texture' || kind === 'transformFeedback' || kind === 'query')) {
       var cache = ctx.queryWrappers;
       var entry = cache[id] = Weak ? new Weak(value) : value;
       if (registry) apply(register, registry, [value, { cache: cache, id: id, entry: entry }]);

@@ -5,6 +5,20 @@ use std::{borrow::Cow, ops::Range, sync::mpsc};
 
 use super::*;
 
+pub(super) fn buffer_target(profile: Profile, value: u32) -> Result<BufferTarget, WebGlError> {
+    match value {
+        0x8892 => Ok(BufferTarget::ArrayBuffer),
+        0x8893 => Ok(BufferTarget::ElementArrayBuffer),
+        0x88ec if profile == Profile::WebGl2 => Ok(BufferTarget::PixelUnpackBuffer),
+        feedback::BUFFER_TARGET if profile == Profile::WebGl2 => {
+            Ok(BufferTarget::TransformFeedbackBuffer)
+        },
+        0x8f36 if profile == Profile::WebGl2 => Ok(BufferTarget::CopyReadBuffer),
+        0x8f37 if profile == Profile::WebGl2 => Ok(BufferTarget::CopyWriteBuffer),
+        _ => Err(WebGlError::InvalidEnum),
+    }
+}
+
 impl BufferObject {
     pub(super) fn cpu_bytes(
         &self,

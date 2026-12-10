@@ -354,6 +354,7 @@ pub struct WebGlContext {
     // this map has already published completion.
     pending_syncs: BTreeMap<u64, wgpu::SubmissionIndex>,
     feedback: feedback::FeedbackState,
+    queries: queries::QueryState,
     bound_vertex_array: Option<ObjectId>,
     generic_attribs: [[f32; 4]; MAX_VERTEX_ATTRIBS],
     bound_array_buffer: Option<WebGlBufferId>,
@@ -442,6 +443,7 @@ mod objects;
 mod parameters;
 mod pipeline;
 mod programs;
+mod queries;
 mod readback;
 mod samplers;
 mod state;
@@ -460,6 +462,8 @@ mod tests_core;
 mod tests_framebuffer;
 #[cfg(test)]
 mod tests_index_texture;
+#[cfg(test)]
+mod tests_queries;
 #[cfg(test)]
 mod tests_variants;
 #[cfg(test)]
@@ -508,6 +512,7 @@ impl WebGlContext {
             vertex_arrays: HashMap::new(),
             pending_syncs: BTreeMap::new(),
             feedback: feedback::FeedbackState::default(),
+            queries: queries::QueryState::default(),
             bound_vertex_array: None,
             generic_attribs: [[0.0, 0.0, 0.0, 1.0]; MAX_VERTEX_ATTRIBS],
             bound_array_buffer: None,

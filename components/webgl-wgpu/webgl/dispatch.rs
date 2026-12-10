@@ -1,6 +1,7 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
+use super::buffer_read::buffer_target;
 use super::state::blend_component;
 use super::*;
 use webgl_api::{Command, ContextRequest, ReadDestination, Reply};
@@ -102,16 +103,19 @@ impl WebGlContext {
                     | ClientWaitSync { .. }
                     | WaitSync { .. }
                     | GetSyncParameter { .. }
+                    | Query(_)
                     | Delete {
                         kind: ObjectKind::VertexArray
                             | ObjectKind::Sync
-                            | ObjectKind::TransformFeedback,
+                            | ObjectKind::TransformFeedback
+                            | ObjectKind::Query,
                         ..
                     }
                     | IsObject {
                         kind: ObjectKind::VertexArray
                             | ObjectKind::Sync
-                            | ObjectKind::TransformFeedback,
+                            | ObjectKind::TransformFeedback
+                            | ObjectKind::Query,
                         ..
                     }
             )
@@ -158,8 +162,13 @@ impl WebGlContext {
             GetSyncParameter { sync, pname } => {
                 Reply::Int(i64::from(self.sync_parameter(sync, pname)?))
             },
-            PublishSyncs => Reply::Bool(self.publish_syncs()),
             TransformFeedback(command) => self.execute_feedback(command)?,
+            PublishCompletions => {
+                let syncs = self.publish_syncs();
+                let queries = self.queries.publish(&self.canvas.device);
+                Reply::Bool(syncs || queries)
+            },
+            Query(command) => self.query_command(command)?,
             ClearColor(value) => {
                 self.clear_color = value.map(|channel| channel.clamp(0.0, 1.0));
                 Reply::None
@@ -577,18 +586,4 @@ impl WebGlContext {
 fn fit_drawing_buffer(device: &wgpu::Device, width: u32, height: u32) -> (u32, u32) {
     let max = device.limits().max_texture_dimension_2d;
     (width.clamp(1, max), height.clamp(1, max))
-}
-
-fn buffer_target(profile: Profile, value: u32) -> Result<BufferTarget, WebGlError> {
-    match value {
-        0x8892 => Ok(BufferTarget::ArrayBuffer),
-        0x8893 => Ok(BufferTarget::ElementArrayBuffer),
-        0x88ec if profile == Profile::WebGl2 => Ok(BufferTarget::PixelUnpackBuffer),
-        feedback::BUFFER_TARGET if profile == Profile::WebGl2 => {
-            Ok(BufferTarget::TransformFeedbackBuffer)
-        },
-        0x8f36 if profile == Profile::WebGl2 => Ok(BufferTarget::CopyReadBuffer),
-        0x8f37 if profile == Profile::WebGl2 => Ok(BufferTarget::CopyWriteBuffer),
-        _ => Err(WebGlError::InvalidEnum),
-    }
 }

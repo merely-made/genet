@@ -92,6 +92,8 @@ fn run_in_top<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) {
 
 #[path = "webgl_binding/framebuffers.rs"]
 mod framebuffers;
+#[path = "webgl_binding/queries.rs"]
+mod queries;
 #[path = "webgl_binding/realms.rs"]
 mod realms;
 #[path = "webgl_binding/stencil.rs"]

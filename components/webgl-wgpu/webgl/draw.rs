@@ -215,6 +215,7 @@ impl WebGlContext {
         let depth_stencil_attachment = depth_stencil
             .as_ref()
             .map(stencil::DepthStencilDraw::attachment);
+        let query = self.queries.for_draw();
         let mut encoder =
             self.canvas
                 .device
@@ -235,7 +236,7 @@ impl WebGlContext {
                 })],
                 depth_stencil_attachment,
                 timestamp_writes: None,
-                occlusion_query_set: None,
+                occlusion_query_set: query.as_ref().map(queries::OcclusionDraw::query_set),
                 multiview_mask: None,
             });
             pass.set_pipeline(&pipeline.pipeline);
@@ -253,7 +254,16 @@ impl WebGlContext {
             for (slot, resolution) in resolutions.iter().enumerate() {
                 resolution.bind(slot, &mut pass);
             }
+            if query.is_some() {
+                pass.begin_occlusion_query(0);
+            }
             pass.draw(first..end, 0..instances);
+            if query.is_some() {
+                pass.end_occlusion_query();
+            }
+        }
+        if let Some(query) = query {
+            query.resolve(&mut encoder);
         }
         self.canvas.queue.submit([encoder.finish()]);
         if self.bound_framebuffer.is_none() {
@@ -417,6 +427,7 @@ impl WebGlContext {
         let depth_stencil_attachment = depth_stencil
             .as_ref()
             .map(stencil::DepthStencilDraw::attachment);
+        let query = self.queries.for_draw();
         let mut encoder =
             self.canvas
                 .device
@@ -437,7 +448,7 @@ impl WebGlContext {
                 })],
                 depth_stencil_attachment,
                 timestamp_writes: None,
-                occlusion_query_set: None,
+                occlusion_query_set: query.as_ref().map(queries::OcclusionDraw::query_set),
                 multiview_mask: None,
             });
             pass.set_pipeline(&pipeline.pipeline);
@@ -455,7 +466,16 @@ impl WebGlContext {
             for (slot, resolution) in resolutions.iter().enumerate() {
                 resolution.bind(slot, &mut pass);
             }
+            if query.is_some() {
+                pass.begin_occlusion_query(0);
+            }
             index_input.draw(&mut pass);
+            if query.is_some() {
+                pass.end_occlusion_query();
+            }
+        }
+        if let Some(query) = query {
+            query.resolve(&mut encoder);
         }
         self.canvas.queue.submit([encoder.finish()]);
         if self.bound_framebuffer.is_none() {

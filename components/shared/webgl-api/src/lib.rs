@@ -6,9 +6,11 @@
 
 mod feedback;
 mod pixels;
+mod query;
 mod reply;
 pub use feedback::TransformFeedbackCommand;
 pub use pixels::{PixelArrayKind, PixelSource, ReadDestination};
+pub use query::QueryCommand;
 pub use reply::{Reply, UniformValue};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -134,9 +136,10 @@ pub enum Command {
         sync: ObjectId,
         pname: u32,
     },
-    /// Publish native sync completions between tasks (host only).
-    /// Replies with whether any fences are still pending.
-    PublishSyncs,
+    /// Publish native fence and query completions between tasks (host only).
+    /// Replies with whether more completions are still pending.
+    PublishCompletions,
+    Query(QueryCommand),
     Delete {
         kind: ObjectKind,
         object: ObjectId,

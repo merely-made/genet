@@ -123,6 +123,7 @@ impl WebGlContext {
     pub fn lose_context(&mut self) {
         self.lost = true;
         self.pending_syncs.clear();
+        self.queries = queries::QueryState::default();
         self.record_error(WebGlError::ContextLostWebgl);
     }
 
@@ -141,6 +142,7 @@ impl WebGlContext {
         self.retired_objects.clear();
         self.pending_syncs.clear();
         self.feedback = feedback::FeedbackState::default();
+        self.queries = queries::QueryState::default();
         self.uniform_locations.clear();
         self.translated_programs.clear();
         self.reset_vertex_arrays();

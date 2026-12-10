@@ -3,10 +3,12 @@
 
 use super::*;
 use webgl_api::{
-    ContextAttributes, ObjectId, ObjectKind, PowerPreference, Profile, ReadDestination, UniformList,
+    ContextAttributes, ObjectId, ObjectKind, PowerPreference, Profile, QueryCommand,
+    ReadDestination, UniformList,
 };
 
 mod feedback;
+mod queries;
 mod reply;
 mod stencil;
 mod sync;
@@ -78,6 +80,7 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
                 | Command::TransformFeedback(
                     webgl_api::TransformFeedbackCommand::IndexedParameter { .. }
                 )
+                | Command::Query(QueryCommand::Parameter { .. })
         );
         let reply = with_webgl_ctx::<E>(cx, index, command);
         if parameter {
@@ -188,6 +191,9 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         | "getBufferSubData"
         | "drawArraysInstanced" => {
             return feedback::decode::<E>(cx, &name);
+        },
+        "createQuery" | "beginQuery" | "endQuery" | "getQuery" | "getQueryParameter" => {
+            return queries::decode::<E>(cx, &name);
         },
         "clearColor" => ClearColor([n!(2, f32), n!(3, f32), n!(4, f32), n!(5, f32)]),
         "clearDepth" => ClearDepth(n!(2, f32)),
@@ -440,6 +446,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                 "vertexArray" => ObjectKind::VertexArray,
                 "sync" => ObjectKind::Sync,
                 "transformFeedback" => ObjectKind::TransformFeedback,
+                "query" => ObjectKind::Query,
                 _ => return Err(cx.error("invalid WebGL object kind")),
             };
             let object = id!(3);

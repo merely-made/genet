@@ -80,6 +80,8 @@ fn verify_feedback<E: ScriptEngine>() {
         check(gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_SIZE, 0) === 48, 'indexed size');
         gl.enable(gl.RASTERIZER_DISCARD);
         check(gl.isEnabled(gl.RASTERIZER_DISCARD), 'discard state');
+        var countQuery = gl.createQuery();
+        gl.beginQuery(gl.TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, countQuery);
         error(gl.NO_ERROR, () => gl.beginTransformFeedback(gl.POINTS));
         check(gl.getParameter(gl.TRANSFORM_FEEDBACK_ACTIVE), 'active state');
         error(gl.INVALID_OPERATION, () => gl.drawArrays(gl.LINES, 0, 2));
@@ -92,6 +94,7 @@ fn verify_feedback<E: ScriptEngine>() {
         gl.resumeTransformFeedback();
         gl.drawArraysInstanced(gl.POINTS, 2, 1, 2);
         error(gl.NO_ERROR, () => gl.endTransformFeedback());
+        gl.endQuery(gl.TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN);
         read(a, Float32Array, 9, '0,10,12,14,16,14,16,14,16');
         read(b, Uint32Array, 8, '1,0,2,0,2,0,2,1');
         read(c, Int32Array, 4, '-1,-2,-2,-2');
@@ -113,7 +116,19 @@ fn verify_feedback<E: ScriptEngine>() {
         var pixels = new Uint8Array(4);
         gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
         check(pixels.join(',') === '0,0,0,0', 'rasterizer discard wrote pixels');
+        check(!gl.getQueryParameter(countQuery, gl.QUERY_RESULT_AVAILABLE), 'count visible in same task');
+        var queryChecked = false;
+        requestAnimationFrame(() => {
+          check(gl.getQueryParameter(countQuery, gl.QUERY_RESULT_AVAILABLE), 'capture count not available');
+          check(gl.getQueryParameter(countQuery, gl.QUERY_RESULT) === 4, 'wrong captured primitive count');
+          queryChecked = true;
+        });
         "#,
+    );
+    assert_eq!(rt.run_animation_frame_callbacks(16.0).unwrap(), 1);
+    run_in_top(
+        &mut rt,
+        "check(queryChecked, 'capture query callback did not run');",
     );
 }
 

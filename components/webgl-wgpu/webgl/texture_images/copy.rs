@@ -14,30 +14,39 @@ impl WebGlContext {
         size: [i32; 2],
         border: i32,
     ) -> Result<(), WebGlError> {
-        let (kind, _) = image_target(target)?;
+        let (kind, layer) = image_target(target)?;
         let id = self.bound_image_texture(kind)?;
         self.require_mutable_texture(id)?;
-        if kind != TextureKind::Texture2D {
-            return Err(WebGlError::InvalidOperation);
-        }
         if border != 0 {
             return Err(WebGlError::InvalidValue);
         }
         let size = self.image_size(level, size)?;
+        if kind == TextureKind::TextureCube && size[0] != size[1] {
+            return Err(WebGlError::InvalidValue);
+        }
         let row = formats::copy_format(self.profile, internal).ok_or(WebGlError::InvalidEnum)?;
         let clipped = self.copy_framebuffer_pixels(id, level, source, size, row)?;
-        self.define_mutable_2d(id, level as u32, row, size, None)?;
+        let address = ImageAddress {
+            level: level as u32,
+            face: (kind == TextureKind::TextureCube).then_some(layer),
+        };
+        self.define_mutable_image(id, address, row, size, None)?;
         if let Some((region, bytes)) = clipped {
-            let (image, gpu_level, _) = self.image_at_level(id, kind, level)?;
-            let gpu = image.gpu.as_ref().ok_or(WebGlError::InvalidOperation)?;
+            let image = self.image_at_level(id, kind, level, layer)?;
+            let gpu = image
+                .object
+                .gpu
+                .as_ref()
+                .ok_or(WebGlError::InvalidOperation)?;
             write_region(
                 &self.canvas.queue,
                 &gpu.texture,
-                gpu_level,
-                0,
+                image.gpu_level,
+                image.gpu_layer,
                 region,
                 &bytes,
             );
+            self.refresh_mutable_cube_base(id, address.level, address.face)?;
         }
         Ok(())
     }
@@ -51,23 +60,33 @@ impl WebGlContext {
     ) -> Result<(), WebGlError> {
         let (kind, layer) = image_target(target)?;
         let id = self.bound_image_texture(kind)?;
-        let (image, gpu_level, size) = self.image_at_level(id, kind, level)?;
-        if !region.fits(size) {
+        let image = self.image_at_level(id, kind, level, layer)?;
+        if !region.fits(image.size) {
             return Err(WebGlError::InvalidValue);
         }
-        let clipped = self.copy_framebuffer_pixels(id, level, source, region.size, image.row)?;
+        let clipped =
+            self.copy_framebuffer_pixels(id, level, source, region.size, image.object.row)?;
         if let Some((mut clipped, bytes)) = clipped {
-            let gpu = image.gpu.as_ref().ok_or(WebGlError::InvalidOperation)?;
+            let gpu = image
+                .object
+                .gpu
+                .as_ref()
+                .ok_or(WebGlError::InvalidOperation)?;
             clipped.offset[0] += region.offset[0];
             clipped.offset[1] += region.offset[1];
             write_region(
                 &self.canvas.queue,
                 &gpu.texture,
-                gpu_level,
-                layer,
+                image.gpu_level,
+                image.gpu_layer,
                 clipped,
                 &bytes,
             );
+            self.refresh_mutable_cube_base(
+                id,
+                level as u32,
+                (kind == TextureKind::TextureCube).then_some(layer),
+            )?;
         }
         Ok(())
     }

@@ -324,8 +324,8 @@ pub struct WebGlContext {
     front_face: wgpu::FrontFace,
     buffers: HashMap<WebGlBufferId, BufferObject>,
     textures: HashMap<WebGlTextureId, TextureObject>,
-    /// Additional mutable 2D levels are independently defined by GL.
-    texture_levels: HashMap<WebGlTextureId, HashMap<u32, TextureObject>>,
+    /// Additional mutable 2D levels and all mutable cube faces are independent GL images.
+    texture_levels: HashMap<WebGlTextureId, HashMap<texture_images::ImageAddress, TextureObject>>,
     incomplete_textures: HashMap<TextureKind, wgpu::TextureView>,
     framebuffers: HashMap<WebGlFramebufferId, FramebufferObject>,
     renderbuffers: HashMap<WebGlRenderbufferId, RenderbufferObject>,

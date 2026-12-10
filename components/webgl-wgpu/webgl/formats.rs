@@ -75,6 +75,12 @@ impl FormatRow {
         self.ty
     }
 
+    pub(super) fn same_cube_format(self, other: Self) -> bool {
+        self.internal == other.internal
+            && self.storage == other.storage
+            && (self.webgl2_only || self.ty == other.ty)
+    }
+
     pub(super) fn storage_usage(
         self,
         device: &wgpu::Device,

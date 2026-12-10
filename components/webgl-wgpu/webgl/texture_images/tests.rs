@@ -94,17 +94,22 @@ fn native(
     level: i32,
     layer: u32,
 ) -> Vec<u8> {
-    let (image, physical_level, size) = context
-        .image_at_level(id, kind, level)
+    let image = context
+        .image_at_level(id, kind, level, layer)
         .expect("texture level");
     read_texture_bytes(
         &context.canvas.device,
         &context.canvas.queue,
-        &image.gpu.as_ref().expect("allocated texture").texture,
-        physical_level,
-        layer,
+        &image
+            .object
+            .gpu
+            .as_ref()
+            .expect("allocated texture")
+            .texture,
+        image.gpu_level,
+        image.gpu_layer,
         [0, 0],
-        size,
+        image.size,
     )
     .expect("physical pixels")
 }
@@ -172,6 +177,104 @@ fn cubemap_storage_and_subimage_resolve_the_requested_mip_and_face() {
         [0, 32, 64, 255]
     );
     assert_eq!(native(&context, id, TextureKind::TextureCube, 2, 4), [0; 4]);
+}
+
+#[test]
+fn mutable_cube_faces_join_only_when_complete_and_refresh_independently() {
+    let mut context = webgl2();
+    let id = allocate(&mut context, TEXTURE_CUBE_MAP);
+    for face in 0..6 {
+        let side = if face == 5 { 1 } else { 2 };
+        let pixels = [16 + face as u8, 0, 0, 255].repeat((side * side) as usize);
+        ok(
+            &mut context,
+            Command::TexImage2D {
+                target: FIRST_CUBE_FACE + face,
+                level: 0,
+                internal_format: RGBA8,
+                width: side,
+                height: side,
+                border: 0,
+                format: RGBA,
+                ty: UBYTE,
+                pixels: Some(PixelSource {
+                    kind: PixelArrayKind::Byte,
+                    bytes: pixels,
+                }),
+            },
+        );
+    }
+    assert!(
+        !context.textures.contains_key(&id),
+        "unequal face dimensions cannot sample as a cube"
+    );
+    assert_eq!(
+        native(&context, id, TextureKind::TextureCube, 0, 5),
+        [21, 0, 0, 255]
+    );
+    ok(&mut context, Command::ClearColor([0.0, 1.0, 0.0, 1.0]));
+    ok(&mut context, Command::Clear(0x4000));
+    ok(
+        &mut context,
+        Command::CopyTexImage2D {
+            target: FIRST_CUBE_FACE + 5,
+            level: 0,
+            internal_format: RGBA8,
+            x: 0,
+            y: 0,
+            width: 2,
+            height: 2,
+            border: 0,
+        },
+    );
+    let sample_cube_face = |context: &WebGlContext, layer| {
+        let cube = &context.textures[&id]
+            .gpu
+            .as_ref()
+            .expect("six matching faces")
+            .texture;
+        read_texture_bytes(
+            &context.canvas.device,
+            &context.canvas.queue,
+            cube,
+            0,
+            layer,
+            [0, 0],
+            [2, 2],
+        )
+        .unwrap()
+    };
+    assert_eq!(sample_cube_face(&context, 5), [0, 255, 0, 255].repeat(4));
+    assert_eq!(sample_cube_face(&context, 1), [17, 0, 0, 255].repeat(4));
+    ok(
+        &mut context,
+        subimage(FIRST_CUBE_FACE + 1, 0, 1, vec![0, 0, 255, 255]),
+    );
+    assert_eq!(sample_cube_face(&context, 1)[..4], [0, 0, 255, 255]);
+    assert_eq!(sample_cube_face(&context, 5), [0, 255, 0, 255].repeat(4));
+
+    ok(
+        &mut context,
+        Command::TexImage2D {
+            target: FIRST_CUBE_FACE + 4,
+            level: 0,
+            internal_format: 0x8229,
+            width: 2,
+            height: 2,
+            border: 0,
+            format: 0x1903,
+            ty: UBYTE,
+            pixels: None,
+        },
+    );
+    assert!(
+        !context.textures.contains_key(&id),
+        "changing a face format invalidates the sampleable cube"
+    );
+    assert_eq!(
+        native(&context, id, TextureKind::TextureCube, 0, 1)[..4],
+        [0, 0, 255, 255]
+    );
 }
 
 #[test]

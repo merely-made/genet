@@ -10,6 +10,7 @@ const TEXTURE_CUBE_MAP: u32 = 0x8513;
 const FIRST_CUBE_FACE: u32 = 0x8515;
 
 mod copy;
+mod cube;
 #[cfg(test)]
 mod tests;
 mod unpack;
@@ -17,6 +18,19 @@ mod unpack;
 #[derive(Clone, Copy)]
 struct Region {
     offset: [u32; 2],
+    size: [u32; 2],
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(super) struct ImageAddress {
+    level: u32,
+    face: Option<u32>,
+}
+
+struct ImageView<'a> {
+    object: &'a TextureObject,
+    gpu_level: u32,
+    gpu_layer: u32,
     size: [u32; 2],
 }
 
@@ -171,16 +185,16 @@ impl WebGlContext {
         tuple: [u32; 3],
         pixels: Option<&PixelSource>,
     ) -> Result<(), WebGlError> {
-        let (kind, _) = image_target(target)?;
+        let (kind, layer) = image_target(target)?;
         let id = self.bound_image_texture(kind)?;
         self.require_mutable_texture(id)?;
-        if kind != TextureKind::Texture2D {
-            return Err(WebGlError::InvalidOperation);
-        }
         if border != 0 {
             return Err(WebGlError::InvalidValue);
         }
         let size = self.image_size(level, size)?;
+        if kind == TextureKind::TextureCube && size[0] != size[1] {
+            return Err(WebGlError::InvalidValue);
+        }
         let [internal_format, format, ty] = tuple;
         let row =
             formats::upload_format(self.profile, internal_format, format, ty).ok_or_else(|| {
@@ -189,13 +203,28 @@ impl WebGlContext {
         let pixels = pixels
             .map(|source| self.unpack_texture(row, size, source))
             .transpose()?;
-        self.define_mutable_2d(id, level as u32, row, size, pixels.as_deref())
+        let address = ImageAddress {
+            level: level as u32,
+            face: (kind == TextureKind::TextureCube).then_some(layer),
+        };
+        self.define_mutable_image(id, address, row, size, pixels.as_deref())
     }
 
     pub(super) fn define_mutable_2d(
         &mut self,
         id: WebGlTextureId,
         level: u32,
+        row: FormatRow,
+        size: [u32; 2],
+        pixels: Option<&[u8]>,
+    ) -> Result<(), WebGlError> {
+        self.define_mutable_image(id, ImageAddress { level, face: None }, row, size, pixels)
+    }
+
+    fn define_mutable_image(
+        &mut self,
+        id: WebGlTextureId,
+        address: ImageAddress,
         row: FormatRow,
         size: [u32; 2],
         pixels: Option<&[u8]>,
@@ -215,15 +244,15 @@ impl WebGlContext {
                 pixels,
             );
         }
-        if level == 0 {
+        if address.level == 0 && address.face.is_none() {
             self.textures.insert(id, image);
         } else {
             self.texture_levels
                 .entry(id)
                 .or_default()
-                .insert(level, image);
+                .insert(address, image);
         }
-        Ok(())
+        self.refresh_mutable_cube_base(id, address.level, address.face)
     }
 
     fn tex_storage_2d(
@@ -270,38 +299,51 @@ impl WebGlContext {
     ) -> Result<(), WebGlError> {
         let (kind, layer) = image_target(target)?;
         let id = self.bound_image_texture(kind)?;
-        let (image, gpu_level, image_size) = self.image_at_level(id, kind, level)?;
-        if !region.fits(image_size) {
+        let image = self.image_at_level(id, kind, level, layer)?;
+        if !region.fits(image.size) {
             return Err(WebGlError::InvalidValue);
         }
         let [external, ty] = format_type;
-        if self.profile == Profile::WebGl1 && ty != image.row.source_type() {
+        if self.profile == Profile::WebGl1 && ty != image.object.row.source_type() {
             return Err(WebGlError::InvalidOperation);
         }
-        let row = formats::upload_format(self.profile, image.row.internal_format(), external, ty)
-            .filter(|row| row.storage == image.row.storage)
-            .ok_or_else(|| {
-                formats::upload_format_error(
-                    self.profile,
-                    image.row.internal_format(),
-                    external,
-                    ty,
-                )
-            })?;
+        let row = formats::upload_format(
+            self.profile,
+            image.object.row.internal_format(),
+            external,
+            ty,
+        )
+        .filter(|row| row.storage == image.object.row.storage)
+        .ok_or_else(|| {
+            formats::upload_format_error(
+                self.profile,
+                image.object.row.internal_format(),
+                external,
+                ty,
+            )
+        })?;
         let source = pixels.ok_or(WebGlError::InvalidValue)?;
         let pixels = self.unpack_texture(row, region.size, source)?;
         if !region.size.contains(&0) {
-            let gpu = image.gpu.as_ref().ok_or(WebGlError::InvalidOperation)?;
+            let gpu = image
+                .object
+                .gpu
+                .as_ref()
+                .ok_or(WebGlError::InvalidOperation)?;
             write_region(
                 &self.canvas.queue,
                 &gpu.texture,
-                gpu_level,
-                layer,
+                image.gpu_level,
+                image.gpu_layer,
                 region,
                 &pixels,
             );
         }
-        Ok(())
+        self.refresh_mutable_cube_base(
+            id,
+            level as u32,
+            (kind == TextureKind::TextureCube).then_some(layer),
+        )
     }
 
     fn image_at_level(
@@ -309,7 +351,8 @@ impl WebGlContext {
         id: WebGlTextureId,
         kind: TextureKind,
         level: i32,
-    ) -> Result<(&TextureObject, u32, [u32; 2]), WebGlError> {
+        layer: u32,
+    ) -> Result<ImageView<'_>, WebGlError> {
         self.image_size(level, [0, 0])?;
         let level = level as u32;
         let base = self.textures.get(&id);
@@ -318,18 +361,35 @@ impl WebGlContext {
                 return Err(WebGlError::InvalidOperation);
             }
             let size = [(base.size.0 >> level).max(1), (base.size.1 >> level).max(1)];
-            return Ok((base, level, size));
+            return Ok(ImageView {
+                object: base,
+                gpu_level: level,
+                gpu_layer: layer,
+                size,
+            });
         }
-        let image = if level == 0 {
-            base
-        } else {
-            self.texture_levels
-                .get(&id)
-                .and_then(|levels| levels.get(&level))
-        }
-        .filter(|object| object.kind == kind)
-        .ok_or(WebGlError::InvalidOperation)?;
-        Ok((image, 0, [image.size.0, image.size.1]))
+        let levels = self.texture_levels.get(&id);
+        let address = ImageAddress {
+            level,
+            face: (kind == TextureKind::TextureCube).then_some(layer),
+        };
+        let (object, gpu_layer) = match kind {
+            TextureKind::Texture2D if level == 0 => (base.filter(|object| object.kind == kind), 0),
+            TextureKind::Texture2D => (levels.and_then(|levels| levels.get(&address)), 0),
+            TextureKind::TextureCube => match levels {
+                Some(levels) => (levels.get(&address), 0),
+                // The typed compatibility entry point allocates all six faces together.
+                None if level == 0 => (base.filter(|object| object.kind == kind), layer),
+                _ => (None, 0),
+            },
+        };
+        let object = object.ok_or(WebGlError::InvalidOperation)?;
+        Ok(ImageView {
+            object,
+            gpu_level: 0,
+            gpu_layer,
+            size: [object.size.0, object.size.1],
+        })
     }
 
     fn allocate_image(

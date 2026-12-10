@@ -158,6 +158,7 @@ impl WebGlContext {
         self.cull_face = Some(wgpu::Face::Back);
         self.front_face = wgpu::FrontFace::Ccw;
         self.scissor_test_enabled = false;
+        self.stencil = stencil::Stencil::default();
         self.lost = false;
         Ok(())
     }
@@ -325,4 +326,40 @@ impl WebGlContext {
         pass.set_scissor_rect(sx, sy, sw, sh);
         true
     }
+}
+
+pub(super) fn blend_component(
+    src: u32,
+    dst: u32,
+    alpha: bool,
+) -> Result<wgpu::BlendComponent, WebGlError> {
+    use wgpu::BlendFactor as F;
+    let factor = |value| match value {
+        0 => Ok(F::Zero),
+        1 => Ok(F::One),
+        0x0300 => Ok(if alpha { F::SrcAlpha } else { F::Src }),
+        0x0301 => Ok(if alpha {
+            F::OneMinusSrcAlpha
+        } else {
+            F::OneMinusSrc
+        }),
+        0x0302 => Ok(F::SrcAlpha),
+        0x0303 => Ok(F::OneMinusSrcAlpha),
+        0x0304 => Ok(F::DstAlpha),
+        0x0305 => Ok(F::OneMinusDstAlpha),
+        0x0306 => Ok(if alpha { F::DstAlpha } else { F::Dst }),
+        0x0307 => Ok(if alpha {
+            F::OneMinusDstAlpha
+        } else {
+            F::OneMinusDst
+        }),
+        0x0308 if !alpha => Ok(F::SrcAlphaSaturated),
+        0x0308 => Ok(F::One),
+        _ => Err(WebGlError::InvalidEnum),
+    };
+    Ok(wgpu::BlendComponent {
+        src_factor: factor(src)?,
+        dst_factor: factor(dst)?,
+        operation: wgpu::BlendOperation::Add,
+    })
 }

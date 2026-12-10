@@ -271,12 +271,7 @@ struct VertexPipelineKey {
     /// cached keyed on this tuple so stride changes (e.g.
     /// interleaved vs. tightly-packed) re-bake the pipeline.
     attribute_layouts: Vec<AttributeBufferLayout>,
-    /// Depth-test state at draw time. `None` when depth test
-    /// is disabled (no DepthStencilState attached); `Some` when
-    /// enabled, carrying the comparison function. The cache key
-    /// includes this so toggling depth state rebakes the
-    /// pipeline.
-    depth_state: Option<DepthFunc>,
+    depth_stencil: Option<wgpu::DepthStencilState>,
     /// `gl.colorMask` packed into 4 bits at draw time (see
     /// [`color_mask_bits`]). Part of the cache key so changing
     /// the mask rebakes the pipeline with a new `write_mask`.
@@ -354,6 +349,7 @@ pub struct WebGlContext {
     depth_test_enabled: bool,
     depth_func: DepthFunc,
     depth_clear_value: f32,
+    stencil: stencil::Stencil,
     /// `gl.colorMask` per-channel write enable (R, G, B, A). Default all
     /// true. Affects both `drawArrays`/`drawElements` (via the pipeline's
     /// color `write_mask`) and `clear` (a fully-masked clear short-circuits;
@@ -363,8 +359,6 @@ pub struct WebGlContext {
     pending_error: WebGlError,
     lost: bool,
 }
-
-pub(super) const DEPTH_ATTACHMENT_FORMAT: wgpu::TextureFormat = crate::CANVAS_DEPTH_FORMAT;
 
 /// Translate a `gl.colorMask` (R, G, B, A) into wgpu's per-channel
 /// `ColorWrites` for a pipeline's color target.
@@ -407,6 +401,7 @@ mod pipeline;
 mod programs;
 mod readback;
 mod state;
+mod stencil;
 mod uniforms;
 mod vertex_arrays;
 mod vertex_inputs;
@@ -487,6 +482,7 @@ impl WebGlContext {
             depth_test_enabled: false,
             depth_func: DepthFunc::Less,
             depth_clear_value: 1.0,
+            stencil: stencil::Stencil::default(),
             color_mask: [true; 4],
             pending_error: WebGlError::NoError,
             lost: false,

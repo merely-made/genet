@@ -1,6 +1,7 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
+use super::state::blend_component;
 use super::*;
 use webgl_api::{Command, ContextRequest, ReadDestination, Reply};
 
@@ -26,11 +27,12 @@ impl WebGlContext {
         let (width, height) = fit_drawing_buffer(&device, request.width, request.height);
         let attributes = request.attributes;
         let descriptor = WebGlCanvasDescriptor::new(width, height).with_depth(attributes.depth);
-        let mut context = Self::from_wgpu_handles(device, queue, descriptor)?;
+        let canvas =
+            WebGlCanvas::with_depth_stencil(device, queue, descriptor, attributes.stencil)?;
+        let mut context = Self::from_canvas(canvas);
         context.profile = request.profile;
         context.context_options = ContextAttributes {
             antialias: false,
-            stencil: false,
             desynchronized: false,
             ..attributes
         };
@@ -132,8 +134,18 @@ impl WebGlContext {
                 {
                     self.clear_depth_buffer();
                 }
+                if mask & STENCIL_BUFFER_BIT != 0 {
+                    self.clear_stencil_buffer()?;
+                }
                 Reply::None
             },
+            command @ (ClearStencil(_)
+            | StencilMask(_)
+            | StencilMaskSeparate { .. }
+            | StencilFunc { .. }
+            | StencilFuncSeparate { .. }
+            | StencilOp { .. }
+            | StencilOpSeparate { .. }) => self.stencil.set(command)?,
             Enable(cap) | Disable(cap) => {
                 *self.capability(cap)? = matches!(command, Enable(_));
                 Reply::None
@@ -537,41 +549,10 @@ impl WebGlContext {
             SCISSOR_TEST => Ok(&mut self.scissor_test_enabled),
             CULL_FACE => Ok(&mut self.cull_enabled),
             BLEND => Ok(&mut self.blend_enabled),
+            stencil::STENCIL_TEST => Ok(&mut self.stencil.enabled),
             _ => Err(WebGlError::InvalidEnum),
         }
     }
-}
-
-fn blend_component(src: u32, dst: u32, alpha: bool) -> Result<wgpu::BlendComponent, WebGlError> {
-    use wgpu::BlendFactor as F;
-    let factor = |value| match value {
-        0 => Ok(F::Zero),
-        1 => Ok(F::One),
-        0x0300 => Ok(if alpha { F::SrcAlpha } else { F::Src }),
-        0x0301 => Ok(if alpha {
-            F::OneMinusSrcAlpha
-        } else {
-            F::OneMinusSrc
-        }),
-        0x0302 => Ok(F::SrcAlpha),
-        0x0303 => Ok(F::OneMinusSrcAlpha),
-        0x0304 => Ok(F::DstAlpha),
-        0x0305 => Ok(F::OneMinusDstAlpha),
-        0x0306 => Ok(if alpha { F::DstAlpha } else { F::Dst }),
-        0x0307 => Ok(if alpha {
-            F::OneMinusDstAlpha
-        } else {
-            F::OneMinusDst
-        }),
-        0x0308 if !alpha => Ok(F::SrcAlphaSaturated),
-        0x0308 => Ok(F::One),
-        _ => Err(WebGlError::InvalidEnum),
-    };
-    Ok(wgpu::BlendComponent {
-        src_factor: factor(src)?,
-        dst_factor: factor(dst)?,
-        operation: wgpu::BlendOperation::Add,
-    })
 }
 
 fn fit_drawing_buffer(device: &wgpu::Device, width: u32, height: u32) -> (u32, u32) {

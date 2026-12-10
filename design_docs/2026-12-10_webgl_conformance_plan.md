@@ -220,6 +220,12 @@ O1 to O4 were ruled as W5 to W8.
   and cube face addressing, and a second GPU sample representation that
   encodes integer bits into floating-point channels. Native typed loads
   and reflection are independent of this decision.
+- **O7. FBO image row order.** Upload and sampling currently put GL row
+  zero at physical row zero, while framebuffer rendering and readback
+  assume top-origin storage. The pinned typed-unpack page detects the
+  mismatch after attaching an uploaded texture. Decide whether to keep
+  the texture row order and adapt FBO raster/transfer coordinates, or
+  use top-origin storage everywhere and adapt upload and shader access.
 
 ## Implementation ownership
 
@@ -320,6 +326,10 @@ O1 to O4 were ruled as W5 to W8.
   unchanged served `conformance2/vertex_arrays/` pages passed 35/35 and
   7/7 through the production host on both engines. This does not qualify
   instanced draws or the full vertex type catalog.
+- 2026-12-10: The default framebuffer honors stencil allocation, masks,
+  separate face state, operations, and scissored/masked clears. Both
+  script engines passed a pixel test that depends on writing, clearing,
+  testing and disabling stencil. Renderbuffer attachments remain open.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
   compiler work; it does not expose a capture ABI or submit GPU work.

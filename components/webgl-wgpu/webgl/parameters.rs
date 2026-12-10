@@ -121,8 +121,18 @@ impl WebGlContext {
             0x8872 | 0x8b4d => Reply::Int(MAX_TEXTURE_IMAGE_UNITS as i64),
             0x8b9a => Reply::Int(0x1401),
             0x8b9b => Reply::Int(0x1908),
-            0x0b44 | 0x0b71 | 0x0bd0 | 0x0be2 | 0x0c11 => Reply::Bool(*self.capability(name)?),
-            _ => return Err(WebGlError::InvalidEnum),
+            0x0b44 | 0x0b71 | 0x0bd0 | 0x0be2 | 0x0c11 | stencil::STENCIL_TEST => {
+                Reply::Bool(*self.capability(name)?)
+            },
+            _ => {
+                return self
+                    .stencil
+                    .parameter(
+                        name,
+                        self.bound_framebuffer.is_none() && self.canvas.has_stencil(),
+                    )
+                    .ok_or(WebGlError::InvalidEnum);
+            },
         };
         Ok(result)
     }

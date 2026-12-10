@@ -47,6 +47,13 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
+        let depth_stencil = match self.draw_depth_stencil() {
+            Ok(state) => state,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
         if count == 0 {
             return;
         }
@@ -85,11 +92,6 @@ impl WebGlContext {
                 return;
             },
         };
-        let depth_state = if self.depth_test_enabled && self.canvas.has_depth() {
-            Some(self.depth_func)
-        } else {
-            None
-        };
         let topology = match mode {
             PrimitiveMode::Triangles => wgpu::PrimitiveTopology::TriangleList,
         };
@@ -108,7 +110,7 @@ impl WebGlContext {
         let pipeline_key = VertexPipelineKey {
             target_format,
             attribute_layouts: attribute_layouts.clone(),
-            depth_state,
+            depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             color_write_mask: color_mask_bits(self.color_mask),
             blend: self.blend_enabled.then_some(self.blend),
             front_face: self.front_face,
@@ -166,20 +168,9 @@ impl WebGlContext {
             )
         });
 
-        let depth_stencil_attachment = if depth_state.is_some() {
-            self.canvas
-                .depth_view()
-                .map(|view| wgpu::RenderPassDepthStencilAttachment {
-                    view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                })
-        } else {
-            None
-        };
+        let depth_stencil_attachment = depth_stencil
+            .as_ref()
+            .map(stencil::DepthStencilDraw::attachment);
         let mut encoder =
             self.canvas
                 .device
@@ -204,6 +195,9 @@ impl WebGlContext {
                 multiview_mask: None,
             });
             pass.set_pipeline(&pipeline.pipeline);
+            if let Some(target) = depth_stencil.as_ref() {
+                pass.set_stencil_reference(target.reference);
+            }
             if let Some(group) = group_zero.as_ref() {
                 pass.set_bind_group(0, &group.bind_group, &[]);
             }
@@ -235,6 +229,13 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
+        let depth_stencil = match self.draw_depth_stencil() {
+            Ok(state) => state,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
         if count == 0 {
             return;
         }
@@ -275,11 +276,6 @@ impl WebGlContext {
                 return;
             },
         };
-        let depth_state = if self.depth_test_enabled && self.canvas.has_depth() {
-            Some(self.depth_func)
-        } else {
-            None
-        };
         let topology = match mode {
             PrimitiveMode::Triangles => wgpu::PrimitiveTopology::TriangleList,
         };
@@ -298,7 +294,7 @@ impl WebGlContext {
         let pipeline_key = VertexPipelineKey {
             target_format,
             attribute_layouts: attribute_layouts.clone(),
-            depth_state,
+            depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             color_write_mask: color_mask_bits(self.color_mask),
             blend: self.blend_enabled.then_some(self.blend),
             front_face: self.front_face,
@@ -356,20 +352,9 @@ impl WebGlContext {
             )
         });
 
-        let depth_stencil_attachment = if depth_state.is_some() {
-            self.canvas
-                .depth_view()
-                .map(|view| wgpu::RenderPassDepthStencilAttachment {
-                    view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                })
-        } else {
-            None
-        };
+        let depth_stencil_attachment = depth_stencil
+            .as_ref()
+            .map(stencil::DepthStencilDraw::attachment);
         let mut encoder =
             self.canvas
                 .device
@@ -394,6 +379,9 @@ impl WebGlContext {
                 multiview_mask: None,
             });
             pass.set_pipeline(&pipeline.pipeline);
+            if let Some(target) = depth_stencil.as_ref() {
+                pass.set_stencil_reference(target.reference);
+            }
             if let Some(group) = group_zero.as_ref() {
                 pass.set_bind_group(0, &group.bind_group, &[]);
             }

@@ -102,17 +102,14 @@ pub struct WebGlCanvas {
     device: wgpu::Device,
     queue: wgpu::Queue,
     output: WebGlCanvasTexture,
-    /// Depth-stencil attachment that mirrors `output` in size,
-    /// allocated only when the canvas descriptor sets `depth =
-    /// true`. Reallocated on `resize`. `WebGlContext` reads
-    /// `depth_view()` when depth test is enabled.
+    /// Optional depth/stencil attachment that mirrors `output` in size.
     depth: Option<CanvasDepthAttachment>,
 }
 
 struct CanvasDepthAttachment {
-    #[allow(dead_code)]
     texture: wgpu::Texture,
     view: wgpu::TextureView,
+    exposes_depth: bool,
 }
 
 pub(crate) const CANVAS_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -140,12 +137,18 @@ impl WebGlCanvas {
         queue: wgpu::Queue,
         descriptor: WebGlCanvasDescriptor,
     ) -> Result<Self, WebGlCanvasError> {
+        Self::with_depth_stencil(device, queue, descriptor, false)
+    }
+
+    pub(crate) fn with_depth_stencil(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        descriptor: WebGlCanvasDescriptor,
+        stencil: bool,
+    ) -> Result<Self, WebGlCanvasError> {
         let output = create_canvas_texture(&device, descriptor, 0)?;
-        let depth = if descriptor.depth {
-            Some(create_canvas_depth(&device, descriptor.size))
-        } else {
-            None
-        };
+        let depth = (descriptor.depth || stencil)
+            .then(|| create_canvas_depth(&device, descriptor.size, descriptor.depth, stencil));
         Ok(Self {
             device,
             queue,
@@ -162,7 +165,19 @@ impl WebGlCanvas {
     /// therefore owns a depth-stencil attachment the context can
     /// render against.
     pub fn has_depth(&self) -> bool {
-        self.depth.is_some()
+        self.depth
+            .as_ref()
+            .is_some_and(|attachment| attachment.exposes_depth)
+    }
+
+    pub(crate) fn has_stencil(&self) -> bool {
+        self.depth_format() == Some(wgpu::TextureFormat::Depth24PlusStencil8)
+    }
+
+    pub(crate) fn depth_format(&self) -> Option<wgpu::TextureFormat> {
+        self.depth
+            .as_ref()
+            .map(|attachment| attachment.texture.format())
     }
 
     pub(crate) fn depth_view(&self) -> Option<&wgpu::TextureView> {
@@ -174,11 +189,16 @@ impl WebGlCanvas {
             size: (width, height),
             format: self.output.format,
             alpha_mode: self.output.alpha_mode,
-            depth: self.depth.is_some(),
+            depth: self.has_depth(),
         };
         self.output = create_canvas_texture(&self.device, descriptor, self.output.generation + 1)?;
         if self.depth.is_some() {
-            self.depth = Some(create_canvas_depth(&self.device, descriptor.size));
+            self.depth = Some(create_canvas_depth(
+                &self.device,
+                descriptor.size,
+                descriptor.depth,
+                self.has_stencil(),
+            ));
         }
         Ok(())
     }
@@ -254,7 +274,12 @@ fn create_canvas_texture(
     })
 }
 
-fn create_canvas_depth(device: &wgpu::Device, size: (u32, u32)) -> CanvasDepthAttachment {
+fn create_canvas_depth(
+    device: &wgpu::Device,
+    size: (u32, u32),
+    exposes_depth: bool,
+    stencil: bool,
+) -> CanvasDepthAttachment {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("webgl-wgpu canvas depth attachment"),
         size: wgpu::Extent3d {
@@ -265,12 +290,20 @@ fn create_canvas_depth(device: &wgpu::Device, size: (u32, u32)) -> CanvasDepthAt
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: CANVAS_DEPTH_FORMAT,
+        format: if stencil {
+            wgpu::TextureFormat::Depth24PlusStencil8
+        } else {
+            CANVAS_DEPTH_FORMAT
+        },
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    CanvasDepthAttachment { texture, view }
+    CanvasDepthAttachment {
+        texture,
+        view,
+        exposes_depth,
+    }
 }
 
 #[cfg(test)]

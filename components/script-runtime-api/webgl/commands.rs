@@ -7,6 +7,8 @@ use webgl_api::{
     ReadDestination, UniformList, UniformValue,
 };
 
+mod stencil;
+
 pub(super) struct CreateContext;
 impl<E: ScriptEngine> NativeFn<E> for CreateContext {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -502,7 +504,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                 pixels,
             }
         },
-        _ => return Err(cx.error("invalid WebGL command")),
+        _ => return stencil::decode::<E>(cx, &name),
     })
 }
 

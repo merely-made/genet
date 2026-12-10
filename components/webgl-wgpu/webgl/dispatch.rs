@@ -516,11 +516,17 @@ impl WebGlContext {
             | TexSubImage2D { .. }
             | TexStorage2D { .. }
             | CopyTexImage2D { .. }
-            | CopyTexSubImage2D { .. }) => self.texture_image_command(command)?,
+            | CopyTexSubImage2D { .. }) => {
+                self.pending_uploads |= !matches!(command, GetTexParameter { .. });
+                self.texture_image_command(command)?
+            },
             command @ (TexImage3D { .. }
             | TexSubImage3D { .. }
             | TexStorage3D { .. }
-            | CopyTexSubImage3D { .. }) => self.volume_texture_command(command)?,
+            | CopyTexSubImage3D { .. }) => {
+                self.pending_uploads = true;
+                self.volume_texture_command(command)?
+            },
             command @ (DrawArrays { .. } | DrawArraysInstanced { .. } | DrawElements { .. }) => {
                 self.execute_draw_command(command)?
             },

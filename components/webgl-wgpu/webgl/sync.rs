@@ -39,6 +39,7 @@ impl WebGlContext {
         // Submitting even without a command buffer flushes pending writes and
         // gives this fence its own index on the GPU queue's timeline.
         let marker = self.canvas.queue.submit([]);
+        self.pending_uploads = false;
         let id = self.allocate_object(ObjectKind::Sync);
         self.pending_syncs.insert(id.0, marker);
         Ok(id)
@@ -113,12 +114,15 @@ impl WebGlContext {
         self.canvas.queue.submit([]);
     }
 
-    pub(super) fn finish_commands(&self) -> Result<(), WebGlError> {
-        let marker = self.canvas.queue.submit([]);
+    pub(super) fn finish_commands(&mut self) -> Result<(), WebGlError> {
+        // Queued uploads need a submit. Otherwise wait on the existing
+        // queue tail without adding a new empty batch to every gl.finish().
+        let marker = self.pending_uploads.then(|| self.canvas.queue.submit([]));
+        self.pending_uploads = false;
         self.canvas
             .device
             .poll(wgpu::PollType::Wait {
-                submission_index: Some(marker),
+                submission_index: marker,
                 timeout: None,
             })
             .map_err(|_| WebGlError::InvalidOperation)?;

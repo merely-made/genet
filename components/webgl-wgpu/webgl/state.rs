@@ -141,6 +141,7 @@ impl WebGlContext {
         self.objects.clear();
         self.retired_objects.clear();
         self.pending_syncs.clear();
+        self.pending_uploads = false;
         self.feedback = feedback::FeedbackState::default();
         self.queries = queries::QueryState::default();
         self.uniform_locations.clear();

@@ -261,7 +261,6 @@ impl WebGlContext {
 
     // Called only once capture's GPU submission succeeds, independently of
     // raster visibility, discard, or depth/scissor tests.
-    #[allow(dead_code)] // W6 invokes this after capture integration.
     pub(super) fn record_transform_feedback_primitives(&mut self, count: u32) {
         if let Some(active) = self.queries.active_feedback.as_mut() {
             active.written = active.written.saturating_add(count);

@@ -216,6 +216,7 @@ impl WebGlContext {
             );
         }
         let texture_object = self.textures.get(&id).expect("texture just inserted");
+        self.pending_uploads = true;
         self.canvas.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &texture_object

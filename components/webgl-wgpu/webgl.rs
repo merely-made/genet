@@ -353,6 +353,7 @@ pub struct WebGlContext {
     // Handle IDs follow submission order. An existing sync missing from
     // this map has already published completion.
     pending_syncs: BTreeMap<u64, wgpu::SubmissionIndex>,
+    pending_uploads: bool,
     feedback: feedback::FeedbackState,
     queries: queries::QueryState,
     bound_vertex_array: Option<ObjectId>,
@@ -511,6 +512,7 @@ impl WebGlContext {
             default_vertex_array: vertex_arrays::VertexArrayState::default(),
             vertex_arrays: HashMap::new(),
             pending_syncs: BTreeMap::new(),
+            pending_uploads: false,
             feedback: feedback::FeedbackState::default(),
             queries: queries::QueryState::default(),
             bound_vertex_array: None,

@@ -358,3 +358,13 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   interleaved capture, nonzero offsets, exact float and integer bits,
   pause/resume, instancing, dropping incomplete primitives and rasterizer
   discard. This is targeted evidence, not the full Khronos D5 result.
+- 2026-12-10: Occlusion queries reduce actual GPU samples across draw passes.
+  The unchanged query and cross-FBO scissor pages complete with 42 and 519
+  passes respectively on each engine. Capture queries report the number of
+  complete primitives submitted for GPU capture and publish at the same
+  host task boundary as fences. The separate finish-loop stress page
+  still needs a completed run.
+- 2026-12-10: Raster clip depth maps ESSL's near and far planes to WebGPU's
+  depth interval, after the vertex program returns. A native pixel test
+  distinguishes the inside and outside of both planes with clip W = 2.
+  Transform feedback captures the original position.

@@ -27,6 +27,7 @@ pub(super) fn lower_index_rhs(
             ctx,
             binding.member_index,
             binding.pointee_type,
+            binding.kind,
             array,
             index,
         );
@@ -103,6 +104,7 @@ fn load_uniform_element(
     ctx: &mut Ctx,
     member: u32,
     element_ty: Word,
+    kind: TypeKind,
     array: UniformArray,
     index: &Expr,
 ) -> Result<Word, LoweringError> {
@@ -133,7 +135,5 @@ fn load_uniform_element(
         .b
         .access_chain(ptr_ty, None, base, indices)
         .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
-    ctx.b
-        .load(element_ty, None, ptr, None, [])
-        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))
+    super::uniforms::load_value(ctx, kind, element_ty, ptr, &[])
 }

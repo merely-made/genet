@@ -3045,6 +3045,9 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             })
         },
         Expr::Binary { op, lhs, rhs, span } => lower_binary(ctx, *op, lhs, rhs, *span),
+        Expr::Ternary {
+            cond, then, else_, ..
+        } => logic::lower_ternary(ctx, cond, then, else_),
         Expr::Call {
             callee, args, span, ..
         } => {
@@ -3307,9 +3310,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                 .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
             Ok(new_value)
         },
-        other => Err(LoweringError::UnsupportedShape {
-            what: format!("expression shape not lowered: {other:?}"),
-        }),
     }
 }
 

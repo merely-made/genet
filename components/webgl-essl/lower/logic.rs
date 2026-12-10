@@ -6,7 +6,7 @@ use rspirv::spirv::{SelectionControl, Word};
 
 use crate::ast::Expr;
 
-use super::{Ctx, LoweringError, lower_expr};
+use super::{Ctx, LoweringError, classify_arg_kind, lower_expr, spv_type_for_kind};
 
 pub(super) fn lower_short_circuit(
     ctx: &mut Ctx,
@@ -15,45 +15,73 @@ pub(super) fn lower_short_circuit(
     rhs: &Expr,
 ) -> Result<Word, LoweringError> {
     let lhs = lower_expr(ctx, lhs)?;
-    let evaluate = ctx.b.id();
-    let bypass = ctx.b.id();
-    let merge = ctx.b.id();
-    let (accept, reject) = if rhs_when_true {
-        (evaluate, bypass)
+    let result = ctx.type_bool;
+    if rhs_when_true {
+        lower_selection(ctx, lhs, result, |ctx| lower_expr(ctx, rhs), |_| Ok(lhs))
     } else {
-        (bypass, evaluate)
-    };
+        lower_selection(ctx, lhs, result, |_| Ok(lhs), |ctx| lower_expr(ctx, rhs))
+    }
+}
+
+pub(super) fn lower_ternary(
+    ctx: &mut Ctx,
+    cond: &Expr,
+    then: &Expr,
+    else_: &Expr,
+) -> Result<Word, LoweringError> {
+    let result = classify_arg_kind(ctx, then)
+        .and_then(|kind| spv_type_for_kind(ctx, kind))
+        .ok_or_else(|| LoweringError::UnsupportedShape {
+            what: "conditional expression result type is not lowered".into(),
+        })?;
+    let condition = lower_expr(ctx, cond)?;
+    lower_selection(
+        ctx,
+        condition,
+        result,
+        |ctx| lower_expr(ctx, then),
+        |ctx| lower_expr(ctx, else_),
+    )
+}
+
+fn lower_selection(
+    ctx: &mut Ctx,
+    condition: Word,
+    result: Word,
+    lower_accept: impl FnOnce(&mut Ctx) -> Result<Word, LoweringError>,
+    lower_reject: impl FnOnce(&mut Ctx) -> Result<Word, LoweringError>,
+) -> Result<Word, LoweringError> {
+    let accept = ctx.b.id();
+    let reject = ctx.b.id();
+    let merge = ctx.b.id();
+    let error = |error| LoweringError::SpirvBuild(format!("{error:?}"));
     ctx.b
         .selection_merge(merge, SelectionControl::NONE)
-        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
+        .map_err(error)?;
     ctx.b
-        .branch_conditional(lhs, accept, reject, [])
-        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
+        .branch_conditional(condition, accept, reject, [])
+        .map_err(error)?;
 
-    ctx.b
-        .begin_block(Some(bypass))
-        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
-    ctx.b
-        .branch(merge)
-        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
-
-    ctx.b
-        .begin_block(Some(evaluate))
-        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
-    let rhs = lower_expr(ctx, rhs)?;
+    ctx.b.begin_block(Some(accept)).map_err(error)?;
+    let when_true = lower_accept(ctx)?;
     // A nested expression may have emitted additional blocks. Phi must
     // name the actual predecessor, not the branch's original entry label.
-    let rhs_end = active_label(ctx)?;
-    ctx.b
-        .branch(merge)
-        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
+    let accept_end = active_label(ctx)?;
+    ctx.b.branch(merge).map_err(error)?;
 
+    ctx.b.begin_block(Some(reject)).map_err(error)?;
+    let when_false = lower_reject(ctx)?;
+    let reject_end = active_label(ctx)?;
+    ctx.b.branch(merge).map_err(error)?;
+
+    ctx.b.begin_block(Some(merge)).map_err(error)?;
     ctx.b
-        .begin_block(Some(merge))
-        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
-    ctx.b
-        .phi(ctx.type_bool, None, [(lhs, bypass), (rhs, rhs_end)])
-        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))
+        .phi(
+            result,
+            None,
+            [(when_true, accept_end), (when_false, reject_end)],
+        )
+        .map_err(error)
 }
 
 fn active_label(ctx: &Ctx) -> Result<Word, LoweringError> {

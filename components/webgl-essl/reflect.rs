@@ -453,6 +453,10 @@ pub(crate) fn uniform_block_slot_for(kind: TypeKind) -> u32 {
     match kind {
         TypeKind::Float
         | TypeKind::Int
+        | TypeKind::Bool
+        | TypeKind::Bvec2
+        | TypeKind::Bvec3
+        | TypeKind::Bvec4
         | TypeKind::Vec2
         | TypeKind::Vec3
         | TypeKind::Vec4

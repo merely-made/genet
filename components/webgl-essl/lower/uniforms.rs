@@ -13,7 +13,7 @@ use crate::reflect::{LinkedProgramPlan, UniformShape};
 
 use super::{
     Ctx, EmittedUniformMember, LoweringError, StageTypes, UniformArray, UniformBinding,
-    UniformField, int_constant,
+    UniformField, int_constant, spv_type_for_kind,
 };
 
 struct Element {
@@ -260,10 +260,21 @@ pub(super) fn load_value(
 ) -> Result<Word, LoweringError> {
     let build_error = |e| LoweringError::SpirvBuild(format!("{e:?}"));
     let TypeKind::Struct(struct_index) = kind else {
-        return ctx
+        let value = ctx
             .b
             .load(pointee, None, pointer, None, [])
-            .map_err(build_error);
+            .map_err(build_error)?;
+        if boolean_storage_kind(kind).is_some() {
+            // WGSL cannot put bool or vecN<bool> in a uniform block.
+            // Preserve the ESSL type in SSA; any nonzero stored word is true.
+            let result = spv_type_for_kind(ctx, kind).expect("Boolean shader type");
+            let zero = ctx.b.constant_null(pointee);
+            return ctx
+                .b
+                .i_not_equal(result, None, value, zero)
+                .map_err(build_error);
+        }
+        return Ok(value);
     };
     let logical_type = ctx.struct_types[struct_index as usize].type_id;
     let mut values = Vec::with_capacity(fields.len());
@@ -346,7 +357,18 @@ fn padded_element_type(b: &mut Builder, value: Word, size: u32, padding_word: Wo
     ty
 }
 
+fn boolean_storage_kind(kind: TypeKind) -> Option<TypeKind> {
+    match kind {
+        TypeKind::Bool => Some(TypeKind::Int),
+        TypeKind::Bvec2 => Some(TypeKind::Ivec2),
+        TypeKind::Bvec3 => Some(TypeKind::Ivec3),
+        TypeKind::Bvec4 => Some(TypeKind::Ivec4),
+        _ => None,
+    }
+}
+
 fn element_type(kind: TypeKind, numeric: StageTypes, matrices: [Word; 3]) -> Option<Element> {
+    let kind = boolean_storage_kind(kind).unwrap_or(kind);
     use TypeKind::*;
     let (ty, size, align, matrix_stride) = match kind {
         Mat2 => (matrices[0], 16, 8, Some(8)),

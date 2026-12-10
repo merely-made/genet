@@ -54,6 +54,57 @@ fn active_info_uses_the_linked_program() {
 }
 
 #[test]
+fn numeric_uniform_locations_address_distinct_array_elements() {
+    let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    run_in_top(
+        &mut rt,
+        r#"
+        var canvas = document.createElement('canvas'); canvas.width = canvas.height = 4;
+        var gl = canvas.getContext('webgl');
+        function shader(stage, source) {
+            var shader = gl.createShader(stage);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+            return shader;
+        }
+        var program = gl.createProgram();
+        gl.attachShader(program, shader(gl.VERTEX_SHADER,
+            'attribute vec2 position; void main(){ gl_Position=vec4(position,0.0,1.0); }'));
+        gl.attachShader(program, shader(gl.FRAGMENT_SHADER,
+            'precision mediump float; uniform vec4 colors[2]; uniform int selected;' +
+            'void main(){ if(selected<0){gl_FragColor=colors[1];}else{gl_FragColor=colors[0];} }'));
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+        gl.useProgram(program);
+        var loc0 = gl.getUniformLocation(program, 'colors');
+        var loc1 = gl.getUniformLocation(program, 'colors[1]');
+        var selected = gl.getUniformLocation(program, 'selected');
+        if (loc0 === null || loc1 === null || selected === null || gl.getUniformLocation(program, 'colors[2]') !== null)
+            throw new Error('incorrect array locations');
+        gl.uniform4f(loc0, 1, 0, 0, 1);
+        gl.uniform4f(loc1, 0, 1, 0, 1);
+        var buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+        var position = gl.getAttribLocation(program, 'position');
+        gl.enableVertexAttribArray(position);
+        gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+        function pixel(index) {
+            gl.uniform1i(selected, index);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            var dst = new Uint8Array(4);
+            gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dst);
+            return dst.join(',');
+        }
+        if (pixel(-1) !== '0,255,0,255' || pixel(0) !== '255,0,0,255' || gl.getError() !== gl.NO_ERROR)
+            throw new Error('array elements or signed scalar uniform share the wrong storage');
+    "#,
+    );
+}
+
+#[test]
 fn webgl_read_pixels_does_not_write_outside_the_framebuffer() {
     let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
     rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));

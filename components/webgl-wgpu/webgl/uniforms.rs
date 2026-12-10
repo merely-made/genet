@@ -3,7 +3,12 @@
 
 use super::pipeline::f32_slice_to_bytes;
 use super::*;
-use crate::shader::UniformReflection;
+
+struct UniformElement {
+    offset: usize,
+    size: usize,
+    matrix_stride: Option<usize>,
+}
 
 impl WebGlContext {
     pub fn uniform1f(&mut self, location: WebGlUniformLocation, x: f32) {
@@ -63,8 +68,8 @@ impl WebGlContext {
         bytes: &[u8],
     ) {
         self.write_block_member_with(location, expected_kind, bytes, |buffer, uniform, bytes| {
-            let offset = uniform.block_offset as usize;
-            let size = uniform.block_size as usize;
+            let offset = uniform.offset;
+            let size = uniform.size;
             let Some(end) = offset.checked_add(bytes.len()) else {
                 return false;
             };
@@ -85,7 +90,7 @@ impl WebGlContext {
         rows: usize,
     ) {
         self.write_block_member_with(location, expected_kind, bytes, |buffer, uniform, bytes| {
-            let Some(stride) = uniform.matrix_stride.map(|stride| stride as usize) else {
+            let Some(stride) = uniform.matrix_stride else {
                 return false;
             };
             let Some(column_bytes) = rows.checked_mul(std::mem::size_of::<f32>()) else {
@@ -97,13 +102,11 @@ impl WebGlContext {
             let Some(payload_bytes) = column_bytes.checked_mul(columns) else {
                 return false;
             };
-            if stride < column_bytes
-                || bytes.len() != payload_bytes
-                || member_bytes > uniform.block_size as usize
+            if stride < column_bytes || bytes.len() != payload_bytes || member_bytes > uniform.size
             {
                 return false;
             }
-            let offset = uniform.block_offset as usize;
+            let offset = uniform.offset;
             let Some(member_end) = offset.checked_add(member_bytes) else {
                 return false;
             };
@@ -125,7 +128,7 @@ impl WebGlContext {
         location: WebGlUniformLocation,
         expected_kind: UniformKind,
         bytes: &[u8],
-        writer: impl FnOnce(&mut [u8], &UniformReflection, &[u8]) -> bool,
+        writer: impl FnOnce(&mut [u8], UniformElement, &[u8]) -> bool,
     ) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
@@ -135,7 +138,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }
-        let UniformSlot::BlockMember { index } = location.slot else {
+        let UniformSlot::BlockMember { index, element } = location.slot else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
@@ -151,16 +154,26 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        if uniform.kind != expected_kind {
+        if uniform.kind != expected_kind || element >= uniform.array_length.unwrap_or(1) {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }
-        if !writer(&mut program.uniform_block_bytes, uniform, bytes) {
+        let stride = uniform.array_stride.unwrap_or(0) as usize;
+        let element = UniformElement {
+            offset: uniform.block_offset as usize + element as usize * stride,
+            size: uniform.array_stride.unwrap_or(uniform.block_size) as usize,
+            matrix_stride: uniform.matrix_stride.map(|stride| stride as usize),
+        };
+        if !writer(&mut program.uniform_block_bytes, element, bytes) {
             self.record_error(WebGlError::InvalidOperation);
         }
     }
 
     pub fn uniform1i(&mut self, location: WebGlUniformLocation, value: i32) {
+        if matches!(location.slot, UniformSlot::BlockMember { .. }) {
+            self.write_block_member(location, UniformKind::Int, &value.to_ne_bytes());
+            return;
+        }
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
             return;

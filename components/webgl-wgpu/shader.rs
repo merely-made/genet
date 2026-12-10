@@ -92,6 +92,8 @@ pub(crate) struct UniformReflection {
     /// Byte size of this member's contribution inside the
     /// Naga's emitted WGSL member type size. `0` for samplers.
     pub(crate) block_size: u32,
+    pub(crate) array_length: Option<u32>,
+    pub(crate) array_stride: Option<u32>,
     /// Matrix column stride in bytes as emitted by WGSL/Naga.
     pub(crate) matrix_stride: Option<u32>,
 }

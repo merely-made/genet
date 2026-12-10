@@ -277,8 +277,10 @@ O1 to O4 were ruled as W5 to W8.
   plus the 925-page matrix run, remain open.
 - 2026-12-10: Linked active attributes and uniforms now drive WebGL
   introspection, separately from the physical descriptor inventory.
-  WebGL 2 also reads fragment output locations from the linker. Array
-  and aggregate uniform storage and setters are still open.
+  WebGL 2 also reads fragment output locations from the linker. Fixed
+  numeric arrays carry their emitted element stride through individual
+  locations and writes. Bulk array setters and aggregate uniforms
+  remain open.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
   compiler work; it does not expose a capture ABI or submit GPU work.

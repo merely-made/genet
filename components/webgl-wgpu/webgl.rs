@@ -45,7 +45,7 @@ pub struct WebGlUniformLocation {
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 enum UniformSlot {
     /// `program.reflection.uniforms[index]`.
-    BlockMember { index: u32 },
+    BlockMember { index: u32, element: u32 },
     /// `program.reflection.samplers[index]`.
     Sampler { index: u32 },
 }

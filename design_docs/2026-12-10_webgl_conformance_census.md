@@ -159,7 +159,39 @@ needs several, so the counts overlap.
     own gate (W5) holds WebGL 2 until the WebGL 1 ladder above is further
     along; that ordering is Mark's to change.
 
-## Rerunning
+## Production-host controls (2026-12-10)
+
+The historical counts above were recorded with the disk bridge. The served
+runner now uses the production `WebGlHost` and the Ortet device setup.
+The pinned `conformance/rendering/gl-clear.html` passed on Bole and Vano
+both on disk and served, including after the shared dispatch migration.
+The served controls fetched the original shader by XHR and fetch, and
+observed a 404 for the deliberately missing shader.
+
+The old `ogles` comparison built no reference image when the shader loads
+failed, then read the missing result's width. On the served production
+baseline, `ogles/GL/abs/abs_001_to_006.html` loaded both shader pairs and
+advanced to a WebGL resource validation failure on both engines. This
+checks the serving diagnosis, not the page's rendering.
+
+The same pinned clear page passed headed Chromium and Firefox on the
+RTX 4060. The full reference and exact-pin Genet results are kept
+separate from these controls. At last check the references were still
+running, and a common Genet dependency resolution had not been selected.
+
+The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1
+cases. There are 884 shared URLs, for 2,939 unique URLs and 3,823
+profile-page cases. Do not compare the WebGL-2-only URL count of 1,973
+with a WebGL 2.0.1 run of the full applicable manifest.
+
+Tools: `ports/genet-wpt/upstream/webgl_census.py` (manifest, Genet runs and
+comparison) and `ports/genet-wpt/upstream/webgl_reference.mjs` (headed
+references). Local results and controls:
+`Code/testing/genet/webgl-production-2026-12-10/`.
+
+## Replaying the historical disk run
+
+These commands apply to the original census checkout, not the served runner.
 
 ```text
 cargo test --release -p genet-wpt --features webgl-tests --no-run

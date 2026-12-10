@@ -117,6 +117,8 @@ fn build_program_reflection(
             member_index: u.member_index,
             block_offset: u.byte_offset,
             block_size: u.byte_size,
+            array_length: u.array_length,
+            array_stride: u.array_stride,
             matrix_stride: u.matrix_stride,
         });
     }

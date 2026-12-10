@@ -338,16 +338,29 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return None;
         };
-        if let Some((index, _)) = reflection
+        let indexed_name = name
+            .strip_suffix(']')
+            .and_then(|name| name.rsplit_once('['));
+        let (base, element) = match indexed_name {
+            Some((base, element)) => (base, element.parse::<u32>().ok()?),
+            None => (name, 0),
+        };
+        if let Some((index, uniform)) = reflection
             .uniforms
             .iter()
             .enumerate()
-            .find(|(_, u)| u.name == name)
+            .find(|(_, u)| u.name == base)
         {
+            if indexed_name.is_some()
+                && !uniform.array_length.is_some_and(|length| element < length)
+            {
+                return None;
+            }
             return Some(WebGlUniformLocation {
                 program,
                 slot: UniformSlot::BlockMember {
                     index: index as u32,
+                    element,
                 },
             });
         }

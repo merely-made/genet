@@ -189,6 +189,8 @@ void main() {
             member_index: 0,
             block_offset: 0,
             block_size: 16,
+            array_length: None,
+            array_stride: None,
             matrix_stride: None,
         }]
     );
@@ -506,6 +508,8 @@ void main() {
                 member_index: 0,
                 block_offset: 0,
                 block_size: 16,
+                array_length: None,
+                array_stride: None,
                 matrix_stride: None,
             },
             UniformReflection {
@@ -515,6 +519,8 @@ void main() {
                 member_index: 1,
                 block_offset: 16,
                 block_size: 4,
+                array_length: None,
+                array_stride: None,
                 matrix_stride: None,
             },
         ]

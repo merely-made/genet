@@ -81,6 +81,8 @@ pub struct PrecisionDecl {
 #[derive(Debug, Clone, PartialEq)]
 pub struct GlobalDecl {
     pub storage: StorageQualifier,
+    /// The interpolation modifier on an `in` or `out` declaration.
+    pub interpolation: Option<StorageQualifier>,
     pub precision: Option<PrecisionQualifier>,
     pub ty: TypeSpec,
     pub name: String,

@@ -182,8 +182,20 @@ impl Parser {
     }
 
     fn global_decl(&mut self, storage: (StorageQualifier, Span)) -> Result<ExternalDecl, Error> {
-        let (sq, start_span) = storage;
+        let (mut sq, start_span) = storage;
         self.bump();
+        let interpolation =
+            if matches!(
+                sq,
+                StorageQualifier::Flat | StorageQualifier::Smooth | StorageQualifier::Centroid
+            ) && let Some((direction @ (StorageQualifier::In | StorageQualifier::Out), _)) =
+                self.peek_storage_qualifier()
+            {
+                self.bump();
+                Some(std::mem::replace(&mut sq, direction))
+            } else {
+                None
+            };
         let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
         let (name, name_span) = self.expect_ident("variable name")?;
@@ -198,6 +210,7 @@ impl Parser {
         let semi = self.expect_punct(Punct::Semi, "`;`")?;
         Ok(ExternalDecl::Global(GlobalDecl {
             storage: sq,
+            interpolation,
             precision,
             ty,
             name,
@@ -217,6 +230,7 @@ impl Parser {
                 self.bump();
                 Ok(ExternalDecl::Global(GlobalDecl {
                     storage: StorageQualifier::None,
+                    interpolation: None,
                     precision: None,
                     ty: ty.clone(),
                     name,

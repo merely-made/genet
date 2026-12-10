@@ -40,11 +40,16 @@ use crate::constructors::numeric_constructor;
 use crate::span::Span;
 use crate::validate::ShaderStage;
 
+#[cfg(test)]
+mod capture;
 mod constants;
 mod constructors;
 mod index;
 mod logic;
+mod stage_io;
 mod texture;
+
+use stage_io::{CaptureLocations, StageTypes};
 
 #[derive(Debug)]
 pub enum LoweringError {
@@ -115,7 +120,7 @@ pub(crate) fn lower_to_wgsl_with_types(
     types: &HashMap<Span, TypeKind>,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
 ) -> Result<String, LoweringError> {
-    let spirv = build_spirv(tu, stage, types, plan)?;
+    let spirv = build_spirv(tu, stage, types, plan, None)?;
     if std::env::var("WEBGL_ESSL_DUMP_SPIRV").is_ok() {
         use rspirv::binary::Disassemble;
         eprintln!("--- SPIR-V ---\n{}\n", spirv.disassemble());
@@ -447,6 +452,7 @@ struct OutputBinding {
     /// ESSL value type of the assembled binding (matches the
     /// declared `varying`/`out` type).
     kind: TypeKind,
+    storage: StorageClass,
 }
 
 struct UniformBinding {
@@ -509,6 +515,7 @@ fn build_spirv(
     stage: ShaderStage,
     types: &HashMap<Span, TypeKind>,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
+    capture: Option<CaptureLocations>,
 ) -> Result<Module, LoweringError> {
     let main = find_main(tu)?;
 
@@ -561,19 +568,35 @@ fn build_spirv(
     );
     let type_sampler = b.type_sampler();
 
+    let stage_types = StageTypes {
+        float_types: [type_float, type_vec2, type_vec3, type_vec4],
+        int_types: [type_int, type_ivec2, type_ivec3, type_ivec4],
+    };
     // Inputs: vertex attributes always; fragment varyings under
     // ShaderStage::Fragment.
-    let inputs = register_inputs(
-        &mut b, tu, stage, type_float, type_vec2, type_vec3, type_vec4, plan,
-    );
+    let mut inputs = register_inputs(&mut b, tu, stage, stage_types, plan);
+    if stage == ShaderStage::Vertex && tu.effective_version() == 300 {
+        inputs.insert(
+            "gl_VertexID".into(),
+            stage_io::builtin_input(&mut b, BuiltIn::VertexIndex, type_int),
+        );
+        inputs.insert(
+            "gl_InstanceID".into(),
+            stage_io::builtin_input(&mut b, BuiltIn::InstanceIndex, type_int),
+        );
+    }
 
     // Outputs: under ShaderStage::Vertex, varyings become Output
     // variables decorated with sequential Locations. Fragment shaders
     // use the single gl_FragColor output and don't register varyings
     // here.
-    let outputs = register_varying_outputs(
-        &mut b, tu, stage, type_float, type_vec2, type_vec3, type_vec4, plan,
-    );
+    let mut outputs = register_varying_outputs(&mut b, tu, stage, stage_types, plan);
+    if stage == ShaderStage::Vertex {
+        outputs.insert(
+            "gl_PointSize".into(),
+            stage_io::point_size(&mut b, capture, type_float),
+        );
+    }
 
     // Uniforms wrapped in a single Block-decorated struct.
     let (uniforms, uniform_block_var) = register_uniforms(
@@ -618,11 +641,19 @@ fn build_spirv(
         let var = b.variable(ptr_output, None, StorageClass::Output, None);
         match stage {
             ShaderStage::Vertex => {
-                b.decorate(
-                    var,
-                    Decoration::BuiltIn,
-                    [Operand::BuiltIn(BuiltIn::Position)],
-                );
+                if let Some(locations) = capture {
+                    b.decorate(
+                        var,
+                        Decoration::Location,
+                        [Operand::LiteralBit32(locations.position)],
+                    );
+                } else {
+                    b.decorate(
+                        var,
+                        Decoration::BuiltIn,
+                        [Operand::BuiltIn(BuiltIn::Position)],
+                    );
+                }
             },
             ShaderStage::Fragment => {
                 b.decorate(var, Decoration::Location, [Operand::LiteralBit32(0)]);
@@ -632,6 +663,20 @@ fn build_spirv(
     } else {
         None
     };
+    if let Some(var) = primary_output {
+        let name = match stage {
+            ShaderStage::Vertex => "gl_Position",
+            ShaderStage::Fragment => "gl_FragColor",
+        };
+        outputs.insert(
+            name.into(),
+            OutputBinding {
+                vars: vec![var],
+                kind: TypeKind::Vec4,
+                storage: StorageClass::Output,
+            },
+        );
+    }
 
     let mut ctx = Ctx {
         b,
@@ -748,15 +793,15 @@ fn build_spirv(
         interface.extend(b.vars.iter().copied());
     }
     for b in ctx.outputs.values() {
-        interface.extend(b.vars.iter().copied());
+        if b.storage == StorageClass::Output {
+            interface.extend(b.vars.iter().copied());
+        }
     }
     for s in ctx.samplers.values() {
         interface.push(s.image_var);
         interface.push(s.sampler_var);
     }
-    if let Some(p) = primary_output {
-        interface.push(p);
-    }
+    interface.sort_unstable();
     ctx.b
         .entry_point(execution_model, main_fn, "main", interface);
     if stage == ShaderStage::Fragment {
@@ -771,10 +816,7 @@ fn register_varying_outputs(
     b: &mut Builder,
     tu: &TranslationUnit,
     stage: ShaderStage,
-    type_float: Word,
-    type_vec2: Word,
-    type_vec3: Word,
-    type_vec4: Word,
+    types: StageTypes,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
 ) -> HashMap<String, OutputBinding> {
     let mut outputs = HashMap::new();
@@ -795,15 +837,9 @@ fn register_varying_outputs(
         if !qualifies {
             continue;
         }
-        let (column_type, column_count, kind) = match g.ty.kind {
-            TypeKind::Float => (type_float, 1u32, TypeKind::Float),
-            TypeKind::Vec2 => (type_vec2, 1, TypeKind::Vec2),
-            TypeKind::Vec3 => (type_vec3, 1, TypeKind::Vec3),
-            TypeKind::Vec4 => (type_vec4, 1, TypeKind::Vec4),
-            TypeKind::Mat2 => (type_vec2, 2, TypeKind::Mat2),
-            TypeKind::Mat3 => (type_vec3, 3, TypeKind::Mat3),
-            TypeKind::Mat4 => (type_vec4, 4, TypeKind::Mat4),
-            _ => continue,
+        let kind = g.ty.kind;
+        let Some((column_type, column_count)) = types.location_type(kind) else {
+            continue;
         };
         let base_location = plan
             .and_then(|p| {
@@ -822,10 +858,18 @@ fn register_varying_outputs(
                 Decoration::Location,
                 [Operand::LiteralBit32(base_location + column)],
             );
+            stage_io::interpolation(b, var, g);
             vars.push(var);
         }
         location = location.max(base_location + column_count);
-        outputs.insert(g.name.clone(), OutputBinding { vars, kind });
+        outputs.insert(
+            g.name.clone(),
+            OutputBinding {
+                vars,
+                kind,
+                storage: StorageClass::Output,
+            },
+        );
     }
     outputs
 }
@@ -1068,26 +1112,17 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
                 },
             };
             let value = lower_expr(ctx, rhs)?;
-            // Locals shadow outputs and primary. Outputs and primary
-            // only exist inside main.
+            // Locals shadow the stage's global output variables.
             if let Some(local) = lookup_local(ctx, target_name) {
                 ctx.b
                     .store(local.var, value, None, [])
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
                 return Ok(());
             }
+            if let Some(out) = ctx.outputs.get(target_name).cloned() {
+                return store_to_output(ctx, &out, target_name, value);
+            }
             if let Some(mc) = main_ctx {
-                if let Some((pname, pvar)) = mc.primary {
-                    if target_name == pname {
-                        ctx.b
-                            .store(pvar, value, None, [])
-                            .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-                        return Ok(());
-                    }
-                }
-                if let Some(out) = ctx.outputs.get(target_name).cloned() {
-                    return store_to_output(ctx, &out, target_name, value);
-                }
                 let expected = mc
                     .primary
                     .map(|(n, _)| n.to_string())
@@ -1926,10 +1961,7 @@ fn register_inputs(
     b: &mut Builder,
     tu: &TranslationUnit,
     stage: ShaderStage,
-    type_float: Word,
-    type_vec2: Word,
-    type_vec3: Word,
-    type_vec4: Word,
+    types: StageTypes,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
 ) -> HashMap<String, InputBinding> {
     let mut inputs = HashMap::new();
@@ -1955,18 +1987,9 @@ fn register_inputs(
         // N separate vec_n Input variables at sequential
         // Locations. The Ident-lookup site loads each column and
         // composite-constructs the matrix.
-        let (column_type, column_count, kind) = match g.ty.kind {
-            TypeKind::Float => (type_float, 1u32, TypeKind::Float),
-            TypeKind::Vec2 => (type_vec2, 1, TypeKind::Vec2),
-            TypeKind::Vec3 => (type_vec3, 1, TypeKind::Vec3),
-            TypeKind::Vec4 => (type_vec4, 1, TypeKind::Vec4),
-            TypeKind::Mat2 => (type_vec2, 2, TypeKind::Mat2),
-            TypeKind::Mat3 => (type_vec3, 3, TypeKind::Mat3),
-            TypeKind::Mat4 => (type_vec4, 4, TypeKind::Mat4),
-            // Other input types (int / ivec etc.) aren't exercised
-            // by today's spike corpus; emit nothing so the
-            // expression emitter will error if they are referenced.
-            _ => continue,
+        let kind = g.ty.kind;
+        let Some((column_type, column_count)) = types.location_type(kind) else {
+            continue;
         };
         let base_location = plan
             .and_then(|p| {
@@ -1985,6 +2008,7 @@ fn register_inputs(
                 Decoration::Location,
                 [Operand::LiteralBit32(base_location + column)],
             );
+            stage_io::interpolation(b, var, g);
             vars.push(var);
         }
         location = location.max(base_location + column_count);
@@ -2475,7 +2499,7 @@ fn resolve_lhs_target(ctx: &Ctx, name: &str, main_ctx: Option<&MainCtx>) -> Opti
             return Some(LhsTarget {
                 var: out.vars[0],
                 kind: out.kind,
-                storage: StorageClass::Output,
+                storage: out.storage,
             });
         }
     }

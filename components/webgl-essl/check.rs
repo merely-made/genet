@@ -316,6 +316,8 @@ impl TypeChecker {
         // Vertex-only outputs (real spec gates these by stage; we don't yet).
         seed(self, "gl_Position", TypeKind::Vec4);
         seed(self, "gl_PointSize", TypeKind::Float);
+        seed(self, "gl_VertexID", TypeKind::Int);
+        seed(self, "gl_InstanceID", TypeKind::Int);
         // Fragment-only outputs / inputs.
         seed(self, "gl_FragColor", TypeKind::Vec4);
         seed(self, "gl_FragCoord", TypeKind::Vec4);

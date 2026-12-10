@@ -721,9 +721,15 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                         },
                     }
                 },
-                // Index expressions are deferred (Step 4b second chunk):
-                // need component-type rules for vec / array / matrix.
-                Expr::Index { .. } => {},
+                Expr::Index { base, span, .. } => {
+                    if let Some(column) = self
+                        .types
+                        .get(&base.span())
+                        .and_then(|kind| kind.matrix_column())
+                    {
+                        self.types.insert(*span, column);
+                    }
+                },
             }
         }
         Walk::Continue

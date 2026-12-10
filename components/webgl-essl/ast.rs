@@ -182,6 +182,15 @@ pub enum TypeKind {
 }
 
 impl TypeKind {
+    pub(crate) fn matrix_column(self) -> Option<Self> {
+        Some(match self {
+            Self::Mat2 => Self::Vec2,
+            Self::Mat3 => Self::Vec3,
+            Self::Mat4 => Self::Vec4,
+            _ => return None,
+        })
+    }
+
     pub fn from_keyword(k: Keyword) -> Option<Self> {
         Some(match k {
             Keyword::Void => Self::Void,

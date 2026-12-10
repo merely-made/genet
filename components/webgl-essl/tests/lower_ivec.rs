@@ -20,15 +20,8 @@ void main() {
     gl_FragColor = vec4(float(i.x), float(i.y), float(i.z), 1.0);
 }
 "#;
-    // `float(int)` isn't a registered constructor today, so this
-    // would fail at the typecheck. Use index access directly
-    // instead by switching to vec3 mixing.
-    match compile(src, ShaderStage::Fragment) {
-        Ok(r) => assert!(r.wgsl.contains("vec3<i32>") || r.wgsl.contains("ivec")),
-        Err(_) => {
-            // Acceptable today: float(int) isn't a constructor yet.
-        },
-    }
+    let result = compile(src, ShaderStage::Fragment).expect("compile");
+    assert!(result.wgsl.contains("vec3<i32>"));
 }
 
 #[test]
@@ -41,12 +34,8 @@ void main() {
     gl_FragColor = vec4(uv, float(i.x) * 0.1, 1.0);
 }
 "#;
-    match compile(src, ShaderStage::Fragment) {
-        Ok(_) => {},
-        Err(_) => {
-            // float(int) gap; acceptable today
-        },
-    }
+    let result = compile(src, ShaderStage::Fragment).expect("compile");
+    assert!(result.wgsl.contains("vec2<i32>"));
 }
 
 // ---------- arithmetic ----------------------------------------------

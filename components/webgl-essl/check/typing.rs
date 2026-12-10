@@ -8,6 +8,7 @@
 //! so the visitor can route a `None` result into a diagnostic.
 
 use crate::ast::{BinOp, TypeKind, UnaryOp};
+use crate::constructors::numeric_constructor;
 
 /// Result type for a binary operator on already-typed operands.
 /// Returns None when the operand pair does not match any ESSL rule.
@@ -148,78 +149,10 @@ pub(super) fn unary_result(op: UnaryOp, operand: TypeKind) -> Option<TypeKind> {
 }
 
 /// Result type for `vec_n(args)` / `mat_n(args)` / `float(arg)` etc.
-/// Constructor rules follow ESSL 1.00 §5.4.2: scalar promotes to all
-/// components; vectors and scalars combine to fill the component count;
-/// matrices truncate / promote per the spec.
+/// Check scalar conversion and vector/matrix arguments under ESSL §5.4.
 pub(super) fn constructor_result(name: &str, args: &[TypeKind]) -> Option<TypeKind> {
-    use TypeKind::*;
-    let target = match name {
-        "float" => CtorTarget::Scalar(Float),
-        "int" => CtorTarget::Scalar(Int),
-        "bool" => CtorTarget::Scalar(Bool),
-        "vec2" => CtorTarget::Vec(2, Vec2),
-        "vec3" => CtorTarget::Vec(3, Vec3),
-        "vec4" => CtorTarget::Vec(4, Vec4),
-        "ivec2" => CtorTarget::Vec(2, Ivec2),
-        "ivec3" => CtorTarget::Vec(3, Ivec3),
-        "ivec4" => CtorTarget::Vec(4, Ivec4),
-        "bvec2" => CtorTarget::Vec(2, Bvec2),
-        "bvec3" => CtorTarget::Vec(3, Bvec3),
-        "bvec4" => CtorTarget::Vec(4, Bvec4),
-        "mat2" => CtorTarget::Mat(2, Mat2),
-        "mat3" => CtorTarget::Mat(3, Mat3),
-        "mat4" => CtorTarget::Mat(4, Mat4),
-        _ => return None,
-    };
-    match target {
-        CtorTarget::Scalar(ty) => {
-            // Scalar constructors take exactly one scalar arg.
-            if args.len() == 1 && is_scalar(args[0]) {
-                Some(ty)
-            } else {
-                None
-            }
-        },
-        CtorTarget::Vec(n, ty) => {
-            if args.len() == 1 {
-                // Single scalar: broadcast. Single vector: copy or
-                // truncate from a wider vector.
-                match args[0] {
-                    Int | Float | Bool => Some(ty),
-                    Vec2 | Vec3 | Vec4 => {
-                        let m = vec_size(args[0])?;
-                        if m >= n { Some(ty) } else { None }
-                    },
-                    _ => None,
-                }
-            } else {
-                let total: u32 = args.iter().map(|t| component_count(*t).unwrap_or(0)).sum();
-                if total == n { Some(ty) } else { None }
-            }
-        },
-        CtorTarget::Mat(n, ty) => {
-            if args.len() == 1 {
-                match args[0] {
-                    Float => Some(ty),
-                    Mat2 | Mat3 | Mat4 => Some(ty),
-                    _ => None,
-                }
-            } else {
-                let total: u32 = args.iter().map(|t| component_count(*t).unwrap_or(0)).sum();
-                if total == n * n { Some(ty) } else { None }
-            }
-        },
-    }
-}
-
-enum CtorTarget {
-    Scalar(TypeKind),
-    Vec(u32, TypeKind),
-    Mat(u32, TypeKind),
-}
-
-fn is_scalar(ty: TypeKind) -> bool {
-    matches!(ty, TypeKind::Float | TypeKind::Int | TypeKind::Bool)
+    let (kind, shape) = numeric_constructor(name)?;
+    shape.accepts(args).then_some(kind)
 }
 
 fn vec_size(ty: TypeKind) -> Option<u32> {
@@ -227,20 +160,6 @@ fn vec_size(ty: TypeKind) -> Option<u32> {
         TypeKind::Vec2 | TypeKind::Bvec2 | TypeKind::Ivec2 => Some(2),
         TypeKind::Vec3 | TypeKind::Bvec3 | TypeKind::Ivec3 => Some(3),
         TypeKind::Vec4 | TypeKind::Bvec4 | TypeKind::Ivec4 => Some(4),
-        _ => None,
-    }
-}
-
-fn component_count(ty: TypeKind) -> Option<u32> {
-    use TypeKind::*;
-    match ty {
-        Float | Int | Bool => Some(1),
-        Vec2 => Some(2),
-        Vec3 => Some(3),
-        Vec4 => Some(4),
-        Mat2 => Some(4),
-        Mat3 => Some(9),
-        Mat4 => Some(16),
         _ => None,
     }
 }

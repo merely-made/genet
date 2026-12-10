@@ -16,8 +16,7 @@
 //! * Float / int literals (int promoted to float at the SPIR-V seam).
 //! * `attribute vec_n a_name;` references in vertex shaders, loaded
 //!   via OpLoad from sequentially-Location-decorated Input variables.
-//! * `vec2(...)` / `vec3(...)` / `vec4(...)` constructors over any
-//!   mix of scalars and vectors whose total component count matches.
+//! * Numeric constructors over scalars, vectors, and square matrices.
 //!
 //! Unsupported shapes still return `LoweringError::UnsupportedShape`
 //! with a descriptive message. Each follow-up extension (uniforms,
@@ -38,8 +37,11 @@ use crate::ast::{
     AssignOp, BinOp, Expr, ExternalDecl, ForInit, FunctionDef, Stmt, StorageQualifier,
     TranslationUnit, TypeKind, UnaryOp,
 };
+use crate::constructors::numeric_constructor;
 use crate::span::Span;
 use crate::validate::ShaderStage;
+
+mod constructors;
 
 #[derive(Debug)]
 pub enum LoweringError {
@@ -2291,38 +2293,6 @@ fn lower_lhs_matrix_index_compound_assignment(
     compound_via_chain(ctx, col_var, column_ty, column_kind, bin_op, rhs)
 }
 
-/// Build an N×N identity-shaped matrix with `scalar` on the
-/// diagonal and zeros elsewhere — the ESSL §5.4.2 single-scalar
-/// matrix constructor.
-fn lower_diagonal_matrix(ctx: &mut Ctx, scalar: Word, n: usize) -> Result<Word, LoweringError> {
-    let (col_ty, mat_ty) = match n {
-        2 => (ctx.type_vec2, ctx.type_mat2),
-        3 => (ctx.type_vec3, ctx.type_mat3),
-        4 => (ctx.type_vec4, ctx.type_mat4),
-        _ => {
-            return Err(LoweringError::UnsupportedShape {
-                what: format!("mat{n} constructor not lowered"),
-            });
-        },
-    };
-    let zero = ctx.b.constant_bit32(ctx.type_float, 0.0f32.to_bits());
-    let mut columns: Vec<Word> = Vec::with_capacity(n);
-    for col_idx in 0..n {
-        let mut components: Vec<Word> = Vec::with_capacity(n);
-        for row_idx in 0..n {
-            components.push(if row_idx == col_idx { scalar } else { zero });
-        }
-        let col = ctx
-            .b
-            .composite_construct(col_ty, None, components)
-            .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-        columns.push(col);
-    }
-    ctx.b
-        .composite_construct(mat_ty, None, columns)
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
-}
-
 /// Walk a (possibly nested) `Expr::Member` access into a
 /// struct-typed local, collecting member indices outermost-first
 /// so an `OpAccessChain` can dive straight to the leaf. Returns
@@ -3328,67 +3298,12 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .composite_construct(type_id, None, constituents)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
-            // ESSL §5.4.2 matrix constructors. The single-scalar
-            // form `mat_n(s)` builds a matrix with `s` on the
-            // diagonal and zeros elsewhere (the identity-like
-            // pattern). The full N×N form is queued.
-            if matches!(callee.as_str(), "mat2" | "mat3" | "mat4") && args.len() == 1 {
-                let n = match callee.as_str() {
-                    "mat2" => 2usize,
-                    "mat3" => 3,
-                    "mat4" => 4,
-                    _ => unreachable!(),
-                };
-                let scalar_kind = classify_arg_kind(ctx, &args[0]);
-                if scalar_kind == Some(TypeKind::Float) || matches!(&args[0], Expr::IntLit { .. }) {
-                    let scalar = lower_expr(ctx, &args[0])?;
-                    return lower_diagonal_matrix(ctx, scalar, n);
-                }
+            if let Some((kind, shape)) = numeric_constructor(callee) {
+                return constructors::lower_constructor(ctx, kind, shape, args);
             }
-            let (result_ty, component_count) = match callee.as_str() {
-                "vec2" => (ctx.type_vec2, 2usize),
-                "vec3" => (ctx.type_vec3, 3usize),
-                "vec4" => (ctx.type_vec4, 4usize),
-                "ivec2" => (ctx.type_ivec2, 2usize),
-                "ivec3" => (ctx.type_ivec3, 3usize),
-                "ivec4" => (ctx.type_ivec4, 4usize),
-                "bvec2" => (ctx.type_bvec2, 2usize),
-                "bvec3" => (ctx.type_bvec3, 3usize),
-                "bvec4" => (ctx.type_bvec4, 4usize),
-                other => {
-                    return Err(LoweringError::UnsupportedShape {
-                        what: format!(
-                            "call `{other}` is not a constructor or registered user function"
-                        ),
-                    });
-                },
-            };
-            // ESSL `vec_n(s)` with a single scalar broadcasts to all
-            // components. SPIR-V's OpCompositeConstruct requires exactly
-            // n constituents, so we lower once and replicate.
-            if args.len() == 1 {
-                let single_kind = classify_arg_kind(ctx, &args[0]);
-                if single_kind == Some(TypeKind::Float) || matches!(&args[0], Expr::IntLit { .. }) {
-                    let v = lower_expr(ctx, &args[0])?;
-                    let constituents: Vec<Word> =
-                        std::iter::repeat(v).take(component_count).collect();
-                    return ctx
-                        .b
-                        .composite_construct(result_ty, None, constituents)
-                        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-                }
-                // Vector copy / truncation paths (vec3(vec4)) defer.
-                return Err(LoweringError::UnsupportedShape {
-                    what: format!("single-arg `{callee}(...)` with non-scalar arg is not lowered"),
-                });
-            }
-            let mut constituents = Vec::with_capacity(args.len());
-            for a in args {
-                constituents.push(lower_expr(ctx, a)?);
-            }
-            ctx.b
-                .composite_construct(result_ty, None, constituents)
-                .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
+            Err(LoweringError::UnsupportedShape {
+                what: format!("call `{callee}` is not a constructor or registered user function"),
+            })
         },
         Expr::Member {
             base, field, span, ..
@@ -3646,16 +3561,11 @@ fn lower_index_rhs(ctx: &mut Ctx, base: &Expr, index: &Expr) -> Result<Word, Low
         classify_arg_kind(ctx, base).ok_or_else(|| LoweringError::UnsupportedShape {
             what: "matrix index base type unknown".into(),
         })?;
-    let column_kind = match base_kind {
-        TypeKind::Mat2 => TypeKind::Vec2,
-        TypeKind::Mat3 => TypeKind::Vec3,
-        TypeKind::Mat4 => TypeKind::Vec4,
-        _ => {
-            return Err(LoweringError::UnsupportedShape {
-                what: format!("indexing on non-matrix base type {base_kind:?}"),
-            });
-        },
-    };
+    let column_kind = base_kind
+        .matrix_column()
+        .ok_or_else(|| LoweringError::UnsupportedShape {
+            what: format!("indexing on non-matrix base type {base_kind:?}"),
+        })?;
     let col_ty =
         spv_type_for_kind(ctx, column_kind).ok_or_else(|| LoweringError::UnsupportedShape {
             what: format!("column type {column_kind:?} for matrix index is not lowered"),

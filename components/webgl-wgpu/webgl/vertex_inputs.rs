@@ -1,6 +1,7 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
+use super::formats::half_to_float;
 use super::pipeline::{f32_slice_to_bytes, vertex_stride};
 use super::vertex_arrays::{packed_type, scalar_size};
 use super::*;
@@ -323,7 +324,7 @@ fn float_component(bytes: &[u8], ty: u32, normalized: bool) -> f32 {
             integer_component(word, 32, ty == 0x1404, normalized)
         },
         0x1406 => f32::from_ne_bytes(bytes.try_into().expect("float has four bytes")),
-        0x140b => half_component(u16::from_ne_bytes([bytes[0], bytes[1]])),
+        0x140b => half_to_float(u16::from_ne_bytes([bytes[0], bytes[1]])),
         _ => unreachable!("attribute format was validated"),
     }
 }
@@ -341,17 +342,5 @@ fn integer_component(raw: u32, bits: u32, signed: bool, normalized: bool) -> f32
         raw as f32 / (u32::MAX >> (32 - bits)) as f32
     } else {
         raw as f32
-    }
-}
-
-fn half_component(raw: u16) -> f32 {
-    let sign = u32::from(raw & 0x8000) << 16;
-    let exponent = u32::from(raw >> 10 & 0x1f);
-    let fraction = u32::from(raw & 0x3ff);
-    if exponent == 0 {
-        f32::from_bits(sign) + f32::from_bits(sign | 0x33800000) * fraction as f32
-    } else {
-        let exponent = if exponent == 31 { 255 } else { exponent + 112 };
-        f32::from_bits(sign | exponent << 23 | fraction << 13)
     }
 }

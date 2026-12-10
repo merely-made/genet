@@ -12,6 +12,16 @@ const ALPHA: u32 = 0x1906;
 const LUMINANCE: u32 = 0x1909;
 const LUMINANCE_ALPHA: u32 = 0x190a;
 const UBYTE: u32 = 0x1401;
+const BYTE: u32 = 0x1400;
+const SHORT: u32 = 0x1402;
+const USHORT: u32 = 0x1403;
+const INT: u32 = 0x1404;
+const UINT: u32 = 0x1405;
+const FLOAT: u32 = 0x1406;
+const HALF_FLOAT: u32 = 0x140b;
+const UINT_2_10_10_10: u32 = 0x8368;
+const UINT_10F_11F_11F: u32 = 0x8c3b;
+const UINT_5_9_9_9: u32 = 0x8c3e;
 const RGB_565: u32 = 0x8363;
 const RGBA_4444: u32 = 0x8033;
 const RGBA_5551: u32 = 0x8034;
@@ -25,6 +35,10 @@ enum Packing {
     LuminanceAlpha,
     Channels([u8; 4]),
     PackedWord([u8; 4]),
+    ExpandRgb { component_bytes: u8, one: u32 },
+    FloatToHalf { channels: u8 },
+    PackedFloat { shared_exponent: bool },
+    Rgb5A1From1010102,
 }
 
 #[derive(Clone, Copy)]
@@ -41,11 +55,45 @@ pub(super) struct FormatRow {
 
 impl FormatRow {
     pub(super) fn view_kind(self) -> PixelArrayKind {
-        if self.ty == UBYTE {
-            PixelArrayKind::Byte
-        } else {
-            PixelArrayKind::UnsignedShort
+        match self.ty {
+            BYTE => PixelArrayKind::SignedByte,
+            UBYTE => PixelArrayKind::Byte,
+            SHORT => PixelArrayKind::SignedShort,
+            USHORT | HALF_FLOAT | RGB_565 | RGBA_4444 | RGBA_5551 => PixelArrayKind::UnsignedShort,
+            INT => PixelArrayKind::SignedInt,
+            UINT | UINT_2_10_10_10 | UINT_10F_11F_11F | UINT_5_9_9_9 => PixelArrayKind::UnsignedInt,
+            FLOAT => PixelArrayKind::Float32,
+            _ => PixelArrayKind::Other,
         }
+    }
+
+    pub(super) fn internal_format(self) -> u32 {
+        self.internal
+    }
+
+    pub(super) fn source_type(self) -> u32 {
+        self.ty
+    }
+
+    pub(super) fn storage_usage(
+        self,
+        device: &wgpu::Device,
+    ) -> Result<wgpu::TextureUsages, WebGlError> {
+        use wgpu::TextureUsages as U;
+        let allowed = self
+            .storage
+            .guaranteed_format_features(device.features())
+            .allowed_usages;
+        let required = U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST;
+        if !allowed.contains(required) {
+            return Err(WebGlError::InvalidOperation);
+        }
+        Ok(required
+            | if self.renderable {
+                allowed & U::RENDER_ATTACHMENT
+            } else {
+                U::empty()
+            })
     }
 
     const fn new(
@@ -76,6 +124,11 @@ impl FormatRow {
 
 use Packing::*;
 use wgpu::TextureFormat::{R8Unorm, Rg8Unorm, Rgba8Unorm, Rgba8UnormSrgb};
+
+mod float_formats;
+mod integer_formats;
+mod pack;
+pub(super) use pack::half_to_float;
 
 const NORMALIZED_COLOR: &[FormatRow] = &[
     FormatRow::new(ALPHA, ALPHA, UBYTE, 1, Rgba8Unorm, Alpha).sampled_only(),
@@ -146,7 +199,47 @@ const NORMALIZED_COLOR: &[FormatRow] = &[
     .sampled_only(),
     FormatRow::new(0x8058, RGBA, UBYTE, 4, Rgba8Unorm, Copy),
     FormatRow::new(0x8c43, RGBA, UBYTE, 4, Rgba8UnormSrgb, Copy),
+    FormatRow::new(
+        0x8057,
+        RGBA,
+        UINT_2_10_10_10,
+        4,
+        Rgba8Unorm,
+        Rgb5A1From1010102,
+    )
+    .sampled_only(),
+    FormatRow::new(
+        0x8059,
+        RGBA,
+        UINT_2_10_10_10,
+        4,
+        wgpu::TextureFormat::Rgb10a2Unorm,
+        Copy,
+    ),
+    FormatRow::new(0x8f94, RED, BYTE, 1, wgpu::TextureFormat::R8Snorm, Copy).sampled_only(),
+    FormatRow::new(0x8f95, RG, BYTE, 2, wgpu::TextureFormat::Rg8Snorm, Copy).sampled_only(),
+    FormatRow::new(
+        0x8f96,
+        RGB,
+        BYTE,
+        3,
+        wgpu::TextureFormat::Rgba8Snorm,
+        ExpandRgb {
+            component_bytes: 1,
+            one: 127,
+        },
+    )
+    .sampled_only(),
+    FormatRow::new(0x8f97, RGBA, BYTE, 4, wgpu::TextureFormat::Rgba8Snorm, Copy).sampled_only(),
 ];
+
+fn rows() -> impl Iterator<Item = FormatRow> {
+    NORMALIZED_COLOR
+        .iter()
+        .chain(float_formats::ROWS)
+        .chain(integer_formats::ROWS)
+        .copied()
+}
 
 pub(super) fn upload_format(
     profile: Profile,
@@ -154,7 +247,7 @@ pub(super) fn upload_format(
     external: u32,
     ty: u32,
 ) -> Option<FormatRow> {
-    NORMALIZED_COLOR.iter().copied().find(|row| {
+    rows().find(|row| {
         (profile == Profile::WebGl2 || !row.webgl2_only)
             && row.internal == internal
             && row.external == external
@@ -162,7 +255,77 @@ pub(super) fn upload_format(
     })
 }
 
+pub(super) fn sized_format(internal: u32) -> Option<FormatRow> {
+    rows().find(|row| row.webgl2_only && row.internal == internal)
+}
+
+pub(super) fn upload_format_error(
+    profile: Profile,
+    internal: u32,
+    external: u32,
+    ty: u32,
+) -> WebGlError {
+    let exposed = |row: FormatRow| profile == Profile::WebGl2 || !row.webgl2_only;
+    if !rows().any(|row| exposed(row) && row.internal == internal)
+        || !rows().any(|row| exposed(row) && row.external == external)
+        || !rows().any(|row| exposed(row) && row.ty == ty)
+    {
+        WebGlError::InvalidEnum
+    } else {
+        WebGlError::InvalidOperation
+    }
+}
+
+pub(super) fn rgba8_format() -> FormatRow {
+    upload_format(Profile::WebGl1, RGBA, RGBA, UBYTE).expect("RGBA8 exists in both profiles")
+}
+
+pub(super) fn copy_format(profile: Profile, internal_format: u32) -> Option<FormatRow> {
+    rows().find(|row| {
+        row.internal == internal_format && (profile == Profile::WebGl2 || !row.webgl2_only)
+    })
+}
+
 impl FormatRow {
+    pub(super) fn native_copy(self, source: Self) -> bool {
+        self.storage == source.storage
+            && self.external == source.external
+            && (self.internal == source.internal
+                || (!self.is_expanded_packed() && !source.is_expanded_packed()))
+    }
+
+    pub(super) fn accepts_normalized_copy(self, source: Self, profile: Profile) -> bool {
+        let unorm_byte =
+            |format| matches!(format, R8Unorm | Rg8Unorm | Rgba8Unorm | Rgba8UnormSrgb);
+        if !unorm_byte(source.storage) || !unorm_byte(self.storage) {
+            return false;
+        }
+        if profile == Profile::WebGl2 && self.webgl2_only && self.is_expanded_packed() {
+            // Sized WebGL 2 copies require equal component precision.
+            return false;
+        }
+        let present = |external| match external {
+            ALPHA => 0b1000,
+            RED | LUMINANCE => 0b0001,
+            RG => 0b0011,
+            LUMINANCE_ALPHA => 0b1001,
+            RGB => 0b0111,
+            RGBA => 0b1111,
+            _ => 0,
+        };
+        present(source.external) & present(self.external) == present(self.external)
+    }
+
+    fn is_expanded_packed(self) -> bool {
+        matches!(
+            self.packing,
+            Channels(_) | PackedWord(_) | Rgb5A1From1010102
+        )
+    }
+}
+
+impl FormatRow {
+    #[cfg(test)]
     pub(super) fn unpack<'a>(
         self,
         pixels: &'a [u8],
@@ -172,24 +335,66 @@ impl FormatRow {
         flip_y: bool,
         premultiply_alpha: bool,
     ) -> Result<std::borrow::Cow<'a, [u8]>, WebGlError> {
+        self.unpack_strided(
+            pixels,
+            [width, height],
+            UnpackLayout {
+                alignment,
+                row_length: 0,
+                skip: [0, 0],
+                flip_y,
+                premultiply_alpha,
+            },
+        )
+    }
+
+    pub(super) fn unpack_strided<'a>(
+        self,
+        pixels: &'a [u8],
+        [width, height]: [u32; 2],
+        layout: UnpackLayout,
+    ) -> Result<std::borrow::Cow<'a, [u8]>, WebGlError> {
         use std::borrow::Cow;
-        let row_bytes = (width * self.source_bytes_per_pixel) as usize;
+        let pixel_bytes = self.source_bytes_per_pixel as usize;
+        let row_bytes = width as usize * pixel_bytes;
         let height = height as usize;
-        let row_stride = row_bytes.next_multiple_of(alignment as usize);
-        let required = match height {
-            0 => 0,
-            _ => row_stride
-                .checked_mul(height - 1)
-                .and_then(|offset| offset.checked_add(row_bytes))
-                .ok_or(WebGlError::InvalidOperation)?,
+        let row_length = if layout.row_length == 0 {
+            width
+        } else {
+            layout.row_length
         };
-        let source = pixels.get(..required).ok_or(WebGlError::InvalidOperation)?;
+        if u64::from(layout.skip[0]) + u64::from(width) > u64::from(row_length) {
+            return Err(WebGlError::InvalidOperation);
+        }
+        if width == 0 || height == 0 {
+            return Ok(Cow::Borrowed(&pixels[..0]));
+        }
+        let row_stride = (row_length as usize)
+            .checked_mul(pixel_bytes)
+            .and_then(|row| row.checked_next_multiple_of(layout.alignment as usize))
+            .ok_or(WebGlError::InvalidOperation)?;
+        let starting_byte = row_stride
+            .checked_mul(layout.skip[1] as usize)
+            .and_then(|row| row.checked_add(layout.skip[0] as usize * pixel_bytes))
+            .ok_or(WebGlError::InvalidOperation)?;
+        let required = row_stride
+            .checked_mul(height - 1)
+            .and_then(|offset| offset.checked_add(row_bytes))
+            .and_then(|bytes| bytes.checked_add(starting_byte))
+            .ok_or(WebGlError::InvalidOperation)?;
+        let source = pixels
+            .get(starting_byte..required)
+            .ok_or(WebGlError::InvalidOperation)?;
         let channels = self
             .storage
             .block_copy_size(None)
             .expect("known color format") as usize;
-        let premultiply_alpha = premultiply_alpha && channels == 4;
-        if !flip_y && !premultiply_alpha && row_bytes == row_stride && matches!(self.packing, Copy)
+        let premultiply_alpha =
+            layout.premultiply_alpha && matches!(self.storage, Rgba8Unorm | Rgba8UnormSrgb);
+        if !layout.flip_y
+            && !premultiply_alpha
+            && row_bytes == row_stride
+            && matches!(self.packing, Copy)
         {
             return Ok(Cow::Borrowed(source));
         }
@@ -197,9 +402,12 @@ impl FormatRow {
             .checked_mul(height)
             .and_then(|pixels| pixels.checked_mul(channels))
             .ok_or(WebGlError::InvalidOperation)?;
-        let mut output = Vec::with_capacity(capacity);
+        let mut output = Vec::new();
+        output
+            .try_reserve_exact(capacity)
+            .map_err(|_| WebGlError::OutOfMemory)?;
         for output_row in 0..height {
-            let row = if flip_y {
+            let row = if layout.flip_y {
                 height - output_row - 1
             } else {
                 output_row
@@ -210,7 +418,7 @@ impl FormatRow {
                 output.extend_from_slice(row);
             } else {
                 for pixel in row.chunks_exact(self.source_bytes_per_pixel as usize) {
-                    output.extend_from_slice(&self.rgba8(pixel));
+                    self.pack_pixel(pixel, &mut output);
                 }
             }
         }
@@ -229,18 +437,32 @@ impl FormatRow {
         self,
         width: u32,
         height: u32,
-    ) -> Option<std::borrow::Cow<'static, [u8]>> {
-        match self.packing {
-            Rgb | Luminance | Channels([_, _, _, 0]) | PackedWord([_, _, _, 0]) => Some(
-                std::borrow::Cow::Owned([0, 0, 0, 255].repeat((width * height) as usize)),
-            ),
-            _ => None,
+    ) -> Result<Option<Vec<u8>>, WebGlError> {
+        let mut pixel = Vec::new();
+        self.pack_pixel(&[0; 16][..self.source_bytes_per_pixel as usize], &mut pixel);
+        if pixel.iter().all(|byte| *byte == 0) {
+            return Ok(None);
         }
+        let size = width as usize * height as usize * pixel.len();
+        let mut pixels = Vec::new();
+        pixels
+            .try_reserve_exact(size)
+            .map_err(|_| WebGlError::OutOfMemory)?;
+        for _ in 0..width as usize * height as usize {
+            pixels.extend_from_slice(&pixel);
+        }
+        Ok(Some(pixels))
     }
 
     fn rgba8(self, pixel: &[u8]) -> [u8; 4] {
         match self.packing {
-            Copy => unreachable!("copy formats do not expand"),
+            Copy
+            | ExpandRgb { .. }
+            | FloatToHalf { .. }
+            | PackedFloat { .. }
+            | Rgb5A1From1010102 => {
+                unreachable!("encodings which do not use RGBA8 have their own packer")
+            },
             Rgb => [pixel[0], pixel[1], pixel[2], 255],
             Alpha => [0, 0, 0, pixel[0]],
             Luminance => [pixel[0], pixel[0], pixel[0], 255],
@@ -269,6 +491,14 @@ impl FormatRow {
             },
         }
     }
+}
+
+pub(super) struct UnpackLayout {
+    pub(super) alignment: u32,
+    pub(super) row_length: u32,
+    pub(super) skip: [u32; 2],
+    pub(super) flip_y: bool,
+    pub(super) premultiply_alpha: bool,
 }
 
 fn to_byte(value: u16, max: u16) -> u8 {

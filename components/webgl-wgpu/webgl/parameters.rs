@@ -103,6 +103,15 @@ impl WebGlContext {
             ),
             0x0d05 => Reply::Int(i64::from(self.pack_alignment)),
             0x0cf5 => Reply::Int(i64::from(self.unpack_alignment)),
+            0x0cf2 if self.profile == Profile::WebGl2 => {
+                Reply::Int(i64::from(self.unpack_row_length))
+            },
+            0x0cf3 if self.profile == Profile::WebGl2 => {
+                Reply::Int(i64::from(self.unpack_skip_rows))
+            },
+            0x0cf4 if self.profile == Profile::WebGl2 => {
+                Reply::Int(i64::from(self.unpack_skip_pixels))
+            },
             0x9240 => Reply::Bool(self.unpack_flip_y),
             0x9241 => Reply::Bool(self.unpack_premultiply_alpha),
             0x9243 => Reply::Int(i64::from(self.unpack_color_conversion)),

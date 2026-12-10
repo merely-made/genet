@@ -126,6 +126,7 @@ impl WebGlContext {
         self.canvas.resize(width, height)?;
         self.buffers.clear();
         self.textures.clear();
+        self.texture_levels.clear();
         self.framebuffers.clear();
         self.renderbuffers.clear();
         self.shaders.clear();
@@ -140,6 +141,9 @@ impl WebGlContext {
         self.bound_texture_cube_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.active_texture_unit = 0;
         self.unpack_alignment = 4;
+        self.unpack_row_length = 0;
+        self.unpack_skip_pixels = 0;
+        self.unpack_skip_rows = 0;
         self.pack_alignment = 4;
         self.unpack_flip_y = false;
         self.unpack_premultiply_alpha = false;
@@ -183,12 +187,16 @@ impl WebGlContext {
         let framebuffer = self.framebuffers.get(&framebuffer_id)?;
         if let Some(texture_id) = framebuffer.color_texture {
             let texture = self.textures.get(&texture_id)?;
+            let gpu = texture.gpu.as_ref()?;
             return Some((
-                texture
-                    ._texture
-                    .create_view(&wgpu::TextureViewDescriptor::default()),
-                texture._texture.format(),
-                self.texture_extent(texture_id)?,
+                gpu.texture.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    mip_level_count: Some(1),
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                }),
+                gpu.texture.format(),
+                texture.size,
             ));
         }
         if let Some(renderbuffer_id) = framebuffer.color_renderbuffer {
@@ -242,19 +250,13 @@ impl WebGlContext {
         let framebuffer = self.framebuffers.get(&framebuffer_id)?;
         if let Some(texture_id) = framebuffer.color_texture {
             let texture = self.textures.get(&texture_id)?;
-            return Some((&texture._texture, self.texture_extent(texture_id)?));
+            return Some((&texture.gpu.as_ref()?.texture, texture.size));
         }
         if let Some(renderbuffer_id) = framebuffer.color_renderbuffer {
             let renderbuffer = self.renderbuffers.get(&renderbuffer_id)?;
             return Some((&renderbuffer.texture, renderbuffer.size));
         }
         None
-    }
-
-    pub(super) fn texture_extent(&self, texture_id: WebGlTextureId) -> Option<(u32, u32)> {
-        let texture = self.textures.get(&texture_id)?;
-        let size = texture._texture.size();
-        Some((size.width, size.height))
     }
 
     pub(super) fn record_error(&mut self, error: WebGlError) {

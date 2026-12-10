@@ -42,6 +42,7 @@ impl WebGlContext {
                     return false;
                 }
                 self.textures.remove(&id);
+                self.texture_levels.remove(&id);
             },
             ObjectKind::Framebuffer => {
                 let id = WebGlFramebufferId(object.0);

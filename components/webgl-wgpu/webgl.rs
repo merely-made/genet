@@ -57,6 +57,7 @@ pub enum WebGlError {
     InvalidEnum = 0x0500,
     InvalidValue = 0x0501,
     InvalidOperation = 0x0502,
+    OutOfMemory = 0x0505,
     InvalidFramebufferOperation = 0x0506,
     ContextLostWebgl = 0x9242,
 }
@@ -210,11 +211,17 @@ struct BufferObject {
 }
 
 struct TextureObject {
-    _texture: wgpu::Texture,
-    view: wgpu::TextureView,
+    gpu: Option<TextureGpu>,
+    row: formats::FormatRow,
     kind: TextureKind,
     size: (u32, u32),
     renderable: bool,
+    immutable_levels: u32,
+}
+
+struct TextureGpu {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
 }
 
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
@@ -317,6 +324,8 @@ pub struct WebGlContext {
     front_face: wgpu::FrontFace,
     buffers: HashMap<WebGlBufferId, BufferObject>,
     textures: HashMap<WebGlTextureId, TextureObject>,
+    /// Additional mutable 2D levels are independently defined by GL.
+    texture_levels: HashMap<WebGlTextureId, HashMap<u32, TextureObject>>,
     incomplete_textures: HashMap<TextureKind, wgpu::TextureView>,
     framebuffers: HashMap<WebGlFramebufferId, FramebufferObject>,
     renderbuffers: HashMap<WebGlRenderbufferId, RenderbufferObject>,
@@ -332,6 +341,9 @@ pub struct WebGlContext {
     bound_texture_cube_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
     active_texture_unit: u32,
     unpack_alignment: u32,
+    unpack_row_length: u32,
+    unpack_skip_pixels: u32,
+    unpack_skip_rows: u32,
     pack_alignment: u32,
     unpack_flip_y: bool,
     unpack_premultiply_alpha: bool,
@@ -402,6 +414,7 @@ mod programs;
 mod readback;
 mod state;
 mod stencil;
+mod texture_images;
 mod uniforms;
 mod vertex_arrays;
 mod vertex_inputs;
@@ -450,6 +463,7 @@ impl WebGlContext {
             front_face: wgpu::FrontFace::Ccw,
             buffers: HashMap::new(),
             textures: HashMap::new(),
+            texture_levels: HashMap::new(),
             incomplete_textures: HashMap::new(),
             framebuffers: HashMap::new(),
             renderbuffers: HashMap::new(),
@@ -465,6 +479,9 @@ impl WebGlContext {
             bound_texture_cube_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             active_texture_unit: 0,
             unpack_alignment: 4,
+            unpack_row_length: 0,
+            unpack_skip_pixels: 0,
+            unpack_skip_rows: 0,
             pack_alignment: 4,
             unpack_flip_y: false,
             unpack_premultiply_alpha: false,

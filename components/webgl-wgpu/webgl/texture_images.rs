@@ -1,0 +1,456 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+use super::formats::{self, FormatRow};
+use super::*;
+use webgl_api::{Command, PixelSource, Reply};
+
+const TEXTURE_2D: u32 = 0x0de1;
+const TEXTURE_CUBE_MAP: u32 = 0x8513;
+const FIRST_CUBE_FACE: u32 = 0x8515;
+
+mod copy;
+#[cfg(test)]
+mod tests;
+mod unpack;
+
+#[derive(Clone, Copy)]
+struct Region {
+    offset: [u32; 2],
+    size: [u32; 2],
+}
+
+impl Region {
+    fn at(offset: [i32; 2], size: [i32; 2]) -> Result<Self, WebGlError> {
+        let [x, y] = offset;
+        let [width, height] = size;
+        if x < 0 || y < 0 || width < 0 || height < 0 {
+            return Err(WebGlError::InvalidValue);
+        }
+        Ok(Self {
+            offset: [x as u32, y as u32],
+            size: [width as u32, height as u32],
+        })
+    }
+
+    fn fits(self, size: [u32; 2]) -> bool {
+        self.offset[0].saturating_add(self.size[0]) <= size[0]
+            && self.offset[1].saturating_add(self.size[1]) <= size[1]
+    }
+}
+
+impl WebGlContext {
+    pub(super) fn texture_image_command(&mut self, command: Command) -> Result<Reply, WebGlError> {
+        match command {
+            Command::TexImage2D {
+                target,
+                level,
+                internal_format,
+                width,
+                height,
+                border,
+                format,
+                ty,
+                pixels,
+            } => {
+                self.tex_image_2d_checked(
+                    target,
+                    level,
+                    [width, height],
+                    border,
+                    [internal_format, format, ty],
+                    pixels.as_ref(),
+                )?;
+            },
+            Command::TexSubImage2D {
+                target,
+                level,
+                x_offset,
+                y_offset,
+                width,
+                height,
+                format,
+                ty,
+                pixels,
+            } => {
+                let region = Region::at([x_offset, y_offset], [width, height])?;
+                self.tex_sub_image_2d_checked(
+                    target,
+                    level,
+                    region,
+                    [format, ty],
+                    pixels.as_ref(),
+                )?;
+            },
+            Command::TexStorage2D {
+                target,
+                levels,
+                internal_format,
+                width,
+                height,
+            } => {
+                self.tex_storage_2d(target, levels, internal_format, [width, height])?;
+            },
+            Command::CopyTexImage2D {
+                target,
+                level,
+                internal_format,
+                x,
+                y,
+                width,
+                height,
+                border,
+            } => {
+                self.copy_tex_image_2d(
+                    target,
+                    level,
+                    internal_format,
+                    [x, y],
+                    [width, height],
+                    border,
+                )?;
+            },
+            Command::CopyTexSubImage2D {
+                target,
+                level,
+                x_offset,
+                y_offset,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                let region = Region::at([x_offset, y_offset], [width, height])?;
+                self.copy_tex_sub_image_2d(target, level, [x, y], region)?;
+            },
+            _ => unreachable!("only texture image commands reach this dispatcher"),
+        }
+        Ok(Reply::None)
+    }
+
+    fn bound_image_texture(&self, kind: TextureKind) -> Result<WebGlTextureId, WebGlError> {
+        let bindings = match kind {
+            TextureKind::Texture2D => &self.bound_texture_2d_units,
+            TextureKind::TextureCube => &self.bound_texture_cube_units,
+        };
+        bindings[self.active_texture_unit as usize].ok_or(WebGlError::InvalidOperation)
+    }
+
+    fn require_mutable_texture(&self, id: WebGlTextureId) -> Result<(), WebGlError> {
+        if self
+            .textures
+            .get(&id)
+            .is_some_and(|texture| texture.immutable_levels != 0)
+        {
+            Err(WebGlError::InvalidOperation)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn image_size(&self, level: i32, size: [i32; 2]) -> Result<[u32; 2], WebGlError> {
+        let limit = self.canvas.device.limits().max_texture_dimension_2d;
+        if level < 0 || level as u32 >= limit.ilog2() + 1 {
+            return Err(WebGlError::InvalidValue);
+        }
+        if size
+            .into_iter()
+            .any(|value| value < 0 || value as u32 > limit >> level)
+        {
+            return Err(WebGlError::InvalidValue);
+        }
+        Ok(size.map(|value| value as u32))
+    }
+
+    fn tex_image_2d_checked(
+        &mut self,
+        target: u32,
+        level: i32,
+        size: [i32; 2],
+        border: i32,
+        tuple: [u32; 3],
+        pixels: Option<&PixelSource>,
+    ) -> Result<(), WebGlError> {
+        let (kind, _) = image_target(target)?;
+        let id = self.bound_image_texture(kind)?;
+        self.require_mutable_texture(id)?;
+        if kind != TextureKind::Texture2D {
+            return Err(WebGlError::InvalidOperation);
+        }
+        if border != 0 {
+            return Err(WebGlError::InvalidValue);
+        }
+        let size = self.image_size(level, size)?;
+        let [internal_format, format, ty] = tuple;
+        let row =
+            formats::upload_format(self.profile, internal_format, format, ty).ok_or_else(|| {
+                formats::upload_format_error(self.profile, internal_format, format, ty)
+            })?;
+        let pixels = pixels
+            .map(|source| self.unpack_texture(row, size, source))
+            .transpose()?;
+        self.define_mutable_2d(id, level as u32, row, size, pixels.as_deref())
+    }
+
+    pub(super) fn define_mutable_2d(
+        &mut self,
+        id: WebGlTextureId,
+        level: u32,
+        row: FormatRow,
+        size: [u32; 2],
+        pixels: Option<&[u8]>,
+    ) -> Result<(), WebGlError> {
+        self.require_mutable_texture(id)?;
+        let image = self.allocate_image(row, TextureKind::Texture2D, size, 0, pixels.is_none())?;
+        if let (Some(pixels), Some(gpu)) = (pixels, &image.gpu) {
+            write_region(
+                &self.canvas.queue,
+                &gpu.texture,
+                0,
+                0,
+                Region {
+                    offset: [0, 0],
+                    size,
+                },
+                pixels,
+            );
+        }
+        if level == 0 {
+            self.textures.insert(id, image);
+        } else {
+            self.texture_levels
+                .entry(id)
+                .or_default()
+                .insert(level, image);
+        }
+        Ok(())
+    }
+
+    fn tex_storage_2d(
+        &mut self,
+        target: u32,
+        levels: i32,
+        internal_format: u32,
+        size: [i32; 2],
+    ) -> Result<(), WebGlError> {
+        if self.profile != Profile::WebGl2 {
+            return Err(WebGlError::InvalidOperation);
+        }
+        let kind = match target {
+            TEXTURE_2D => TextureKind::Texture2D,
+            TEXTURE_CUBE_MAP => TextureKind::TextureCube,
+            _ => return Err(WebGlError::InvalidEnum),
+        };
+        let id = self.bound_image_texture(kind)?;
+        self.require_mutable_texture(id)?;
+        let row = formats::sized_format(internal_format).ok_or(WebGlError::InvalidEnum)?;
+        let size = self.image_size(0, size)?;
+        if levels <= 0
+            || size.contains(&0)
+            || (kind == TextureKind::TextureCube && size[0] != size[1])
+        {
+            return Err(WebGlError::InvalidValue);
+        }
+        if levels as u32 > size[0].max(size[1]).ilog2() + 1 {
+            return Err(WebGlError::InvalidOperation);
+        }
+        let image = self.allocate_image(row, kind, size, levels as u32, true)?;
+        self.textures.insert(id, image);
+        self.texture_levels.remove(&id);
+        Ok(())
+    }
+
+    fn tex_sub_image_2d_checked(
+        &mut self,
+        target: u32,
+        level: i32,
+        region: Region,
+        format_type: [u32; 2],
+        pixels: Option<&PixelSource>,
+    ) -> Result<(), WebGlError> {
+        let (kind, layer) = image_target(target)?;
+        let id = self.bound_image_texture(kind)?;
+        let (image, gpu_level, image_size) = self.image_at_level(id, kind, level)?;
+        if !region.fits(image_size) {
+            return Err(WebGlError::InvalidValue);
+        }
+        let [external, ty] = format_type;
+        if self.profile == Profile::WebGl1 && ty != image.row.source_type() {
+            return Err(WebGlError::InvalidOperation);
+        }
+        let row = formats::upload_format(self.profile, image.row.internal_format(), external, ty)
+            .filter(|row| row.storage == image.row.storage)
+            .ok_or_else(|| {
+                formats::upload_format_error(
+                    self.profile,
+                    image.row.internal_format(),
+                    external,
+                    ty,
+                )
+            })?;
+        let source = pixels.ok_or(WebGlError::InvalidValue)?;
+        let pixels = self.unpack_texture(row, region.size, source)?;
+        if !region.size.contains(&0) {
+            let gpu = image.gpu.as_ref().ok_or(WebGlError::InvalidOperation)?;
+            write_region(
+                &self.canvas.queue,
+                &gpu.texture,
+                gpu_level,
+                layer,
+                region,
+                &pixels,
+            );
+        }
+        Ok(())
+    }
+
+    fn image_at_level(
+        &self,
+        id: WebGlTextureId,
+        kind: TextureKind,
+        level: i32,
+    ) -> Result<(&TextureObject, u32, [u32; 2]), WebGlError> {
+        self.image_size(level, [0, 0])?;
+        let level = level as u32;
+        let base = self.textures.get(&id);
+        if let Some(base) = base.filter(|base| base.immutable_levels != 0) {
+            if level >= base.immutable_levels || kind != base.kind {
+                return Err(WebGlError::InvalidOperation);
+            }
+            let size = [(base.size.0 >> level).max(1), (base.size.1 >> level).max(1)];
+            return Ok((base, level, size));
+        }
+        let image = if level == 0 {
+            base
+        } else {
+            self.texture_levels
+                .get(&id)
+                .and_then(|levels| levels.get(&level))
+        }
+        .filter(|object| object.kind == kind)
+        .ok_or(WebGlError::InvalidOperation)?;
+        Ok((image, 0, [image.size.0, image.size.1]))
+    }
+
+    fn allocate_image(
+        &self,
+        row: FormatRow,
+        kind: TextureKind,
+        size: [u32; 2],
+        immutable_levels: u32,
+        initialize: bool,
+    ) -> Result<TextureObject, WebGlError> {
+        let usage = row.storage_usage(&self.canvas.device)?;
+        let layers = if kind == TextureKind::TextureCube {
+            6
+        } else {
+            1
+        };
+        let (width, height) = (size[0], size[1]);
+        let gpu = if size.contains(&0) {
+            None
+        } else {
+            let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("WebGL texture image"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: layers,
+                },
+                mip_level_count: immutable_levels.max(1),
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: row.storage,
+                usage,
+                view_formats: &[],
+            });
+            // Wgpu zeroes every native component. Expanded RGB needs opaque
+            // alpha instead, including storage which has never been uploaded.
+            if initialize {
+                for level in 0..immutable_levels.max(1) {
+                    let level_size = [(width >> level).max(1), (height >> level).max(1)];
+                    if let Some(zeros) = row.zero_pixels(level_size[0], level_size[1])? {
+                        let region = Region {
+                            offset: [0, 0],
+                            size: level_size,
+                        };
+                        for layer in 0..layers {
+                            write_region(
+                                &self.canvas.queue,
+                                &texture,
+                                level,
+                                layer,
+                                region,
+                                &zeros,
+                            );
+                        }
+                    }
+                }
+            }
+            let view = texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(if layers == 6 {
+                    wgpu::TextureViewDimension::Cube
+                } else {
+                    wgpu::TextureViewDimension::D2
+                }),
+                ..Default::default()
+            });
+            Some(TextureGpu { texture, view })
+        };
+        Ok(TextureObject {
+            renderable: gpu.is_some()
+                && kind == TextureKind::Texture2D
+                && usage.contains(wgpu::TextureUsages::RENDER_ATTACHMENT),
+            row,
+            gpu,
+            kind,
+            size: (width, height),
+            immutable_levels,
+        })
+    }
+}
+
+fn image_target(target: u32) -> Result<(TextureKind, u32), WebGlError> {
+    match target {
+        TEXTURE_2D => Ok((TextureKind::Texture2D, 0)),
+        0x8515..=0x851a => Ok((TextureKind::TextureCube, target - FIRST_CUBE_FACE)),
+        _ => Err(WebGlError::InvalidEnum),
+    }
+}
+
+fn write_region(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    level: u32,
+    layer: u32,
+    region: Region,
+    bytes: &[u8],
+) {
+    let [width, height] = region.size;
+    let [x, y] = region.offset;
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: level,
+            origin: wgpu::Origin3d { x, y, z: layer },
+            aspect: wgpu::TextureAspect::All,
+        },
+        bytes,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(
+                width
+                    * texture
+                        .format()
+                        .block_copy_size(None)
+                        .expect("uncompressed color image"),
+            ),
+            rows_per_image: Some(height),
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+}

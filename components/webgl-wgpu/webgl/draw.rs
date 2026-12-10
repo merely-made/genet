@@ -107,12 +107,19 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         };
+        let integer_color = match compatible_fragment_output(&reflection, target_format) {
+            Ok(integer) => integer,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
         let pipeline_key = VertexPipelineKey {
             target_format,
             attribute_layouts: attribute_layouts.clone(),
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             color_write_mask: color_mask_bits(self.color_mask),
-            blend: self.blend_enabled.then_some(self.blend),
+            blend: (self.blend_enabled && !integer_color).then_some(self.blend),
             front_face: self.front_face,
             cull_face: if self.cull_enabled {
                 self.cull_face
@@ -291,12 +298,19 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         };
+        let integer_color = match compatible_fragment_output(&reflection, target_format) {
+            Ok(integer) => integer,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
         let pipeline_key = VertexPipelineKey {
             target_format,
             attribute_layouts: attribute_layouts.clone(),
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             color_write_mask: color_mask_bits(self.color_mask),
-            blend: self.blend_enabled.then_some(self.blend),
+            blend: (self.blend_enabled && !integer_color).then_some(self.blend),
             front_face: self.front_face,
             cull_face: if self.cull_enabled {
                 self.cull_face
@@ -426,9 +440,21 @@ impl WebGlContext {
                 _ => return Err(WebGlError::InvalidOperation),
             };
             let id = slots.get(unit).ok_or(WebGlError::InvalidOperation)?;
-            let view = match id.and_then(|id| self.textures.get(&id)) {
-                Some(texture) if texture.kind != kind => return Err(WebGlError::InvalidOperation),
-                Some(texture) => texture.view.clone(),
+            let texture = id.and_then(|id| self.textures.get(&id));
+            if texture.is_some_and(|texture| texture.kind != kind) {
+                return Err(WebGlError::InvalidOperation);
+            }
+            let view = match texture.and_then(|texture| texture.gpu.as_ref()) {
+                Some(gpu) => {
+                    match gpu
+                        .texture
+                        .format()
+                        .sample_type(None, Some(self.canvas.device.features()))
+                    {
+                        Some(wgpu::TextureSampleType::Float { .. }) => gpu.view.clone(),
+                        _ => return Err(WebGlError::InvalidOperation),
+                    }
+                },
                 None => self
                     .incomplete_textures
                     .entry(kind)
@@ -440,6 +466,26 @@ impl WebGlContext {
             views.push((sampler.image_binding, sampler.sampler_binding, view));
         }
         Ok(views)
+    }
+}
+
+fn compatible_fragment_output(
+    reflection: &ProgramReflection,
+    format: wgpu::TextureFormat,
+) -> Result<bool, WebGlError> {
+    use webgl_essl::ast::TypeKind as T;
+    let output = reflection
+        .fragment_outputs
+        .iter()
+        .find(|output| output.location == 0)
+        .map(|output| output.kind);
+    let signed = matches!(output, Some(T::Int | T::Ivec2 | T::Ivec3 | T::Ivec4));
+    let unsigned = matches!(output, Some(T::Uint | T::Uvec2 | T::Uvec3 | T::Uvec4));
+    match format.sample_type(None, None) {
+        Some(wgpu::TextureSampleType::Sint) if signed => Ok(true),
+        Some(wgpu::TextureSampleType::Uint) if unsigned => Ok(true),
+        Some(wgpu::TextureSampleType::Float { .. }) if !signed && !unsigned => Ok(false),
+        _ => Err(WebGlError::InvalidOperation),
     }
 }
 

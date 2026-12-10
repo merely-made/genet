@@ -97,7 +97,18 @@ pub enum ReadDestination {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PixelArrayKind {
     Byte,
+    SignedByte,
     UnsignedShort,
+    SignedShort,
+    UnsignedInt,
+    SignedInt,
+    Float32,
+    DomRgba8 {
+        width: u32,
+        height: u32,
+        premultiplied: bool,
+        apply_unpack_transform: bool,
+    },
     Other,
 }
 
@@ -437,6 +448,44 @@ pub enum Command {
         format: u32,
         ty: u32,
         pixels: Option<PixelSource>,
+    },
+    TexSubImage2D {
+        target: u32,
+        level: i32,
+        x_offset: i32,
+        y_offset: i32,
+        width: i32,
+        height: i32,
+        format: u32,
+        ty: u32,
+        pixels: Option<PixelSource>,
+    },
+    TexStorage2D {
+        target: u32,
+        levels: i32,
+        internal_format: u32,
+        width: i32,
+        height: i32,
+    },
+    CopyTexImage2D {
+        target: u32,
+        level: i32,
+        internal_format: u32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        border: i32,
+    },
+    CopyTexSubImage2D {
+        target: u32,
+        level: i32,
+        x_offset: i32,
+        y_offset: i32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
     },
     DrawArrays {
         mode: u32,

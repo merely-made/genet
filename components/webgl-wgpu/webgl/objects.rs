@@ -98,70 +98,15 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        self.replace_texture_2d(
+        if let Err(error) = self.define_mutable_2d(
             id,
-            width,
-            height,
-            wgpu::TextureFormat::Rgba8Unorm,
-            true,
+            0,
+            formats::rgba8_format(),
+            [width, height],
             Some(pixels),
-        );
-    }
-
-    fn replace_texture_2d(
-        &mut self,
-        id: WebGlTextureId,
-        width: u32,
-        height: u32,
-        format: wgpu::TextureFormat,
-        renderable: bool,
-        pixels: Option<&[u8]>,
-    ) {
-        let size = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
-        let mut usage = wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_DST
-            | wgpu::TextureUsages::COPY_SRC;
-        if renderable {
-            usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
+        ) {
+            self.record_error(error);
         }
-        let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("WebGL 2D texture"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage,
-            view_formats: &[],
-        });
-        if let Some(pixels) = pixels {
-            let pixel_bytes = format.block_copy_size(None).expect("known color format");
-            self.canvas.queue.write_texture(
-                texture.as_image_copy(),
-                pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * pixel_bytes),
-                    rows_per_image: Some(height),
-                },
-                size,
-            );
-        }
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.textures.insert(
-            id,
-            TextureObject {
-                _texture: texture,
-                view,
-                kind: TextureKind::Texture2D,
-                size: (width, height),
-                renderable,
-            },
-        );
     }
 
     /// Upload one face of the cube texture bound to the active
@@ -193,6 +138,14 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
+        if self
+            .textures
+            .get(&id)
+            .is_some_and(|existing| existing.immutable_levels != 0)
+        {
+            self.record_error(WebGlError::InvalidOperation);
+            return;
+        }
         // Drop any 2D entry with this id that was sized wrong
         // for cube reuse.
         if let Some(existing) = self.textures.get(&id) {
@@ -223,18 +176,23 @@ impl WebGlContext {
             self.textures.insert(
                 id,
                 TextureObject {
-                    _texture: texture,
-                    view,
+                    gpu: Some(TextureGpu { texture, view }),
+                    row: formats::rgba8_format(),
                     kind: TextureKind::TextureCube,
-                    renderable: true,
+                    renderable: false,
                     size: (width, height),
+                    immutable_levels: 0,
                 },
             );
         }
         let texture_object = self.textures.get(&id).expect("texture just inserted");
         self.canvas.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: &texture_object._texture,
+                texture: &texture_object
+                    .gpu
+                    .as_ref()
+                    .expect("cube texture was allocated")
+                    .texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d {
                     x: 0,
@@ -391,45 +349,6 @@ impl WebGlContext {
             return Err(WebGlError::InvalidValue);
         }
         self.scissor_box = [x, y, width, height];
-        Ok(())
-    }
-
-    pub(super) fn upload_base_texture(
-        &mut self,
-        format: formats::FormatRow,
-        width: u32,
-        height: u32,
-        pixels: Option<&[u8]>,
-    ) -> Result<(), WebGlError> {
-        let limit = self.canvas.device.limits().max_texture_dimension_2d;
-        if width > limit || height > limit {
-            return Err(WebGlError::InvalidValue);
-        }
-        let id = self.bound_texture_2d_units[self.active_texture_unit as usize]
-            .ok_or(WebGlError::InvalidOperation)?;
-        if width == 0 || height == 0 {
-            self.textures.remove(&id);
-            return Ok(());
-        }
-        let pixels = match pixels {
-            Some(bytes) => Some(format.unpack(
-                bytes,
-                width,
-                height,
-                self.unpack_alignment,
-                self.unpack_flip_y,
-                self.unpack_premultiply_alpha,
-            )?),
-            None => format.zero_pixels(width, height),
-        };
-        self.replace_texture_2d(
-            id,
-            width,
-            height,
-            format.storage,
-            format.renderable,
-            pixels.as_deref(),
-        );
         Ok(())
     }
 

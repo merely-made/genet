@@ -430,6 +430,14 @@ impl WebGlContext {
                             self.unpack_alignment = value as u32;
                         }
                     },
+                    0x0cf2 | 0x0cf3 | 0x0cf4 if self.profile == Profile::WebGl2 => {
+                        let value = u32::try_from(value).map_err(|_| WebGlError::InvalidValue)?;
+                        match pname {
+                            0x0cf2 => self.unpack_row_length = value,
+                            0x0cf3 => self.unpack_skip_rows = value,
+                            _ => self.unpack_skip_pixels = value,
+                        }
+                    },
                     0x9240 => self.unpack_flip_y = value != 0,
                     0x9241 => self.unpack_premultiply_alpha = value != 0,
                     0x9243 if matches!(value, 0 | 0x9244) => self.unpack_color_conversion = value,
@@ -437,39 +445,11 @@ impl WebGlContext {
                 }
                 Reply::None
             },
-            TexImage2D {
-                target,
-                level,
-                internal_format,
-                width,
-                height,
-                border,
-                format,
-                ty,
-                pixels,
-            } => {
-                if target != TEXTURE_2D {
-                    return Err(WebGlError::InvalidEnum);
-                }
-                if level != 0 || border != 0 || width < 0 || height < 0 {
-                    return Err(WebGlError::InvalidValue);
-                }
-                let format = formats::upload_format(self.profile, internal_format, format, ty)
-                    .ok_or(WebGlError::InvalidEnum)?;
-                if pixels
-                    .as_ref()
-                    .is_some_and(|data| data.kind != format.view_kind())
-                {
-                    return Err(WebGlError::InvalidOperation);
-                }
-                self.upload_base_texture(
-                    format,
-                    width as u32,
-                    height as u32,
-                    pixels.as_ref().map(|data| data.bytes.as_slice()),
-                )?;
-                Reply::None
-            },
+            command @ (TexImage2D { .. }
+            | TexSubImage2D { .. }
+            | TexStorage2D { .. }
+            | CopyTexImage2D { .. }
+            | CopyTexSubImage2D { .. }) => self.texture_image_command(command)?,
             command @ (DrawArrays { .. } | DrawElements { .. }) => {
                 self.execute_draw_command(command)?
             },

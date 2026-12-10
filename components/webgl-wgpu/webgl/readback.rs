@@ -106,7 +106,7 @@ impl WebGlContext {
     }
 }
 
-fn read_texture_rgba8(
+pub(super) fn read_texture_rgba8(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
@@ -116,16 +116,67 @@ fn read_texture_rgba8(
     height: u32,
 ) -> Option<Vec<u8>> {
     use wgpu::TextureFormat::*;
-    let bytes_per_pixel = match texture.format() {
-        R8Unorm => 1,
-        Rg8Unorm => 2,
-        Rgba8Unorm | Rgba8UnormSrgb | Bgra8Unorm | Bgra8UnormSrgb => 4,
-        _ => return None,
-    };
-    let row_bytes = width * bytes_per_pixel;
+    if !matches!(
+        texture.format(),
+        R8Unorm
+            | Rg8Unorm
+            | Rgba8Unorm
+            | Rgba8UnormSrgb
+            | Bgra8Unorm
+            | Bgra8UnormSrgb
+            | Rgb10a2Unorm
+    ) {
+        return None;
+    }
+    let mut pixels = read_texture_bytes(device, queue, texture, 0, 0, [x, y], [width, height])?;
+    Some(match texture.format() {
+        R8Unorm => pixels.into_iter().flat_map(|r| [r, 0, 0, 255]).collect(),
+        Rg8Unorm => pixels
+            .chunks_exact(2)
+            .flat_map(|rg| [rg[0], rg[1], 0, 255])
+            .collect(),
+        Bgra8Unorm | Bgra8UnormSrgb => {
+            for bgra in pixels.chunks_exact_mut(4) {
+                bgra.swap(0, 2);
+            }
+            pixels
+        },
+        Rgb10a2Unorm => {
+            for pixel in pixels.chunks_exact_mut(4) {
+                let word = u32::from_ne_bytes((&*pixel).try_into().expect("four-byte RGB10_A2"));
+                for (index, channel) in pixel.iter_mut().enumerate() {
+                    let max = if index == 3 { 3 } else { 1023 };
+                    let value = (word >> (index * 10)) & max;
+                    *channel = ((value * 255 + max / 2) / max) as u8;
+                }
+            }
+            pixels
+        },
+        _ => pixels,
+    })
+}
+
+/// Native packed bytes in WebGPU row order; callers choose GL conversion and orientation.
+pub(super) fn read_texture_bytes(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    level: u32,
+    layer: u32,
+    [x, y]: [u32; 2],
+    [width, height]: [u32; 2],
+) -> Option<Vec<u8>> {
+    if texture.format().block_dimensions() != (1, 1) {
+        return None;
+    }
+    let bytes_per_pixel = texture.format().block_copy_size(None)?;
+    let row_bytes = width.checked_mul(bytes_per_pixel)?;
     let padded_row_bytes =
-        row_bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let buffer_size = padded_row_bytes as u64 * height as u64;
+        row_bytes.checked_next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)?;
+    let buffer_size = u64::from(padded_row_bytes).checked_mul(u64::from(height))?;
+    if buffer_size > device.limits().max_buffer_size || buffer_size == 0 {
+        return None;
+    }
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("webgl-wgpu read pixels buffer"),
         size: buffer_size,
@@ -138,8 +189,8 @@ fn read_texture_rgba8(
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
             texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d { x, y, z: 0 },
+            mip_level: level,
+            origin: wgpu::Origin3d { x, y, z: layer },
             aspect: wgpu::TextureAspect::All,
         },
         wgpu::TexelCopyBufferInfo {
@@ -157,39 +208,22 @@ fn read_texture_rgba8(
         },
     );
     queue.submit([encoder.finish()]);
-
     let slice = buffer.slice(..);
     let (sender, receiver) = mpsc::channel();
     slice.map_async(wgpu::MapMode::Read, move |result| {
-        sender.send(result).expect("send map result")
+        let _ = sender.send(result);
     });
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("device poll");
-    receiver.recv().expect("map result").expect("map buffer");
-
-    let mapped = slice.get_mapped_range().expect("map range");
-    let mut pixels = vec![0; (row_bytes * height) as usize];
-    for row in 0..height as usize {
-        let src = row * padded_row_bytes as usize;
-        let dst = row * row_bytes as usize;
-        pixels[dst..dst + row_bytes as usize]
-            .copy_from_slice(&mapped[src..src + row_bytes as usize]);
+    device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
+    receiver.recv().ok()?.ok()?;
+    let mapped = slice.get_mapped_range().ok()?;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(row_bytes as usize * height as usize)
+        .ok()?;
+    for row in mapped.chunks_exact(padded_row_bytes as usize) {
+        pixels.extend_from_slice(&row[..row_bytes as usize]);
     }
     drop(mapped);
     buffer.unmap();
-    Some(match texture.format() {
-        R8Unorm => pixels.into_iter().flat_map(|r| [r, 0, 0, 255]).collect(),
-        Rg8Unorm => pixels
-            .chunks_exact(2)
-            .flat_map(|rg| [rg[0], rg[1], 0, 255])
-            .collect(),
-        Bgra8Unorm | Bgra8UnormSrgb => {
-            for bgra in pixels.chunks_exact_mut(4) {
-                bgra.swap(0, 2);
-            }
-            pixels
-        },
-        _ => pixels,
-    })
+    Some(pixels)
 }

@@ -220,6 +220,36 @@ impl WebGlContext {
                 transpose,
                 data,
             } => self.set_float_list(location, Matrix4, data, transpose),
+            UniformMatrix2x3fv {
+                location,
+                transpose,
+                data,
+            } => self.set_float_list(location, Matrix2x3, data, transpose),
+            UniformMatrix2x4fv {
+                location,
+                transpose,
+                data,
+            } => self.set_float_list(location, Matrix2x4, data, transpose),
+            UniformMatrix3x2fv {
+                location,
+                transpose,
+                data,
+            } => self.set_float_list(location, Matrix3x2, data, transpose),
+            UniformMatrix3x4fv {
+                location,
+                transpose,
+                data,
+            } => self.set_float_list(location, Matrix3x4, data, transpose),
+            UniformMatrix4x2fv {
+                location,
+                transpose,
+                data,
+            } => self.set_float_list(location, Matrix4x2, data, transpose),
+            UniformMatrix4x3fv {
+                location,
+                transpose,
+                data,
+            } => self.set_float_list(location, Matrix4x3, data, transpose),
             _ => unreachable!("only the float uniform command family reaches this dispatcher"),
         }
     }
@@ -245,18 +275,36 @@ impl WebGlContext {
         data: UniformList<f32>,
         transpose: bool,
     ) -> Result<(), WebGlError> {
-        let Some(location) = self.checked_uniform(handle)? else {
-            return Ok(());
-        };
         let (rows, columns) = kind
             .block_shape()
             .expect("a float uniform has a block shape");
         let (rows, columns) = (rows as usize, columns as usize);
+        if rows != columns && columns > 1 && self.profile != Profile::WebGl2 {
+            return Err(WebGlError::InvalidOperation);
+        }
+        let Some(location) = self.checked_uniform(handle)? else {
+            return Ok(());
+        };
         let values = uniform_list_slice(&data)?;
-        if transpose || values.is_empty() || !values.len().is_multiple_of(rows * columns) {
+        if (transpose && self.profile == Profile::WebGl1)
+            || values.is_empty()
+            || !values.len().is_multiple_of(rows * columns)
+        {
             return Err(WebGlError::InvalidValue);
         }
-        let bytes = f32_slice_to_bytes(values);
+        let bytes = if transpose {
+            let mut bytes = Vec::with_capacity(std::mem::size_of_val(values));
+            for matrix in values.chunks_exact(rows * columns) {
+                for column in 0..columns {
+                    for row in 0..rows {
+                        bytes.extend_from_slice(&matrix[row * columns + column].to_ne_bytes());
+                    }
+                }
+            }
+            bytes
+        } else {
+            f32_slice_to_bytes(values)
+        };
         self.store_uniform_values(location, kind, &bytes, rows, columns);
         Ok(())
     }

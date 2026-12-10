@@ -66,6 +66,15 @@ function installUniforms(P, P2) {
       send(ctx, name, id, +!!transpose, data, ...sourceRange(ctx, arguments[3], arguments[4]));
     };
   });
+  ['uniformMatrix2x3fv', 'uniformMatrix2x4fv', 'uniformMatrix3x2fv',
+    'uniformMatrix3x4fv', 'uniformMatrix4x2fv', 'uniformMatrix4x3fv'].forEach(function(name) {
+    P2[name] = function(loc, transpose, value) {
+      var ctx = profile2Context(this);
+      if (ctx.lost) return;
+      var id = resourceId(ctx, loc, 'uniform', true), data = typedInput(value, F32, 'Float32Array');
+      send(ctx, name, id, +!!transpose, data, ...sourceRange(ctx, arguments[3], arguments[4]));
+    };
+  });
   P.uniform1i = function(loc, x) {
     var ctx = contextState(this);
     send(ctx, 'uniform1i', resourceId(ctx, loc, 'uniform', true), i32(x));

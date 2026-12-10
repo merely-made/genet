@@ -419,7 +419,9 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                 _ => Uniform4fv { location, data },
             }
         },
-        "uniformMatrix2fv" | "uniformMatrix3fv" | "uniformMatrix4fv" => {
+        "uniformMatrix2fv" | "uniformMatrix3fv" | "uniformMatrix4fv" | "uniformMatrix2x3fv"
+        | "uniformMatrix2x4fv" | "uniformMatrix3x2fv" | "uniformMatrix3x4fv"
+        | "uniformMatrix4x2fv" | "uniformMatrix4x3fv" => {
             let input = cx.arg(4);
             let location = id!(2);
             let transpose = n!(3, u32) != 0;
@@ -436,7 +438,37 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                     transpose,
                     data,
                 },
-                _ => UniformMatrix4fv {
+                "uniformMatrix4fv" => UniformMatrix4fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix2x3fv" => UniformMatrix2x3fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix2x4fv" => UniformMatrix2x4fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix3x2fv" => UniformMatrix3x2fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix3x4fv" => UniformMatrix3x4fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix4x2fv" => UniformMatrix4x2fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                _ => UniformMatrix4x3fv {
                     location,
                     transpose,
                     data,

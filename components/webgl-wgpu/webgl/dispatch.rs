@@ -354,7 +354,13 @@ impl WebGlContext {
             | Uniform4fv { .. }
             | UniformMatrix2fv { .. }
             | UniformMatrix3fv { .. }
-            | UniformMatrix4fv { .. }) => {
+            | UniformMatrix4fv { .. }
+            | UniformMatrix2x3fv { .. }
+            | UniformMatrix2x4fv { .. }
+            | UniformMatrix3x2fv { .. }
+            | UniformMatrix3x4fv { .. }
+            | UniformMatrix4x2fv { .. }
+            | UniformMatrix4x3fv { .. }) => {
                 self.dispatch_float_uniform(command)?;
                 Reply::None
             },

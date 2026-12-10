@@ -293,13 +293,22 @@ O1 to O4 were ruled as W5 to W8.
   scalar and vector types, preserves float bit patterns, and rejects a
   location from a prior link. Both script engines passed these controls
   and four unchanged served uniform pages. `uniform-location.html`
-  still stops in setup before its first check: the shared fragment
-  shader rejects a valid vector/scalar division, so the test receives
-  no program.
+  stopped in setup before its first check because the shared fragment
+  used vector/scalar division. The compiler now links all three exact
+  setup shader pairs. The served page verdict is still separate.
 - 2026-12-10: ESSL 3.00 unsigned uniforms retain native `u32` values into
   draws and `getUniform`; WebGL 1 exposes neither their setters nor
   the new vector enums. WebGL 2 float, signed, unsigned, and square
   matrix setter lists validate subranges before changing storage.
+- 2026-12-10: WebGL 2 exposes the six rectangular matrix setters. A
+  padded `mat3x2` array and row-major transpose reached the expected
+  framebuffer pixel in Bole and Vano; WebGL 1 does not expose the new
+  setters, and still rejects `transpose=true` for square matrices.
+- 2026-12-10: The WebGL 2 vertex-array state drives indexed draws, with
+  context-wide generic values and backend-owned binding queries. The two
+  unchanged served `conformance2/vertex_arrays/` pages passed 35/35 and
+  7/7 through the production host on both engines. This does not qualify
+  instanced draws or the full vertex type catalog.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
   compiler work; it does not expose a capture ABI or submit GPU work.

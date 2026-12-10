@@ -295,6 +295,36 @@ pub enum Command {
         transpose: bool,
         data: UniformList<f32>,
     },
+    UniformMatrix2x3fv {
+        location: ObjectId,
+        transpose: bool,
+        data: UniformList<f32>,
+    },
+    UniformMatrix2x4fv {
+        location: ObjectId,
+        transpose: bool,
+        data: UniformList<f32>,
+    },
+    UniformMatrix3x2fv {
+        location: ObjectId,
+        transpose: bool,
+        data: UniformList<f32>,
+    },
+    UniformMatrix3x4fv {
+        location: ObjectId,
+        transpose: bool,
+        data: UniformList<f32>,
+    },
+    UniformMatrix4x2fv {
+        location: ObjectId,
+        transpose: bool,
+        data: UniformList<f32>,
+    },
+    UniformMatrix4x3fv {
+        location: ObjectId,
+        transpose: bool,
+        data: UniformList<f32>,
+    },
     Uniform1i {
         location: ObjectId,
         value: i32,

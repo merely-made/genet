@@ -254,8 +254,9 @@ fn unsigned_uniform_pixels<E: ScriptEngine>() {
         var canvas = document.createElement('canvas'); canvas.width = canvas.height = 4;
         var gl = canvas.getContext('webgl2');
         var gl1 = document.createElement('canvas').getContext('webgl');
-        if (gl1.uniform1ui !== undefined || gl1.uniform4uiv !== undefined || gl1.UNSIGNED_INT_VEC2 !== undefined)
-            throw new Error('unsigned uniforms leaked into WebGL 1');
+        if (gl1.uniform1ui !== undefined || gl1.uniform4uiv !== undefined || gl1.UNSIGNED_INT_VEC2 !== undefined ||
+            gl1.uniformMatrix3x2fv !== undefined || gl1.FLOAT_MAT3x2 !== undefined)
+            throw new Error('WebGL 2 uniforms leaked into WebGL 1');
         function shader(stage, source) {
             var shader = gl.createShader(stage);
             gl.shaderSource(shader, '#version 300 es\n' + source);
@@ -268,9 +269,10 @@ fn unsigned_uniform_pixels<E: ScriptEngine>() {
             'in vec2 position; void main(){ gl_Position=vec4(position,0.0,1.0); }'));
         gl.attachShader(program, shader(gl.FRAGMENT_SHADER,
             'precision mediump float; precision highp int; uniform uvec2 ids[2]; uniform uint pivot;' +
-            'uniform bvec2 flags; uniform vec3 tone; uniform mat2 gain; out vec4 pixel;' +
+            'uniform bvec2 flags; uniform vec3 tone; uniform mat2 gain; uniform mat3x2 frame[2]; out vec4 pixel;' +
             'void main(){ pixel=vec4(0.0,0.0,0.0,1.0);' +
-            'if (ids[0].x == 0x80000001u && ids[1].y == pivot && flags.x && !flags.y)' +
+            'if (ids[0].x == 0x80000001u && ids[1].y == pivot && flags.x && !flags.y &&' +
+            'frame[0][0].x == 0.5 && frame[1][2].y == 11.0)' +
             'pixel=vec4(tone * gain[0].x,1.0); }'));
         gl.linkProgram(program);
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
@@ -287,10 +289,16 @@ fn unsigned_uniform_pixels<E: ScriptEngine>() {
         gl.uniform2ui(flags, 0x80000000, 0);
         gl.uniform3fv(tone, [9, 0, 1, 0, 9], 1, 3);
         gl.uniformMatrix2fv(gain, false, new Float32Array([9, 0.5, 1, 2, 3, 9]), 1, 4);
+        var frame = location('frame'), frame1 = location('frame[1]');
+        gl.uniformMatrix3x2fv(frame, false, [90, 0.5,0, 1,2, 3,4, 0,0, 0,0, 0,0, 99], 1, 12);
+        gl.uniformMatrix3x2fv(frame1, true, [6,8,10, 7,9,11]);
         var values = gl.getUniform(program, second);
         if (!(values instanceof Uint32Array) || values.join(',') !== '5,4294967295' ||
             gl.getUniform(program, pivot) !== 4294967295) throw new Error('unsigned values became signed');
         if (gl.getUniform(program, gain).join(',') !== '0.5,1,2,3') throw new Error('matrix source range');
+        if (gl.getUniform(program, frame).join(',') !== '0.5,0,1,2,3,4' ||
+            gl.getUniform(program, frame1).join(',') !== '6,7,8,9,10,11')
+            throw new Error('rectangular transpose or reflected array stride');
         if (gl.getError() !== gl.NO_ERROR) throw new Error('valid source range rejected');
         gl.uniform2uiv(second, [1, 2, 3], 1, 3);
         if (gl.getError() !== gl.INVALID_VALUE) throw new Error('source overrun accepted');

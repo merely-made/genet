@@ -199,6 +199,28 @@ impl Parser {
         let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
         let (name, name_span) = self.expect_ident("variable name")?;
+        let array_length = if sq == StorageQualifier::Uniform
+            && matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::LBracket)))
+        {
+            self.bump();
+            let length = self.expr()?;
+            let elements = length
+                .integer_literal()
+                .and_then(|value| u32::try_from(value).ok())
+                .filter(|&value| value > 0)
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::Unsupported {
+                            what: "uniform array bounds other than positive integer literals",
+                        },
+                        length.span(),
+                    )
+                })?;
+            self.expect_punct(Punct::RBracket, "`]`")?;
+            Some(elements)
+        } else {
+            None
+        };
         let init = if sq == StorageQualifier::Const
             && matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::Assign)))
         {
@@ -215,6 +237,7 @@ impl Parser {
             ty,
             name,
             name_span,
+            array_length,
             init,
             span: start_span.merge(semi),
         }))
@@ -235,6 +258,7 @@ impl Parser {
                     ty: ty.clone(),
                     name,
                     name_span,
+                    array_length: None,
                     init: None,
                     span: ty.span.merge(semi),
                 }))

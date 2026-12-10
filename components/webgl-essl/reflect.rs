@@ -37,6 +37,7 @@ pub(crate) struct LinkedProgramPlan {
 pub(crate) struct LinkedUniform {
     pub(crate) name: String,
     pub(crate) kind: TypeKind,
+    pub(crate) array_length: Option<u32>,
     pub(crate) member_index: Option<u32>,
 }
 
@@ -54,6 +55,8 @@ pub struct LinkedUniformLayout {
     pub member_index: u32,
     pub byte_offset: u32,
     pub byte_size: u32,
+    pub array_length: Option<u32>,
+    pub array_stride: Option<u32>,
     pub matrix_stride: Option<u32>,
 }
 
@@ -141,15 +144,15 @@ impl LinkedProgramReflection {
             .filter_map(|uniform| {
                 // The query identity comes from the linked emitted block or
                 // linked sampler binding, never a parallel location allocator.
-                let storage = if let Some(index) = uniform.member_index {
+                let storage = if uniform.member_index.is_some() {
                     let layout = self
                         .uniforms
                         .iter()
-                        .find(|layout| layout.member_index == index)?;
+                        .find(|layout| layout.name == uniform.name)?;
                     UniformStorage::Block {
                         member_index: layout.member_index,
                         byte_offset: layout.byte_offset,
-                        array_stride: None,
+                        array_stride: layout.array_stride,
                         matrix_stride: layout.matrix_stride,
                     }
                 } else {
@@ -161,11 +164,20 @@ impl LinkedProgramReflection {
                         sampler_index: index as u32,
                     }
                 };
+                let size = uniform.array_length.map_or(1, |length| {
+                    array_extent(vertex, &uniform.name)
+                        .max(array_extent(fragment, &uniform.name))
+                        .clamp(1, length)
+                });
                 Some(ActiveUniform {
-                    name: uniform.name.clone(),
+                    name: if uniform.array_length.is_some() {
+                        format!("{}[0]", uniform.name)
+                    } else {
+                        uniform.name.clone()
+                    },
                     kind: uniform.kind,
-                    size: 1,
-                    array_length: None,
+                    size,
+                    array_length: uniform.array_length,
                     storage,
                 })
             })
@@ -231,7 +243,7 @@ impl LinkedProgramPlan {
                 let name = &global.name;
                 let kind = global.ty.kind;
                 if let Some(existing) = uniforms.iter().find(|item| item.name == *name) {
-                    if existing.kind != kind {
+                    if existing.kind != kind || existing.array_length != global.array_length {
                         return Err(());
                     }
                 } else {
@@ -241,6 +253,7 @@ impl LinkedProgramPlan {
                     uniforms.push(LinkedUniform {
                         name: name.clone(),
                         kind,
+                        array_length: global.array_length,
                         member_index,
                     });
                 }
@@ -265,6 +278,22 @@ impl LinkedProgramPlan {
             samplers,
         })
     }
+}
+
+fn array_extent(shader: &PreparedShader, name: &str) -> u32 {
+    shader
+        .tu
+        .decls
+        .iter()
+        .find_map(|decl| match decl {
+            ExternalDecl::Global(global)
+                if global.name == name && global.storage == StorageQualifier::Uniform =>
+            {
+                shader.reachable_array_sizes.get(&global.name_span).copied()
+            },
+            _ => None,
+        })
+        .unwrap_or(0)
 }
 
 pub(crate) fn reachable_names<'a>(

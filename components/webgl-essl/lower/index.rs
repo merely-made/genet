@@ -2,18 +2,35 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use rspirv::spirv::Word;
+use rspirv::spirv::{StorageClass, Word};
 
-use crate::ast::{Expr, TypeKind, UnaryOp};
+use crate::ast::{Expr, TypeKind};
 use crate::constructors::ConstructorShape;
 
-use super::{Ctx, LoweringError, classify_arg_kind, lower_expr, spv_type_for_kind};
+use super::{
+    Ctx, LoweringError, UniformArray, classify_arg_kind, int_constant, lower_expr,
+    spv_type_for_kind,
+};
 
 pub(super) fn lower_index_rhs(
     ctx: &mut Ctx,
     base: &Expr,
     index: &Expr,
 ) -> Result<Word, LoweringError> {
+    if let Expr::Ident { name, .. } = base
+        && !ctx.fn_params.contains_key(name)
+        && super::lookup_local(ctx, name).is_none()
+        && let Some(binding) = ctx.uniforms.get(name)
+        && let Some(array) = binding.array
+    {
+        return load_uniform_element(
+            ctx,
+            binding.member_index,
+            binding.pointee_type,
+            array,
+            index,
+        );
+    }
     let kind = classify_arg_kind(ctx, base).ok_or_else(|| LoweringError::UnsupportedShape {
         what: "subscript base type unknown".into(),
     })?;
@@ -34,7 +51,7 @@ pub(super) fn lower_index_rhs(
         });
     }
     let element_ty = spv_type_for_kind(ctx, element).expect("numeric component type");
-    let Some(raw_index) = literal_index(index) else {
+    let Some(raw_index) = index.integer_literal() else {
         if kind.matrix_column().is_some() {
             return Err(LoweringError::UnsupportedShape {
                 what: "dynamic matrix subscripts are not lowered".into(),
@@ -82,19 +99,41 @@ pub(super) fn lower_index_rhs(
         .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))
 }
 
-fn literal_index(index: &Expr) -> Option<i64> {
-    match index {
-        Expr::IntLit { value, .. } => Some(*value),
-        Expr::Unary {
-            op: UnaryOp::Pos,
-            expr,
-            ..
-        } => literal_index(expr),
-        Expr::Unary {
-            op: UnaryOp::Neg,
-            expr,
-            ..
-        } => literal_index(expr)?.checked_neg(),
-        _ => None,
+fn load_uniform_element(
+    ctx: &mut Ctx,
+    member: u32,
+    element_ty: Word,
+    array: UniformArray,
+    index: &Expr,
+) -> Result<Word, LoweringError> {
+    if classify_arg_kind(ctx, index) != Some(TypeKind::Int) {
+        return Err(LoweringError::UnsupportedShape {
+            what: "uniform array subscript must be an integer".into(),
+        });
     }
+    if let Some(index) = index.integer_literal()
+        && !(0..i64::from(array.length)).contains(&index)
+    {
+        return Err(LoweringError::UnsupportedShape {
+            what: format!("uniform array subscript {index} is out of bounds"),
+        });
+    }
+    let value_index = lower_expr(ctx, index)?;
+    let member_index = int_constant(ctx, member as i32);
+    let mut indices = vec![member_index, value_index];
+    if array.padded {
+        // The real value is the first member of the array's padded element.
+        indices.push(int_constant(ctx, 0));
+    }
+    let base = ctx
+        .uniform_block_var
+        .expect("uniform arrays are stored in the uniform block");
+    let ptr_ty = ctx.b.type_pointer(None, StorageClass::Uniform, element_ty);
+    let ptr = ctx
+        .b
+        .access_chain(ptr_ty, None, base, indices)
+        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
+    ctx.b
+        .load(element_ty, None, ptr, None, [])
+        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))
 }

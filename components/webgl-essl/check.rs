@@ -48,10 +48,12 @@ pub(crate) fn is_constant_builtin(name: &str, args: &[TypeKind]) -> bool {
 pub fn check(tu: &TranslationUnit) -> CheckResult {
     let mut tc = TypeChecker::new();
     walk_translation_unit(&mut tc, tu);
+    let (reachable_globals, reachable_array_sizes) = tc.uses.reachable_globals();
     CheckResult {
         types: tc.types,
         diagnostics: tc.diagnostics,
-        reachable_globals: tc.uses.reachable_globals(),
+        reachable_globals,
+        reachable_array_sizes,
     }
 }
 
@@ -65,6 +67,7 @@ pub struct CheckResult {
     pub types: HashMap<Span, TypeKind>,
     pub diagnostics: Vec<TypeDiagnostic>,
     pub(crate) reachable_globals: std::collections::HashSet<Span>,
+    pub(crate) reachable_array_sizes: HashMap<Span, u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -214,6 +217,7 @@ pub struct ScopeEntry {
     pub ty: TypeKind,
     pub decl_span: Span,
     pub kind: SymbolKind,
+    array_length: Option<u32>,
     /// Function signature when `kind` is `Function` or `Builtin`; None
     /// for vars / params / globals / scalar built-ins.
     pub signature: Option<Signature>,
@@ -225,6 +229,7 @@ impl ScopeEntry {
             ty,
             decl_span,
             kind,
+            array_length: None,
             signature: None,
         }
     }
@@ -379,6 +384,7 @@ impl TypeChecker {
                         ty: f.return_ty.kind,
                         decl_span: f.name_span,
                         kind: SymbolKind::Function,
+                        array_length: None,
                         signature: Some(signature),
                     },
                 );
@@ -423,10 +429,9 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     span: init.span(),
                 });
             }
-            self.define_in_current(
-                &g.name,
-                ScopeEntry::var(g.ty.kind, g.name_span, SymbolKind::Global),
-            );
+            let mut entry = ScopeEntry::var(g.ty.kind, g.name_span, SymbolKind::Global);
+            entry.array_length = g.array_length;
+            self.define_in_current(&g.name, entry);
         }
         Walk::Continue
     }
@@ -501,12 +506,14 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     self.types.insert(*span, TypeKind::Bool);
                 },
                 Expr::Ident { name, span } => {
-                    let resolved = self.lookup(name).map(|e| (e.ty, e.decl_span, e.kind));
+                    let resolved = self
+                        .lookup(name)
+                        .map(|e| (e.ty, e.decl_span, e.kind, e.array_length));
                     match resolved {
-                        Some((ty, declaration, kind)) => {
+                        Some((ty, declaration, kind, array_length)) => {
                             self.types.insert(*span, ty);
                             if kind == SymbolKind::Global {
-                                self.uses.reference(declaration);
+                                self.uses.reference(declaration, *span, array_length);
                             }
                         },
                         None => {
@@ -782,18 +789,33 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     }
                 },
                 Expr::Index { base, index, span } => {
-                    let result =
-                        self.types
-                            .get(&base.span())
-                            .and_then(|&kind| match ConstructorShape::of(kind)? {
+                    let uniform_array = if let Expr::Ident { name, .. } = base.as_ref() {
+                        self.lookup(name)
+                            .and_then(|entry| entry.array_length.map(|size| (entry.ty, size)))
+                    } else {
+                        None
+                    };
+                    let result = uniform_array.map(|(kind, _)| kind).or_else(|| {
+                        self.types.get(&base.span()).and_then(|&kind| {
+                            match ConstructorShape::of(kind)? {
                                 ConstructorShape::Vector { element, .. } => Some(element),
                                 _ => kind.matrix_column(),
-                            });
+                            }
+                        })
+                    });
                     if let (Some(result), Some(index_kind)) =
                         (result, self.types.get(&index.span()).copied())
                     {
                         if index_kind == TypeKind::Int {
                             self.types.insert(*span, result);
+                            if let Some((_, size)) = uniform_array
+                                && let Some(index) = index
+                                    .integer_literal()
+                                    .and_then(|index| u32::try_from(index).ok())
+                                && index < size
+                            {
+                                self.uses.limit_array_reference(base.span(), index + 1);
+                            }
                         } else {
                             self.diagnostics.push(TypeDiagnostic {
                                 kind: TypeDiagnosticKind::IndexTypeMismatch { index: index_kind },

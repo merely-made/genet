@@ -48,6 +48,7 @@ mod index;
 mod logic;
 mod stage_io;
 mod texture;
+mod uniforms;
 
 use stage_io::{CaptureLocations, StageTypes};
 
@@ -157,7 +158,7 @@ fn naga_pipeline(bytes: Vec<u8>) -> Result<String, LoweringError> {
 /// panic-isolated, 8 MiB worker used for shader translation.
 pub(crate) fn reflect_emitted_uniform_layout(
     wgsl: &str,
-) -> Result<(Vec<(u32, u32, Option<u32>)>, u32), LoweringError> {
+) -> Result<(Vec<EmittedUniformMember>, u32), LoweringError> {
     let source = wgsl.to_owned();
     let result = std::thread::Builder::new()
         .name("webgl-essl-wgsl-layout".into())
@@ -190,15 +191,34 @@ pub(crate) fn reflect_emitted_uniform_layout(
                     let ty = &module.types[global.ty];
                     if let naga::TypeInner::Struct { members, span } = &ty.inner {
                         let mut layout = Vec::with_capacity(members.len());
-                        for member in members {
+                        for (member_index, member) in members.iter().enumerate() {
+                            let Some(logical_index) = member
+                                .name
+                                .as_deref()
+                                .and_then(|name| name.strip_prefix(uniforms::MEMBER_NAME_PREFIX))
+                                .and_then(|index| index.trim_end_matches('_').parse::<u32>().ok())
+                            else {
+                                continue;
+                            };
                             let member_layout = layouter[member.ty];
-                            let matrix_stride = match &module.types[member.ty].inner {
+                            let (element_type, array_stride) = match module.types[member.ty].inner {
+                                naga::TypeInner::Array { base, stride, .. } => (base, Some(stride)),
+                                _ => (member.ty, None),
+                            };
+                            let matrix_stride = match &module.types[element_type].inner {
                                 naga::TypeInner::Matrix { columns, .. } => {
-                                    Some(member_layout.size / u32::from(*columns))
+                                    Some(layouter[element_type].size / u32::from(*columns))
                                 },
                                 _ => None,
                             };
-                            layout.push((member.offset, member_layout.size, matrix_stride));
+                            layout.push(EmittedUniformMember {
+                                logical_index,
+                                member_index: member_index as u32,
+                                offset: member.offset,
+                                size: member_layout.size,
+                                array_stride,
+                                matrix_stride,
+                            });
                         }
                         return Ok((layout, *span));
                     }
@@ -213,6 +233,16 @@ pub(crate) fn reflect_emitted_uniform_layout(
         .join()
         .map_err(|e| LoweringError::ThreadJoin(format!("{e:?}")))?;
     result.map_err(|payload| LoweringError::NagaPanic(panic_payload_msg(payload)))?
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(crate) struct EmittedUniformMember {
+    pub(crate) logical_index: u32,
+    pub(crate) member_index: u32,
+    pub(crate) offset: u32,
+    pub(crate) size: u32,
+    pub(crate) array_stride: Option<u32>,
+    pub(crate) matrix_stride: Option<u32>,
 }
 
 fn run_naga(bytes: &[u8]) -> Result<String, LoweringError> {
@@ -464,6 +494,13 @@ struct UniformBinding {
     pointee_type: Word,
     /// ESSL value type. Mirror of InputBinding::kind.
     kind: TypeKind,
+    array: Option<UniformArray>,
+}
+
+#[derive(Clone, Copy)]
+struct UniformArray {
+    length: u32,
+    padded: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -600,10 +637,13 @@ fn build_spirv(
     }
 
     // Uniforms wrapped in a single Block-decorated struct.
-    let (uniforms, uniform_block_var) = register_uniforms(
-        &mut b, tu, type_float, type_int, type_vec2, type_vec3, type_vec4, type_ivec2, type_ivec3,
-        type_ivec4, type_mat2, type_mat3, type_mat4, plan,
-    );
+    let (uniforms, uniform_block_var) = uniforms::register(
+        &mut b,
+        tu,
+        stage_types,
+        [type_mat2, type_mat3, type_mat4],
+        plan,
+    )?;
 
     // Sampler uniforms live in their own `UniformConstant`
     // storage class — they cannot go inside the Block-decorated
@@ -1848,118 +1888,6 @@ fn register_samplers(
     samplers
 }
 
-#[allow(clippy::too_many_arguments)]
-fn register_uniforms(
-    b: &mut Builder,
-    tu: &TranslationUnit,
-    type_float: Word,
-    type_int: Word,
-    type_vec2: Word,
-    type_vec3: Word,
-    type_vec4: Word,
-    type_ivec2: Word,
-    type_ivec3: Word,
-    type_ivec4: Word,
-    type_mat2: Word,
-    type_mat3: Word,
-    type_mat4: Word,
-    plan: Option<&crate::reflect::LinkedProgramPlan>,
-) -> (HashMap<String, UniformBinding>, Option<Word>) {
-    let mut uniforms: Vec<(String, TypeKind, Word, u32, Option<u32>)> = Vec::new();
-    let mut offset: u32 = 0;
-    let declarations: Vec<(String, TypeKind)> = if let Some(plan) = plan {
-        plan.uniforms
-            .iter()
-            .map(|u| (u.name.clone(), u.kind))
-            .collect()
-    } else {
-        tu.decls
-            .iter()
-            .filter_map(|d| {
-                let ExternalDecl::Global(g) = d else {
-                    return None;
-                };
-                (g.storage == StorageQualifier::Uniform).then(|| (g.name.clone(), g.ty.kind))
-            })
-            .collect()
-    };
-    for (name, kind) in declarations {
-        // This is the SPIR-V input layout contract. CPU reflection is read from
-        // final emitted WGSL below, never reconstructed from this cursor.
-        let (pointee, size, stride) = match kind {
-            TypeKind::Float => (type_float, 4u32, None),
-            TypeKind::Int => (type_int, 4, None),
-            TypeKind::Vec2 => (type_vec2, 8, None),
-            TypeKind::Vec3 => (type_vec3, 16, None),
-            TypeKind::Vec4 => (type_vec4, 16, None),
-            TypeKind::Ivec2 => (type_ivec2, 8, None),
-            TypeKind::Ivec3 => (type_ivec3, 16, None),
-            TypeKind::Ivec4 => (type_ivec4, 16, None),
-            TypeKind::Mat2 => (type_mat2, 16, Some(8)),
-            TypeKind::Mat3 => (type_mat3, 48, Some(16)),
-            TypeKind::Mat4 => (type_mat4, 64, Some(16)),
-            _ => continue,
-        };
-        let align = match kind {
-            TypeKind::Vec2 | TypeKind::Ivec2 => 8,
-            TypeKind::Vec3
-            | TypeKind::Vec4
-            | TypeKind::Ivec3
-            | TypeKind::Ivec4
-            | TypeKind::Mat2
-            | TypeKind::Mat3
-            | TypeKind::Mat4 => 16,
-            _ => 4,
-        };
-        offset = (offset + align - 1) / align * align;
-        uniforms.push((name, kind, pointee, offset, stride));
-        offset += size;
-    }
-    if uniforms.is_empty() {
-        return (HashMap::new(), None);
-    }
-    let member_types: Vec<Word> = uniforms.iter().map(|(_, _, ty, _, _)| *ty).collect();
-    let struct_ty = b.type_struct(member_types);
-    b.decorate(struct_ty, Decoration::Block, []);
-    for (i, (_, _, _, off, matrix_stride)) in uniforms.iter().enumerate() {
-        b.member_decorate(
-            struct_ty,
-            i as u32,
-            Decoration::Offset,
-            [Operand::LiteralBit32(*off)],
-        );
-        if let Some(stride) = *matrix_stride {
-            // Column-major storage with the natural column-vector
-            // stride per matrix size (8 for mat2, 16 for mat3 / mat4).
-            // naga's spv-in rejects strides that do not match the
-            // column dimension.
-            b.member_decorate(struct_ty, i as u32, Decoration::ColMajor, []);
-            b.member_decorate(
-                struct_ty,
-                i as u32,
-                Decoration::MatrixStride,
-                [Operand::LiteralBit32(stride)],
-            );
-        }
-    }
-    let ptr_uniform = b.type_pointer(None, StorageClass::Uniform, struct_ty);
-    let var = b.variable(ptr_uniform, None, StorageClass::Uniform, None);
-    b.decorate(var, Decoration::DescriptorSet, [Operand::LiteralBit32(0)]);
-    b.decorate(var, Decoration::Binding, [Operand::LiteralBit32(0)]);
-    let mut map = HashMap::new();
-    for (i, (name, kind, pointee, _, _)) in uniforms.into_iter().enumerate() {
-        map.insert(
-            name,
-            UniformBinding {
-                member_index: i as u32,
-                pointee_type: pointee,
-                kind,
-            },
-        );
-    }
-    (map, Some(var))
-}
-
 fn register_inputs(
     b: &mut Builder,
     tu: &TranslationUnit,
@@ -3101,6 +3029,11 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
             if let Some(binding) = ctx.uniforms.get(name) {
+                if binding.array.is_some() {
+                    return Err(LoweringError::UnsupportedShape {
+                        what: format!("uniform array `{name}` must be subscripted"),
+                    });
+                }
                 let pointee = binding.pointee_type;
                 let member_idx = binding.member_index as i32;
                 let block_var = ctx.uniform_block_var.ok_or_else(|| {

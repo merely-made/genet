@@ -87,6 +87,7 @@ pub struct GlobalDecl {
     pub ty: TypeSpec,
     pub name: String,
     pub name_span: Span,
+    pub array_length: Option<u32>,
     pub init: Option<Expr>,
     pub span: Span,
 }
@@ -475,6 +476,22 @@ pub enum BinOp {
 }
 
 impl Expr {
+    pub(crate) fn integer_literal(&self) -> Option<i64> {
+        match self {
+            Self::IntLit { value, .. } => Some(*value),
+            Self::Unary {
+                op: UnaryOp::Pos,
+                expr,
+                ..
+            } => expr.integer_literal(),
+            Self::Unary {
+                op: UnaryOp::Neg,
+                expr,
+                ..
+            } => expr.integer_literal()?.checked_neg(),
+            _ => None,
+        }
+    }
     pub fn span(&self) -> Span {
         match self {
             Expr::IntLit { span, .. }

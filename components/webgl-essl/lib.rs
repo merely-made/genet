@@ -68,6 +68,7 @@ struct PreparedShader {
     tu: TranslationUnit,
     types: HashMap<Span, TypeKind>,
     reachable_globals: HashSet<Span>,
+    reachable_array_sizes: HashMap<Span, u32>,
 }
 
 impl CompiledShader {
@@ -108,6 +109,7 @@ pub fn compile_artifact(
             tu,
             types: checked.types,
             reachable_globals: checked.reachable_globals,
+            reachable_array_sizes: checked.reachable_array_sizes,
         },
         wgsl,
         info_log: validation.info_log,
@@ -155,6 +157,7 @@ pub fn compile_linked(
         tu: vertex,
         types: vertex_checked.types,
         reachable_globals: vertex_checked.reachable_globals,
+        reachable_array_sizes: vertex_checked.reachable_array_sizes,
     };
     let fragment = PreparedShader {
         source: fragment_source.to_owned(),
@@ -162,6 +165,7 @@ pub fn compile_linked(
         tu: fragment,
         types: fragment_checked.types,
         reachable_globals: fragment_checked.reachable_globals,
+        reachable_array_sizes: fragment_checked.reachable_array_sizes,
     };
     lower_linked(&vertex, &fragment, &plan)
 }
@@ -224,9 +228,10 @@ fn lower_linked(
     let vertex_reflection = reflect::reflect(&vertex.tu, vertex.stage);
     let mut uniforms = Vec::new();
     for uniform in plan.uniforms.iter().filter(|u| u.member_index.is_some()) {
-        let member_index = uniform.member_index.expect("filtered linked block member");
-        let (offset, size, matrix_stride) = vertex_layout
-            .get(member_index as usize)
+        let logical_index = uniform.member_index.expect("filtered linked block member");
+        let emitted = vertex_layout
+            .iter()
+            .find(|member| member.logical_index == logical_index)
             .copied()
             .ok_or_else(|| {
                 LinkedCompileError::Link("emitted uniform block does not match linked plan".into())
@@ -234,10 +239,12 @@ fn lower_linked(
         uniforms.push(reflect::LinkedUniformLayout {
             name: uniform.name.clone(),
             kind: uniform.kind,
-            member_index,
-            byte_offset: offset,
-            byte_size: size,
-            matrix_stride,
+            member_index: emitted.member_index,
+            byte_offset: emitted.offset,
+            byte_size: emitted.size,
+            array_length: uniform.array_length,
+            array_stride: emitted.array_stride,
+            matrix_stride: emitted.matrix_stride,
         });
     }
     let mut reflection = reflect::LinkedProgramReflection {

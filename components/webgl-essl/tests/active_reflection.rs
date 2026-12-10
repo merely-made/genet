@@ -152,3 +152,91 @@ fn builtin_fragment_output_is_not_a_user_binding() {
     .expect("ESSL 100 program");
     assert!(result.reflection.fragment_outputs.is_empty());
 }
+
+#[test]
+fn imported_integer_array_shader_has_real_array_storage_and_canonical_names() {
+    let vertex =
+        include_str!("../../../tests/wpt/webgl/tests/resources/intArrayUniformShader.vert");
+    let fragment = include_str!("../../../tests/wpt/webgl/tests/resources/noopUniformShader.frag");
+    let linked = compile_linked(vertex, fragment).expect("pinned resource shader pair");
+    let uniforms = &linked.reflection.active_uniforms;
+    assert_eq!(
+        uniforms
+            .iter()
+            .map(|uniform| (
+                uniform.name.as_str(),
+                uniform.kind,
+                uniform.size,
+                uniform.array_length
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("ival", TypeKind::Int, 1, None),
+            ("ival2[0]", TypeKind::Int, 2, Some(2))
+        ]
+    );
+    let array = &linked.reflection.uniforms[1];
+    assert_eq!(array.array_length, Some(2));
+    assert_eq!(array.array_stride, Some(16));
+    assert_eq!(array.byte_size, 32);
+    assert_eq!(
+        uniforms[1].storage,
+        UniformStorage::Block {
+            member_index: array.member_index,
+            byte_offset: array.byte_offset,
+            array_stride: array.array_stride,
+            matrix_stride: None,
+        }
+    );
+}
+
+#[test]
+fn array_activity_tracks_highest_used_index_and_dynamic_reads() {
+    let vertex = "#version 300 es\n
+        uniform float weights[4];
+        uniform mat2 transforms[2];
+        void main() { gl_Position = vec4(weights[0], transforms[1][0], 1.0); }";
+    let fragment = "#version 300 es\n
+        precision mediump float;
+        uniform float weights[4];
+        uniform vec2 single[1];
+        uniform vec4 all_values[3];
+        uniform int choice;
+        out vec4 color;
+        void main() { color = vec4(weights[2], single[0], 1.0) + all_values[choice]; }";
+    let linked = compile_linked(vertex, fragment).expect("merged array uniforms");
+    let uniforms = &linked.reflection.active_uniforms;
+    let descriptor = |name, size, array| {
+        let uniform = uniforms
+            .iter()
+            .find(|uniform| uniform.name == name)
+            .unwrap();
+        assert_eq!((uniform.size, uniform.array_length), (size, array));
+        uniform
+    };
+    descriptor("weights[0]", 3, Some(4));
+    descriptor("single[0]", 1, Some(1));
+    descriptor("all_values[0]", 3, Some(3));
+    let matrix = descriptor("transforms[0]", 2, Some(2));
+    assert!(matches!(
+        matrix.storage,
+        UniformStorage::Block {
+            array_stride: Some(16),
+            matrix_stride: Some(8),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn incompatible_array_lengths_and_constant_out_of_bounds_reads_do_not_link() {
+    let vertex = "uniform float u[2]; void main() { gl_Position = vec4(u[0]); }";
+    let fragment =
+        "precision mediump float; uniform float u[3]; void main() { gl_FragColor = vec4(u[0]); }";
+    assert!(matches!(
+        compile_linked(vertex, fragment),
+        Err(LinkedCompileError::Link(_))
+    ));
+    let outside = "uniform float u[2]; void main() { gl_Position = vec4(u[2]); }";
+    assert!(compile_artifact(outside, ShaderStage::Vertex).is_err());
+}

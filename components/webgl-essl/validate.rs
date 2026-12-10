@@ -820,7 +820,8 @@ impl<'tree> ValidatorVisitor<'tree> {
                     first_varying.get_or_insert(g.span);
                 },
                 crate::ast::StorageQualifier::Uniform => {
-                    uniform_slots += slots;
+                    uniform_slots = uniform_slots
+                        .saturating_add(slots.saturating_mul(g.array_length.unwrap_or(1)));
                     first_uniform.get_or_insert(g.span);
                 },
                 _ => {},

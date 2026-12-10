@@ -10,6 +10,9 @@
 use crate::span::Span;
 use crate::token::Keyword;
 
+mod sampler;
+pub use sampler::{SamplerClass, SamplerDimension, SamplerType};
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TranslationUnit {
     pub decls: Vec<ExternalDecl>,
@@ -191,6 +194,19 @@ pub enum TypeKind {
     Mat4x3,
     Sampler2D,
     SamplerCube,
+    Sampler3D,
+    Sampler2DArray,
+    ISampler2D,
+    ISamplerCube,
+    ISampler3D,
+    ISampler2DArray,
+    USampler2D,
+    USamplerCube,
+    USampler3D,
+    USampler2DArray,
+    Sampler2DShadow,
+    SamplerCubeShadow,
+    Sampler2DArrayShadow,
     /// A user-declared struct, identified by its index in the
     /// translation unit's struct registry (the order in which
     /// `struct Foo {...};` external decls appear in the source).
@@ -277,9 +293,7 @@ impl TypeKind {
             Keyword::Mat3x4 => Self::Mat3x4,
             Keyword::Mat4x2 => Self::Mat4x2,
             Keyword::Mat4x3 => Self::Mat4x3,
-            Keyword::Sampler2D => Self::Sampler2D,
-            Keyword::SamplerCube => Self::SamplerCube,
-            _ => return None,
+            _ => return Self::from_sampler_keyword(k),
         })
     }
 }

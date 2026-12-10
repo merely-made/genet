@@ -114,6 +114,7 @@ pub(super) fn build_capture_body(
     };
     let mut module = naga::front::spv::parse_u8_slice(&bytes, &options)
         .map_err(|err| LoweringError::NagaParse(format!("{err:?}")))?;
+    super::texture::complete_array_size_helpers(&mut module);
     let mut function = module
         .entry_points
         .pop()

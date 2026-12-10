@@ -72,6 +72,19 @@ pub enum Keyword {
     Mat4x3,
     Sampler2D,
     SamplerCube,
+    Sampler3D,
+    Sampler2DArray,
+    ISampler2D,
+    ISamplerCube,
+    ISampler3D,
+    ISampler2DArray,
+    USampler2D,
+    USamplerCube,
+    USampler3D,
+    USampler2DArray,
+    Sampler2DShadow,
+    SamplerCubeShadow,
+    Sampler2DArrayShadow,
     // Booleans
     True,
     False,
@@ -109,6 +122,19 @@ impl Keyword {
                     | Self::Mat3x4
                     | Self::Mat4x2
                     | Self::Mat4x3
+                    | Self::Sampler3D
+                    | Self::Sampler2DArray
+                    | Self::ISampler2D
+                    | Self::ISamplerCube
+                    | Self::ISampler3D
+                    | Self::ISampler2DArray
+                    | Self::USampler2D
+                    | Self::USamplerCube
+                    | Self::USampler3D
+                    | Self::USampler2DArray
+                    | Self::Sampler2DShadow
+                    | Self::SamplerCubeShadow
+                    | Self::Sampler2DArrayShadow
             ) || matches!(word, "mat2x2" | "mat3x3" | "mat4x4"))
         {
             return None;
@@ -160,6 +186,19 @@ impl Keyword {
             "mat4x3" => Mat4x3,
             "sampler2D" => Sampler2D,
             "samplerCube" => SamplerCube,
+            "sampler3D" => Sampler3D,
+            "sampler2DArray" => Sampler2DArray,
+            "isampler2D" => ISampler2D,
+            "isamplerCube" => ISamplerCube,
+            "isampler3D" => ISampler3D,
+            "isampler2DArray" => ISampler2DArray,
+            "usampler2D" => USampler2D,
+            "usamplerCube" => USamplerCube,
+            "usampler3D" => USampler3D,
+            "usampler2DArray" => USampler2DArray,
+            "sampler2DShadow" => Sampler2DShadow,
+            "samplerCubeShadow" => SamplerCubeShadow,
+            "sampler2DArrayShadow" => Sampler2DArrayShadow,
             "true" => True,
             "false" => False,
             "if" => If,

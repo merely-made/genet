@@ -214,7 +214,7 @@ impl LinkedProgramPlan {
         }
         let mut samplers = Vec::new();
         for uniform in &uniforms {
-            if matches!(uniform.kind, TypeKind::Sampler2D | TypeKind::SamplerCube) {
+            if uniform.kind.sampler_type().is_some() {
                 let image_binding = 1 + 2 * samplers.len() as u32;
                 samplers.push(SamplerBinding {
                     name: uniform.name.clone(),
@@ -307,7 +307,8 @@ pub struct UniformBinding {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SamplerBinding {
     pub name: String,
-    /// `Sampler2D` or `SamplerCube`.
+    /// Exact ESSL sampler type. See `TypeKind::sampler_type` for its
+    /// texture-view dimension and sampled component class.
     pub kind: TypeKind,
     /// `@binding(N)` of the image variable.
     pub image_binding: u32,
@@ -381,7 +382,7 @@ pub fn reflect(tu: &TranslationUnit, stage: ShaderStage) -> ProgramReflection {
         }
         if g.storage == StorageQualifier::Uniform {
             match g.ty.kind {
-                TypeKind::Sampler2D | TypeKind::SamplerCube => {
+                kind if kind.sampler_type().is_some() => {
                     r.samplers.push(SamplerBinding {
                         name: g.name.clone(),
                         kind: g.ty.kind,

@@ -38,10 +38,10 @@ pub(crate) fn is_constant_builtin(name: &str, args: &[TypeKind], version: u32) -
     static ESSL100: LazyLock<Registry> = LazyLock::new(|| Registry::with_builtins(100));
     static ESSL300: LazyLock<Registry> = LazyLock::new(|| Registry::with_builtins(300));
     let builtins = if version >= 300 { &ESSL300 } else { &ESSL100 };
-    !matches!(
-        args.first(),
-        Some(TypeKind::Sampler2D | TypeKind::SamplerCube)
-    ) && matches!(builtins.lookup(name, args), LookupOutcome::Match(_))
+    !args
+        .first()
+        .is_some_and(|kind| kind.sampler_type().is_some())
+        && matches!(builtins.lookup(name, args), LookupOutcome::Match(_))
 }
 
 /// Public entry: run the first typecheck pass over a parsed

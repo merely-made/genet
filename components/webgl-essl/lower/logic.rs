@@ -44,7 +44,7 @@ pub(super) fn lower_ternary(
     )
 }
 
-fn lower_selection(
+pub(super) fn lower_selection(
     ctx: &mut Ctx,
     condition: Word,
     result: Word,

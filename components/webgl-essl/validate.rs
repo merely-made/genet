@@ -60,7 +60,7 @@ fn slot_count_for(ty: TypeKind) -> u32 {
         | TypeKind::Uvec2
         | TypeKind::Uvec3
         | TypeKind::Uvec4 => 1,
-        TypeKind::Void | TypeKind::Sampler2D | TypeKind::SamplerCube => 0,
+        TypeKind::Void => 0,
         TypeKind::Struct(_) => 1,
         _ => ty.matrix_dimensions().map_or(0, |(columns, _)| columns),
     }
@@ -240,6 +240,7 @@ pub enum WebGlDiagnosticKind {
     /// gated to ESSL 1.00 source.
     IndirectArrayIndex,
     Essl300IntegerOperator,
+    NonConstantTexelOffset,
     /// `const T x;` declared without an initializer.
     /// ESSL §4.3 requires `const` to have an init.
     ConstWithoutInit {
@@ -345,6 +346,9 @@ impl WebGlDiagnosticKind {
             },
             WebGlDiagnosticKind::Essl300IntegerOperator => {
                 "integer remainder and bitwise operators require ESSL 300".into()
+            },
+            WebGlDiagnosticKind::NonConstantTexelOffset => {
+                "a texel fetch offset must be a constant expression".into()
             },
             WebGlDiagnosticKind::ConstWithoutInit { name } => {
                 format!("`const {name}` declared without an initializer")
@@ -481,6 +485,7 @@ struct ValidatorVisitor<'tree> {
     /// expressions; full WebGL conformance requires this.
     indirect_index_sites: Vec<Span>,
     integer_operator_sites: Vec<Span>,
+    nonconstant_texel_offsets: Vec<Span>,
     /// (name span, name) for `const T x;` declarations missing
     /// an initializer. ESSL §4.3 requires `const` to be initialized.
     const_without_init_named: Vec<(Span, String)>,
@@ -575,6 +580,7 @@ impl<'tree> ValidatorVisitor<'tree> {
             loop_var_stack: Vec::new(),
             indirect_index_sites: Vec::new(),
             integer_operator_sites: Vec::new(),
+            nonconstant_texel_offsets: Vec::new(),
             const_without_init_named: Vec::new(),
             const_init_not_constant_named: Vec::new(),
             constant_bindings: ConstantBindings::new(tu),
@@ -777,6 +783,13 @@ impl<'tree> ValidatorVisitor<'tree> {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
                 kind: WebGlDiagnosticKind::Essl300IntegerOperator,
+                span: Some(span),
+            });
+        }
+        for span in self.nonconstant_texel_offsets {
+            result.errors.push(WebGlDiagnostic {
+                severity: Severity::Error,
+                kind: WebGlDiagnosticKind::NonConstantTexelOffset,
                 span: Some(span),
             });
         }
@@ -1092,7 +1105,14 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                     }
                 }
                 self.expr_depth += 1;
-                if let Expr::Call { callee, .. } = e {
+                if let Expr::Call { callee, args, .. } = e {
+                    if self.version == Some(300)
+                        && callee == "texelFetchOffset"
+                        && let [_, _, _, offset] = args.as_slice()
+                        && !self.constant_bindings.is_initializer(offset, &self.types)
+                    {
+                        self.nonconstant_texel_offsets.push(offset.span());
+                    }
                     if let Some(caller) = self.current_function {
                         self.call_graph
                             .entry(caller.to_string())

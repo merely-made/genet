@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use crate::ast::TypeKind;
+use crate::ast::{SamplerClass, SamplerDimension, TypeKind};
 
 /// One overload of a callable: a parameter type list and a result.
 #[derive(Debug, Clone, PartialEq)]
@@ -202,19 +202,86 @@ fn populate(r: &mut Registry, version: u32) {
     }
 
     // §8.7 Texture lookup.
-    r.register("texture2D", vec![Sampler2D, Vec2], Vec4);
-    r.register("texture2D", vec![Sampler2D, Vec2, Float], Vec4);
-    r.register("texture2DProj", vec![Sampler2D, Vec3], Vec4);
-    r.register("texture2DProj", vec![Sampler2D, Vec4], Vec4);
-    r.register("texture2DLod", vec![Sampler2D, Vec2, Float], Vec4);
-    r.register("texture2DProjLod", vec![Sampler2D, Vec3, Float], Vec4);
-    r.register("texture2DProjLod", vec![Sampler2D, Vec4, Float], Vec4);
-    r.register("textureCube", vec![SamplerCube, Vec3], Vec4);
-    r.register("textureCube", vec![SamplerCube, Vec3, Float], Vec4);
-    r.register("textureCubeLod", vec![SamplerCube, Vec3, Float], Vec4);
-    for (sampler, coord) in [(Sampler2D, Vec2), (SamplerCube, Vec3)] {
-        r.register("texture", vec![sampler, coord], Vec4);
-        r.register("texture", vec![sampler, coord, Float], Vec4);
-        r.register("textureLod", vec![sampler, coord, Float], Vec4);
+    if version < 300 {
+        for (sample, level, sampler, coordinate) in [
+            ("texture2D", "texture2DLod", Sampler2D, Vec2),
+            ("textureCube", "textureCubeLod", SamplerCube, Vec3),
+            ("texture2DProj", "texture2DProjLod", Sampler2D, Vec3),
+            ("texture2DProj", "texture2DProjLod", Sampler2D, Vec4),
+        ] {
+            r.register(sample, vec![sampler, coordinate], Vec4);
+            r.register(sample, vec![sampler, coordinate, Float], Vec4);
+            r.register(level, vec![sampler, coordinate, Float], Vec4);
+        }
+    } else {
+        register_typed_textures(r);
+    }
+}
+
+fn register_typed_textures(r: &mut Registry) {
+    use SamplerDimension::{Cube, D2, D2Array, D3};
+    use TypeKind::*;
+    for kind in [
+        Sampler2D,
+        SamplerCube,
+        Sampler3D,
+        Sampler2DArray,
+        ISampler2D,
+        ISamplerCube,
+        ISampler3D,
+        ISampler2DArray,
+        USampler2D,
+        USamplerCube,
+        USampler3D,
+        USampler2DArray,
+        Sampler2DShadow,
+        SamplerCubeShadow,
+        Sampler2DArrayShadow,
+    ] {
+        let sampler = kind.sampler_type().expect("sampler overload kind");
+        let result = sampler.result_kind();
+        let coord = sampler.sample_coordinate();
+        let shadow = sampler.class == SamplerClass::Depth;
+        r.register("textureSize", vec![kind, Int], sampler.size_kind());
+        r.register("texture", vec![kind, coord], result);
+        if !shadow || sampler.dimension != D2Array {
+            r.register("texture", vec![kind, coord, Float], result);
+        }
+        if !shadow || sampler.dimension == D2 {
+            r.register("textureLod", vec![kind, coord, Float], result);
+        }
+        let grad = match sampler.dimension {
+            D2 | D2Array => Vec2,
+            Cube | D3 => Vec3,
+        };
+        r.register("textureGrad", vec![kind, coord, grad, grad], result);
+        if sampler.supports_fetch() {
+            r.register("texelFetch", vec![kind, sampler.size_kind(), Int], result);
+            let offset = if sampler.dimension == D3 {
+                Ivec3
+            } else {
+                Ivec2
+            };
+            r.register(
+                "texelFetchOffset",
+                vec![kind, sampler.size_kind(), Int, offset],
+                result,
+            );
+        }
+        let projected: &[TypeKind] = match (sampler.dimension, shadow) {
+            (D2, false) => &[Vec3, Vec4],
+            (D2, true) | (D3, false) => &[Vec4],
+            _ => &[],
+        };
+        for &projected_coord in projected {
+            r.register("textureProj", vec![kind, projected_coord], result);
+            r.register("textureProj", vec![kind, projected_coord, Float], result);
+            r.register("textureProjLod", vec![kind, projected_coord, Float], result);
+            r.register(
+                "textureProjGrad",
+                vec![kind, projected_coord, grad, grad],
+                result,
+            );
+        }
     }
 }

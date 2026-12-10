@@ -738,6 +738,18 @@ fn capture_task_hooks<E: ScriptEngine>(
     Ok(hooks)
 }
 
+/// Slots a realm's bootstrap writes on the shared agent state only so later
+/// scripts of the same bootstrap can read them. Each holds a function of that
+/// realm, so realm setup deletes them: left there, the last realm installed
+/// would stay reachable after its browsing context is discarded.
+pub(crate) const BOOTSTRAP_HANDOFFS: &str = concat!(
+    "delete globalThis.__agentTimers.eventTask;",
+    "delete globalThis.__agentTimers.eventHasListeners;",
+    "delete globalThis.__agentTimers.reportException;",
+    "delete globalThis.__agentTimers.geometry;",
+    "delete globalThis.__agentTimers.makeStringList;",
+);
+
 fn restored_task_hooks<E: ScriptEngine>(
     engine: &mut E,
     realm: RealmId,
@@ -1095,7 +1107,7 @@ impl<E: ScriptEngine> Runtime<E> {
             capture_task_hooks(&mut engine, MAIN_REALM, AGENT_TASK_HOOKS)
                 .map_err(|e| engine.eval(&format!("throw new Error({})", js_str(&e.to_string()))).err().expect("error construction"))?,
         );
-        engine.eval("delete globalThis.__agentTimers")?;
+        engine.eval(&format!("{BOOTSTRAP_HANDOFFS} delete globalThis.__agentTimers"))?;
         {
             let mut agent = agent.borrow_mut();
             agent.timer_state = Some(Rc::new(timer_state));
@@ -1417,7 +1429,7 @@ impl<E: ScriptEngine> Runtime<E> {
             install_webassembly(&mut self.engine, realm).map_err(RealmError::Engine)?;
             self.engine.eval_in_realm(
                 realm,
-                "delete globalThis.__agentTimers; delete globalThis.__realmId",
+                &format!("{BOOTSTRAP_HANDOFFS} delete globalThis.__agentTimers; delete globalThis.__realmId"),
             )?;
             let agent = self.agent.clone();
             frames::bind_window_proxy_hooks_in_realm(&mut self.engine, &agent, realm, realm)?;
@@ -3461,7 +3473,7 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
   var evComposed = globalThis.__evComposedPath, evNonPassive = globalThis.__evHasNonPassive;
   var evHasListeners = globalThis.__evHasListeners, evNewId = globalThis.__evNewId, evDrop = globalThis.__evDropObject;
   // A task the bootstrap queues itself runs its body through this, so the
-  // events it fires are dispatched from a task.
+  // events it fires are dispatched from a task (see `BOOTSTRAP_HANDOFFS`).
   globalThis.__agentTimers.eventTask = globalThis.__evTask;
   delete globalThis.__evAdd; delete globalThis.__evRemove; delete globalThis.__evDispatch;
   delete globalThis.__evComposedPath; delete globalThis.__evHasNonPassive;
@@ -3474,7 +3486,15 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
   var targetKeys = globalThis.__agentTimers.eventTargetKeys;
   if (!targetKeys) targetKeys = globalThis.__agentTimers.eventTargetKeys = new WeakMap();
   var windows = globalThis.__agentTimers.eventWindows;
-  if (!windows) windows = globalThis.__agentTimers.eventWindows = evCreate(null);
+  if (!windows) {
+    // Windows are held weakly: a strong entry would keep a discarded browsing
+    // context's realm alive for the agent's life. The first realm's WeakRef
+    // makes every entry, so an entry does not hold its own window's realm.
+    windows = globalThis.__agentTimers.eventWindows = evCreate(null);
+    windows.make = function(target) { return new WeakRef(target); };
+    windows.deref = WeakRef.prototype.deref;
+    windows.live = evCreate(null);
+  }
   // Agent-wide too: a node keeps its listeners when it is adopted into another
   // realm or its creation realm is discarded, and any realm's hook can run them.
   var callbackState = globalThis.__agentTimers.eventCallbacks;
@@ -3491,7 +3511,10 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
   function windowKey() {
     if (ownWindowKey === null) {
       var id = evNewId();
-      ownWindowKey = 'w' + id; windows[id] = globalThis;
+      for (var old in windows.live) {
+        if (evApply(windows.deref, windows.live[old], []) === undefined) delete windows.live[old];
+      }
+      ownWindowKey = 'w' + id; windows.live[id] = windows.make(globalThis);
     }
     return ownWindowKey;
   }
@@ -3548,7 +3571,10 @@ const EVENT_TARGET_BOOTSTRAP: &str = r#"
   function resolveKey(key, objectTarget) {
     var kind = key.charAt(0), rest = key.slice(1);
     if (kind === 'n') return nodeOps ? nodeOps.resolve(rest) : null;
-    if (kind === 'w') return windows[rest] || null;
+    if (kind === 'w') {
+      var ref = windows.live[rest];
+      return (ref && evApply(windows.deref, ref, [])) || null;
+    }
     if (pathObjects && pathObjects[key]) return pathObjects[key];
     return objectTarget;
   }
@@ -4344,6 +4370,9 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
         if (cancelTimers[t].realm === target) rafApply(cancelSplice, cancelTimers, [t, 1]);
       }
       if (rafState.taskHooks) delete rafState.taskHooks[target];
+      // A realm whose setup failed never reached BOOTSTRAP_HANDOFFS.
+      delete rafState.eventTask; delete rafState.eventHasListeners; delete rafState.reportException;
+      delete rafState.geometry; delete rafState.makeStringList;
       var contexts = rafState.animationContexts;
       for (var c = contexts.length - 1; c >= 0; c--) {
         if (contexts[c].realm !== target) continue;

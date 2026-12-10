@@ -72,8 +72,9 @@ mod native {
         /// root realm, which is nobody's document once the top document has a
         /// realm of its own. So the entry's realm is pinned here for the call.
         /// `None` means "whatever is current", which is what the realm-less
-        /// `eval_module` wants.
-        module_realm: Cell<Option<Realm<'static>>>,
+        /// `eval_module` wants. Held as the registry entry, not a `Realm`: a
+        /// collection during the load can compact the heap's realm indices.
+        module_realm: RefCell<Option<(Rc<RealmRegistry>, RealmId)>>,
         /// The engine's WebAssembly state, once `install_webassembly` runs.
         #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
         wasm: wasm::WasmSlot,
@@ -89,7 +90,7 @@ mod native {
     impl Drop for ResolverScope<'_> {
         fn drop(&mut self) {
             self.hooks.module_resolver.set(None);
-            self.hooks.module_realm.set(None);
+            self.hooks.module_realm.borrow_mut().take();
             // Module Globals are taken using Agent inside run_in_realm before
             // this scope ends; dropping a Global alone leaks its root slot.
             self.hooks.resolver_panic.borrow_mut().take();
@@ -123,7 +124,7 @@ mod native {
         /// every module parsed during `f` belongs to. See `module_realm`.
         fn with_resolver_in_realm<R>(
             &self,
-            realm: Option<Realm<'static>>,
+            realm: Option<(Rc<RealmRegistry>, RealmId)>,
             resolver: &mut ModuleResolver<'_>,
             f: impl FnOnce() -> R,
         ) -> R {
@@ -137,7 +138,7 @@ mod native {
             // scope guard clears it before `resolver` can be dropped on all exits.
             let erased: *mut ModuleResolver<'static> = unsafe { std::mem::transmute(raw) };
             self.module_resolver.set(Some(erased));
-            self.module_realm.set(realm);
+            *self.module_realm.borrow_mut() = realm;
             let scope = ResolverScope { hooks: self };
             let result = f();
             let panic = self.resolver_panic.borrow_mut().take();
@@ -247,9 +248,10 @@ mod native {
                     } else {
                         // The graph's pinned realm, or the running one when
                         // nothing pinned it.
-                        let realm = self
-                            .module_realm
-                            .get()
+                        let pinned = self.module_realm.borrow().as_ref().and_then(|(registry, id)| {
+                            registry.realms.borrow().get(id).map(|global| global.get(agent, gc).unbind())
+                        });
+                        let realm = pinned
                             .map(|realm| realm.bind(gc))
                             .unwrap_or_else(|| referrer.realm(agent, gc));
                         let src = JsString::from_string(agent, source, gc);
@@ -292,7 +294,7 @@ mod native {
             owned_module_resolver: RefCell::new(None),
             resolver_panic: RefCell::new(None),
             module_cache: RefCell::new(HashMap::new()),
-            module_realm: Cell::new(None),
+            module_realm: RefCell::new(None),
             #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
             wasm: RefCell::new(None),
         })
@@ -1768,11 +1770,7 @@ mod native {
             let src = source.to_string();
             let base = base_url.to_string();
             let mut out = ModuleObservation::Final(ExecutionObservation::Unsupported.into());
-            let mut pinned = None;
-            self.agent.run_in_realm(&self.realm, |agent, gc| {
-                pinned = registry.realms.borrow().get(&realm)
-                    .map(|root| root.get(agent, gc.nogc()).unbind());
-            });
+            let pinned = Some((registry.clone(), realm));
             hooks.with_resolver_in_realm(pinned, resolve, || {
                 self.agent.run_in_realm(&self.realm, |agent, mut gc| {
                     let evaluation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1885,17 +1883,7 @@ mod native {
             ));
             // Pin the realm before the load starts: a dependency is parsed from
             // the host hook, which runs while the root realm is still current.
-            let pinned = {
-                let mut pinned = None;
-                self.agent.run_in_realm(&self.realm, |agent, gc| {
-                    pinned = registry
-                        .realms
-                        .borrow()
-                        .get(&realm)
-                        .map(|global| global.get(agent, gc.nogc()).unbind());
-                });
-                pinned
-            };
+            let pinned = Some((registry.clone(), realm));
             hooks.with_resolver_in_realm(pinned, resolve, || {
                 self.agent.run_in_realm(&self.realm, |agent, mut gc| {
                     let evaluation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -3149,7 +3137,7 @@ mod native {
             assert_eq!(caught.downcast_ref::<ResolverPanic>(), Some(&ResolverPanic));
             assert_eq!(calls, 1, "do not invoke the resolver again after its panic");
             assert!(engine.hooks.module_resolver.get().is_none());
-            assert!(engine.hooks.module_realm.get().is_none());
+            assert!(engine.hooks.module_realm.borrow().is_none());
             assert!(engine.hooks.module_cache.borrow().is_empty());
             assert!(engine.hooks.resolver_panic.borrow().is_none());
 

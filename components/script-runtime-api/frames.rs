@@ -1564,7 +1564,10 @@ fn open_document_realm<E: ScriptEngine>(
         crate::capture_task_hooks_from_call::<E>(child, agent, realm)?;
         E::eval_from_call(
             child,
-            "delete globalThis.__agentTimers; delete globalThis.__realmId;",
+            &format!(
+                "{} delete globalThis.__agentTimers; delete globalThis.__realmId;",
+                crate::BOOTSTRAP_HANDOFFS,
+            ),
         )?;
         // The realm has a surface now, so the context's WindowProxy can take
         // this realm's host hook - the native its cross-origin branch

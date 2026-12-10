@@ -167,10 +167,10 @@ fn after_retirement_nova() {
     after_retirement::<script_engine_nova::NovaEngine>();
 }
 
-const REALM_LEAK: &str = "neither engine collects a discarded realm yet, so its document's reflectors never die";
+const REALM_LEAK: &str = "a discarded realm must be collectable, or its document's reflectors never die";
 
 /// Freeing: once nothing reaches a removed document, the GC tick drops its
-/// store. Blocked on engine realm collection (see `discarded_realm_collectable`).
+/// store. Needs engine realm collection (see `discarded_realm_collectable`).
 fn freed<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.set_base_url("https://a.test/parent/page").unwrap();
@@ -185,13 +185,11 @@ fn freed<E: ScriptEngine>() {
     assert_eq!(rt.retained_document_count(), 0, "the store goes with its last reflector");
 }
 #[test]
-#[ignore = "neither engine collects a discarded realm yet"]
 fn freed_boa() {
     freed::<script_engine_boa::BoaEngine>();
 }
 #[cfg(target_pointer_width = "64")]
 #[test]
-#[ignore = "neither engine collects a discarded realm yet"]
 fn freed_nova() {
     freed::<script_engine_nova::NovaEngine>();
 }
@@ -215,13 +213,11 @@ fn discarded_realm_collectable<E: ScriptEngine>() {
     assert_eq!(e.value_to_string(&seen).unwrap(), "false,false", "{REALM_LEAK}");
 }
 #[test]
-#[ignore = "neither engine collects a discarded realm yet"]
 fn discarded_realm_collectable_boa() {
     discarded_realm_collectable::<script_engine_boa::BoaEngine>();
 }
 #[cfg(target_pointer_width = "64")]
 #[test]
-#[ignore = "neither engine collects a discarded realm yet"]
 fn discarded_realm_collectable_nova() {
     discarded_realm_collectable::<script_engine_nova::NovaEngine>();
 }

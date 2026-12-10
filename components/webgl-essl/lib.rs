@@ -77,6 +77,11 @@ impl CompiledShader {
     pub fn stage(&self) -> validate::ShaderStage {
         self.prepared.stage
     }
+
+    /// The declared ESSL version, or 100 when the directive is omitted.
+    pub fn version(&self) -> u32 {
+        self.prepared.tu.effective_version()
+    }
 }
 
 /// Compile once and retain the syntax and type facts needed by linking.
@@ -123,8 +128,7 @@ pub fn compile_linked(
     if !fragment_checked.diagnostics.is_empty() {
         return Err(LinkedCompileError::Check(fragment_checked.diagnostics));
     }
-    let plan = reflect::LinkedProgramPlan::build(&vertex, &fragment)
-        .map_err(|_| LinkedCompileError::Link("stage interface or uniform type conflict".into()))?;
+    let plan = plan_link(&vertex, &fragment)?;
     let vv = validate::validate_with_types(
         &vertex,
         vertex_source,
@@ -169,9 +173,23 @@ pub fn link_compiled(
     {
         return Err(LinkedCompileError::Link("shader stage mismatch".into()));
     }
-    let plan = reflect::LinkedProgramPlan::build(&vertex.prepared.tu, &fragment.prepared.tu)
-        .map_err(|_| LinkedCompileError::Link("stage interface or uniform type conflict".into()))?;
+    let plan = plan_link(&vertex.prepared.tu, &fragment.prepared.tu)?;
     lower_linked(&vertex.prepared, &fragment.prepared, &plan)
+}
+
+fn plan_link(
+    vertex: &TranslationUnit,
+    fragment: &TranslationUnit,
+) -> Result<reflect::LinkedProgramPlan, LinkedCompileError> {
+    let vertex_version = vertex.effective_version();
+    let fragment_version = fragment.effective_version();
+    if vertex_version != fragment_version {
+        return Err(LinkedCompileError::Link(format!(
+            "shader language version mismatch: vertex ESSL {vertex_version}, fragment ESSL {fragment_version}"
+        )));
+    }
+    reflect::LinkedProgramPlan::build(vertex, fragment)
+        .map_err(|_| LinkedCompileError::Link("stage interface or uniform type conflict".into()))
 }
 
 fn lower_linked(

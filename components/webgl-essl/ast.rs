@@ -23,6 +23,10 @@ pub struct TranslationUnit {
 }
 
 impl TranslationUnit {
+    pub(crate) fn effective_version(&self) -> u32 {
+        self.version.unwrap_or(100)
+    }
+
     /// Last parsed default float precision, matching ESSL declaration order.
     /// Comments and local/inline qualifiers cannot affect this metadata.
     pub fn fragment_float_precision(&self) -> Option<PrecisionQualifier> {

@@ -3,12 +3,13 @@
 // Run the same manifest/served pages in installed, headed reference browsers.
 // Example: node webgl_reference.mjs --browser chromium --executable <chrome>
 //          --out <prepared census directory> --server-base <wpt serve origin>
-import { appendFile, readFile, realpath, writeFile } from "node:fs/promises";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as pause } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { BrowserUnavailable, launchReference } from "./webgl_reference_browser.mjs";
+import { appendJournal } from "./webgl_reference_journal.mjs";
 
 const CASE_KEY = ({ profile, test }) => `${profile}: ${test}`;
 
@@ -157,7 +158,7 @@ async function readPrior(journal) {
             if (!(error instanceof SyntaxError)) throw error;
         }
     }
-    if (!text.endsWith("\n")) await appendFile(journal, "\n");
+    if (!text.endsWith("\n")) await appendJournal(journal, "\n");
     return results;
 }
 
@@ -269,7 +270,7 @@ async function main() {
                 restart = true;
             }
             const result = { ...testCase, ...outcome };
-            await appendFile(journal, JSON.stringify(result) + "\n");
+            await appendJournal(journal, JSON.stringify(result) + "\n");
             results.set(key, result);
             if (restart) {
                 const interrupted = browser;

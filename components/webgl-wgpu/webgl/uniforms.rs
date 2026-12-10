@@ -6,7 +6,9 @@ use std::mem::size_of;
 use super::pipeline::f32_slice_to_bytes;
 use super::*;
 use crate::shader::UniformReflection;
-use webgl_api::{Command, UniformIntList, UniformValue};
+use webgl_api::{Command, UniformList, UniformValue};
+
+mod unsigned;
 
 const FLOAT_KINDS: [UniformKind; 4] = [
     UniformKind::Float32,
@@ -115,6 +117,8 @@ impl WebGlContext {
             )
         } else if INT_KINDS.contains(&member.kind) {
             UniformValue::Int(words.into_iter().map(i32::from_ne_bytes).collect())
+        } else if unsigned::UINT_KINDS.contains(&member.kind) {
+            UniformValue::UInt(words.into_iter().map(u32::from_ne_bytes).collect())
         } else {
             UniformValue::Float(words.into_iter().map(f32::from_ne_bytes).collect())
         })
@@ -151,20 +155,12 @@ impl WebGlContext {
         &mut self,
         handle: ObjectId,
         rows: usize,
-        data: UniformIntList,
+        data: UniformList<i32>,
     ) -> Result<(), WebGlError> {
         let Some(location) = self.checked_uniform(handle)? else {
             return Ok(());
         };
-        let offset = usize::try_from(data.src_offset).map_err(|_| WebGlError::InvalidValue)?;
-        let available = data.values.get(offset..).ok_or(WebGlError::InvalidValue)?;
-        let count = if data.src_length == 0 {
-            available.len()
-        } else {
-            data.src_length as usize
-        };
-        let values = available.get(..count).ok_or(WebGlError::InvalidValue)?;
-        self.store_int_values(location, rows, values)
+        self.store_int_values(location, rows, uniform_list_slice(&data)?)
     }
 
     fn store_int_values(
@@ -195,45 +191,35 @@ impl WebGlContext {
         use Command::*;
         use UniformKind::*;
         match command {
-            Uniform1f { location, value } => {
-                self.set_float_uniform(location, Float32, &[value], 1, 1, false)
-            },
+            Uniform1f { location, value } => self.set_float_uniform(location, Float32, &[value], 1),
             Uniform2f { location, values } => {
-                self.set_float_uniform(location, Float32x2, &values, 2, 1, false)
+                self.set_float_uniform(location, Float32x2, &values, 2)
             },
             Uniform3f { location, values } => {
-                self.set_float_uniform(location, Float32x3, &values, 3, 1, false)
+                self.set_float_uniform(location, Float32x3, &values, 3)
             },
             Uniform4f { location, values } => {
-                self.set_float_uniform(location, Float32x4, &values, 4, 1, false)
+                self.set_float_uniform(location, Float32x4, &values, 4)
             },
-            Uniform1fv { location, values } => {
-                self.set_float_uniform(location, Float32, &values, 1, 1, false)
-            },
-            Uniform2fv { location, values } => {
-                self.set_float_uniform(location, Float32x2, &values, 2, 1, false)
-            },
-            Uniform3fv { location, values } => {
-                self.set_float_uniform(location, Float32x3, &values, 3, 1, false)
-            },
-            Uniform4fv { location, values } => {
-                self.set_float_uniform(location, Float32x4, &values, 4, 1, false)
-            },
+            Uniform1fv { location, data } => self.set_float_list(location, Float32, data, false),
+            Uniform2fv { location, data } => self.set_float_list(location, Float32x2, data, false),
+            Uniform3fv { location, data } => self.set_float_list(location, Float32x3, data, false),
+            Uniform4fv { location, data } => self.set_float_list(location, Float32x4, data, false),
             UniformMatrix2fv {
                 location,
                 transpose,
-                values,
-            } => self.set_float_uniform(location, Matrix2, &values, 2, 2, transpose),
+                data,
+            } => self.set_float_list(location, Matrix2, data, transpose),
             UniformMatrix3fv {
                 location,
                 transpose,
-                values,
-            } => self.set_float_uniform(location, Matrix3, &values, 3, 3, transpose),
+                data,
+            } => self.set_float_list(location, Matrix3, data, transpose),
             UniformMatrix4fv {
                 location,
                 transpose,
-                values,
-            } => self.set_float_uniform(location, Matrix4, &values, 4, 4, transpose),
+                data,
+            } => self.set_float_list(location, Matrix4, data, transpose),
             _ => unreachable!("only the float uniform command family reaches this dispatcher"),
         }
     }
@@ -244,12 +230,29 @@ impl WebGlContext {
         kind: UniformKind,
         values: &[f32],
         rows: usize,
-        columns: usize,
+    ) -> Result<(), WebGlError> {
+        if let Some(location) = self.checked_uniform(handle)? {
+            let bytes = f32_slice_to_bytes(values);
+            self.store_uniform_values(location, kind, &bytes, rows, 1);
+        }
+        Ok(())
+    }
+
+    fn set_float_list(
+        &mut self,
+        handle: ObjectId,
+        kind: UniformKind,
+        data: UniformList<f32>,
         transpose: bool,
     ) -> Result<(), WebGlError> {
         let Some(location) = self.checked_uniform(handle)? else {
             return Ok(());
         };
+        let (rows, columns) = kind
+            .block_shape()
+            .expect("a float uniform has a block shape");
+        let (rows, columns) = (rows as usize, columns as usize);
+        let values = uniform_list_slice(&data)?;
         if transpose || values.is_empty() || !values.len().is_multiple_of(rows * columns) {
             return Err(WebGlError::InvalidValue);
         }
@@ -527,5 +530,17 @@ impl WebGlContext {
             return;
         };
         *slot = Some(value as u32);
+    }
+}
+
+fn uniform_list_slice<T>(data: &UniformList<T>) -> Result<&[T], WebGlError> {
+    let offset = usize::try_from(data.src_offset).map_err(|_| WebGlError::InvalidValue)?;
+    let available = data.values.get(offset..).ok_or(WebGlError::InvalidValue)?;
+    if data.src_length == 0 {
+        Ok(available)
+    } else {
+        available
+            .get(..data.src_length as usize)
+            .ok_or(WebGlError::InvalidValue)
     }
 }

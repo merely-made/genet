@@ -108,8 +108,8 @@ pub struct PixelSource {
 }
 
 #[derive(Debug, PartialEq)]
-pub struct UniformIntList {
-    pub values: Vec<i32>,
+pub struct UniformList<T> {
+    pub values: Vec<T>,
     pub src_offset: u64,
     pub src_length: u32,
 }
@@ -241,34 +241,34 @@ pub enum Command {
     },
     Uniform1fv {
         location: ObjectId,
-        values: Vec<f32>,
+        data: UniformList<f32>,
     },
     Uniform2fv {
         location: ObjectId,
-        values: Vec<f32>,
+        data: UniformList<f32>,
     },
     Uniform3fv {
         location: ObjectId,
-        values: Vec<f32>,
+        data: UniformList<f32>,
     },
     Uniform4fv {
         location: ObjectId,
-        values: Vec<f32>,
+        data: UniformList<f32>,
     },
     UniformMatrix2fv {
         location: ObjectId,
         transpose: bool,
-        values: Vec<f32>,
+        data: UniformList<f32>,
     },
     UniformMatrix3fv {
         location: ObjectId,
         transpose: bool,
-        values: Vec<f32>,
+        data: UniformList<f32>,
     },
     UniformMatrix4fv {
         location: ObjectId,
         transpose: bool,
-        values: Vec<f32>,
+        data: UniformList<f32>,
     },
     Uniform1i {
         location: ObjectId,
@@ -288,19 +288,51 @@ pub enum Command {
     },
     Uniform1iv {
         location: ObjectId,
-        data: UniformIntList,
+        data: UniformList<i32>,
     },
     Uniform2iv {
         location: ObjectId,
-        data: UniformIntList,
+        data: UniformList<i32>,
     },
     Uniform3iv {
         location: ObjectId,
-        data: UniformIntList,
+        data: UniformList<i32>,
     },
     Uniform4iv {
         location: ObjectId,
-        data: UniformIntList,
+        data: UniformList<i32>,
+    },
+    Uniform1ui {
+        location: ObjectId,
+        value: u32,
+    },
+    Uniform2ui {
+        location: ObjectId,
+        values: [u32; 2],
+    },
+    Uniform3ui {
+        location: ObjectId,
+        values: [u32; 3],
+    },
+    Uniform4ui {
+        location: ObjectId,
+        values: [u32; 4],
+    },
+    Uniform1uiv {
+        location: ObjectId,
+        data: UniformList<u32>,
+    },
+    Uniform2uiv {
+        location: ObjectId,
+        data: UniformList<u32>,
+    },
+    Uniform3uiv {
+        location: ObjectId,
+        data: UniformList<u32>,
+    },
+    Uniform4uiv {
+        location: ObjectId,
+        data: UniformList<u32>,
     },
     CreateTexture,
     BindTexture {
@@ -379,5 +411,6 @@ pub enum Reply {
 pub enum UniformValue {
     Float(Vec<f32>),
     Int(Vec<i32>),
+    UInt(Vec<u32>),
     Bool(Vec<bool>),
 }

@@ -193,8 +193,9 @@ denominators come from `00_test_list.txt` version rules.
   completes on both engines through the production host, and each remaining
   failure is listed against a wgpu limit or a ruling.
 - **D4. WebGL 2 context.** `getContext('webgl2')` returns a context and
-  `WebGL2RenderingContext` exists. The 925 generated texture-format pages
-  run against the format table.
+  `WebGL2RenderingContext` exists. The 925 texture-format cases under
+  `conformance2/textures/` run against the format table: 884 generated
+  source/format cases and 41 miscellaneous texture cases.
 - **D5. WebGL 2.** Every WebGL 2 page in the manifest completes on both
   engines, with transform feedback, queries and sync objects each covered by
   their own conformance directories. Features blocked by wgpu are listed as
@@ -220,7 +221,7 @@ O1 to O4 were ruled as W5 to W8.
 | Served production baseline and headed references | `genet-wpt` owns manifest parsing, serving, page outcomes and comparison. It creates a production `WebGlHost`, without duplicating GL behavior. | D1 and D6. Retain the pre-dispatch baseline separately from runs with feature changes. |
 | Command and context path | `webgl-api` owns the wire types, `script-runtime-api` does WebIDL conversion, `webgl-wgpu` owns dispatch and GL state, `genet-render-host` owns texture registration and presentation. | D2 on actual state-dependent pixels and profile checks; both script engines. |
 | Shader compiler | `webgl-essl` owns source validation and ESSL lowering. `webgl-wgpu` sets the allowed language profile and retains reflection for the linked program. | G2 behavior through D3 and D5, using compiled and linked verdicts rather than parse counts. |
-| WebGL object, draw and format catalog | `webgl-wgpu` owns bindings, queries, format selection, copies, draw state and backend limits across both profiles. The runtime exposes the corresponding WebIDL surface. | D3 to D5, including the generated 925-page texture-format matrix. |
+| WebGL object, draw and format catalog | `webgl-wgpu` owns bindings, queries, format selection, copies, draw state and backend limits across both profiles. The runtime exposes the corresponding WebIDL surface. | D3 to D5, including the 925-case texture-format matrix. |
 | WebGL 2 execution and extensions | `webgl-wgpu` owns queries, sync, capture and extension admission by actual device capabilities. `webgl-essl` supplies the capture lowering under W6. | D5 and D6. Do not count an advertised feature until its conformance coverage runs and passes. |
 
 ## Findings
@@ -285,12 +286,20 @@ O1 to O4 were ruled as W5 to W8.
   numeric struct leaves report and update their emitted offsets. Signed
   integer and Boolean vector setters, including WebGL 2 integer list
   subranges and float-to-Boolean conversion, passed framebuffer checks
-  on both script engines. Unsigned uniforms, arrays of structs and
-  array-valued fields remain open.
+  on both script engines. Arrays of structs and array-valued fields
+  remain open.
 - 2026-12-10: `getUniform` reads the linked program's stored values even
   when that program is not current. The engine binding returns the WebGL
   scalar and vector types, preserves float bit patterns, and rejects a
-  location from a prior link. Both script engines passed these controls.
+  location from a prior link. Both script engines passed these controls
+  and four unchanged served uniform pages. `uniform-location.html`
+  still stops in setup before its first check: the shared fragment
+  shader rejects a valid vector/scalar division, so the test receives
+  no program.
+- 2026-12-10: ESSL 3.00 unsigned uniforms retain native `u32` values into
+  draws and `getUniform`; WebGL 1 exposes neither their setters nor
+  the new vector enums. WebGL 2 float, signed, unsigned, and square
+  matrix setter lists validate subranges before changing storage.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
   compiler work; it does not expose a capture ABI or submit GPU work.

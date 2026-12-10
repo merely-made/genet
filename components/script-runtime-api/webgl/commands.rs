@@ -4,7 +4,7 @@
 use super::*;
 use webgl_api::{
     ContextAttributes, ObjectId, ObjectKind, PixelArrayKind, PixelSource, PowerPreference, Profile,
-    ReadDestination, UniformIntList, UniformValue,
+    ReadDestination, UniformList, UniformValue,
 };
 
 pub(super) struct CreateContext;
@@ -95,6 +95,33 @@ fn object<E: ScriptEngine>(cx: &mut E::CallCx<'_>, i: usize) -> Result<ObjectId,
         .parse()
         .map(ObjectId)
         .map_err(|_| cx.error("invalid WebGL handle"))
+}
+
+fn uniform_words<E: ScriptEngine, T>(
+    cx: &mut E::CallCx<'_>,
+    from_word: fn([u8; 4]) -> T,
+) -> Result<UniformList<T>, E::Error> {
+    let view = cx.arg(3);
+    let bytes = cx.copy_uint8_array(&view)?;
+    let (words, remainder) = bytes.as_chunks::<4>();
+    if !remainder.is_empty() {
+        return Err(cx.error("invalid WebGL integer list storage"));
+    }
+    uniform_list::<E, T>(cx, words.iter().copied().map(from_word).collect(), 4)
+}
+
+fn uniform_list<E: ScriptEngine, T>(
+    cx: &mut E::CallCx<'_>,
+    values: Vec<T>,
+    range_at: usize,
+) -> Result<UniformList<T>, E::Error> {
+    Ok(UniformList {
+        values,
+        src_offset: number::<E>(cx, range_at)?
+            .trunc()
+            .rem_euclid(2.0f64.powi(64)) as u64,
+        src_length: number::<E>(cx, range_at + 1)? as u32,
+    })
 }
 
 fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> {
@@ -244,22 +271,38 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         },
         "uniform1iv" | "uniform2iv" | "uniform3iv" | "uniform4iv" => {
             let location = id!(2);
-            let view = cx.arg(3);
-            let bytes = cx.copy_uint8_array(&view)?;
-            let (words, remainder) = bytes.as_chunks::<4>();
-            if !remainder.is_empty() {
-                return Err(cx.error("invalid WebGL integer list storage"));
-            }
-            let data = UniformIntList {
-                values: words.iter().map(|&word| i32::from_ne_bytes(word)).collect(),
-                src_offset: n!(4, f64).trunc().rem_euclid(2.0f64.powi(64)) as u64,
-                src_length: n!(5, u32),
-            };
+            let data = uniform_words::<E, _>(cx, i32::from_ne_bytes)?;
             match name.as_str() {
                 "uniform1iv" => Uniform1iv { location, data },
                 "uniform2iv" => Uniform2iv { location, data },
                 "uniform3iv" => Uniform3iv { location, data },
                 _ => Uniform4iv { location, data },
+            }
+        },
+        "uniform1ui" => Uniform1ui {
+            location: id!(2),
+            value: n!(3, u32),
+        },
+        "uniform2ui" => Uniform2ui {
+            location: id!(2),
+            values: [n!(3, u32), n!(4, u32)],
+        },
+        "uniform3ui" => Uniform3ui {
+            location: id!(2),
+            values: [n!(3, u32), n!(4, u32), n!(5, u32)],
+        },
+        "uniform4ui" => Uniform4ui {
+            location: id!(2),
+            values: [n!(3, u32), n!(4, u32), n!(5, u32), n!(6, u32)],
+        },
+        "uniform1uiv" | "uniform2uiv" | "uniform3uiv" | "uniform4uiv" => {
+            let location = id!(2);
+            let data = uniform_words::<E, _>(cx, u32::from_ne_bytes)?;
+            match name.as_str() {
+                "uniform1uiv" => Uniform1uiv { location, data },
+                "uniform2uiv" => Uniform2uiv { location, data },
+                "uniform3uiv" => Uniform3uiv { location, data },
+                _ => Uniform4uiv { location, data },
             }
         },
         "createTexture" => CreateTexture,
@@ -328,11 +371,12 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             let input = cx.arg(3);
             let location = id!(2);
             let values = cx.copy_float32_array(&input)?;
+            let data = uniform_list::<E, _>(cx, values, 4)?;
             match name.as_str() {
-                "uniform1fv" => Uniform1fv { location, values },
-                "uniform2fv" => Uniform2fv { location, values },
-                "uniform3fv" => Uniform3fv { location, values },
-                _ => Uniform4fv { location, values },
+                "uniform1fv" => Uniform1fv { location, data },
+                "uniform2fv" => Uniform2fv { location, data },
+                "uniform3fv" => Uniform3fv { location, data },
+                _ => Uniform4fv { location, data },
             }
         },
         "uniformMatrix2fv" | "uniformMatrix3fv" | "uniformMatrix4fv" => {
@@ -340,21 +384,22 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             let location = id!(2);
             let transpose = n!(3, u32) != 0;
             let values = cx.copy_float32_array(&input)?;
+            let data = uniform_list::<E, _>(cx, values, 5)?;
             match name.as_str() {
                 "uniformMatrix2fv" => UniformMatrix2fv {
                     location,
                     transpose,
-                    values,
+                    data,
                 },
                 "uniformMatrix3fv" => UniformMatrix3fv {
                     location,
                     transpose,
-                    values,
+                    data,
                 },
                 _ => UniformMatrix4fv {
                     location,
                     transpose,
-                    values,
+                    data,
                 },
             }
         },
@@ -403,6 +448,7 @@ fn encode<E: ScriptEngine>(cx: &mut E::CallCx<'_>, reply: Reply) -> Result<E::Va
                 serde_json::json!(["f", bits]).to_string()
             },
             UniformValue::Int(values) => serde_json::json!(["i", values]).to_string(),
+            UniformValue::UInt(values) => serde_json::json!(["u", values]).to_string(),
             UniformValue::Bool(values) => serde_json::json!(["b", values]).to_string(),
         },
         Reply::ActiveInfo { name, size, ty } => serde_json::json!([name, size, ty]).to_string(),

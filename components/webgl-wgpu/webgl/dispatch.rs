@@ -346,6 +346,20 @@ impl WebGlContext {
                 self.dispatch_int_uniform(command)?;
                 Reply::None
             },
+            command @ (Uniform1ui { .. }
+            | Uniform2ui { .. }
+            | Uniform3ui { .. }
+            | Uniform4ui { .. }
+            | Uniform1uiv { .. }
+            | Uniform2uiv { .. }
+            | Uniform3uiv { .. }
+            | Uniform4uiv { .. }) => {
+                if self.profile != Profile::WebGl2 {
+                    return Err(WebGlError::InvalidOperation);
+                }
+                self.dispatch_uint_uniform(command)?;
+                Reply::None
+            },
             CreateTexture => Reply::Object(ObjectId(self.create_texture().0)),
             BindTexture { target, texture } => {
                 let id = self

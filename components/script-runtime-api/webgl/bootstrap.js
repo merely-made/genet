@@ -4,8 +4,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // SPDX-License-Identifier: MPL-2.0
 
-(function() {
-  'use strict';
   var O = Object, W = WeakMap, N = Number, S = String;
   var parseJSON = JSON.parse;
   var create = O.create, define = O.defineProperty;
@@ -76,7 +74,7 @@
     TRIANGLES: 0x0004, TRIANGLE_STRIP: 0x0005, TRIANGLE_FAN: 0x0006,
     ARRAY_BUFFER: 0x8892, ELEMENT_ARRAY_BUFFER: 0x8893,
     STATIC_DRAW: 0x88E4, DYNAMIC_DRAW: 0x88E8, STREAM_DRAW: 0x88E0,
-    FLOAT: 0x1406, INT: 0x1404, UNSIGNED_BYTE: 0x1401, UNSIGNED_SHORT: 0x1403,
+    FLOAT: 0x1406, INT: 0x1404, UNSIGNED_INT: 0x1405, UNSIGNED_BYTE: 0x1401, UNSIGNED_SHORT: 0x1403,
     VERTEX_SHADER: 0x8B31, FRAGMENT_SHADER: 0x8B30,
     COMPILE_STATUS: 0x8B81, LINK_STATUS: 0x8B82,
     ATTACHED_SHADERS: 0x8B85, ACTIVE_UNIFORMS: 0x8B86, ACTIVE_ATTRIBUTES: 0x8B89,
@@ -151,8 +149,7 @@
   function number(value) { return +value; }
   function u32(value) { return number(value) >>> 0; }
   function i32(value) { return number(value) | 0; }
-  var F32 = Float32Array, I32 = Int32Array, U32 = Uint32Array, U8 = Uint8Array, AB = ArrayBuffer;
-  var iterator = Symbol.iterator;
+  var F32 = Float32Array, U8 = Uint8Array, AB = ArrayBuffer;
   var typedArrayName = O.getOwnPropertyDescriptor(O.getPrototypeOf(U8.prototype), Symbol.toStringTag).get;
   var isView = AB.isView;
   function bytes(view) {
@@ -186,7 +183,8 @@
   }
   inheritBase(WebGLRenderingContext);
   inheritBase(WebGL2RenderingContext);
-  var core2 = { RED: 0x1903, RG: 0x8227, R8: 0x8229, RG8: 0x822B, RGB8: 0x8051,
+  var core2 = { UNSIGNED_INT_VEC2: 0x8DC6, UNSIGNED_INT_VEC3: 0x8DC7, UNSIGNED_INT_VEC4: 0x8DC8,
+    RED: 0x1903, RG: 0x8227, R8: 0x8229, RG8: 0x822B, RGB8: 0x8051,
     RGBA8: 0x8058, SRGB8: 0x8C41, SRGB8_ALPHA8: 0x8C43, RGB565: 0x8D62, RGBA4: 0x8056, RGB5_A1: 0x8057 };
   for (var name in core2) {
     define(WebGL2RenderingContext, name, { value: core2[name], enumerable: true });
@@ -347,20 +345,6 @@
     var s = send(ctx, 'getAttribLocation', resourceId(ctx, program, 'program'), text);
     return s === null ? -1 : parseInteger(s, 10) | 0;
   };
-  P.getUniformLocation = function(program, name) {
-    var ctx = contextState(this);
-    var id = send(ctx, 'getUniformLocation', resourceId(ctx, program, 'program'), S(name));
-    return makeResource(ctx, WebGLUniformLocation, 'uniform', id);
-  };
-  P.getUniform = function(program, location) {
-    var ctx = contextState(this);
-    var reply = send(ctx, 'getUniform', resourceId(ctx, program, 'program'), resourceId(ctx, location, 'uniform'));
-    if (reply === null) return null;
-    var result = parseJSON(reply), data = result[1];
-    if (result[0] === 'f') data = new F32(new U32(data).buffer);
-    if (data.length === 1) return data[0];
-    return result[0] === 'i' ? new I32(data) : data;
-  };
   P.enableVertexAttribArray = function(index) {
     var ctx = contextState(this);
     send(ctx, 'enableVertexAttribArray', u32(index));
@@ -368,65 +352,7 @@
   P.vertexAttribPointer = function(index, size, type, normalized, stride, offset) {
     send(contextState(this), 'vertexAttribPointer', u32(index), i32(size), u32(type), +!!normalized, i32(stride), number(offset));
   };
-  P.uniform1f = function(loc, x) {
-    var ctx = contextState(this);
-    send(ctx, 'uniform1f', resourceId(ctx, loc, 'uniform', true), number(x));
-  };
-  P.uniform2f = function(loc, x, y) {
-    var ctx = contextState(this);
-    send(ctx, 'uniform2f', resourceId(ctx, loc, 'uniform', true), number(x), number(y));
-  };
-  P.uniform3f = function(loc, x, y, z) {
-    var ctx = contextState(this);
-    send(ctx, 'uniform3f', resourceId(ctx, loc, 'uniform', true), number(x), number(y), number(z));
-  };
-  P.uniform4f = function(loc, x, y, z, w) {
-    var ctx = contextState(this);
-    send(ctx, 'uniform4f', resourceId(ctx, loc, 'uniform', true), number(x), number(y), number(z), number(w));
-  };
-  ['uniform1fv', 'uniform2fv', 'uniform3fv', 'uniform4fv'].forEach(function(name) {
-    P[name] = function(loc, value) {
-      var ctx = contextState(this);
-      send(ctx, name, resourceId(ctx, loc, 'uniform', true), new F32(value));
-    };
-  });
-  ['uniformMatrix2fv', 'uniformMatrix3fv', 'uniformMatrix4fv'].forEach(function(name) {
-    P[name] = function(loc, transpose, value) {
-      var ctx = contextState(this);
-      send(ctx, name, resourceId(ctx, loc, 'uniform', true), +!!transpose, new F32(value));
-    };
-  });
-  P.uniform1i = function(loc, value) {
-    var ctx = contextState(this);
-    send(ctx, 'uniform1i', resourceId(ctx, loc, 'uniform', true), i32(value));
-  };
-  P.uniform2i = function(loc, x, y) {
-    var ctx = contextState(this);
-    send(ctx, 'uniform2i', resourceId(ctx, loc, 'uniform', true), i32(x), i32(y));
-  };
-  P.uniform3i = function(loc, x, y, z) {
-    var ctx = contextState(this);
-    send(ctx, 'uniform3i', resourceId(ctx, loc, 'uniform', true), i32(x), i32(y), i32(z));
-  };
-  P.uniform4i = function(loc, x, y, z, w) {
-    var ctx = contextState(this);
-    send(ctx, 'uniform4i', resourceId(ctx, loc, 'uniform', true), i32(x), i32(y), i32(z), i32(w));
-  };
-  ['uniform1iv', 'uniform2iv', 'uniform3iv', 'uniform4iv'].forEach(function(name) {
-    P[name] = function(loc, value, srcOffset, srcLength) {
-      var ctx = contextState(this), id = resourceId(ctx, loc, 'uniform', true);
-      if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
-        throw new TypeError('WebGL integer list required');
-      var input = apply(typedArrayName, value, []) === 'Int32Array' ? value : null;
-      if (input === null) {
-        var iter = value[iterator];
-        if (typeof iter !== 'function') throw new TypeError('WebGL integer list required');
-        input = new I32({ [iterator]: function() { return apply(iter, value, []); } });
-      }
-      send(ctx, name, id, bytes(input), ctx.profile === 2 ? number(srcOffset) : 0,
-        ctx.profile === 2 ? u32(srcLength) : 0);
-    };
-  });
+  installUniforms(P, WebGL2RenderingContext.prototype);
 
   // Textures.
   P.createTexture = function() {
@@ -591,4 +517,3 @@
     var constructor = profile === 2 ? WebGL2RenderingContext : WebGLRenderingContext;
     return new constructor(constructionToken, contextId, w, h, attributes);
   };
-})();

@@ -125,7 +125,12 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
     engine.set_function::<commands::CreateContext>("__webgl_create_context", 5)?;
     engine.set_function::<commands::RestoreContext>("__webgl_restore_context", 6)?;
     engine.set_function::<commands::Dispatch>("__webgl_dispatch", 12)?;
-    engine.eval(include_str!("bootstrap.js"))?;
+    engine.eval(concat!(
+        "(function() { 'use strict';\n",
+        include_str!("bootstrap.js"),
+        include_str!("uniforms.js"),
+        "\n})();"
+    ))?;
     Ok(())
 }
 

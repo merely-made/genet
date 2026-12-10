@@ -119,6 +119,10 @@ pub(crate) enum UniformKind {
     Int2,
     Int3,
     Int4,
+    Uint,
+    Uint2,
+    Uint3,
+    Uint4,
     Bool,
     Bool2,
     Bool3,
@@ -131,10 +135,10 @@ impl UniformKind {
     pub(crate) fn block_shape(self) -> Option<(u32, u32)> {
         use UniformKind::*;
         Some(match self {
-            Float32 | Int | Bool => (1, 1),
-            Float32x2 | Int2 | Bool2 => (2, 1),
-            Float32x3 | Int3 | Bool3 => (3, 1),
-            Float32x4 | Int4 | Bool4 => (4, 1),
+            Float32 | Int | Uint | Bool => (1, 1),
+            Float32x2 | Int2 | Uint2 | Bool2 => (2, 1),
+            Float32x3 | Int3 | Uint3 | Bool3 => (3, 1),
+            Float32x4 | Int4 | Uint4 | Bool4 => (4, 1),
             Matrix2 => (2, 2),
             Matrix3 => (3, 3),
             Matrix4 => (4, 4),

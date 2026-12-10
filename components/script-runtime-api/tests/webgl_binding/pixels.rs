@@ -240,6 +240,78 @@ fn webgl_read_pixels_does_not_write_outside_the_framebuffer() {
 }
 
 #[test]
+fn webgl2_uniform_source_ranges_and_unsigned_values_reach_the_draw() {
+    unsigned_uniform_pixels::<BoaEngine>();
+    unsigned_uniform_pixels::<NovaEngine>();
+}
+
+fn unsigned_uniform_pixels<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    run_in_top(
+        &mut rt,
+        r#"
+        var canvas = document.createElement('canvas'); canvas.width = canvas.height = 4;
+        var gl = canvas.getContext('webgl2');
+        var gl1 = document.createElement('canvas').getContext('webgl');
+        if (gl1.uniform1ui !== undefined || gl1.uniform4uiv !== undefined || gl1.UNSIGNED_INT_VEC2 !== undefined)
+            throw new Error('unsigned uniforms leaked into WebGL 1');
+        function shader(stage, source) {
+            var shader = gl.createShader(stage);
+            gl.shaderSource(shader, '#version 300 es\n' + source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+            return shader;
+        }
+        var program = gl.createProgram();
+        gl.attachShader(program, shader(gl.VERTEX_SHADER,
+            'in vec2 position; void main(){ gl_Position=vec4(position,0.0,1.0); }'));
+        gl.attachShader(program, shader(gl.FRAGMENT_SHADER,
+            'precision mediump float; precision highp int; uniform uvec2 ids[2]; uniform uint pivot;' +
+            'uniform bvec2 flags; uniform vec3 tone; uniform mat2 gain; out vec4 pixel;' +
+            'void main(){ pixel=vec4(0.0,0.0,0.0,1.0);' +
+            'if (ids[0].x == 0x80000001u && ids[1].y == pivot && flags.x && !flags.y)' +
+            'pixel=vec4(tone * gain[0].x,1.0); }'));
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+        gl.useProgram(program);
+        function location(name) {
+            var value = gl.getUniformLocation(program, name);
+            if (value === null) throw new Error('missing location ' + name);
+            return value;
+        }
+        var ids = location('ids'), second = location('ids[1]'), pivot = location('pivot');
+        var flags = location('flags'), tone = location('tone'), gain = location('gain');
+        gl.uniform2uiv(ids, new Uint32Array([94, 0x80000001, 7, 5, 0xffffffff, 94]), 1, 4);
+        gl.uniform1ui(pivot, 0xffffffff);
+        gl.uniform2ui(flags, 0x80000000, 0);
+        gl.uniform3fv(tone, [9, 0, 1, 0, 9], 1, 3);
+        gl.uniformMatrix2fv(gain, false, new Float32Array([9, 0.5, 1, 2, 3, 9]), 1, 4);
+        var values = gl.getUniform(program, second);
+        if (!(values instanceof Uint32Array) || values.join(',') !== '5,4294967295' ||
+            gl.getUniform(program, pivot) !== 4294967295) throw new Error('unsigned values became signed');
+        if (gl.getUniform(program, gain).join(',') !== '0.5,1,2,3') throw new Error('matrix source range');
+        if (gl.getError() !== gl.NO_ERROR) throw new Error('valid source range rejected');
+        gl.uniform2uiv(second, [1, 2, 3], 1, 3);
+        if (gl.getError() !== gl.INVALID_VALUE) throw new Error('source overrun accepted');
+        gl.uniform3fv(tone, [9, 1, 0, 0], 0, 4);
+        if (gl.getError() !== gl.INVALID_VALUE) throw new Error('partial float vector accepted');
+        var vertices = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+        var position = gl.getAttribLocation(program, 'position');
+        gl.enableVertexAttribArray(position);
+        gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        var dst = new Uint8Array(4);
+        gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dst);
+        if (dst.join(',') !== '0,128,0,255' || gl.getError() !== gl.NO_ERROR)
+            throw new Error('unsigned and float values did not reach the draw');
+    "#,
+    );
+}
+
+#[test]
 fn webgl_profile_formats_and_pack_alignment_reach_the_backend() {
     let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
     rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));

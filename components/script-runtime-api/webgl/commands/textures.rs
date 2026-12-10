@@ -142,6 +142,9 @@ fn source<E: ScriptEngine>(
             }
         },
         11 => PixelArrayKind::UnavailableDom,
+        12 => PixelArrayKind::UnpackBuffer {
+            offset: number::<E>(cx, at)? as i64,
+        },
         _ => PixelArrayKind::Other,
     };
     let bytes = match code {
@@ -162,7 +165,7 @@ fn source<E: ScriptEngine>(
                 Vec::new()
             }
         },
-        11 => Vec::new(),
+        11 | 12 => Vec::new(),
         _ => {
             let value = cx.arg(at);
             cx.copy_uint8_array(&value)?

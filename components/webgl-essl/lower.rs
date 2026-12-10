@@ -128,15 +128,33 @@ pub(crate) fn lower_to_wgsl_with_types(
     types: &HashMap<Span, TypeKind>,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
 ) -> Result<String, LoweringError> {
+    naga_pipeline(serialize_spirv(tu, stage, types, plan)?, false)
+}
+
+pub(crate) fn lower_linked_vertex(
+    tu: &TranslationUnit,
+    types: &HashMap<Span, TypeKind>,
+    plan: &crate::reflect::LinkedProgramPlan,
+) -> Result<(String, String), LoweringError> {
+    let bytes = serialize_spirv(tu, ShaderStage::Vertex, types, Some(plan))?;
+    let screen = naga_pipeline(bytes.clone(), false)?;
+    let image = naga_pipeline(bytes, true)?;
+    Ok((screen, image))
+}
+
+fn serialize_spirv(
+    tu: &TranslationUnit,
+    stage: ShaderStage,
+    types: &HashMap<Span, TypeKind>,
+    plan: Option<&crate::reflect::LinkedProgramPlan>,
+) -> Result<Vec<u8>, LoweringError> {
     let spirv = build_spirv(tu, stage, types, plan, None)?;
     if std::env::var("WEBGL_ESSL_DUMP_SPIRV").is_ok() {
         use rspirv::binary::Disassemble;
         eprintln!("--- SPIR-V ---\n{}\n", spirv.disassemble());
     }
     let words = spirv.assemble();
-    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-
-    naga_pipeline(bytes)
+    Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
 
 /// Run naga's `spv-in` parser, validator, and WGSL emitter inside an
@@ -146,11 +164,15 @@ pub(crate) fn lower_to_wgsl_with_types(
 /// Windows' default 1 MB stack on deeply nested IR, and a few WGSL
 /// emit paths can panic on malformed intermediate IR. For adversarial
 /// shader input the boundary is load-bearing, not just defensive.
-fn naga_pipeline(bytes: Vec<u8>) -> Result<String, LoweringError> {
+fn naga_pipeline(bytes: Vec<u8>, image_rows: bool) -> Result<String, LoweringError> {
     let join_result = std::thread::Builder::new()
         .name("webgl-essl-naga".into())
         .stack_size(8 * 1024 * 1024)
-        .spawn(move || std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_naga(&bytes))))
+        .spawn(move || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_naga(&bytes, image_rows)
+            }))
+        })
         .map_err(|e| LoweringError::ThreadSpawn(format!("{e}")))?
         .join()
         .map_err(|e| LoweringError::ThreadJoin(format!("{e:?}")))?;
@@ -226,11 +248,12 @@ pub(crate) struct EmittedUniformMember {
     pub(crate) fields: Vec<Self>,
 }
 
-fn run_naga(bytes: &[u8]) -> Result<String, LoweringError> {
+fn run_naga(bytes: &[u8], image_rows: bool) -> Result<String, LoweringError> {
     // The intermediate keeps ESSL clip-space Y, which already points up
-    // like WGSL clip-space Y. Naga's default flip is for Vulkan SPIR-V.
+    // like WGSL clip-space Y on the screen. For framebuffer image rows,
+    // negate only the final position Y so GL bottom maps to physical row 0.
     let options = naga::front::spv::Options {
-        adjust_coordinate_space: false,
+        adjust_coordinate_space: image_rows,
         ..Default::default()
     };
     let mut module = naga::front::spv::parse_u8_slice(bytes, &options)
@@ -309,7 +332,7 @@ mod safety_boundary_tests {
         b.execution_mode(main_fn, ExecutionMode::OriginUpperLeft, []);
         let words = b.module().assemble();
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-        let wgsl = naga_pipeline(bytes).expect("naga_pipeline round-trip");
+        let wgsl = naga_pipeline(bytes, false).expect("naga_pipeline round-trip");
         assert!(wgsl.contains("@fragment"));
     }
 
@@ -319,7 +342,7 @@ mod safety_boundary_tests {
         // at the parse step â€” not panic. The boundary still
         // propagates the typed error rather than swallowing it.
         let bytes = vec![0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01, 0x02, 0x03];
-        let result = naga_pipeline(bytes);
+        let result = naga_pipeline(bytes, false);
         match result {
             Err(LoweringError::NagaParse(_)) => {},
             other => panic!("expected NagaParse, got {other:?}"),

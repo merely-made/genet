@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::formats::{self, FormatRow};
+use super::framebuffers::{ColorAttachment, TextureAttachment};
 use super::*;
 use webgl_api::{Command, PixelSource, Reply};
 
@@ -230,6 +231,7 @@ impl WebGlContext {
             formats::upload_format(self.profile, internal_format, format, ty).ok_or_else(|| {
                 formats::upload_format_error(self.profile, internal_format, format, ty)
             })?;
+        self.validate_unpacked_null(pixels)?;
         let pixels = pixels
             .map(|source| self.unpack_texture(row, size, source))
             .transpose()?;
@@ -352,6 +354,7 @@ impl WebGlContext {
                 ty,
             )
         })?;
+        self.validate_unpacked_null(pixels)?;
         let source = pixels.ok_or(WebGlError::InvalidValue)?;
         let pixels = self.unpack_texture(row, region.size, source)?;
         if !region.size.contains(&0) {
@@ -374,6 +377,44 @@ impl WebGlContext {
             level as u32,
             (kind == TextureKind::TextureCube).then_some(layer),
         )
+    }
+
+    pub(super) fn texture_attachment(
+        &self,
+        attachment: TextureAttachment,
+    ) -> Option<ColorAttachment<'_>> {
+        let TextureAttachment {
+            id,
+            kind,
+            level,
+            layer,
+        } = attachment;
+        let (object, gpu_level, gpu_layer, size) = match kind {
+            TextureKind::Texture3D | TextureKind::Texture2DArray => {
+                let image = self.volume_at_level(id, kind, level).ok()?;
+                if layer >= image.size[2] {
+                    return None;
+                }
+                (
+                    image.object,
+                    image.gpu_level,
+                    layer,
+                    [image.size[0], image.size[1]],
+                )
+            },
+            TextureKind::Texture2D | TextureKind::TextureCube => {
+                let image = self.image_at_level(id, kind, level, layer).ok()?;
+                (image.object, image.gpu_level, image.gpu_layer, image.size)
+            },
+        };
+        let gpu = object.gpu.as_ref().filter(|_| object.renderable)?;
+        Some(ColorAttachment {
+            texture: &gpu.texture,
+            size: (size[0], size[1]),
+            level: gpu_level,
+            layer: gpu_layer,
+            row: Some(object.row),
+        })
     }
 
     fn image_at_level(
@@ -504,7 +545,7 @@ impl WebGlContext {
     }
 }
 
-fn image_target(target: u32) -> Result<(TextureKind, u32), WebGlError> {
+pub(super) fn image_target(target: u32) -> Result<(TextureKind, u32), WebGlError> {
     match target {
         TEXTURE_2D => Ok((TextureKind::Texture2D, 0)),
         0x8515..=0x851a => Ok((TextureKind::TextureCube, target - FIRST_CUBE_FACE)),

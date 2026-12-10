@@ -13,7 +13,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        let Some((view, format, extent)) = self.current_color_target_view() else {
+        let Some((view, format, extent, depth_slice)) = self.current_color_target_view() else {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         };
@@ -26,7 +26,7 @@ impl WebGlContext {
             if scissor[2] == 0 || scissor[3] == 0 {
                 return;
             }
-            self.masked_clear(&view, format, color, scissor);
+            self.masked_clear(&view, format, color, scissor, depth_slice);
             if self.bound_framebuffer.is_none() {
                 self.canvas.output.damage =
                     Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
@@ -44,7 +44,7 @@ impl WebGlContext {
                 label: Some("webgl-wgpu context clear"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
-                    depth_slice: None,
+                    depth_slice,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(color),
@@ -75,6 +75,7 @@ impl WebGlContext {
         format: wgpu::TextureFormat,
         color: wgpu::Color,
         scissor: [u32; 4],
+        depth_slice: Option<u32>,
     ) {
         let device = &self.canvas.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -168,7 +169,7 @@ impl WebGlContext {
                 label: Some("webgl-wgpu masked-clear pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
-                    depth_slice: None,
+                    depth_slice,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,

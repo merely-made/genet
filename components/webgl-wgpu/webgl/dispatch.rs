@@ -242,6 +242,9 @@ impl WebGlContext {
                         if kind == ObjectKind::Buffer && self.profile == Profile::WebGl2 {
                             self.detach_deleted_buffer(WebGlBufferId(object.0));
                         }
+                        if kind == ObjectKind::Framebuffer {
+                            self.unbind_deleted_framebuffer(WebGlFramebufferId(object.0));
+                        }
                         self.retired_objects.push((object, kind));
                     }
                 }
@@ -251,6 +254,10 @@ impl WebGlContext {
                 kind: ObjectKind::VertexArray,
                 object,
             } => Reply::Bool(self.is_vertex_array(object)),
+            IsObject {
+                kind: ObjectKind::Framebuffer,
+                object,
+            } => Reply::Bool(self.is_framebuffer(object)),
             IsObject { kind, object } => Reply::Bool(self.objects.get(&object) == Some(&kind)),
             CreateVertexArray => Reply::Object(self.create_vertex_array()),
             BindVertexArray(id) => {
@@ -259,7 +266,7 @@ impl WebGlContext {
             },
             CreateBuffer => Reply::Object(ObjectId(self.create_buffer().0)),
             BindBuffer { target, buffer } => {
-                let target = buffer_target(target)?;
+                let target = buffer_target(self.profile, target)?;
                 let id = self
                     .optional_object(buffer, ObjectKind::Buffer)?
                     .map(WebGlBufferId);
@@ -271,7 +278,7 @@ impl WebGlContext {
                 data,
                 usage,
             } => {
-                let target = buffer_target(target)?;
+                let target = buffer_target(self.profile, target)?;
                 if !matches!(usage, 0x88e0 | 0x88e4 | 0x88e8) {
                     return Err(WebGlError::InvalidEnum);
                 }
@@ -434,6 +441,11 @@ impl WebGlContext {
                 self.dispatch_uint_uniform(command)?;
                 Reply::None
             },
+            command @ (CreateFramebuffer
+            | BindFramebuffer { .. }
+            | CheckFramebufferStatus(_)
+            | FramebufferTexture2D { .. }
+            | FramebufferTextureLayer { .. }) => self.framebuffer_command(command)?,
             CreateTexture => Reply::Object(ObjectId(self.create_texture().0)),
             BindTexture { target, texture } => {
                 let id = self
@@ -556,10 +568,11 @@ fn fit_drawing_buffer(device: &wgpu::Device, width: u32, height: u32) -> (u32, u
     (width.clamp(1, max), height.clamp(1, max))
 }
 
-fn buffer_target(value: u32) -> Result<BufferTarget, WebGlError> {
+fn buffer_target(profile: Profile, value: u32) -> Result<BufferTarget, WebGlError> {
     match value {
         0x8892 => Ok(BufferTarget::ArrayBuffer),
         0x8893 => Ok(BufferTarget::ElementArrayBuffer),
+        0x88ec if profile == Profile::WebGl2 => Ok(BufferTarget::PixelUnpackBuffer),
         _ => Err(WebGlError::InvalidEnum),
     }
 }

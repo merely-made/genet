@@ -1,7 +1,8 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
-use super::super::readback::{read_texture_bytes, read_texture_rgba8};
+use super::super::framebuffers::{FramebufferAttachment, physical_y};
+use super::super::readback::{flip_rows, read_texture_bytes, read_texture_rgba8};
 use super::*;
 
 impl WebGlContext {
@@ -25,7 +26,13 @@ impl WebGlContext {
             return Err(WebGlError::InvalidValue);
         }
         let row = formats::copy_format(self.profile, internal).ok_or(WebGlError::InvalidEnum)?;
-        let clipped = self.copy_framebuffer_pixels(id, level, source, size, row)?;
+        let destination = TextureAttachment {
+            id,
+            kind,
+            level,
+            layer,
+        };
+        let clipped = self.copy_framebuffer_pixels(destination, source, size, row)?;
         let address = ImageAddress {
             level: level as u32,
             face: (kind == TextureKind::TextureCube).then_some(layer),
@@ -64,8 +71,14 @@ impl WebGlContext {
         if !region.fits(image.size) {
             return Err(WebGlError::InvalidValue);
         }
+        let destination = TextureAttachment {
+            id,
+            kind,
+            level,
+            layer,
+        };
         let clipped =
-            self.copy_framebuffer_pixels(id, level, source, region.size, image.object.row)?;
+            self.copy_framebuffer_pixels(destination, source, region.size, image.object.row)?;
         if let Some((mut clipped, bytes)) = clipped {
             let gpu = image
                 .object
@@ -93,34 +106,32 @@ impl WebGlContext {
 
     pub(super) fn copy_framebuffer_pixels(
         &self,
-        destination: WebGlTextureId,
-        level: i32,
+        destination: TextureAttachment,
         [x, y]: [i32; 2],
         [width, height]: [u32; 2],
         row: FormatRow,
     ) -> Result<Option<(Region, Vec<u8>)>, WebGlError> {
-        if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
+        if self.read_framebuffer_status() != WebGlFramebufferStatus::Complete {
             return Err(WebGlError::InvalidFramebufferOperation);
         }
         let attached = self
-            .bound_framebuffer
+            .read_framebuffer
             .and_then(|id| self.framebuffers.get(&id))
-            .and_then(|framebuffer| framebuffer.color_texture);
-        if attached == Some(destination) && level == 0 {
+            .and_then(|framebuffer| framebuffer.color);
+        if matches!(attached, Some(FramebufferAttachment::Texture(image)) if image == destination) {
             return Err(WebGlError::InvalidOperation);
         }
-        let source_row = attached
-            .and_then(|id| self.textures.get(&id))
-            .map_or_else(formats::rgba8_format, |image| image.row);
-        let (texture, (frame_width, frame_height)) = self
-            .current_readback_texture()
+        let color = self
+            .color_attachment(self.read_framebuffer)
             .ok_or(WebGlError::InvalidFramebufferOperation)?;
+        let source_row = color.row.unwrap_or_else(formats::rgba8_format);
+        let texture = color.texture;
         let native_copy = row.native_copy(source_row) && texture.format() == row.storage;
         if !native_copy && !row.accepts_normalized_copy(source_row, self.profile) {
             return Err(WebGlError::InvalidOperation);
         }
         let (x, y) = (i64::from(x), i64::from(y));
-        let (frame_width, frame_height) = (i64::from(frame_width), i64::from(frame_height));
+        let (frame_width, frame_height) = (i64::from(color.size.0), i64::from(color.size.1));
         let left = x.clamp(0, frame_width);
         let right = (x + i64::from(width)).clamp(0, frame_width);
         let bottom = y.clamp(0, frame_height);
@@ -129,7 +140,9 @@ impl WebGlContext {
             return Ok(None);
         }
         let (width, height) = ((right - left) as u32, (top - bottom) as u32);
-        let (source_x, source_y) = (left as u32, (frame_height - top) as u32);
+        let image_rows = self.read_framebuffer.is_some();
+        let source_y = physical_y(image_rows, frame_height, bottom, top) as u32;
+        let origin = [left as u32, source_y];
         let device = &self.canvas.device;
         let queue = &self.canvas.queue;
         let bytes = if native_copy {
@@ -137,21 +150,32 @@ impl WebGlContext {
                 device,
                 queue,
                 texture,
-                0,
-                0,
-                [source_x, source_y],
+                color.level,
+                color.layer,
+                origin,
                 [width, height],
             )
             .ok_or(WebGlError::InvalidOperation)?;
-            flip_rows(
-                &mut pixels,
-                width as usize * row.storage.block_copy_size(None).unwrap() as usize,
-            );
+            if !image_rows {
+                flip_rows(
+                    &mut pixels,
+                    width as usize * row.storage.block_copy_size(None).unwrap() as usize,
+                );
+            }
             pixels
         } else {
-            let pixels =
-                read_texture_rgba8(device, queue, texture, source_x, source_y, width, height)
-                    .ok_or(WebGlError::InvalidOperation)?;
+            let mut pixels = read_texture_rgba8(
+                device,
+                queue,
+                texture,
+                [color.level, color.layer],
+                origin,
+                [width, height],
+            )
+            .ok_or(WebGlError::InvalidOperation)?;
+            if !image_rows {
+                flip_rows(&mut pixels, width as usize * 4);
+            }
             let mut bytes = Vec::new();
             let size = width as usize
                 * height as usize
@@ -159,13 +183,11 @@ impl WebGlContext {
             bytes
                 .try_reserve_exact(size)
                 .map_err(|_| WebGlError::OutOfMemory)?;
-            for y in pixels.rchunks_exact(width as usize * 4) {
-                for pixel in y.chunks_exact(4) {
-                    row.pack_dom_pixel(
-                        pixel.try_into().expect("RGBA framebuffer pixel"),
-                        &mut bytes,
-                    )?;
-                }
+            for pixel in pixels.chunks_exact(4) {
+                row.pack_dom_pixel(
+                    pixel.try_into().expect("RGBA framebuffer pixel"),
+                    &mut bytes,
+                )?;
             }
             bytes
         };
@@ -175,14 +197,5 @@ impl WebGlContext {
             size: [width, height],
         };
         Ok(Some((region, bytes)))
-    }
-}
-
-fn flip_rows(bytes: &mut [u8], stride: usize) {
-    let rows = bytes.len() / stride;
-    for row in 0..rows / 2 {
-        let high = (rows - 1 - row) * stride;
-        let (low, high) = bytes.split_at_mut(high);
-        low[row * stride..(row + 1) * stride].swap_with_slice(&mut high[..stride]);
     }
 }

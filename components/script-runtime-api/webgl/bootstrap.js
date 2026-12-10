@@ -80,7 +80,9 @@
     TRIANGLES: 0x0004, TRIANGLE_STRIP: 0x0005, TRIANGLE_FAN: 0x0006,
     ARRAY_BUFFER: 0x8892, ELEMENT_ARRAY_BUFFER: 0x8893,
     ARRAY_BUFFER_BINDING: 0x8894, ELEMENT_ARRAY_BUFFER_BINDING: 0x8895,
-    FRAMEBUFFER_BINDING: 0x8CA6,
+    FRAMEBUFFER_BINDING: 0x8CA6, FRAMEBUFFER: 0x8D40, COLOR_ATTACHMENT0: 0x8CE0,
+    FRAMEBUFFER_COMPLETE: 0x8CD5, FRAMEBUFFER_INCOMPLETE_ATTACHMENT: 0x8CD6,
+    FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT: 0x8CD7,
     VERTEX_ATTRIB_ARRAY_ENABLED: 0x8622, VERTEX_ATTRIB_ARRAY_SIZE: 0x8623,
     VERTEX_ATTRIB_ARRAY_STRIDE: 0x8624, VERTEX_ATTRIB_ARRAY_TYPE: 0x8625,
     CURRENT_VERTEX_ATTRIB: 0x8626, VERTEX_ATTRIB_ARRAY_POINTER: 0x8645,
@@ -218,7 +220,10 @@
   }
   inheritBase(WebGLRenderingContext);
   inheritBase(WebGL2RenderingContext);
-  var core2 = { UNSIGNED_INT_VEC2: 0x8DC6, UNSIGNED_INT_VEC3: 0x8DC7, UNSIGNED_INT_VEC4: 0x8DC8,
+  var core2 = { DRAW_FRAMEBUFFER: 0x8CA9, READ_FRAMEBUFFER: 0x8CA8,
+    DRAW_FRAMEBUFFER_BINDING: 0x8CA6, READ_FRAMEBUFFER_BINDING: 0x8CAA,
+    PIXEL_UNPACK_BUFFER: 0x88EC, PIXEL_UNPACK_BUFFER_BINDING: 0x88EF,
+    UNSIGNED_INT_VEC2: 0x8DC6, UNSIGNED_INT_VEC3: 0x8DC7, UNSIGNED_INT_VEC4: 0x8DC8,
     FLOAT_MAT2x3: 0x8B65, FLOAT_MAT2x4: 0x8B66, FLOAT_MAT3x2: 0x8B67,
     FLOAT_MAT3x4: 0x8B68, FLOAT_MAT4x2: 0x8B69, FLOAT_MAT4x3: 0x8B6A,
     RED: 0x1903, RG: 0x8227, R8: 0x8229, RG8: 0x822B, RGB8: 0x8051,
@@ -408,6 +413,7 @@
   installVertexArrays(P);
   installUniforms(P, WebGL2RenderingContext.prototype);
   installStencil(P);
+  installFramebuffers(P, WebGL2RenderingContext.prototype);
 
   // Textures.
   P.createTexture = function() {
@@ -457,7 +463,7 @@
     var ctx = contextState(this), name = u32(pname);
     var kind = 'buffer';
     if (name === core2.VERTEX_ARRAY_BINDING) kind = 'vertexArray';
-    else if (name === K.FRAMEBUFFER_BINDING) kind = 'framebuffer';
+    else if (name === K.FRAMEBUFFER_BINDING || name === core2.READ_FRAMEBUFFER_BINDING) kind = 'framebuffer';
     else if (name === core2.TEXTURE_BINDING_3D || name === core2.TEXTURE_BINDING_2D_ARRAY) kind = 'texture';
     return decodeQuery(ctx, send(ctx, 'getParameter', name), kind);
   };

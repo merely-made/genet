@@ -4,6 +4,7 @@
 
 use std::sync::mpsc;
 
+use super::framebuffers::physical_y;
 use super::*;
 use webgl_api::Reply;
 
@@ -14,10 +15,9 @@ impl WebGlContext {
             &self.canvas.device,
             &self.canvas.queue,
             &self.canvas.output.texture,
-            0,
-            0,
-            width,
-            height,
+            [0, 0],
+            [0, 0],
+            [width, height],
         ) else {
             return Reply::Null;
         };
@@ -40,14 +40,15 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return Ok(Vec::new());
         }
-        if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
+        if self.read_framebuffer_status() != WebGlFramebufferStatus::Complete {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return Ok(Vec::new());
         }
-        let Some((texture, (target_width, target_height))) = self.current_readback_texture() else {
+        let Some(color) = self.color_attachment(self.read_framebuffer) else {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return Ok(Vec::new());
         };
+        let (target_width, target_height) = color.size;
         if width == 0
             || height == 0
             || width > target_width.saturating_sub(x)
@@ -59,11 +60,10 @@ impl WebGlContext {
         let Some(pixels) = read_texture_rgba8(
             &self.canvas.device,
             &self.canvas.queue,
-            texture,
-            x,
-            y,
-            width,
-            height,
+            color.texture,
+            [color.level, color.layer],
+            [x, y],
+            [width, height],
         ) else {
             self.record_error(WebGlError::InvalidOperation);
             return Ok(Vec::new());
@@ -82,14 +82,14 @@ impl WebGlContext {
         if width < 0 || height < 0 {
             return Err(WebGlError::InvalidValue);
         }
-        if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
+        if self.read_framebuffer_status() != WebGlFramebufferStatus::Complete {
             return Err(WebGlError::InvalidFramebufferOperation);
         }
-        let (texture, (target_width, target_height)) = self
-            .current_readback_texture()
+        let color = self
+            .color_attachment(self.read_framebuffer)
             .ok_or(WebGlError::InvalidFramebufferOperation)?;
         let (x, y) = (i64::from(x), i64::from(y));
-        let (target_width, target_height) = (i64::from(target_width), i64::from(target_height));
+        let (target_width, target_height) = (i64::from(color.size.0), i64::from(color.size.1));
         let left = x.clamp(0, target_width);
         let right = (x + i64::from(width)).clamp(0, target_width);
         let bottom = y.clamp(0, target_height);
@@ -99,23 +99,20 @@ impl WebGlContext {
         }
         let width = (right - left) as u32;
         let rows = (top - bottom) as u32;
+        let image_rows = self.read_framebuffer.is_some();
+        let source_y = physical_y(image_rows, target_height, bottom, top) as u32;
         let mut bytes = read_texture_rgba8(
             &self.canvas.device,
             &self.canvas.queue,
-            texture,
-            left as u32,
-            (target_height - top) as u32,
-            width,
-            rows,
+            color.texture,
+            [color.level, color.layer],
+            [left as u32, source_y],
+            [width, rows],
         )
         .ok_or(WebGlError::InvalidOperation)?;
         let row_bytes = width * 4;
-        // Wgpu copies from the top edge; WebGL packs from the bottom edge.
-        for row in 0..(rows / 2) as usize {
-            let stride = row_bytes as usize;
-            let other = (rows as usize - 1 - row) * stride;
-            let (first, second) = bytes.split_at_mut(other);
-            first[row * stride..(row + 1) * stride].swap_with_slice(&mut second[..stride]);
+        if !image_rows {
+            flip_rows(&mut bytes, row_bytes as usize);
         }
         Ok(Reply::PixelRows {
             x: (left - x) as u32,
@@ -131,10 +128,9 @@ pub(super) fn read_texture_rgba8(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
+    [level, layer]: [u32; 2],
+    origin: [u32; 2],
+    size: [u32; 2],
 ) -> Option<Vec<u8>> {
     use wgpu::TextureFormat::*;
     if !matches!(
@@ -149,7 +145,7 @@ pub(super) fn read_texture_rgba8(
     ) {
         return None;
     }
-    let mut pixels = read_texture_bytes(device, queue, texture, 0, 0, [x, y], [width, height])?;
+    let mut pixels = read_texture_bytes(device, queue, texture, level, layer, origin, size)?;
     Some(match texture.format() {
         R8Unorm => pixels.into_iter().flat_map(|r| [r, 0, 0, 255]).collect(),
         Rg8Unorm => pixels
@@ -175,6 +171,15 @@ pub(super) fn read_texture_rgba8(
         },
         _ => pixels,
     })
+}
+
+pub(super) fn flip_rows(bytes: &mut [u8], stride: usize) {
+    let rows = bytes.len() / stride;
+    for row in 0..rows / 2 {
+        let high = (rows - 1 - row) * stride;
+        let (low, high) = bytes.split_at_mut(high);
+        low[row * stride..(row + 1) * stride].swap_with_slice(&mut high[..stride]);
+    }
 }
 
 /// Native packed bytes in WebGPU row order; callers choose GL conversion and orientation.

@@ -23,6 +23,7 @@ pub(crate) fn translate_canonical_essl_pair(
     let reflection = build_program_reflection(&linked.reflection)?;
     Ok(TranslatedProgram {
         vertex_wgsl: linked.vertex_wgsl,
+        image_vertex_wgsl: linked.image_vertex_wgsl,
         fragment_wgsl: linked.fragment_wgsl,
         reflection,
     })
@@ -36,6 +37,7 @@ pub(crate) fn translate_compiled_essl_pair(
     let reflection = build_program_reflection(&linked.reflection)?;
     Ok(TranslatedProgram {
         vertex_wgsl: linked.vertex_wgsl,
+        image_vertex_wgsl: linked.image_vertex_wgsl,
         fragment_wgsl: linked.fragment_wgsl,
         reflection,
     })

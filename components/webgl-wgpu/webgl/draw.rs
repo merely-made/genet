@@ -103,7 +103,8 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        let Some((view, target_format, extent)) = self.current_color_target_view() else {
+        let Some((view, target_format, extent, depth_slice)) = self.current_color_target_view()
+        else {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         };
@@ -116,11 +117,12 @@ impl WebGlContext {
         };
         let pipeline_key = VertexPipelineKey {
             target_format,
+            image_rows: self.bound_framebuffer.is_some(),
             attribute_layouts: attribute_layouts.clone(),
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             color_write_mask: color_mask_bits(self.color_mask),
             blend: (self.blend_enabled && !integer_color).then_some(self.blend),
-            front_face: self.front_face,
+            front_face: self.raster_front_face(),
             cull_face: if self.cull_enabled {
                 self.cull_face
             } else {
@@ -189,7 +191,7 @@ impl WebGlContext {
                 label: Some("webgl-wgpu draw pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
-                    depth_slice: None,
+                    depth_slice,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
@@ -294,7 +296,8 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        let Some((view, target_format, extent)) = self.current_color_target_view() else {
+        let Some((view, target_format, extent, depth_slice)) = self.current_color_target_view()
+        else {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         };
@@ -307,11 +310,12 @@ impl WebGlContext {
         };
         let pipeline_key = VertexPipelineKey {
             target_format,
+            image_rows: self.bound_framebuffer.is_some(),
             attribute_layouts: attribute_layouts.clone(),
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             color_write_mask: color_mask_bits(self.color_mask),
             blend: (self.blend_enabled && !integer_color).then_some(self.blend),
-            front_face: self.front_face,
+            front_face: self.raster_front_face(),
             cull_face: if self.cull_enabled {
                 self.cull_face
             } else {
@@ -380,7 +384,7 @@ impl WebGlContext {
                 label: Some("webgl-wgpu indexed draw pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
-                    depth_slice: None,
+                    depth_slice,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,

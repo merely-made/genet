@@ -14,6 +14,7 @@ function installTextureImages(P, P2) {
   }
   function resolveImage(ctx, value, shortForm, offset) {
     if (!shortForm && (value == null || isView(value))) return typedPixels(value, offset);
+    if (!shortForm && ctx.profile === 2 && typeof value === 'number') return { args: [value, 12] };
     if (shortForm || ctx.profile === 2) {
       var sourceContext = get(canvasContexts, value);
       if (sourceContext) {

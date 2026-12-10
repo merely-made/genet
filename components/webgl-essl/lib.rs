@@ -214,8 +214,8 @@ fn lower_linked(
     fragment: &PreparedShader,
     plan: &reflect::LinkedProgramPlan,
 ) -> Result<LinkedCompileResult, LinkedCompileError> {
-    let vertex_wgsl =
-        lower::lower_to_wgsl_with_types(&vertex.tu, vertex.stage, &vertex.types, Some(plan))
+    let (vertex_wgsl, image_vertex_wgsl) =
+        lower::lower_linked_vertex(&vertex.tu, &vertex.types, plan)
             .map_err(LinkedCompileError::Lower)?;
     let fragment_wgsl =
         lower::lower_to_wgsl_with_types(&fragment.tu, fragment.stage, &fragment.types, Some(plan))
@@ -266,6 +266,7 @@ fn lower_linked(
         })?;
     Ok(LinkedCompileResult {
         vertex_wgsl,
+        image_vertex_wgsl,
         fragment_wgsl,
         reflection,
     })
@@ -274,6 +275,7 @@ fn lower_linked(
 #[derive(Debug, Clone)]
 pub struct LinkedCompileResult {
     pub vertex_wgsl: String,
+    pub image_vertex_wgsl: String,
     pub fragment_wgsl: String,
     pub reflection: reflect::LinkedProgramReflection,
 }

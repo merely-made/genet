@@ -34,10 +34,10 @@ impl Box3d {
     }
 }
 
-struct VolumeImage<'a> {
-    object: &'a TextureObject,
-    gpu_level: u32,
-    size: [u32; 3],
+pub(super) struct VolumeImage<'a> {
+    pub(super) object: &'a TextureObject,
+    pub(super) gpu_level: u32,
+    pub(super) size: [u32; 3],
 }
 
 impl WebGlContext {
@@ -170,6 +170,7 @@ impl WebGlContext {
         let [internal, format, ty] = tuple;
         let row = formats::upload_format(self.profile, internal, format, ty)
             .ok_or_else(|| formats::upload_format_error(self.profile, internal, format, ty))?;
+        self.validate_unpacked_null(pixels)?;
         let pixels = pixels
             .map(|source| self.unpack_volume_texture(row, size, source))
             .transpose()?;
@@ -229,7 +230,7 @@ impl WebGlContext {
         Ok(())
     }
 
-    fn volume_at_level(
+    pub(super) fn volume_at_level(
         &self,
         id: WebGlTextureId,
         kind: TextureKind,
@@ -291,6 +292,7 @@ impl WebGlContext {
         let row = formats::upload_format(self.profile, internal, format, ty)
             .filter(|row| row.storage == image.object.row.storage)
             .ok_or_else(|| formats::upload_format_error(self.profile, internal, format, ty))?;
+        self.validate_unpacked_null(pixels)?;
         let source = pixels.ok_or(WebGlError::InvalidValue)?;
         let bytes = self.unpack_volume_texture(row, region.size, source)?;
         if !region.size.contains(&0) {
@@ -324,8 +326,12 @@ impl WebGlContext {
             return Err(WebGlError::InvalidValue);
         }
         let Some((area, bytes)) = self.copy_framebuffer_pixels(
-            id,
-            level,
+            TextureAttachment {
+                id,
+                kind,
+                level,
+                layer: region.offset[2],
+            },
             source,
             [region.size[0], region.size[1]],
             image.object.row,
@@ -365,6 +371,7 @@ impl WebGlContext {
         initialize: bool,
     ) -> Result<TextureObject, WebGlError> {
         let [width, height, depth] = size;
+        let usage = row.storage_usage(&self.canvas.device)?;
         let gpu = if size.contains(&0) {
             None
         } else {
@@ -376,8 +383,6 @@ impl WebGlContext {
                     wgpu::TextureViewDimension::D2Array,
                 )
             };
-            let usage =
-                row.storage_usage(&self.canvas.device)? - wgpu::TextureUsages::RENDER_ATTACHMENT;
             let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("WebGL layered texture image"),
                 size: wgpu::Extent3d {
@@ -425,7 +430,7 @@ impl WebGlContext {
             kind,
             size: (width, height),
             depth_or_layers: depth,
-            renderable: false,
+            renderable: usage.contains(wgpu::TextureUsages::RENDER_ATTACHMENT),
             immutable_levels,
         })
     }

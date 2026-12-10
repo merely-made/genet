@@ -66,6 +66,7 @@ pub enum WebGlError {
 pub enum BufferTarget {
     ArrayBuffer,
     ElementArrayBuffer,
+    PixelUnpackBuffer,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -236,13 +237,12 @@ enum TextureKind {
 struct RenderbufferObject {
     texture: wgpu::Texture,
     size: (u32, u32),
-    format: wgpu::TextureFormat,
 }
 
 #[derive(Default)]
 struct FramebufferObject {
-    color_texture: Option<WebGlTextureId>,
-    color_renderbuffer: Option<WebGlRenderbufferId>,
+    color: Option<framebuffers::FramebufferAttachment>,
+    was_bound: bool,
 }
 
 struct ShaderObject {
@@ -275,6 +275,7 @@ struct AttributeBufferLayout {
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 struct VertexPipelineKey {
     target_format: wgpu::TextureFormat,
+    image_rows: bool,
     /// One entry per declared vertex attribute, in declaration
     /// order. Each carries the stride / offset the WebGL caller
     /// configured via `vertexAttribPointer` — the pipeline is
@@ -344,6 +345,7 @@ pub struct WebGlContext {
     bound_vertex_array: Option<ObjectId>,
     generic_attribs: [[f32; 4]; MAX_VERTEX_ATTRIBS],
     bound_array_buffer: Option<WebGlBufferId>,
+    bound_pixel_unpack_buffer: Option<WebGlBufferId>,
     bound_texture_2d_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
     bound_texture_cube_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
     bound_texture_3d_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
@@ -360,6 +362,7 @@ pub struct WebGlContext {
     unpack_premultiply_alpha: bool,
     unpack_color_conversion: i32,
     bound_framebuffer: Option<WebGlFramebufferId>,
+    read_framebuffer: Option<WebGlFramebufferId>,
     bound_renderbuffer: Option<WebGlRenderbufferId>,
     current_program: Option<WebGlProgramId>,
     next_object_id: u64,
@@ -417,6 +420,7 @@ mod clear;
 mod dispatch;
 mod draw;
 mod formats;
+mod framebuffers;
 mod lifetime;
 mod objects;
 mod parameters;
@@ -490,6 +494,7 @@ impl WebGlContext {
             bound_vertex_array: None,
             generic_attribs: [[0.0, 0.0, 0.0, 1.0]; MAX_VERTEX_ATTRIBS],
             bound_array_buffer: None,
+            bound_pixel_unpack_buffer: None,
             bound_texture_2d_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             bound_texture_cube_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             bound_texture_3d_units: [None; MAX_TEXTURE_IMAGE_UNITS],
@@ -506,6 +511,7 @@ impl WebGlContext {
             unpack_premultiply_alpha: false,
             unpack_color_conversion: 0x9244,
             bound_framebuffer: None,
+            read_framebuffer: None,
             bound_renderbuffer: None,
             current_program: None,
             next_object_id: 1,

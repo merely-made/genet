@@ -201,6 +201,26 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             height: n!(5, i32),
         },
         "createBuffer" => CreateBuffer,
+        "createFramebuffer" => CreateFramebuffer,
+        "checkFramebufferStatus" => CheckFramebufferStatus(n!(2, u32)),
+        "bindFramebuffer" => BindFramebuffer {
+            target: n!(2, u32),
+            framebuffer: id!(3),
+        },
+        "framebufferTexture2D" => FramebufferTexture2D {
+            target: n!(2, u32),
+            attachment: n!(3, u32),
+            texture_target: n!(4, u32),
+            texture: id!(5),
+            level: n!(6, i32),
+        },
+        "framebufferTextureLayer" => FramebufferTextureLayer {
+            target: n!(2, u32),
+            attachment: n!(3, u32),
+            texture: id!(4),
+            level: n!(5, i32),
+            layer: n!(6, i32),
+        },
         "bindBuffer" => BindBuffer {
             target: n!(2, u32),
             buffer: id!(3),
@@ -394,6 +414,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         "delete" | "isObject" => {
             let kind = match string::<E>(cx, 2)?.as_str() {
                 "buffer" => ObjectKind::Buffer,
+                "framebuffer" => ObjectKind::Framebuffer,
                 "shader" => ObjectKind::Shader,
                 "program" => ObjectKind::Program,
                 "texture" => ObjectKind::Texture,

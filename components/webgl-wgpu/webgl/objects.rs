@@ -34,6 +34,7 @@ impl WebGlContext {
         match target {
             BufferTarget::ArrayBuffer => self.bound_array_buffer = buffer,
             BufferTarget::ElementArrayBuffer => self.vertex_array_mut().element_buffer = buffer,
+            BufferTarget::PixelUnpackBuffer => self.bound_pixel_unpack_buffer = buffer,
         }
     }
 
@@ -100,18 +101,6 @@ impl WebGlContext {
             return;
         }
         self.active_texture_unit = unit;
-    }
-
-    pub fn bind_framebuffer(&mut self, framebuffer: Option<WebGlFramebufferId>) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        if framebuffer.is_some_and(|id| !self.framebuffers.contains_key(&id)) {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        }
-        self.bound_framebuffer = framebuffer;
     }
 
     pub fn bind_renderbuffer(&mut self, renderbuffer: Option<WebGlRenderbufferId>) {
@@ -285,60 +274,8 @@ impl WebGlContext {
             RenderbufferObject {
                 texture,
                 size: (width, height),
-                format: wgpu::TextureFormat::Rgba8Unorm,
             },
         );
-    }
-
-    pub fn framebuffer_texture_2d(&mut self, texture: Option<WebGlTextureId>) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        if texture.is_some_and(|texture| !self.textures.contains_key(&texture)) {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        }
-        let Some(framebuffer_id) = self.bound_framebuffer else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let Some(framebuffer) = self.framebuffers.get_mut(&framebuffer_id) else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        framebuffer.color_texture = texture;
-        framebuffer.color_renderbuffer = None;
-    }
-
-    pub fn framebuffer_renderbuffer(&mut self, renderbuffer: Option<WebGlRenderbufferId>) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        if renderbuffer.is_some_and(|renderbuffer| !self.renderbuffers.contains_key(&renderbuffer))
-        {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        }
-        let Some(framebuffer_id) = self.bound_framebuffer else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let Some(framebuffer) = self.framebuffers.get_mut(&framebuffer_id) else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        framebuffer.color_texture = None;
-        framebuffer.color_renderbuffer = renderbuffer;
-    }
-
-    pub fn check_framebuffer_status(&mut self) -> WebGlFramebufferStatus {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return WebGlFramebufferStatus::IncompleteAttachment;
-        }
-        self.current_framebuffer_status()
     }
 
     pub fn viewport(&mut self, x: u32, y: u32, width: u32, height: u32) {

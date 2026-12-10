@@ -1,6 +1,7 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
+use super::framebuffers::FramebufferAttachment;
 use super::*;
 
 impl WebGlContext {
@@ -53,6 +54,7 @@ impl WebGlContext {
             ObjectKind::Buffer => {
                 let id = WebGlBufferId(object.0);
                 if self.bound_array_buffer == Some(id)
+                    || self.bound_pixel_unpack_buffer == Some(id)
                     || self.default_vertex_array.references(id)
                     || self.vertex_arrays.values().any(|vao| vao.references(id))
                 {
@@ -69,7 +71,7 @@ impl WebGlContext {
                     || self
                         .framebuffers
                         .values()
-                        .any(|fbo| fbo.color_texture == Some(id))
+                        .any(|fbo| matches!(fbo.color, Some(FramebufferAttachment::Texture(texture)) if texture.id == id))
                 {
                     return false;
                 }
@@ -79,7 +81,7 @@ impl WebGlContext {
             },
             ObjectKind::Framebuffer => {
                 let id = WebGlFramebufferId(object.0);
-                if self.bound_framebuffer == Some(id) {
+                if self.bound_framebuffer == Some(id) || self.read_framebuffer == Some(id) {
                     return false;
                 }
                 self.framebuffers.remove(&id);
@@ -90,7 +92,7 @@ impl WebGlContext {
                     || self
                         .framebuffers
                         .values()
-                        .any(|fbo| fbo.color_renderbuffer == Some(id))
+                        .any(|fbo| matches!(fbo.color, Some(FramebufferAttachment::Renderbuffer(attached)) if attached == id))
                 {
                     return false;
                 }

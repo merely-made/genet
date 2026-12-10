@@ -144,6 +144,7 @@ impl WebGlContext {
         self.translated_programs.clear();
         self.reset_vertex_arrays();
         self.bound_array_buffer = None;
+        self.bound_pixel_unpack_buffer = None;
         self.bound_texture_2d_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.bound_texture_cube_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.bound_texture_3d_units = [None; MAX_TEXTURE_IMAGE_UNITS];
@@ -161,6 +162,7 @@ impl WebGlContext {
         self.unpack_color_conversion = 0x9244;
         self.color_mask = [true; 4];
         self.bound_framebuffer = None;
+        self.read_framebuffer = None;
         self.bound_renderbuffer = None;
         self.current_program = None;
         self.viewport = [0, 0, width as i32, height as i32];
@@ -182,92 +184,8 @@ impl WebGlContext {
         match target {
             BufferTarget::ArrayBuffer => self.bound_array_buffer,
             BufferTarget::ElementArrayBuffer => self.vertex_array().element_buffer,
+            BufferTarget::PixelUnpackBuffer => self.bound_pixel_unpack_buffer,
         }
-    }
-
-    pub(super) fn current_color_target_view(
-        &self,
-    ) -> Option<(wgpu::TextureView, wgpu::TextureFormat, (u32, u32))> {
-        let Some(framebuffer_id) = self.bound_framebuffer else {
-            return Some((
-                self.canvas.output.create_view(),
-                self.canvas.output.format,
-                self.canvas.output.size,
-            ));
-        };
-        let framebuffer = self.framebuffers.get(&framebuffer_id)?;
-        if let Some(texture_id) = framebuffer.color_texture {
-            let texture = self.textures.get(&texture_id)?;
-            let gpu = texture.gpu.as_ref()?;
-            return Some((
-                gpu.texture.create_view(&wgpu::TextureViewDescriptor {
-                    dimension: Some(wgpu::TextureViewDimension::D2),
-                    mip_level_count: Some(1),
-                    array_layer_count: Some(1),
-                    ..Default::default()
-                }),
-                gpu.texture.format(),
-                texture.size,
-            ));
-        }
-        if let Some(renderbuffer_id) = framebuffer.color_renderbuffer {
-            let renderbuffer = self.renderbuffers.get(&renderbuffer_id)?;
-            return Some((
-                renderbuffer
-                    .texture
-                    .create_view(&wgpu::TextureViewDescriptor::default()),
-                renderbuffer.format,
-                renderbuffer.size,
-            ));
-        }
-        None
-    }
-
-    pub(super) fn current_framebuffer_status(&self) -> WebGlFramebufferStatus {
-        let Some(framebuffer_id) = self.bound_framebuffer else {
-            return WebGlFramebufferStatus::Complete;
-        };
-        let Some(framebuffer) = self.framebuffers.get(&framebuffer_id) else {
-            return WebGlFramebufferStatus::IncompleteAttachment;
-        };
-        match (framebuffer.color_texture, framebuffer.color_renderbuffer) {
-            (None, None) => WebGlFramebufferStatus::IncompleteMissingAttachment,
-            (Some(texture_id), None) => {
-                if self
-                    .textures
-                    .get(&texture_id)
-                    .is_some_and(|texture| texture.renderable)
-                {
-                    WebGlFramebufferStatus::Complete
-                } else {
-                    WebGlFramebufferStatus::IncompleteAttachment
-                }
-            },
-            (None, Some(renderbuffer_id)) => {
-                if self.renderbuffers.contains_key(&renderbuffer_id) {
-                    WebGlFramebufferStatus::Complete
-                } else {
-                    WebGlFramebufferStatus::IncompleteAttachment
-                }
-            },
-            (Some(_), Some(_)) => WebGlFramebufferStatus::IncompleteAttachment,
-        }
-    }
-
-    pub(super) fn current_readback_texture(&self) -> Option<(&wgpu::Texture, (u32, u32))> {
-        let Some(framebuffer_id) = self.bound_framebuffer else {
-            return Some((&self.canvas.output.texture, self.canvas.output.size));
-        };
-        let framebuffer = self.framebuffers.get(&framebuffer_id)?;
-        if let Some(texture_id) = framebuffer.color_texture {
-            let texture = self.textures.get(&texture_id)?;
-            return Some((&texture.gpu.as_ref()?.texture, texture.size));
-        }
-        if let Some(renderbuffer_id) = framebuffer.color_renderbuffer {
-            let renderbuffer = self.renderbuffers.get(&renderbuffer_id)?;
-            return Some((&renderbuffer.texture, renderbuffer.size));
-        }
-        None
     }
 
     pub(super) fn record_error(&mut self, error: WebGlError) {
@@ -303,7 +221,8 @@ impl WebGlContext {
         let top = (y + height).clamp(0, target_height);
         [
             left as u32,
-            (target_height - top) as u32,
+            framebuffers::physical_y(self.bound_framebuffer.is_some(), target_height, bottom, top)
+                as u32,
             (right - left) as u32,
             (top - bottom) as u32,
         ]
@@ -330,7 +249,12 @@ impl WebGlContext {
         }
         pass.set_viewport(
             x as f32,
-            (target_height - y - height) as f32,
+            framebuffers::physical_y(
+                self.bound_framebuffer.is_some(),
+                target_height,
+                y,
+                y + height,
+            ) as f32,
             width as f32,
             height as f32,
             0.0,

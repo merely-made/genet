@@ -8,6 +8,16 @@ use super::*;
 use webgl_api::PixelArrayKind;
 
 impl WebGlContext {
+    pub(super) fn validate_unpacked_null(
+        &self,
+        source: Option<&PixelSource>,
+    ) -> Result<(), WebGlError> {
+        if source.is_none() && self.bound_pixel_unpack_buffer.is_some() {
+            return Err(WebGlError::InvalidOperation);
+        }
+        Ok(())
+    }
+
     pub(super) fn unpack_texture<'a>(
         &self,
         row: FormatRow,
@@ -33,9 +43,6 @@ impl WebGlContext {
         source: &'a PixelSource,
         is_volume: bool,
     ) -> Result<Cow<'a, [u8]>, WebGlError> {
-        if source.kind == PixelArrayKind::UnavailableDom {
-            return Err(WebGlError::InvalidValue);
-        }
         let image_height = if is_volume && self.unpack_image_height != 0 {
             self.unpack_image_height
         } else {
@@ -46,6 +53,34 @@ impl WebGlContext {
         } else {
             0
         };
+        let layout = UnpackLayout {
+            alignment: self.unpack_alignment,
+            row_length: self.unpack_row_length,
+            skip: [self.unpack_skip_pixels, self.unpack_skip_rows],
+            flip_y: self.unpack_flip_y,
+            premultiply_alpha: self.unpack_premultiply_alpha,
+        };
+        if let PixelArrayKind::UnpackBuffer { offset } = source.kind {
+            let buffer = self
+                .bound_pixel_unpack_buffer
+                .and_then(|id| self.buffers.get(&id))
+                .ok_or(WebGlError::InvalidOperation)?;
+            let bytes = unpack_buffer_texture(
+                buffer,
+                row,
+                [upload_width, upload_height, depth],
+                offset,
+                is_volume.then_some((image_height, skip_images)),
+                layout,
+            )?;
+            return Ok(Cow::Owned(bytes));
+        }
+        if self.bound_pixel_unpack_buffer.is_some() {
+            return Err(WebGlError::InvalidOperation);
+        }
+        if source.kind == PixelArrayKind::UnavailableDom {
+            return Err(WebGlError::InvalidValue);
+        }
         if let PixelArrayKind::DomRgba8 {
             width,
             height,
@@ -88,12 +123,7 @@ impl WebGlContext {
         if source.kind != row.view_kind() {
             return Err(WebGlError::InvalidOperation);
         }
-        let element_bytes = match source.kind {
-            PixelArrayKind::Byte | PixelArrayKind::SignedByte => 1,
-            PixelArrayKind::UnsignedShort | PixelArrayKind::SignedShort => 2,
-            PixelArrayKind::UnsignedInt | PixelArrayKind::SignedInt | PixelArrayKind::Float32 => 4,
-            _ => return Err(WebGlError::InvalidOperation),
-        };
+        let element_bytes = unpack_element_width(source.kind)?;
         let offset_error = if is_volume {
             WebGlError::InvalidOperation
         } else {
@@ -105,13 +135,6 @@ impl WebGlContext {
             .and_then(|offset| usize::try_from(offset).ok())
             .ok_or(offset_error)?;
         let bytes = source.bytes.get(offset..).ok_or(offset_error)?;
-        let layout = UnpackLayout {
-            alignment: self.unpack_alignment,
-            row_length: self.unpack_row_length,
-            skip: [self.unpack_skip_pixels, self.unpack_skip_rows],
-            flip_y: self.unpack_flip_y,
-            premultiply_alpha: self.unpack_premultiply_alpha,
-        };
         if is_volume {
             unpack_typed_volume(
                 row,
@@ -125,6 +148,101 @@ impl WebGlContext {
             row.unpack_strided(bytes, [upload_width, upload_height], layout)
         }
     }
+}
+
+fn unpack_element_width(kind: PixelArrayKind) -> Result<u64, WebGlError> {
+    match kind {
+        PixelArrayKind::Byte | PixelArrayKind::SignedByte => Ok(1),
+        PixelArrayKind::UnsignedShort | PixelArrayKind::SignedShort => Ok(2),
+        PixelArrayKind::UnsignedInt | PixelArrayKind::SignedInt | PixelArrayKind::Float32 => Ok(4),
+        _ => Err(WebGlError::InvalidOperation),
+    }
+}
+
+fn unpack_buffer_texture(
+    buffer: &BufferObject,
+    row: FormatRow,
+    [width, height, depth]: [u32; 3],
+    offset: i64,
+    volume_rows: Option<(u32, u32)>,
+    mut layout: UnpackLayout,
+) -> Result<Vec<u8>, WebGlError> {
+    let invalid = WebGlError::InvalidOperation;
+    let offset = u64::try_from(offset).map_err(|_| WebGlError::InvalidValue)?;
+    if layout.flip_y
+        || layout.premultiply_alpha
+        || offset % unpack_element_width(row.view_kind())? != 0
+    {
+        return Err(invalid);
+    }
+    let [skip_x, skip_y] = layout.skip.map(u64::from);
+    let (width64, height64) = (u64::from(width), u64::from(height));
+    let row_length = u64::from(if layout.row_length == 0 {
+        width
+    } else {
+        layout.row_length
+    });
+    let (image_height, skip_images) = volume_rows.unwrap_or((height, 0));
+    if skip_x + width64 > row_length
+        || (volume_rows.is_some() && skip_y + height64 > u64::from(image_height))
+    {
+        return Err(invalid);
+    }
+    if [width, height, depth].contains(&0) {
+        return if offset <= buffer.byte_len {
+            Ok(Vec::new())
+        } else {
+            Err(invalid)
+        };
+    }
+    let pixel = row.source_pixel_width() as u64;
+    let stride = (pixel * row_length)
+        .checked_next_multiple_of(u64::from(layout.alignment))
+        .ok_or(invalid)?;
+    let first_row = u64::from(skip_images) * u64::from(image_height) + skip_y;
+    let source_rows = u64::from(depth - 1) * u64::from(image_height) + height64;
+    let row_bytes = width64 * pixel;
+    let start = first_row
+        .checked_mul(stride)
+        .and_then(|first| first.checked_add(offset))
+        .and_then(|first| first.checked_add(skip_x * pixel))
+        .ok_or(invalid)?;
+    let end = (source_rows - 1)
+        .checked_mul(stride)
+        .and_then(|extent| extent.checked_add(row_bytes))
+        .and_then(|extent| extent.checked_add(start))
+        .filter(|end| *end <= buffer.byte_len)
+        .ok_or(invalid)?;
+    if let Some(bytes) = &buffer.bytes {
+        let start = usize::try_from(start).map_err(|_| invalid)?;
+        let end = usize::try_from(end).map_err(|_| invalid)?;
+        let bytes = bytes.get(start..end).ok_or(invalid)?;
+        layout.skip = [0, 0];
+        if volume_rows.is_some() {
+            return unpack_typed_volume(
+                row,
+                bytes,
+                [width, height, depth],
+                image_height,
+                0,
+                layout,
+            )
+            .map(Cow::into_owned);
+        }
+        return row
+            .unpack_strided(bytes, [width, height], layout)
+            .map(Cow::into_owned);
+    }
+    // A size-only allocation's contents are zero, even when unpack strides
+    // span a large buffer. Materialize only the texels being written.
+    let rows = height.checked_mul(depth).ok_or(WebGlError::OutOfMemory)?;
+    if let Some(bytes) = row.zero_pixels(width, rows)? {
+        return Ok(bytes);
+    }
+    let pixel_bytes = row.storage.block_copy_size(None).ok_or(invalid)?;
+    let mut bytes = reserve_volume_bytes([width, height, depth], pixel_bytes)?;
+    bytes.resize(width as usize * rows as usize * pixel_bytes as usize, 0);
+    Ok(bytes)
 }
 
 fn unpack_typed_volume(

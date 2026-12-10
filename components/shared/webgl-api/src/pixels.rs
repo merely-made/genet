@@ -17,6 +17,9 @@ pub enum PixelArrayKind {
     UnsignedInt,
     SignedInt,
     Float32,
+    UnpackBuffer {
+        offset: i64,
+    },
     DomRgba8 {
         width: u32,
         height: u32,

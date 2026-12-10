@@ -5,7 +5,9 @@
 //! renderer API: enumerants are raw and validation belongs to the context.
 
 mod pixels;
+mod reply;
 pub use pixels::{PixelArrayKind, PixelSource, ReadDestination};
+pub use reply::{Reply, UniformValue};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Profile {
@@ -426,6 +428,26 @@ pub enum Command {
         location: ObjectId,
         data: UniformList<u32>,
     },
+    CreateFramebuffer,
+    BindFramebuffer {
+        target: u32,
+        framebuffer: ObjectId,
+    },
+    CheckFramebufferStatus(u32),
+    FramebufferTexture2D {
+        target: u32,
+        attachment: u32,
+        texture_target: u32,
+        texture: ObjectId,
+        level: i32,
+    },
+    FramebufferTextureLayer {
+        target: u32,
+        attachment: u32,
+        texture: ObjectId,
+        level: i32,
+        layer: i32,
+    },
     CreateTexture,
     BindTexture {
         target: u32,
@@ -553,44 +575,4 @@ pub enum Command {
         ty: u32,
         destination: ReadDestination,
     },
-}
-
-#[derive(Debug, PartialEq)]
-pub enum Reply {
-    None,
-    Null,
-    Bool(bool),
-    Int(i64),
-    Float4([f32; 4]),
-    Text(String),
-    Bytes(Vec<u8>),
-    Object(ObjectId),
-    Uniform(UniformValue),
-    Attributes(ContextAttributes),
-    ActiveInfo {
-        name: String,
-        size: u32,
-        ty: u32,
-    },
-    DrawingBuffer {
-        width: u32,
-        height: u32,
-        external_texture_key: Option<u64>,
-    },
-    PixelRows {
-        /// Offset of the first pixel written, relative to the requested rectangle.
-        x: u32,
-        y: u32,
-        row_bytes: u32,
-        destination_stride: u64,
-        bytes: Vec<u8>,
-    },
-}
-
-#[derive(Debug, PartialEq)]
-pub enum UniformValue {
-    Float(Vec<f32>),
-    Int(Vec<i32>),
-    UInt(Vec<u32>),
-    Bool(Vec<bool>),
 }

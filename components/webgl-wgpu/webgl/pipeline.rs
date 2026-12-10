@@ -85,9 +85,14 @@ pub(super) fn build_render_pipeline(
         })
         .collect();
 
+    let vertex_source = if pipeline_key.image_rows {
+        &translated.image_vertex_wgsl
+    } else {
+        &translated.vertex_wgsl
+    };
     let vertex_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("webgl-wgpu vertex shader"),
-        source: wgpu::ShaderSource::Wgsl(translated.vertex_wgsl.clone().into()),
+        source: wgpu::ShaderSource::Wgsl(vertex_source.as_str().into()),
     });
     let fragment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("webgl-wgpu fragment shader"),

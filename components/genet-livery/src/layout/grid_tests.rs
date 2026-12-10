@@ -108,3 +108,14 @@ fn an_inline_grid_occupies_its_line_as_one_atom() {
     assert_eq!(size("grid"), Some((10.0, 10.0)));
     assert_eq!(size("a").map(|(width, _)| width), Some(200.0));
 }
+
+#[test]
+fn fixed_track_clamp_fits_the_item_margin_box() {
+    // Taffy #1362: the content-based minimum (100px) is clamped so the
+    // margin box, not the border box, fits the 50px track limit.
+    let css = "html, body, div { margin: 0; } \
+               #grid { display: grid; grid-template-columns: minmax(auto, 50px) 10px; } \
+               #a { margin-left: 20px; } #a > div { width: 100px; height: 1px; }";
+    let html = "<div id=grid><div id=a><div></div></div><div id=b></div></div>";
+    assert_eq!(spans(html, css), vec![(20.0, 50.0), (50.0, 60.0)]);
+}

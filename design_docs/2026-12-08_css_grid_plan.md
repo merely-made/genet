@@ -281,6 +281,18 @@ basis; `grid_input.rs` copies `taffy_style.rs`'s length lowering with its
 literal 16px root em; `finish_grid` finds each child by linear search;
 Livery produces no `safe` or `last baseline` alignment.
 
+**F20. Upstream Taffy grid since 0.15.1 (2026-12-10).** The port began
+from `genet-taffy 0.16.2`, upstream `taffy 0.15.1`. Upstream `main` at
+`6d53ad8f` has two grid fixes past that tag, both now carried into
+`buckram/src/grid/`: the content-based minimum's fixed-track clamp fits the
+item's margin box and baseline shim, not its border box (#1362); and a
+block size measured from content reaches the item's layout as indefinite,
+so percentages inside do not resolve against it (#1438; the Taffy block
+fallback ignores the flag, Buckram's block layout reads it). Every other
+upstream grid change since the 0.13 rebase was already in 0.15.1. Twenty-two
+flex, block and abspos fixes on upstream `main` since 0.15.1 (#1363 to
+#1459) are not in `genet-taffy`; that fork is outside this lane.
+
 ## Target model
 
 ### Style (Livery)
@@ -414,6 +426,16 @@ Mark, 2026-12-09, on Q1 to Q4: "Go with the recommended."
 - **css_grid D4** (Q4 a): base is `writing-modes` plus `main`; this branch lands
   after `writing-modes`.
 
+Mark, 2026-12-10, on the G3 questions: "aaa", with upstream Taffy commits
+taken where they fit (F20).
+
+- **css_grid D5** (G3 Q1 a): the port lives in `buckram/src/grid/` in logical
+  axes; the adapter maps through the container's flow.
+- **css_grid D6** (G3 Q2 a): Livery fills Buckram's grid inputs directly
+  (`grid_input.rs`); the Taffy grid lowering is gone.
+- **css_grid D7** (G3 Q3 a): Taffy's `grid` feature is off; `genet-taffy`
+  keeps flex and the block fallback.
+
 The questions as asked:
 
 
@@ -489,5 +511,5 @@ landing, critique recorded in Findings.
   off. Abspos areas come from the grid per box; inline grids are one atom
   on their line (F18). Local css-grid: Bole 4926 to 5823, reftests 367 to
   411; Vano css-flexbox 2963, css-align 1672 to 1674, css-writing-modes
-  184. Losses in F18 and the receipts. Fable reviewed it (F19). Q1 to Q3
-  carried out on the recommended answers, unconfirmed.
+  184. Losses in F18 and the receipts. Fable reviewed it (F19). The G3
+  questions on the recommended answers, confirmed 2026-12-10 (D5 to D7).

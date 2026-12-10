@@ -171,10 +171,10 @@ impl Items<'_, '_> {
             sizing_mode: SizingMode::InherentSize,
             axis,
             known_dimensions: physical(self.flow, query.known),
-            known_dimensions_are_definite: taffy::Size {
-                width: true,
-                height: true,
-            },
+            known_dimensions_are_definite: physical(
+                self.flow,
+                PerAxis::new(true, !query.block_indefinite),
+            ),
             parent_size: physical(self.flow, query.basis),
             available_space: physical(
                 self.flow,

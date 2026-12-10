@@ -516,6 +516,7 @@ pub(crate) fn resolve_baselines(
                         inline.map_or(Available::MaxContent, Available::Definite),
                         Available::MaxContent,
                     ),
+                    block_indefinite: false,
                 },
             );
             let size = output.size.block;

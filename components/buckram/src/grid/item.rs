@@ -331,6 +331,7 @@ impl GridItem {
                 known,
                 basis: area,
                 available,
+                block_indefinite: false,
             };
             let inline = measure.measure(self.index, LogicalAxis::Inline, query);
             let [min, max] = self.limits(area);
@@ -340,6 +341,7 @@ impl GridItem {
             known,
             basis: area,
             available,
+            block_indefinite: false,
         };
         measure.measure(self.index, axis, query)
     }
@@ -471,8 +473,10 @@ impl GridItem {
             }
         }
         let calc = |slot, basis| measure.calc(slot, basis);
+        // The clamp stretch-fits the margin box, baseline shim included.
+        let margins = self.margin_sums(area.inline).copied(axis);
         match self.spanned_fixed_track_limit(axis, tracks, basis, &calc) {
-            Some(limit) => size.min(limit.max(pb.copied(axis))),
+            Some(limit) => size.min((limit - margins).max(pb.copied(axis))),
             None => size,
         }
     }

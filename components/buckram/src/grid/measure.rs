@@ -38,6 +38,9 @@ pub struct SizeQuery {
     /// The containing block (the grid area), for percentages.
     pub basis: PerAxis<Option<f32>>,
     pub available: PerAxis<Available>,
+    /// The known block size was measured from content, so percentages
+    /// inside the item do not resolve against it.
+    pub block_indefinite: bool,
 }
 
 /// An item laid out at its final size.

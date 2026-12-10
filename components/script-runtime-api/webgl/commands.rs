@@ -86,6 +86,7 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
         if parameter {
             let parameter = match reply {
                 Reply::Int(value) => format!("i{value}"),
+                Reply::Float(value) => format!("i{value}"),
                 Reply::Bool(value) => if value { "b1" } else { "b0" }.to_owned(),
                 Reply::Text(value) => format!("s{value}"),
                 Reply::Object(id) => format!("o{}", id.0),
@@ -538,8 +539,8 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             }
         },
         "texImage2D" | "texSubImage2D" | "texStorage2D" | "copyTexImage2D"
-        | "copyTexSubImage2D" | "getTexParameter" | "texImage3D" | "texSubImage3D"
-        | "texStorage3D" | "copyTexSubImage3D" => {
+        | "copyTexSubImage2D" | "getTexParameter" | "setTexParameter" | "texImage3D"
+        | "texSubImage3D" | "texStorage3D" | "copyTexSubImage3D" => {
             return textures::decode::<E>(cx, &name);
         },
         _ => return stencil::decode::<E>(cx, &name),

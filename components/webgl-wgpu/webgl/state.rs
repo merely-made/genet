@@ -132,6 +132,7 @@ impl WebGlContext {
         self.canvas.resize(width, height)?;
         self.buffers.clear();
         self.textures.clear();
+        self.texture_sampling.clear();
         self.texture_targets.clear();
         self.texture_levels.clear();
         self.framebuffers.clear();

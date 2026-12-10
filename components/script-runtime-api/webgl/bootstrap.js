@@ -136,6 +136,8 @@
     UNPACK_COLORSPACE_CONVERSION_WEBGL: 0x9243, BROWSER_DEFAULT_WEBGL: 0x9244, NONE: 0,
     TEXTURE_WRAP_S: 0x2802, TEXTURE_WRAP_T: 0x2803,
     NEAREST: 0x2600, LINEAR: 0x2601, CLAMP_TO_EDGE: 0x812F, REPEAT: 0x2901,
+    NEAREST_MIPMAP_NEAREST: 0x2700, LINEAR_MIPMAP_NEAREST: 0x2701,
+    NEAREST_MIPMAP_LINEAR: 0x2702, LINEAR_MIPMAP_LINEAR: 0x2703, MIRRORED_REPEAT: 0x8370,
   };
 
   // Public constructors carry no authority. Only the private maps do.
@@ -426,7 +428,6 @@
     send(ctx, 'bindTexture', u32(target), resourceId(ctx, texture, 'texture', true));
   };
   P.activeTexture = function(unit) { send(contextState(this), 'activeTexture', u32(unit)); };
-  P.texParameteri = function() { contextState(this); };
   installTextureImages(P, WebGL2RenderingContext.prototype);
 
   // Draw.
@@ -473,7 +474,6 @@
     var ctx = contextState(this);
     send(ctx, 'bindAttribLocation', resourceId(ctx, program, 'program'), u32(index), S(name));
   };
-  P.texParameterf = function(target, pname, param) { contextState(this); };
   P.pixelStorei = function(pname, param) { send(contextState(this), 'pixelStorei', u32(pname), i32(param)); };
   P.deleteProgram = function(p) { var ctx = contextState(this); send(ctx, 'delete', 'program', resourceId(ctx, p, 'program', true)); };
   P.deleteShader = function(s) { var ctx = contextState(this); send(ctx, 'delete', 'shader', resourceId(ctx, s, 'shader', true)); };

@@ -14,6 +14,7 @@ pub(super) fn encode<E: ScriptEngine>(
         Reply::Null => return Ok(cx.make_null()),
         Reply::Bool(value) => if value { "1" } else { "0" }.to_owned(),
         Reply::Int(value) => value.to_string(),
+        Reply::Float(value) => value.to_string(),
         Reply::Float4(_) => unreachable!("numeric query returns a tagged parameter"),
         Reply::Text(value) => value,
         Reply::Bytes(bytes) => bytes.into_iter().map(char::from).collect(),

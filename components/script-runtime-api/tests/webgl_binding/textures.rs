@@ -131,6 +131,8 @@ fn integer_texel_fetch<E: ScriptEngine>() {
         gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
         gl.enableVertexAttribArray(position);
         gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8UI,1,1,0,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,
             new Uint8Array([17,91,231,7]));
         gl.drawArrays(gl.TRIANGLES,0,3);

@@ -101,6 +101,9 @@ mod stencil;
 #[path = "webgl_binding/textures.rs"]
 mod textures;
 
+#[path = "webgl_binding/integer_sampling.rs"]
+mod integer_sampling;
+
 #[path = "webgl_binding/sync.rs"]
 mod sync;
 #[path = "webgl_binding/transform_feedback.rs"]

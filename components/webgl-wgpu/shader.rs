@@ -48,9 +48,8 @@ pub(crate) struct ProgramReflection {
     /// Block, so a setter can mutate one member without
     /// disturbing the others.
     pub(crate) uniforms: Vec<UniformReflection>,
-    /// Every sampler uniform (sampler2D / samplerCube), in
-    /// source order. webgl-essl puts the image at
-    /// `@binding(N)` and the sampler at `@binding(N+1)`.
+    /// Every sampler uniform in source order. The image is at `@binding(N)`,
+    /// and its sampler or integer sampling state is at `@binding(N+1)`.
     pub(crate) samplers: Vec<SamplerReflection>,
     /// Total byte size of the uniform `Block` buffer. `0` when
     /// the program has no non-sampler uniforms.

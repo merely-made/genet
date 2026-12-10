@@ -512,6 +512,7 @@ impl WebGlContext {
                 Reply::None
             },
             command @ (GetTexParameter { .. }
+            | SetTexParameter { .. }
             | TexImage2D { .. }
             | TexSubImage2D { .. }
             | TexStorage2D { .. }

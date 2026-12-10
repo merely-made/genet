@@ -112,6 +112,26 @@ fn verify_feedback<E: ScriptEngine>() {
         gl.endTransformFeedback();
         read(merged, Uint32Array, 12,
           '1077936128,1082130432,1048576000,1065353216,0,0,1084227584,1086324736,1048576000,1065353216,1,0');
+        var sampled = gl.createProgram();
+        gl.attachShader(sampled, shader(gl.VERTEX_SHADER,
+          'uniform highp usampler2D tex; flat out uint word; ' +
+          'void main(){ word=texture(tex,vec2(1.25,-0.5)).r; gl_Position=vec4(0.0,0.0,0.0,1.0); }'));
+        gl.attachShader(sampled, shader(gl.FRAGMENT_SHADER,
+          'precision mediump float; out vec4 color; void main(){ color=vec4(1.0); }'));
+        gl.transformFeedbackVaryings(sampled, ['word'], gl.INTERLEAVED_ATTRIBS);
+        gl.linkProgram(sampled);
+        check(gl.getProgramParameter(sampled, gl.LINK_STATUS), gl.getProgramInfoLog(sampled));
+        gl.useProgram(sampled);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32UI, 1, 1);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RED_INTEGER, gl.UNSIGNED_INT,
+          new Uint32Array([0xfedcba98]));
+        gl.beginTransformFeedback(gl.POINTS);
+        gl.drawArrays(gl.POINTS, 0, 1);
+        gl.endTransformFeedback();
+        read(merged, Uint32Array, 1, String(0xfedcba98));
         check(gl.getError() === gl.NO_ERROR, 'capture left an error');
         var pixels = new Uint8Array(4);
         gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);

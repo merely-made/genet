@@ -118,6 +118,7 @@ impl WebGlContext {
                     return false;
                 }
                 self.textures.remove(&id);
+                self.texture_sampling.remove(&id);
                 self.texture_targets.remove(&id);
                 self.texture_levels.remove(&id);
             },

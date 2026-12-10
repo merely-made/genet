@@ -2,6 +2,15 @@
 // SPDX-License-Identifier: MPL-2.0
 
 function installTextureImages(P, P2) {
+  var sampling = {
+    TEXTURE_WRAP_R: 0x8072, TEXTURE_MIN_LOD: 0x813A, TEXTURE_MAX_LOD: 0x813B,
+    TEXTURE_BASE_LEVEL: 0x813C, TEXTURE_MAX_LEVEL: 0x813D,
+    TEXTURE_COMPARE_MODE: 0x884C, TEXTURE_COMPARE_FUNC: 0x884D, COMPARE_REF_TO_TEXTURE: 0x884E
+  };
+  for (var name in sampling) {
+    define(WebGL2RenderingContext, name, { value: sampling[name], enumerable: true });
+    define(P2, name, { value: sampling[name], enumerable: true });
+  }
   var domSource;
   // Canvas image brands are installed later in the same realm bootstrap.
   agent.installWebGlImageSource = function(resolve) { domSource = resolve; };
@@ -76,6 +85,14 @@ function installTextureImages(P, P2) {
   P.getTexParameter = function(target, pname) {
     var ctx = contextState(this);
     return decodeQuery(ctx, send(ctx, 'getTexParameter', u32(target), u32(pname)), 'texture');
+  };
+  P.texParameteri = function(target, pname, param) {
+    var ctx = contextState(this);
+    if (!ctx.lost) send(ctx, 'setTexParameter', u32(target), u32(pname), i32(param));
+  };
+  P.texParameterf = function(target, pname, param) {
+    var ctx = contextState(this);
+    if (!ctx.lost) send(ctx, 'setTexParameter', u32(target), u32(pname), number(param));
   };
   P.copyTexImage2D = function(target, level, internal, x, y, width, height, border) {
     send(contextState(this), 'copyTexImage2D', u32(target), i32(level), u32(internal), i32(x), i32(y),

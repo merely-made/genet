@@ -20,6 +20,7 @@ use super::{
     spv_type_for_kind,
 };
 
+mod integer;
 mod query;
 
 #[derive(Clone, Copy)]
@@ -48,6 +49,7 @@ pub(super) fn register(
     };
     let mut bindings = HashMap::new();
     let mut array_size_functions = HashMap::new();
+    let mut integer_state = None;
     if !layout.is_empty() {
         b.capability(Capability::ImageQuery);
     }
@@ -69,8 +71,12 @@ pub(super) fn register(
             SamplerClass::Sint => types.int_types[0],
             SamplerClass::Uint => types.uint_types[0],
         };
+        let integer = is_integer(ty.class);
         let (dim, arrayed) = match ty.dimension {
             SamplerDimension::D2 => (Dim::Dim2D, 0),
+            // WGSL textureLoad has no cube overload. Use the six original
+            // layers directly, in GL face order, without converting texels.
+            SamplerDimension::Cube if integer => (Dim::Dim2D, 1),
             SamplerDimension::Cube => (Dim::DimCube, 0),
             SamplerDimension::D3 => (Dim::Dim3D, 0),
             SamplerDimension::D2Array => (Dim::Dim2D, 1),
@@ -87,8 +93,14 @@ pub(super) fn register(
             None,
         );
         let image_var = binding_variable(b, image_type, slot.descriptor_set, slot.image_binding);
-        let sampler_var =
-            binding_variable(b, type_sampler, slot.descriptor_set, slot.sampler_binding);
+        let sampler_var = if integer {
+            let pointer = *integer_state.get_or_insert_with(|| integer::state_pointer(b, types));
+            let var = b.variable(pointer, None, StorageClass::Uniform, None);
+            decorate_binding(b, var, slot.descriptor_set, slot.sampler_binding);
+            var
+        } else {
+            binding_variable(b, type_sampler, slot.descriptor_set, slot.sampler_binding)
+        };
         let array_size_function = if arrayed == 1 {
             let function = match array_size_functions.get(&image_type).copied() {
                 Some(function) => function,
@@ -120,9 +132,17 @@ pub(super) fn register(
 fn binding_variable(b: &mut Builder, ty: Word, set: u32, binding: u32) -> Word {
     let pointer = b.type_pointer(None, StorageClass::UniformConstant, ty);
     let var = b.variable(pointer, None, StorageClass::UniformConstant, None);
+    decorate_binding(b, var, set, binding);
+    var
+}
+
+fn decorate_binding(b: &mut Builder, var: Word, set: u32, binding: u32) {
     b.decorate(var, Decoration::DescriptorSet, [Operand::LiteralBit32(set)]);
     b.decorate(var, Decoration::Binding, [Operand::LiteralBit32(binding)]);
-    var
+}
+
+fn is_integer(class: SamplerClass) -> bool {
+    matches!(class, SamplerClass::Sint | SamplerClass::Uint)
 }
 
 impl SamplerBinding {
@@ -183,10 +203,8 @@ fn sample(
     };
     let sampler = sampler_binding(ctx, texture)?;
     let shadow = sampler.ty.class == SamplerClass::Depth;
-    if matches!(sampler.ty.class, SamplerClass::Sint | SamplerClass::Uint) {
-        return Err(unsupported(
-            "normalized sampling of an integer texture has no native WGSL operation",
-        ));
+    if is_integer(sampler.ty.class) {
+        return integer::sample(ctx, sampler, coordinate, rest, level, projected);
     }
     if shadow && (level == Level::Gradient || (level == Level::Implicit && !rest.is_empty())) {
         return Err(unsupported(

@@ -272,8 +272,8 @@ pub struct ProgramReflection {
     /// member index it occupies inside the per-shader uniform
     /// `Block` struct (`@binding(0)` of `@group(0)`).
     pub uniforms: Vec<UniformBinding>,
-    /// Sampler uniforms in source order. The image and
-    /// sampler variables take consecutive bindings starting at
+    /// Sampler uniforms in source order. The image and its
+    /// sampling companion take consecutive bindings starting at
     /// `1` (the uniform Block reserves `0` when present —
     /// otherwise still skipped for shape consistency).
     pub samplers: Vec<SamplerBinding>,
@@ -312,7 +312,8 @@ pub struct SamplerBinding {
     pub kind: TypeKind,
     /// `@binding(N)` of the image variable.
     pub image_binding: u32,
-    /// `@binding(N+1)` of the sampler variable.
+    /// `@binding(N+1)` of the native sampler, or the sampling state block
+    /// for a native integer image.
     pub sampler_binding: u32,
     /// Always `0` today; webgl-essl emits a single
     /// `@group(0)`.

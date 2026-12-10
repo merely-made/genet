@@ -27,8 +27,8 @@ struct Region {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(super) struct ImageAddress {
-    level: u32,
-    face: Option<u32>,
+    pub(super) level: u32,
+    pub(super) face: Option<u32>,
 }
 
 struct ImageView<'a> {
@@ -62,6 +62,18 @@ impl WebGlContext {
         match command {
             Command::GetTexParameter { target, pname } => {
                 return self.texture_parameter(target, pname);
+            },
+            Command::SetTexParameter {
+                target,
+                pname,
+                value,
+            } => {
+                let kind = self.texture_binding_kind(target)?;
+                let id = self.bound_image_texture(kind)?;
+                self.texture_sampling
+                    .entry(id)
+                    .or_default()
+                    .set(self.profile, pname, value)?;
             },
             Command::TexImage2D {
                 target,
@@ -149,7 +161,10 @@ impl WebGlContext {
         Ok(Reply::None)
     }
 
-    fn bound_image_texture(&self, kind: TextureKind) -> Result<WebGlTextureId, WebGlError> {
+    pub(super) fn bound_image_texture(
+        &self,
+        kind: TextureKind,
+    ) -> Result<WebGlTextureId, WebGlError> {
         self.texture_units(kind)[self.active_texture_unit as usize]
             .ok_or(WebGlError::InvalidOperation)
     }
@@ -162,23 +177,6 @@ impl WebGlContext {
             0x8c1a if self.profile == Profile::WebGl2 => Ok(TextureKind::Texture2DArray),
             _ => Err(WebGlError::InvalidEnum),
         }
-    }
-
-    fn texture_parameter(&self, target: u32, pname: u32) -> Result<Reply, WebGlError> {
-        let kind = self.texture_binding_kind(target)?;
-        if self.profile != Profile::WebGl2 || !matches!(pname, 0x912f | 0x82df) {
-            return Err(WebGlError::InvalidEnum);
-        }
-        let id = self.bound_image_texture(kind)?;
-        let levels = self
-            .textures
-            .get(&id)
-            .map_or(0, |image| image.immutable_levels);
-        Ok(if pname == 0x912f {
-            Reply::Bool(levels != 0)
-        } else {
-            Reply::Int(i64::from(levels))
-        })
     }
 
     fn require_mutable_texture(&self, id: WebGlTextureId) -> Result<(), WebGlError> {

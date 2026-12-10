@@ -64,27 +64,130 @@ fn pinned_float_3d_and_array_shaders_link_and_keep_texture_dimension() {
 }
 
 #[test]
-fn pinned_integer_filtering_reports_native_limit_rather_than_losing_the_type() {
+fn pinned_integer_sampling_uses_typed_loads_and_linked_sampling_state() {
     let vertex = js_shader(GENERATED, "simpleTextureVertexShaderES3");
-    for name in [
-        "simpleUintTextureFragmentShaderES3",
-        "simpleIntTextureFragmentShaderES3",
-        "simpleCubeMapUintTextureFragmentShaderES3",
-        "simpleCubeMapIntTextureFragmentShaderES3",
-        "simple3DUintTextureFragmentShaderES3",
-        "simple3DIntTextureFragmentShaderES3",
-        "simple2DArrayUintTextureFragmentShaderES3",
-        "simple2DArrayIntTextureFragmentShaderES3",
+    for (name, dimension, arrayed, component) in [
+        (
+            "simpleUintTextureFragmentShaderES3",
+            ImageDimension::D2,
+            false,
+            ScalarKind::Uint,
+        ),
+        (
+            "simpleIntTextureFragmentShaderES3",
+            ImageDimension::D2,
+            false,
+            ScalarKind::Sint,
+        ),
+        (
+            "simpleCubeMapUintTextureFragmentShaderES3",
+            ImageDimension::D2,
+            true,
+            ScalarKind::Uint,
+        ),
+        (
+            "simpleCubeMapIntTextureFragmentShaderES3",
+            ImageDimension::D2,
+            true,
+            ScalarKind::Sint,
+        ),
+        (
+            "simple3DUintTextureFragmentShaderES3",
+            ImageDimension::D3,
+            false,
+            ScalarKind::Uint,
+        ),
+        (
+            "simple3DIntTextureFragmentShaderES3",
+            ImageDimension::D3,
+            false,
+            ScalarKind::Sint,
+        ),
+        (
+            "simple2DArrayUintTextureFragmentShaderES3",
+            ImageDimension::D2,
+            true,
+            ScalarKind::Uint,
+        ),
+        (
+            "simple2DArrayIntTextureFragmentShaderES3",
+            ImageDimension::D2,
+            true,
+            ScalarKind::Sint,
+        ),
     ] {
         let fragment = js_shader(GENERATED, name);
-        let Err(LinkedCompileError::Lower(error)) = compile_linked(&vertex, &fragment) else {
-            panic!("{name} is valid ESSL but has no equivalent native WGSL sample");
-        };
+        let linked =
+            compile_linked(&vertex, &fragment).unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        let module = validate(&linked.fragment_wgsl);
+        let sampler = &linked.reflection.samplers[0];
+        assert!(has_image(
+            &module,
+            sampler.image_binding,
+            dimension,
+            arrayed,
+            ImageClass::Sampled {
+                kind: component,
+                multi: false
+            }
+        ));
+        assert!(module.global_variables.iter().any(|(_, global)| {
+            global
+                .binding
+                .as_ref()
+                .is_some_and(|slot| slot.binding == sampler.sampler_binding)
+                && global.space == naga::AddressSpace::Uniform
+        }));
         assert!(
-            format!("{error:?}").contains("normalized sampling of an integer texture"),
-            "{name}: {error:?}"
+            linked.fragment_wgsl.contains("textureLoad")
+                && !linked.fragment_wgsl.contains("textureSample"),
+            "{name}: native integer load"
         );
     }
+}
+
+#[test]
+fn implicit_vertex_integer_sampling_is_shared_with_capture_without_derivatives() {
+    let vertex = compile_artifact(
+        "#version 300 es\n
+        uniform highp usampler2D tex;
+        flat out uvec4 picked;
+        void main() {
+            picked = texture(tex, vec2(0.5));
+            gl_Position = vec4(0.0);
+        }",
+        ShaderStage::Vertex,
+    )
+    .expect("integer vertex shader");
+    let fragment = compile_artifact(
+        "#version 300 es\nprecision mediump float;
+        out vec4 color; void main() { color = vec4(1.0); }",
+        ShaderStage::Fragment,
+    )
+    .expect("fragment shader");
+    let linked = link_compiled(&vertex, &fragment).expect("linked integer vertex");
+    let capture = webgl_essl::lower::compile_capture(&vertex, &fragment, &["picked".into()])
+        .expect("capture integer vertex");
+    for source in [&linked.vertex_wgsl, &capture.wgsl] {
+        validate(source);
+        assert!(source.contains("textureLoad"));
+        assert!(!source.contains("dpdx") && !source.contains("dpdy"));
+    }
+}
+
+#[test]
+fn integer_cube_texture_size_retains_essl_shape() {
+    let fragment = "#version 300 es\n
+        precision mediump float;
+        uniform highp usamplerCube cube;
+        out vec4 color;
+        void main() {
+            ivec2 dimensions = textureSize(cube, 0);
+            color = vec4(vec2(dimensions), 0.0, 1.0);
+        }";
+    let linked = compile_linked(VERTEX, fragment).expect("integer cube size");
+    assert!(linked.fragment_wgsl.contains("textureDimensions"));
+    validate(&linked.fragment_wgsl);
 }
 
 #[test]

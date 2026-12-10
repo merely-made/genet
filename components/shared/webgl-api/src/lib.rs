@@ -502,6 +502,11 @@ pub enum Command {
         target: u32,
         pname: u32,
     },
+    SetTexParameter {
+        target: u32,
+        pname: u32,
+        value: f64,
+    },
     CopyTexImage2D {
         target: u32,
         level: i32,

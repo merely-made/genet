@@ -99,7 +99,7 @@ pub(super) fn size(ctx: &mut Ctx, args: &[Expr]) -> Result<Word, LoweringError> 
     image_size(ctx, sampler, image, level)
 }
 
-fn image_size(
+pub(super) fn image_size(
     ctx: &mut Ctx,
     sampler: SamplerBinding,
     image: Word,
@@ -107,9 +107,17 @@ fn image_size(
 ) -> Result<Word, LoweringError> {
     let result = spv_type_for_kind(ctx, sampler.ty.size_kind()).expect("texture size result");
     if let Some(function) = sampler.array_size_function {
-        ctx.b
-            .function_call(result, None, function, [image, level])
-            .map_err(build_error)
+        let size = ctx
+            .b
+            .function_call(ctx.type_ivec3, None, function, [image, level])
+            .map_err(build_error)?;
+        if sampler.ty.dimension == SamplerDimension::Cube {
+            ctx.b
+                .vector_shuffle(result, None, size, size, [0, 1])
+                .map_err(build_error)
+        } else {
+            Ok(size)
+        }
     } else {
         ctx.b
             .image_query_size_lod(result, None, image, level)

@@ -2,19 +2,137 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+use webgl_api::Reply;
 use webgl_essl::ast::{SamplerClass, SamplerDimension, SamplerType};
 use webgl_essl::reflect::UniformStorage;
+
+const NEAREST: u32 = 0x2600;
+const LINEAR: u32 = 0x2601;
+const NEAREST_MIPMAP_NEAREST: u32 = 0x2700;
+const NEAREST_MIPMAP_LINEAR: u32 = 0x2702;
+const REPEAT: u32 = 0x2901;
+
+mod images;
+
+#[derive(Clone, Copy)]
+pub(super) struct TextureSampling {
+    wrap: [u32; 3],
+    minification: u32,
+    magnification: u32,
+    lod: [f32; 2],
+    base_level: u32,
+    max_level: u32,
+    compare_mode: u32,
+    compare_func: u32,
+}
+
+impl Default for TextureSampling {
+    fn default() -> Self {
+        Self {
+            wrap: [REPEAT; 3],
+            minification: NEAREST_MIPMAP_LINEAR,
+            magnification: LINEAR,
+            lod: [-1000.0, 1000.0],
+            base_level: 0,
+            max_level: 1000,
+            compare_mode: 0,
+            compare_func: 0x0203,
+        }
+    }
+}
+
+impl TextureSampling {
+    pub(super) fn set(
+        &mut self,
+        profile: Profile,
+        pname: u32,
+        value: f64,
+    ) -> Result<(), WebGlError> {
+        let numeric = value.round();
+        let integer = (0.0..=f64::from(i32::MAX))
+            .contains(&numeric)
+            .then_some(numeric as u32);
+        let enum_value = |valid: fn(u32) -> bool| {
+            integer
+                .filter(|&value| valid(value))
+                .ok_or(WebGlError::InvalidEnum)
+        };
+        let webgl2 = profile == Profile::WebGl2;
+        match pname {
+            0x2800 => self.magnification = enum_value(|value| matches!(value, NEAREST | LINEAR))?,
+            0x2801 => {
+                self.minification =
+                    enum_value(|value| matches!(value, NEAREST | LINEAR | 0x2700..=0x2703))?
+            },
+            0x2802 => self.wrap[0] = enum_value(wrap_mode)?,
+            0x2803 => self.wrap[1] = enum_value(wrap_mode)?,
+            0x8072 if webgl2 => self.wrap[2] = enum_value(wrap_mode)?,
+            0x813a if webgl2 => self.lod[0] = value as f32,
+            0x813b if webgl2 => self.lod[1] = value as f32,
+            0x813c if webgl2 => self.base_level = integer.ok_or(WebGlError::InvalidValue)?,
+            0x813d if webgl2 => self.max_level = integer.ok_or(WebGlError::InvalidValue)?,
+            0x884c if webgl2 => {
+                self.compare_mode = enum_value(|value| matches!(value, 0 | 0x884e))?
+            },
+            0x884d if webgl2 => {
+                self.compare_func = enum_value(|value| matches!(value, 0x0200..=0x0207))?
+            },
+            _ => return Err(WebGlError::InvalidEnum),
+        }
+        Ok(())
+    }
+
+    pub(super) fn get(self, profile: Profile, pname: u32) -> Result<Reply, WebGlError> {
+        let webgl2 = profile == Profile::WebGl2;
+        let integer = match pname {
+            0x2800 => self.magnification,
+            0x2801 => self.minification,
+            0x2802 => self.wrap[0],
+            0x2803 => self.wrap[1],
+            0x8072 if webgl2 => self.wrap[2],
+            0x813a if webgl2 => return Ok(Reply::Float(self.lod[0])),
+            0x813b if webgl2 => return Ok(Reply::Float(self.lod[1])),
+            0x813c if webgl2 => self.base_level,
+            0x813d if webgl2 => self.max_level,
+            0x884c if webgl2 => self.compare_mode,
+            0x884d if webgl2 => self.compare_func,
+            _ => return Err(WebGlError::InvalidEnum),
+        };
+        Ok(Reply::Int(i64::from(integer)))
+    }
+
+    fn integer_binding(self) -> [u32; 8] {
+        let [s, t, r] = self.wrap;
+        let [min_lod, max_lod] = self.lod.map(f32::to_bits);
+        [s, t, r, self.minification, min_lod, max_lod, 0, 0]
+    }
+
+    fn integer_filters_complete(self) -> bool {
+        self.magnification == NEAREST
+            && matches!(self.minification, NEAREST | NEAREST_MIPMAP_NEAREST)
+    }
+}
+
+fn wrap_mode(value: u32) -> bool {
+    matches!(value, REPEAT | 0x812f | 0x8370)
+}
 
 pub(super) struct SamplerView {
     pub(super) image_binding: u32,
     pub(super) sampler_binding: u32,
     pub(super) view: wgpu::TextureView,
     pub(super) compare: Option<wgpu::CompareFunction>,
+    pub(super) integer_state: Option<[u32; 8]>,
 }
 
-pub(super) fn view_dimension(dimension: SamplerDimension) -> wgpu::TextureViewDimension {
-    match dimension {
+pub(super) fn integer_class(class: SamplerClass) -> bool {
+    matches!(class, SamplerClass::Sint | SamplerClass::Uint)
+}
+
+pub(super) fn view_dimension(kind: SamplerType) -> wgpu::TextureViewDimension {
+    match kind.dimension {
         SamplerDimension::D2 => wgpu::TextureViewDimension::D2,
+        SamplerDimension::Cube if integer_class(kind.class) => wgpu::TextureViewDimension::D2Array,
         SamplerDimension::Cube => wgpu::TextureViewDimension::Cube,
         SamplerDimension::D3 => wgpu::TextureViewDimension::D3,
         SamplerDimension::D2Array => wgpu::TextureViewDimension::D2Array,
@@ -43,6 +161,31 @@ fn texture_class(format: wgpu::TextureFormat, features: wgpu::Features) -> Optio
 }
 
 impl WebGlContext {
+    pub(super) fn texture_parameter(&self, target: u32, pname: u32) -> Result<Reply, WebGlError> {
+        let kind = self.texture_binding_kind(target)?;
+        let id = self.bound_image_texture(kind)?;
+        if !matches!(pname, 0x912f | 0x82df) {
+            return self
+                .texture_sampling
+                .get(&id)
+                .copied()
+                .unwrap_or_default()
+                .get(self.profile, pname);
+        }
+        if self.profile != Profile::WebGl2 {
+            return Err(WebGlError::InvalidEnum);
+        }
+        let levels = self
+            .textures
+            .get(&id)
+            .map_or(0, |image| image.immutable_levels);
+        Ok(if pname == 0x912f {
+            Reply::Bool(levels != 0)
+        } else {
+            Reply::Int(i64::from(levels))
+        })
+    }
+
     pub(super) fn resolve_sampler_views(
         &mut self,
         reflection: &ProgramReflection,
@@ -77,36 +220,49 @@ impl WebGlContext {
                 SamplerDimension::D3 => TextureKind::Texture3D,
                 SamplerDimension::D2Array => TextureKind::Texture2DArray,
             };
-            let texture = self.texture_units(kind)[unit].and_then(|id| self.textures.get(&id));
+            let id = self.texture_units(kind)[unit];
+            let texture = id.and_then(|id| self.textures.get(&id));
+            let sampling = id
+                .and_then(|id| self.texture_sampling.get(&id).copied())
+                .unwrap_or_default();
             if active && texture.is_some_and(|texture| texture.kind != kind) {
                 return Err(WebGlError::InvalidOperation);
             }
             let gpu = texture
                 .and_then(|texture| texture.gpu.as_ref())
                 .filter(|_| active);
-            let view = if let Some(gpu) = gpu {
+            let integer = integer_class(sampler.kind.class);
+            let view = if integer && active {
+                match id {
+                    Some(id) => self.integer_sampler_view(id, kind, sampler.kind, sampling)?,
+                    None => None,
+                }
+            } else if let Some(gpu) = gpu {
                 if texture_class(gpu.texture.format(), self.canvas.device.features())
                     != Some(sampler.kind.class)
                 {
                     return Err(WebGlError::InvalidOperation);
                 }
                 if sampler.kind.class == SamplerClass::Depth {
-                    gpu.texture.create_view(&wgpu::TextureViewDescriptor {
+                    Some(gpu.texture.create_view(&wgpu::TextureViewDescriptor {
                         aspect: wgpu::TextureAspect::DepthOnly,
-                        dimension: Some(view_dimension(sampler.kind.dimension)),
+                        dimension: Some(view_dimension(sampler.kind)),
                         ..Default::default()
-                    })
+                    }))
                 } else {
-                    gpu.view.clone()
+                    Some(gpu.view.clone())
                 }
             } else {
+                None
+            };
+            let view = view.unwrap_or_else(|| {
                 self.incomplete_textures
                     .entry(sampler.kind)
                     .or_insert_with(|| {
                         incomplete_texture(&self.canvas.device, &self.canvas.queue, sampler.kind)
                     })
                     .clone()
-            };
+            });
             let compare = (sampler.kind.class == SamplerClass::Depth).then_some(if gpu.is_some() {
                 wgpu::CompareFunction::LessEqual
             } else {
@@ -117,6 +273,7 @@ impl WebGlContext {
                 sampler_binding: sampler.sampler_binding,
                 view,
                 compare,
+                integer_state: integer.then(|| sampling.integer_binding()),
             });
         }
         Ok(views)
@@ -178,7 +335,7 @@ fn incomplete_texture(
         );
     }
     texture.create_view(&wgpu::TextureViewDescriptor {
-        dimension: Some(view_dimension(kind.dimension)),
+        dimension: Some(view_dimension(kind)),
         ..Default::default()
     })
 }

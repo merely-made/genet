@@ -368,3 +368,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   depth interval, after the vertex program returns. A native pixel test
   distinguishes the inside and outside of both planes with clip W = 2.
   Transform feedback captures the original position.
+- 2026-12-10: Integer `texture()` lowers to native typed loads. The shared
+  linked sampler descriptor carries wrap, base/max level and nearest mip
+  parameters. Integer cubemaps bind the real faces as a 2D-array view and
+  resolve the face before loading. Physical tests on both engines retain
+  32-bit values above floating-point precision and cover cube directions,
+  wrap boundaries, and mutable and immutable mip selection. This does not
+  stand in for the 104 original generated integer cases.

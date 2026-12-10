@@ -340,6 +340,7 @@ pub struct WebGlContext {
     buffers: HashMap<WebGlBufferId, BufferObject>,
     textures: HashMap<WebGlTextureId, TextureObject>,
     texture_targets: HashMap<WebGlTextureId, TextureKind>,
+    texture_sampling: HashMap<WebGlTextureId, samplers::TextureSampling>,
     /// Additional mutable 2D levels and all mutable cube faces are independent GL images.
     texture_levels: HashMap<WebGlTextureId, HashMap<texture_images::ImageAddress, TextureObject>>,
     incomplete_textures: HashMap<webgl_essl::ast::SamplerType, wgpu::TextureView>,
@@ -502,6 +503,7 @@ impl WebGlContext {
             buffers: HashMap::new(),
             textures: HashMap::new(),
             texture_targets: HashMap::new(),
+            texture_sampling: HashMap::new(),
             texture_levels: HashMap::new(),
             incomplete_textures: HashMap::new(),
             framebuffers: HashMap::new(),

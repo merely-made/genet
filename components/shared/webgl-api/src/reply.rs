@@ -9,6 +9,7 @@ pub enum Reply {
     Null,
     Bool(bool),
     Int(i64),
+    Float(f32),
     Float4([f32; 4]),
     Text(String),
     Bytes(Vec<u8>),

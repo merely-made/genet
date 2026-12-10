@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use super::samplers::{SamplerView, sample_type, view_dimension};
+use super::samplers::{SamplerView, integer_class, sample_type, view_dimension};
 use super::*;
 use webgl_essl::ast::SamplerClass;
 
@@ -181,7 +181,7 @@ pub(super) fn program_binding_layout(
             visibility,
             ty: wgpu::BindingType::Texture {
                 sample_type: sample_type(sampler.kind.class),
-                view_dimension: view_dimension(sampler.kind.dimension),
+                view_dimension: view_dimension(sampler.kind),
                 multisampled: false,
             },
             count: None,
@@ -189,11 +189,19 @@ pub(super) fn program_binding_layout(
         entries.push(wgpu::BindGroupLayoutEntry {
             binding: sampler.sampler_binding,
             visibility,
-            ty: wgpu::BindingType::Sampler(if sampler.kind.class == SamplerClass::Depth {
-                wgpu::SamplerBindingType::Comparison
+            ty: if integer_class(sampler.kind.class) {
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: std::num::NonZeroU64::new(32),
+                }
             } else {
-                wgpu::SamplerBindingType::NonFiltering
-            }),
+                wgpu::BindingType::Sampler(if sampler.kind.class == SamplerClass::Depth {
+                    wgpu::SamplerBindingType::Comparison
+                } else {
+                    wgpu::SamplerBindingType::NonFiltering
+                })
+            },
             count: None,
         });
     }
@@ -205,7 +213,7 @@ pub(super) fn program_binding_layout(
 
 /// Build the single `@group(0)` bind group for the current
 /// draw. Pulls together (when present) the uniform Block buffer
-/// + one (texture-view, sampler) pair per declared sampler.
+/// + one (texture view, sampler or integer state) pair per declared sampler.
 /// Returns the bind group plus any resources it owns
 /// (`wgpu::Sampler` handles need to outlive the draw call).
 pub(super) struct GroupZero {
@@ -213,7 +221,12 @@ pub(super) struct GroupZero {
     #[allow(dead_code)]
     pub(super) uniform_buffer: Option<wgpu::Buffer>,
     #[allow(dead_code)]
-    pub(super) samplers: Vec<wgpu::Sampler>,
+    companions: Vec<SamplerCompanion>,
+}
+
+enum SamplerCompanion {
+    Native(wgpu::Sampler),
+    Integer(wgpu::Buffer),
 }
 
 pub(super) fn build_group_zero_bind_group(
@@ -237,10 +250,21 @@ pub(super) fn build_group_zero_bind_group(
         buffer.unmap();
         buffer
     });
-    let samplers: Vec<wgpu::Sampler> = sampler_views
+    let companions: Vec<_> = sampler_views
         .iter()
         .map(|view| {
-            device.create_sampler(&wgpu::SamplerDescriptor {
+            if let Some(words) = view.integer_state {
+                use wgpu::util::DeviceExt as _;
+                let contents: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+                return SamplerCompanion::Integer(device.create_buffer_init(
+                    &wgpu::util::BufferInitDescriptor {
+                        label: Some("WebGL integer sampler state"),
+                        contents: &contents,
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    },
+                ));
+            }
+            SamplerCompanion::Native(device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("webgl-wgpu sampler"),
                 mag_filter: wgpu::FilterMode::Nearest,
                 min_filter: wgpu::FilterMode::Nearest,
@@ -250,7 +274,7 @@ pub(super) fn build_group_zero_bind_group(
                 address_mode_w: wgpu::AddressMode::ClampToEdge,
                 compare: view.compare,
                 ..Default::default()
-            })
+            }))
         })
         .collect();
     let mut entries: Vec<wgpu::BindGroupEntry> = Vec::new();
@@ -260,14 +284,17 @@ pub(super) fn build_group_zero_bind_group(
             resource: buffer.as_entire_binding(),
         });
     }
-    for (view, sampler) in sampler_views.iter().zip(samplers.iter()) {
+    for (view, companion) in sampler_views.iter().zip(&companions) {
         entries.push(wgpu::BindGroupEntry {
             binding: view.image_binding,
             resource: wgpu::BindingResource::TextureView(&view.view),
         });
         entries.push(wgpu::BindGroupEntry {
             binding: view.sampler_binding,
-            resource: wgpu::BindingResource::Sampler(sampler),
+            resource: match companion {
+                SamplerCompanion::Native(sampler) => wgpu::BindingResource::Sampler(sampler),
+                SamplerCompanion::Integer(state) => state.as_entire_binding(),
+            },
         });
     }
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -278,6 +305,6 @@ pub(super) fn build_group_zero_bind_group(
     GroupZero {
         bind_group,
         uniform_buffer,
-        samplers,
+        companions,
     }
 }

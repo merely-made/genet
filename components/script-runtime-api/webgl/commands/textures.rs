@@ -48,6 +48,11 @@ pub(super) fn decode<E: ScriptEngine>(
             target: n!(2, u32),
             pname: n!(3, u32),
         },
+        "setTexParameter" => SetTexParameter {
+            target: n!(2, u32),
+            pname: n!(3, u32),
+            value: number::<E>(cx, 4)?,
+        },
         "copyTexImage2D" => CopyTexImage2D {
             target: n!(2, u32),
             level: n!(3, i32),

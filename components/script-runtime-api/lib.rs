@@ -824,6 +824,9 @@ pub(crate) struct AgentState {
     /// them is deliberately not reachable from any global.
     pub(crate) cancel_realm_tasks: Option<Rc<dyn std::any::Any>>,
     pub(crate) hosts: std::collections::BTreeMap<RealmId, SharedHost>,
+    /// Stores of discarded documents that script still reaches, keyed by the
+    /// discarded realm (see `dom::retained`).
+    pub(crate) retired_hosts: std::collections::BTreeMap<RealmId, dom::retained::RetiredStore>,
     /// Hosts can outlive their execution registration through retained JS or
     /// host references. Track them weakly so Runtime::drop can release their
     /// resources before engine heap/TLS destruction without extending their life.
@@ -1795,7 +1798,7 @@ impl<E: ScriptEngine> Runtime<E> {
         // refreshed inventory semantics for multi-realm agents; only the sole
         // realm uses the transaction inventory directly.
         let refreshed;
-        let sole_realm = self.child_hosts().is_empty();
+        let sole_realm = self.child_hosts().is_empty() && self.agent.borrow().retired_hosts.is_empty();
         let minted = if sole_realm {
             minted
         } else {
@@ -1833,16 +1836,12 @@ impl<E: ScriptEngine> Runtime<E> {
                 }
             }
         } else {
+            use dom::retained::TreeClass;
             for &d in minted {
-                let id = NodeId::from_raw(d);
-                if let Some((_, owner)) = dom::adoption::owner_host(&host_handle, id) {
-                    let mut host = owner.borrow_mut();
-                    let doc = LayoutDom::document(&host.dom);
-                    match host.tree_root_of(id) {
-                        Some(root) if root == doc => connected.push(d),
-                        Some(root) => detached.push((d, root.raw() as ReflectorData)),
-                        None => {},
-                    }
+                match dom::retained::classify(&host_handle, NodeId::from_raw(d)) {
+                    Some(TreeClass::Rooted) => connected.push(d),
+                    Some(TreeClass::Detached(root)) => detached.push((d, root.raw() as ReflectorData)),
+                    None => {},
                 }
             }
         }
@@ -1904,8 +1903,7 @@ impl<E: ScriptEngine> Runtime<E> {
                 .insert(realm, owned_roots);
         }
 
-        let other_realms = self.child_hosts();
-        if other_realms.is_empty() && dirty_roots.is_empty() && clear.is_empty() {
+        if sole_realm && dirty_roots.is_empty() && clear.is_empty() {
             return;
         }
         let mut by_root: std::collections::HashMap<ReflectorData, Vec<ReflectorData>> =
@@ -1915,7 +1913,7 @@ impl<E: ScriptEngine> Runtime<E> {
                 by_root.entry(root).or_default().push(d);
             }
         }
-        if !other_realms.is_empty() {
+        if !sole_realm {
             // A detached component can contain wrappers created in several
             // realms. Every ephemeron group must contain its complete canonical
             // wrapper set; a child-realm descendant can be the sole live key
@@ -1940,15 +1938,12 @@ impl<E: ScriptEngine> Runtime<E> {
             all_minted.sort_unstable();
             all_minted.dedup();
             for raw in all_minted {
-                let id = NodeId::from_raw(raw);
-                if let Some((_, owner)) = dom::adoption::owner_host(&host_handle, id) {
-                    let mut host = owner.borrow_mut();
-                    let document = LayoutDom::document(&host.dom);
-                    match host.tree_root_of(id) {
-                        Some(root) if root == document => clear.push(raw),
-                        Some(root) => by_root.entry(root.raw()).or_default().push(raw),
-                        None => {},
-                    }
+                match dom::retained::classify(&host_handle, NodeId::from_raw(raw)) {
+                    Some(dom::retained::TreeClass::Rooted) => clear.push(raw),
+                    Some(dom::retained::TreeClass::Detached(root)) => {
+                        by_root.entry(root.raw()).or_default().push(raw)
+                    },
+                    None => {},
                 }
             }
         }
@@ -1975,6 +1970,13 @@ impl<E: ScriptEngine> Runtime<E> {
         // arbitrary foreign wrappers by substituting a raw-id group spec.
         dom::adoption::apply_gc_policy::<E>(self, realm, &clear_arg, &spec)
             .expect("registered realm GC policy");
+    }
+
+    /// How many discarded documents' DOM stores script still reaches. Each is
+    /// freed by [`collect_garbage`](Self::collect_garbage) once its last
+    /// reflector dies.
+    pub fn retained_document_count(&self) -> usize {
+        self.agent.borrow().retired_hosts.len()
     }
 
     /// How many reflectors the opaque-root policy currently holds an engine root
@@ -2063,6 +2065,7 @@ impl<E: ScriptEngine> Runtime<E> {
             totals.1 += dom.collect(pins.iter());
             canvas.retain_nodes(|node| dom.is_live(node));
         }
+        totals.1 += dom::retained::collect(&self.agent);
         // Listeners go with their node: drop the targets no store holds any more.
         let events = self.agent.borrow().events.clone();
         events
@@ -4333,6 +4336,9 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
       if (webglLives && webglLives[target]) {
         webglLives[target].current.live = false;
         webglLives[target].closed = true;
+        // The record was built in the discarded realm; holding it here would
+        // keep that realm, and its document, alive for the agent's life.
+        delete webglLives[target];
       }
       for (var t = cancelTimers.length - 1; t >= 0; t--) {
         if (cancelTimers[t].realm === target) rafApply(cancelSplice, cancelTimers, [t, 1]);

@@ -1270,9 +1270,13 @@ pub(crate) fn root_connected_subtree<E: ScriptEngine>(cx: &mut E::CallCx<'_>, no
     let Some(start) = adoption::current_host(cx) else {
         return;
     };
-    let Some((_, owner)) = adoption::owner_host(&start, node) else {
+    let Some((owner_realm, owner)) = adoption::owner_host(&start, node) else {
         return;
     };
+    // A retired document is not host-rooted (see `retained`).
+    if retained::is_retired(&start, owner_realm) {
+        return;
+    }
     let ids: Vec<u64> = {
         let mut host = owner.borrow_mut();
         if !host.is_connected_node(node) {
@@ -1307,17 +1311,26 @@ pub(crate) fn reflect_pinned<E: ScriptEngine>(cx: &mut E::CallCx<'_>, raw: u64) 
     let Some(start) = adoption::current_host(cx) else {
         return cx.reflector_for(raw);
     };
-    let Some((_, owner)) = adoption::owner_host(&start, id) else {
+    let Some((owner_realm, owner)) = adoption::owner_host(&start, id) else {
         return Ok(cx.make_null());
     };
     let realm = adoption::reflector_realm(&start, id).unwrap_or_else(|| cx.current_realm());
-    let connected = owner.borrow_mut().is_connected_node(id);
+    // A retired document is not host-rooted; its nodes group, never root.
+    let connected = owner.borrow_mut().is_connected_node(id)
+        && !retained::is_retired(&start, owner_realm);
     let value = cx
         .reflector_for_in_realm(realm, raw)
         .map_err(|e| cx.error(&format!("{e:?}")))?;
     if connected {
         cx.root_reflector_in_realm(realm, raw)
             .map_err(|e| cx.error(&format!("{e:?}")))?;
+    }
+    // A reflector minted for a retired document lives in its custody realm;
+    // record that, so later moves and adoption find this one and no other.
+    if retained::is_retired(&start, owner_realm) {
+        if let Some(agent) = start.borrow().agent.upgrade() {
+            agent.borrow_mut().dom_adoption.note_custody(raw, realm);
+        }
     }
     // Commit storage retention only after both fallible engine operations succeed.
     owner.borrow_mut().pins.pin(id);
@@ -1343,6 +1356,7 @@ fn find_by_id(dom: &ScriptedDom, root: NodeId, target: &str) -> Option<NodeId> {
 }
 
 pub(crate) mod adoption;
+pub(crate) mod retained;
 mod attributes;
 mod custom_elements;
 mod geometry;

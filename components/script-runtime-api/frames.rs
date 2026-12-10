@@ -422,6 +422,18 @@ impl FrameState {
         self.window_proxies.insert(key, control);
     }
 
+    /// Drop a destroyed context's host-side hold on its `WindowProxy` control.
+    /// The control is bound to the context's last global, so the hold would
+    /// keep that realm, and every node its document reflected, alive for the
+    /// agent's life. A parent still holding the proxy keeps it alive itself.
+    fn drop_window_proxy(&mut self, realm: RealmId) {
+        if let Some(&key) = self.context_keys.get(&realm) {
+            if self.context_realms.get(&key) == Some(&realm) {
+                self.window_proxies.remove(&key);
+            }
+        }
+    }
+
     /// The context's `WindowProxy` control function, or `None` if the context
     /// never got one - a backend without the global-`this` entry, or a realm
     /// created outside the frame surface.
@@ -877,7 +889,9 @@ fn run_pending_teardown<E: ScriptEngine>(
             return Ok(());
         };
         let retiring: Vec<_> = group.iter().map(|(realm, _)| *realm).collect();
-        crate::dom::adoption::preserve_reflectors::<E>(cx, agent, &retiring)?;
+        // Script can still hold the removed documents' nodes; their stores
+        // outlive their realms under a surviving custody realm.
+        let custody = crate::dom::adoption::preserve_reflectors::<E>(cx, agent, &retiring, true)?;
         for (realm, context) in group.iter().rev() {
             agent.borrow_mut().frames.detached_relations.remove(realm);
             // A parent may still hold this global. Leave it reporting what HTML
@@ -893,9 +907,10 @@ fn run_pending_teardown<E: ScriptEngine>(
             crate::webrtc::discard_from_call::<E>(cx, agent, *realm);
             {
                 let mut a = agent.borrow_mut();
+                a.frames.drop_window_proxy(*realm);
                 a.frames.release_context(*realm);
                 a.dom_adoption.remove_realm(*realm);
-                if let Some(host) = a.hosts.remove(realm) { crate::webrtc::revoke(&host); }
+                crate::dom::retained::retire(&mut a, *realm, &custody);
                 a.task_hooks.retain(|(owner, _), _| owner != realm);
                 a.opaque_roots.remove(realm);
                 a.fetch_realms.retain(|_, owner| owner != realm);
@@ -2539,6 +2554,7 @@ fn release_navigation_realms<E: ScriptEngine>(
     agent: &Rc<RefCell<crate::AgentState>>,
     root: RealmId,
     group: Vec<RealmId>,
+    custody: crate::dom::retained::CustodyPlan,
 ) -> Vec<RealmId> {
     let cancel = agent.borrow().cancel_realm_tasks.clone();
     for realm in group.iter().rev() {
@@ -2564,7 +2580,7 @@ fn release_navigation_realms<E: ScriptEngine>(
             a.frames.ancestor_origins.remove(realm);
             a.frames.release_context(*realm);
             a.dom_adoption.remove_realm(*realm);
-            if let Some(host) = a.hosts.remove(realm) { crate::webrtc::revoke(&host); }
+            crate::dom::retained::retire(&mut a, *realm, &custody);
             a.task_hooks.retain(|(owner, _), _| owner != realm);
             a.opaque_roots.remove(realm);
             a.fetch_realms.retain(|_, owner| owner != realm);
@@ -2798,7 +2814,10 @@ fn perform_navigation<E: ScriptEngine>(
     // This is the last fallible preparation step before history selection and
     // teardown. A callback above may have changed the target; validate again
     // after preserving the outgoing reflectors.
-    crate::dom::adoption::preserve_reflectors::<E>(cx, agent, &unload_group)?;
+    // A top-level navigation reuses the outgoing host cell and leaves no
+    // surviving realm to reach the old document, so only a child's is kept.
+    let custody =
+        crate::dom::adoption::preserve_reflectors::<E>(cx, agent, &unload_group, !top_level)?;
     // The new document's origin, and the history join. HTML's initial
     // `about:blank` replaces; everything else obeys the caller.
     {
@@ -2843,7 +2862,7 @@ fn perform_navigation<E: ScriptEngine>(
             }
         }
     }
-    let discard = release_navigation_realms::<E>(cx, agent, target, unload_group);
+    let discard = release_navigation_realms::<E>(cx, agent, target, unload_group, custody);
     let plan = DocumentPlan {
         encoding,
         decode_options,

@@ -148,3 +148,72 @@ fn integer_texel_fetch<E: ScriptEngine>() {
     "#,
     );
 }
+
+#[test]
+fn webgl2_volume_and_array_samplers_read_the_uploaded_slices() {
+    volume_texture_pixels::<BoaEngine>();
+    volume_texture_pixels::<NovaEngine>();
+}
+
+fn volume_texture_pixels<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    run_in_top(
+        &mut rt,
+        r#"
+        var canvas = document.createElement('canvas'); canvas.width = canvas.height = 4;
+        var gl = canvas.getContext('webgl2');
+        var gl1 = document.createElement('canvas').getContext('webgl');
+        if (gl1.texImage3D !== undefined || gl1.TEXTURE_2D_ARRAY !== undefined)
+            throw new Error('volume behavior leaked into WebGL 1');
+        function shader(stage, source) {
+            var shader = gl.createShader(stage);
+            gl.shaderSource(shader, '#version 300 es\n' + source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+            return shader;
+        }
+        var vertex = shader(gl.VERTEX_SHADER,
+            'in vec2 position; void main(){ gl_Position=vec4(position,0.0,1.0); }');
+        var vertices = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+        function draw(sampler, layer, expected) {
+            var program = gl.createProgram();
+            gl.attachShader(program, vertex);
+            gl.attachShader(program, shader(gl.FRAGMENT_SHADER,
+                'precision mediump float; uniform highp ' + sampler + ' tex; out vec4 color;' +
+                'void main(){ color=texture(tex,vec3(0.5,0.5,' + layer + ')); }'));
+            gl.linkProgram(program);
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+            gl.useProgram(program);
+            var position = gl.getAttribLocation(program, 'position');
+            gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+            gl.enableVertexAttribArray(position);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            var bytes = new Uint8Array(4);
+            gl.readPixels(1,1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+            if (bytes.join(',') !== expected || gl.getError() !== gl.NO_ERROR)
+                throw new Error(sampler + ' sampled ' + bytes.join(',') + ' instead of ' + expected);
+        }
+        var volume = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_3D,volume);
+        if (gl.getParameter(gl.TEXTURE_BINDING_3D) !== volume) throw new Error('3D binding lost wrapper identity');
+        var typed = new Uint8Array([42, 255,0,0,255, 0,255,0,255]);
+        gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA8,1,1,2,0,gl.RGBA,gl.UNSIGNED_BYTE,typed,1);
+        draw('sampler3D','0.75','0,255,0,255');
+        var array = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY,array);
+        if (gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY) !== array) throw new Error('array binding lost wrapper identity');
+        gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.RGBA8,1,1,2);
+        var rows = new ImageData(new Uint8ClampedArray([255,255,0,255, 0,0,255,255]),1,2);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,0,1,1,2,gl.RGBA,gl.UNSIGNED_BYTE,rows);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+        draw('sampler2DArray','0.0','0,0,255,255');
+        draw('sampler2DArray','1.0','255,255,0,255');
+        gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,0,0,0,1,1);
+        draw('sampler2DArray','0.0','255,255,0,255');
+    "#,
+    );
+}

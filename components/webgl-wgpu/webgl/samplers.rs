@@ -71,19 +71,14 @@ impl WebGlContext {
                 }
                 *bound_unit = Some(sampler.kind);
             }
-            let binding = match sampler.kind.dimension {
-                SamplerDimension::D2 => (
-                    self.bound_texture_2d_units[unit],
-                    Some(TextureKind::Texture2D),
-                ),
-                SamplerDimension::Cube => (
-                    self.bound_texture_cube_units[unit],
-                    Some(TextureKind::TextureCube),
-                ),
-                SamplerDimension::D3 | SamplerDimension::D2Array => (None, None),
+            let kind = match sampler.kind.dimension {
+                SamplerDimension::D2 => TextureKind::Texture2D,
+                SamplerDimension::Cube => TextureKind::TextureCube,
+                SamplerDimension::D3 => TextureKind::Texture3D,
+                SamplerDimension::D2Array => TextureKind::Texture2DArray,
             };
-            let texture = binding.0.and_then(|id| self.textures.get(&id));
-            if active && texture.is_some_and(|texture| Some(texture.kind) != binding.1) {
+            let texture = self.texture_units(kind)[unit].and_then(|id| self.textures.get(&id));
+            if active && texture.is_some_and(|texture| texture.kind != kind) {
                 return Err(WebGlError::InvalidOperation);
             }
             let gpu = texture

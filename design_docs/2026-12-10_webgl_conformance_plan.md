@@ -343,6 +343,13 @@ O1 to O4 were ruled as W5 to W8.
   A real `usampler2D` `texelFetch` draw and an incompatible normalized
   texture control passed both engines. This does not cover normalized
   integer sampling (O6) or 3D/array storage.
+- 2026-12-10: The 3D and 2D-array storage/transfers now use the same
+  table, with per-target mip dimensions and DOM slice selection. Native
+  readback verified all 34 pinned format/type tuples on each target.
+  Bole and Vano sampled the expected 3D and array slices, including
+  DOM flip and a framebuffer copy. The generated 2D probes now reach
+  texture assertions but report flipped rows and timeouts; they are
+  not passes, and the 442 generated 3D pages remain unscored.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
   compiler work; it does not expose a capture ABI or submit GPU work.

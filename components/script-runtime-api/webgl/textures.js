@@ -35,6 +35,11 @@ function installTextureImages(P, P2) {
       if (source.release) source.release();
     }
   }
+  function webgl2Context(value) {
+    var ctx = contextState(value);
+    if (ctx.profile !== 2) throw new TypeError('WebGL2RenderingContext required');
+    return ctx;
+  }
   P.texImage2D = function(target, level, internal, arg3, arg4, arg5) {
     var ctx = contextState(this), shortForm = arguments.length === 6;
     if (!shortForm && arguments.length < 9) throw new TypeError('Invalid texImage2D argument count');
@@ -64,8 +69,7 @@ function installTextureImages(P, P2) {
     upload(ctx, 'texSubImage2D', [target, level, x, y, width, height, format, type], source);
   };
   P2.texStorage2D = function(target, levels, internal, width, height) {
-    var ctx = contextState(this);
-    if (ctx.profile !== 2) throw new TypeError('WebGL2RenderingContext required');
+    var ctx = webgl2Context(this);
     if (!ctx.lost) send(ctx, 'texStorage2D', u32(target), i32(levels), u32(internal), i32(width), i32(height));
   };
   P.getTexParameter = function(target, pname) {
@@ -79,5 +83,32 @@ function installTextureImages(P, P2) {
   P.copyTexSubImage2D = function(target, level, xOffset, yOffset, x, y, width, height) {
     send(contextState(this), 'copyTexSubImage2D', u32(target), i32(level), i32(xOffset), i32(yOffset),
       i32(x), i32(y), i32(width), i32(height));
+  };
+  P2.texImage3D = function(target, level, internal, width, height, depth, border, format, type, pixels) {
+    var ctx = webgl2Context(this);
+    if (ctx.lost) return;
+    if (arguments.length < 10) throw new TypeError('Invalid texImage3D argument count');
+    var parameters = [u32(target), i32(level), u32(internal), i32(width), i32(height), i32(depth),
+      i32(border), u32(format), u32(type)];
+    upload(ctx, 'texImage3D', parameters, resolveImage(ctx, pixels, false, number(arguments[10])));
+  };
+  P2.texSubImage3D = function(target, level, x, y, z, width, height, depth, format, type, pixels) {
+    var ctx = webgl2Context(this);
+    if (ctx.lost) return;
+    if (arguments.length < 11) throw new TypeError('Invalid texSubImage3D argument count');
+    var parameters = [u32(target), i32(level), i32(x), i32(y), i32(z), i32(width), i32(height), i32(depth),
+      u32(format), u32(type)];
+    upload(ctx, 'texSubImage3D', parameters, resolveImage(ctx, pixels, false, number(arguments[11])));
+  };
+  P2.texStorage3D = function(target, levels, internal, width, height, depth) {
+    var ctx = webgl2Context(this);
+    if (!ctx.lost)
+      send(ctx, 'texStorage3D', u32(target), i32(levels), u32(internal), i32(width), i32(height), i32(depth));
+  };
+  P2.copyTexSubImage3D = function(target, level, xOffset, yOffset, zOffset, x, y, width, height) {
+    var ctx = webgl2Context(this);
+    if (!ctx.lost)
+      send(ctx, 'copyTexSubImage3D', u32(target), i32(level), i32(xOffset), i32(yOffset), i32(zOffset),
+        i32(x), i32(y), i32(width), i32(height));
   };
 }

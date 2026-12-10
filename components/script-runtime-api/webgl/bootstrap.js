@@ -173,7 +173,7 @@
     if (id == null) return null;
     var value = create(constructor.prototype);
     set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id });
-    if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'framebuffer')) {
+    if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'framebuffer' || kind === 'texture')) {
       var cache = ctx.queryWrappers;
       var entry = cache[id] = Weak ? new Weak(value) : value;
       if (registry) apply(register, registry, [value, { cache: cache, id: id, entry: entry }]);
@@ -228,6 +228,9 @@
     INT_2_10_10_10_REV: 0x8D9F, UNSIGNED_INT_2_10_10_10_REV: 0x8368,
     UNSIGNED_INT_10F_11F_11F_REV: 0x8C3B, UNSIGNED_INT_5_9_9_9_REV: 0x8C3E,
     UNPACK_ROW_LENGTH: 0x0CF2, UNPACK_SKIP_ROWS: 0x0CF3, UNPACK_SKIP_PIXELS: 0x0CF4,
+    UNPACK_SKIP_IMAGES: 0x806D, UNPACK_IMAGE_HEIGHT: 0x806E, MAX_3D_TEXTURE_SIZE: 0x8073,
+    TEXTURE_3D: 0x806F, TEXTURE_BINDING_3D: 0x806A, TEXTURE_2D_ARRAY: 0x8C1A,
+    TEXTURE_BINDING_2D_ARRAY: 0x8C1D, MAX_ARRAY_TEXTURE_LAYERS: 0x88FF,
     TEXTURE_IMMUTABLE_FORMAT: 0x912F, TEXTURE_IMMUTABLE_LEVELS: 0x82DF,
     SAMPLER_3D: 0x8B5F, SAMPLER_2D_SHADOW: 0x8B62, SAMPLER_2D_ARRAY: 0x8DC1,
     SAMPLER_2D_ARRAY_SHADOW: 0x8DC4, SAMPLER_CUBE_SHADOW: 0x8DC5,
@@ -431,12 +434,13 @@
   // Extensions are not exposed yet.
   P.getExtension = function(name) { contextState(this); return null; };
   P.getSupportedExtensions = function() { contextState(this); return []; };
+  var queryConstructors = { buffer: WebGLBuffer, vertexArray: WebGLVertexArrayObject,
+    framebuffer: WebGLFramebuffer, texture: WebGLTexture };
   function wrapQueryResult(ctx, kind, id) {
     if (id === null) return null;
     var entry = ctx.queryWrappers[id];
     var found = entry && (Weak ? apply(deref, entry, []) : entry);
-    var constructor = kind === 'vertexArray' ? WebGLVertexArrayObject : kind === 'framebuffer' ? WebGLFramebuffer : WebGLBuffer;
-    return found || makeResource(ctx, constructor, kind, id);
+    return found || makeResource(ctx, queryConstructors[kind], kind, id);
   }
   function decodeQuery(ctx, reply, kind) {
     if (reply === null) return null;
@@ -451,7 +455,10 @@
   }
   P.getParameter = function(pname) {
     var ctx = contextState(this), name = u32(pname);
-    var kind = name === core2.VERTEX_ARRAY_BINDING ? 'vertexArray' : name === K.FRAMEBUFFER_BINDING ? 'framebuffer' : 'buffer';
+    var kind = 'buffer';
+    if (name === core2.VERTEX_ARRAY_BINDING) kind = 'vertexArray';
+    else if (name === K.FRAMEBUFFER_BINDING) kind = 'framebuffer';
+    else if (name === core2.TEXTURE_BINDING_3D || name === core2.TEXTURE_BINDING_2D_ARRAY) kind = 'texture';
     return decodeQuery(ctx, send(ctx, 'getParameter', name), kind);
   };
   P.bindAttribLocation = function(program, index, name) {

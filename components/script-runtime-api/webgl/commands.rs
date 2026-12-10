@@ -483,7 +483,8 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             }
         },
         "texImage2D" | "texSubImage2D" | "texStorage2D" | "copyTexImage2D"
-        | "copyTexSubImage2D" | "getTexParameter" => {
+        | "copyTexSubImage2D" | "getTexParameter" | "texImage3D" | "texSubImage3D"
+        | "texStorage3D" | "copyTexSubImage3D" => {
             return textures::decode::<E>(cx, &name);
         },
         _ => return stencil::decode::<E>(cx, &name),

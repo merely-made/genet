@@ -19,13 +19,16 @@ impl ConstructorShape {
         use TypeKind::*;
         let vector = |element, width| Self::Vector { element, width };
         Some(match kind {
-            Float | Int | Bool => Self::Scalar(kind),
+            Float | Int | Uint | Bool => Self::Scalar(kind),
             Vec2 => vector(Float, 2),
             Vec3 => vector(Float, 3),
             Vec4 => vector(Float, 4),
             Ivec2 => vector(Int, 2),
             Ivec3 => vector(Int, 3),
             Ivec4 => vector(Int, 4),
+            Uvec2 => vector(Uint, 2),
+            Uvec3 => vector(Uint, 3),
+            Uvec4 => vector(Uint, 4),
             Bvec2 => vector(Bool, 2),
             Bvec3 => vector(Bool, 3),
             Bvec4 => vector(Bool, 4),
@@ -84,7 +87,13 @@ impl ConstructorShape {
     }
 }
 
-pub(crate) fn numeric_constructor(name: &str) -> Option<(TypeKind, ConstructorShape)> {
+pub(crate) fn numeric_constructor(
+    name: &str,
+    version: u32,
+) -> Option<(TypeKind, ConstructorShape)> {
     let kind = TypeKind::from_keyword(Keyword::from_word(name)?)?;
+    if version < 300 && kind.is_unsigned() {
+        return None;
+    }
     Some((kind, ConstructorShape::of(kind)?))
 }

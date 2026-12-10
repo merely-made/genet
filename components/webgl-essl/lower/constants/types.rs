@@ -73,7 +73,7 @@ impl Folder<'_> {
         self.compose(result_kind, components)
     }
 
-    fn naga_type(&mut self, kind: TypeKind) -> FoldResult<Handle<Type>> {
+    pub(super) fn naga_type(&mut self, kind: TypeKind) -> FoldResult<Handle<Type>> {
         let inner = match ConstructorShape::of(kind) {
             Some(ConstructorShape::Scalar(element)) => TypeInner::Scalar(scalar(element)),
             Some(ConstructorShape::Vector { width, element }) => TypeInner::Vector {
@@ -135,6 +135,7 @@ fn scalar(kind: TypeKind) -> Scalar {
     match kind {
         TypeKind::Float => Scalar::F32,
         TypeKind::Int => Scalar::I32,
+        TypeKind::Uint => Scalar::U32,
         TypeKind::Bool => Scalar::BOOL,
         _ => unreachable!("numeric scalar kind"),
     }

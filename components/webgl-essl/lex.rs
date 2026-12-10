@@ -11,6 +11,10 @@ use crate::span::Span;
 use crate::token::{Keyword, Punct, Token, TokenKind};
 
 pub fn lex(src: &str) -> Result<Vec<Token>, Error> {
+    lex_version(src, 100)
+}
+
+pub(crate) fn lex_version(src: &str, version: u32) -> Result<Vec<Token>, Error> {
     let mut tokens = Vec::new();
     let bytes = src.as_bytes();
     let mut i = 0;
@@ -47,7 +51,14 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Error> {
                 i += 1;
             }
             let word = &src[word_start..i];
-            let kind = if let Some(k) = Keyword::from_word(word) {
+            let keyword = Keyword::from_word(word).filter(|keyword| {
+                version >= 300
+                    || !matches!(
+                        keyword,
+                        Keyword::Uint | Keyword::Uvec2 | Keyword::Uvec3 | Keyword::Uvec4
+                    )
+            });
+            let kind = if let Some(k) = keyword {
                 TokenKind::Keyword(k)
             } else {
                 TokenKind::Ident(word.to_string())
@@ -61,7 +72,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Error> {
         // Number literal
         if b.is_ascii_digit() || (b == b'.' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit())
         {
-            i = lex_number(src, bytes, i, &mut tokens)?;
+            i = lex_number(src, bytes, i, version, &mut tokens)?;
             continue;
         }
         // Punctuation. Order matters: longer matches first.
@@ -89,7 +100,25 @@ fn is_ident_continue(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-fn lex_number(src: &str, bytes: &[u8], start: usize, out: &mut Vec<Token>) -> Result<usize, Error> {
+fn lex_number(
+    src: &str,
+    bytes: &[u8],
+    start: usize,
+    version: u32,
+    out: &mut Vec<Token>,
+) -> Result<usize, Error> {
+    if bytes.get(start) == Some(&b'0') && matches!(bytes.get(start + 1), Some(b'x' | b'X')) {
+        let mut end = start + 2;
+        while bytes.get(end).is_some_and(u8::is_ascii_hexdigit) {
+            end += 1;
+        }
+        let (kind, end) = integer_token(src, start, end, version, 16)?;
+        out.push(Token {
+            kind,
+            span: Span::new(start, end),
+        });
+        return Ok(end);
+    }
     let mut i = start;
     let mut is_float = false;
     while i < bytes.len() && bytes[i].is_ascii_digit() {
@@ -116,29 +145,57 @@ fn lex_number(src: &str, bytes: &[u8], start: usize, out: &mut Vec<Token>) -> Re
             return Err(Error::new(ErrorKind::MalformedNumber, Span::new(start, i)));
         }
     }
-    // Trailing `f` suffix on floats is ESSL 3.00; tolerate it on the float
-    // path. Integer suffixes (`u`, `U`) are 3.00-only and rejected for now.
-    if is_float && i < bytes.len() && (bytes[i] == b'f' || bytes[i] == b'F') {
-        i += 1;
-    }
-    let text = &src[start..i];
-    let suffix_stripped = text.trim_end_matches(|c| c == 'f' || c == 'F');
+    // Keep the existing float suffix handling independent of integer types.
     let kind = if is_float {
-        let v: f64 = suffix_stripped
+        if matches!(bytes.get(i), Some(b'f' | b'F')) {
+            i += 1;
+        }
+        let v: f64 = src[start..i]
+            .trim_end_matches(['f', 'F'])
             .parse()
             .map_err(|_| Error::new(ErrorKind::MalformedNumber, Span::new(start, i)))?;
         TokenKind::FloatLit(v)
     } else {
-        let v: i64 = text
-            .parse()
-            .map_err(|_| Error::new(ErrorKind::MalformedNumber, Span::new(start, i)))?;
-        TokenKind::IntLit(v)
+        let (kind, end) = integer_token(src, start, i, version, 10)?;
+        i = end;
+        kind
     };
     out.push(Token {
         kind,
         span: Span::new(start, i),
     });
     Ok(i)
+}
+
+fn integer_token(
+    src: &str,
+    start: usize,
+    digits_end: usize,
+    version: u32,
+    radix: u32,
+) -> Result<(TokenKind, usize), Error> {
+    let unsigned = matches!(src.as_bytes().get(digits_end), Some(b'u' | b'U'));
+    let end = digits_end + usize::from(unsigned);
+    let malformed = || Error::new(ErrorKind::MalformedNumber, Span::new(start, end));
+    if unsigned && version < 300 {
+        return Err(malformed());
+    }
+    let digits_start = start + if radix == 16 { 2 } else { 0 };
+    let digits = &src[digits_start..digits_end];
+    let kind = if unsigned {
+        let radix = if radix == 10 && digits.starts_with('0') {
+            8
+        } else {
+            radix
+        };
+        TokenKind::UintLit(u32::from_str_radix(digits, radix).map_err(|_| malformed())?)
+    } else if radix == 16 {
+        let bits = u32::from_str_radix(digits, 16).map_err(|_| malformed())?;
+        TokenKind::IntLit(i64::from(bits as i32))
+    } else {
+        TokenKind::IntLit(digits.parse().map_err(|_| malformed())?)
+    };
+    Ok((kind, end))
 }
 
 fn match_punct(bytes: &[u8], i: usize) -> Option<(Punct, usize)> {

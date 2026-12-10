@@ -374,10 +374,10 @@ fn element_type(kind: TypeKind, numeric: StageTypes, matrices: [Word; 3]) -> Opt
         Mat2 => (matrices[0], 16, 8, Some(8)),
         Mat3 => (matrices[1], 48, 16, Some(16)),
         Mat4 => (matrices[2], 64, 16, Some(16)),
-        Float | Int => (numeric.location_type(kind)?.0, 4, 4, None),
-        Vec2 | Ivec2 => (numeric.location_type(kind)?.0, 8, 8, None),
-        Vec3 | Ivec3 => (numeric.location_type(kind)?.0, 12, 16, None),
-        Vec4 | Ivec4 => (numeric.location_type(kind)?.0, 16, 16, None),
+        Float | Int | Uint => (numeric.location_type(kind)?.0, 4, 4, None),
+        Vec2 | Ivec2 | Uvec2 => (numeric.location_type(kind)?.0, 8, 8, None),
+        Vec3 | Ivec3 | Uvec3 => (numeric.location_type(kind)?.0, 12, 16, None),
+        Vec4 | Ivec4 | Uvec4 => (numeric.location_type(kind)?.0, 16, 16, None),
         _ => return None,
     };
     Some(Element {

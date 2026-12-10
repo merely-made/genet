@@ -46,7 +46,10 @@ pub(super) fn lower_index_rhs(
             });
         },
     };
-    if classify_arg_kind(ctx, index) != Some(TypeKind::Int) {
+    if !matches!(
+        classify_arg_kind(ctx, index),
+        Some(TypeKind::Int | TypeKind::Uint)
+    ) {
         return Err(LoweringError::UnsupportedShape {
             what: "subscript must be an integer".into(),
         });
@@ -108,7 +111,10 @@ fn load_uniform_element(
     array: UniformArray,
     index: &Expr,
 ) -> Result<Word, LoweringError> {
-    if classify_arg_kind(ctx, index) != Some(TypeKind::Int) {
+    if !matches!(
+        classify_arg_kind(ctx, index),
+        Some(TypeKind::Int | TypeKind::Uint)
+    ) {
         return Err(LoweringError::UnsupportedShape {
             what: "uniform array subscript must be an integer".into(),
         });

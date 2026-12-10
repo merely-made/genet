@@ -429,6 +429,10 @@ fn location_span_for(kind: TypeKind) -> u32 {
     match kind {
         TypeKind::Float
         | TypeKind::Int
+        | TypeKind::Uint
+        | TypeKind::Uvec2
+        | TypeKind::Uvec3
+        | TypeKind::Uvec4
         | TypeKind::Bool
         | TypeKind::Vec2
         | TypeKind::Vec3
@@ -453,6 +457,10 @@ pub(crate) fn uniform_block_slot_for(kind: TypeKind) -> u32 {
     match kind {
         TypeKind::Float
         | TypeKind::Int
+        | TypeKind::Uint
+        | TypeKind::Uvec2
+        | TypeKind::Uvec3
+        | TypeKind::Uvec4
         | TypeKind::Bool
         | TypeKind::Bvec2
         | TypeKind::Bvec3

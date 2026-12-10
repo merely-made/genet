@@ -166,6 +166,7 @@ pub enum TypeKind {
     Void,
     Bool,
     Int,
+    Uint,
     Float,
     Vec2,
     Vec3,
@@ -176,6 +177,9 @@ pub enum TypeKind {
     Ivec2,
     Ivec3,
     Ivec4,
+    Uvec2,
+    Uvec3,
+    Uvec4,
     Mat2,
     Mat3,
     Mat4,
@@ -190,6 +194,10 @@ pub enum TypeKind {
 }
 
 impl TypeKind {
+    pub(crate) fn is_unsigned(self) -> bool {
+        matches!(self, Self::Uint | Self::Uvec2 | Self::Uvec3 | Self::Uvec4)
+    }
+
     pub(crate) fn matrix_column(self) -> Option<Self> {
         Some(match self {
             Self::Mat2 => Self::Vec2,
@@ -204,6 +212,7 @@ impl TypeKind {
             Keyword::Void => Self::Void,
             Keyword::Bool => Self::Bool,
             Keyword::Int => Self::Int,
+            Keyword::Uint => Self::Uint,
             Keyword::Float => Self::Float,
             Keyword::Vec2 => Self::Vec2,
             Keyword::Vec3 => Self::Vec3,
@@ -214,6 +223,9 @@ impl TypeKind {
             Keyword::Ivec2 => Self::Ivec2,
             Keyword::Ivec3 => Self::Ivec3,
             Keyword::Ivec4 => Self::Ivec4,
+            Keyword::Uvec2 => Self::Uvec2,
+            Keyword::Uvec3 => Self::Uvec3,
+            Keyword::Uvec4 => Self::Uvec4,
             Keyword::Mat2 => Self::Mat2,
             Keyword::Mat3 => Self::Mat3,
             Keyword::Mat4 => Self::Mat4,
@@ -351,6 +363,10 @@ pub enum Expr {
         value: i64,
         span: Span,
     },
+    UintLit {
+        value: u32,
+        span: Span,
+    },
     FloatLit {
         value: f64,
         span: Span,
@@ -479,6 +495,7 @@ impl Expr {
     pub(crate) fn integer_literal(&self) -> Option<i64> {
         match self {
             Self::IntLit { value, .. } => Some(*value),
+            Self::UintLit { value, .. } => Some(i64::from(*value)),
             Self::Unary {
                 op: UnaryOp::Pos,
                 expr,
@@ -495,6 +512,7 @@ impl Expr {
     pub fn span(&self) -> Span {
         match self {
             Expr::IntLit { span, .. }
+            | Expr::UintLit { span, .. }
             | Expr::FloatLit { span, .. }
             | Expr::BoolLit { span, .. }
             | Expr::Ident { span, .. }

@@ -118,6 +118,7 @@ impl Folder<'_> {
             Expr::IntLit { value, .. } => {
                 self.append(Expression::Literal(Literal::I32(*value as i32)))
             },
+            Expr::UintLit { value, .. } => self.append(Expression::Literal(Literal::U32(*value))),
             Expr::FloatLit { value, .. } => {
                 self.append(Expression::Literal(Literal::F32(*value as f32)))
             },
@@ -131,6 +132,11 @@ impl Folder<'_> {
                 let value = self.fold(expr)?;
                 let op = match op {
                     UnaryOp::Pos => return Ok(value),
+                    UnaryOp::Neg if self.kind(expr)?.is_unsigned() => {
+                        let ty = self.naga_type(self.kind(expr)?)?;
+                        let zero = self.append(Expression::ZeroValue(ty))?;
+                        return self.binary(BinaryOperator::Subtract, zero, value);
+                    },
                     UnaryOp::Neg => UnaryOperator::Negate,
                     UnaryOp::Not => UnaryOperator::LogicalNot,
                     UnaryOp::BitNot if self.version == 300 => UnaryOperator::BitwiseNot,
@@ -150,13 +156,14 @@ impl Folder<'_> {
             Expr::Index { base, index, .. } => {
                 let base = self.fold(base)?;
                 let index = self.fold(index)?;
-                let Literal::I32(index) = self.literal(index)? else {
-                    return Err("constant subscript must be an integer".into());
+                let index = match self.literal(index)? {
+                    Literal::I32(index) => {
+                        u32::try_from(index).map_err(|_| "negative constant subscript")?
+                    },
+                    Literal::U32(index) => index,
+                    _ => return Err("constant subscript must be an integer".into()),
                 };
-                self.access(
-                    base,
-                    u32::try_from(index).map_err(|_| "negative constant subscript")?,
-                )
+                self.access(base, index)
             },
             Expr::Assign { .. } => Err("assignment is not a constant expression".into()),
         }
@@ -187,11 +194,7 @@ impl Folder<'_> {
             BinOp::Gt => B::Greater,
             BinOp::Ge => B::GreaterEqual,
             BinOp::Rem
-                if self.version == 300
-                    && matches!(
-                        self.kind(lhs)?,
-                        TypeKind::Int | TypeKind::Ivec2 | TypeKind::Ivec3 | TypeKind::Ivec4
-                    ) =>
+                if self.version == 300 && super::integers::width(self.kind(lhs)?).is_some() =>
             {
                 B::Modulo
             },
@@ -241,6 +244,7 @@ impl Folder<'_> {
                 ctx.b.constant_bit32(ty, value.to_bits())
             },
             Literal::I32(value) if kind == TypeKind::Int => ctx.b.constant_bit32(ty, value as u32),
+            Literal::U32(value) if kind == TypeKind::Uint => ctx.b.constant_bit32(ty, value),
             _ => return Err("folded value type does not match its declaration".into()),
         })
     }

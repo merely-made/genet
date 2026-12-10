@@ -9,6 +9,7 @@ use crate::constructors::numeric_constructor;
 use crate::span::Span;
 
 pub(super) struct ConstantBindings<'tree> {
+    version: u32,
     scopes: Vec<HashMap<&'tree str, bool>>,
     struct_names: HashSet<&'tree str>,
 }
@@ -20,6 +21,7 @@ impl<'tree> ConstantBindings<'tree> {
             _ => None,
         });
         Self {
+            version: tu.effective_version(),
             scopes: vec![HashMap::new()],
             struct_names: struct_names.collect(),
         }
@@ -51,7 +53,10 @@ impl<'tree> ConstantBindings<'tree> {
     pub(super) fn is_initializer(&self, expr: &Expr, types: &HashMap<Span, TypeKind>) -> bool {
         let is_const = |expr| self.is_initializer(expr, types);
         match expr {
-            Expr::IntLit { .. } | Expr::FloatLit { .. } | Expr::BoolLit { .. } => true,
+            Expr::IntLit { .. }
+            | Expr::UintLit { .. }
+            | Expr::FloatLit { .. }
+            | Expr::BoolLit { .. } => true,
             Expr::Ident { name, .. } => self.contains(name),
             Expr::Unary {
                 op: UnaryOp::Pos | UnaryOp::Neg | UnaryOp::Not | UnaryOp::BitNot,
@@ -68,7 +73,7 @@ impl<'tree> ConstantBindings<'tree> {
                 if !args.iter().all(|arg| is_const(arg)) {
                     return false;
                 }
-                if numeric_constructor(callee).is_some()
+                if numeric_constructor(callee, self.version).is_some()
                     || self.struct_names.contains(callee.as_str())
                 {
                     return true;

@@ -46,7 +46,7 @@ pub(crate) fn is_constant_builtin(name: &str, args: &[TypeKind]) -> bool {
 /// translation unit. The result holds resolved types keyed by node
 /// span plus any diagnostics produced along the way.
 pub fn check(tu: &TranslationUnit) -> CheckResult {
-    let mut tc = TypeChecker::new();
+    let mut tc = TypeChecker::new(tu.effective_version());
     walk_translation_unit(&mut tc, tu);
     let uses = tc.uses.reachable_globals();
     CheckResult {
@@ -287,6 +287,7 @@ impl Scope {
 // ---------- the typechecker visitor -----------------------------------
 
 struct TypeChecker {
+    version: u32,
     scopes: Vec<Scope>,
     types: HashMap<Span, TypeKind>,
     diagnostics: Vec<TypeDiagnostic>,
@@ -318,8 +319,9 @@ struct StructEntry {
 }
 
 impl TypeChecker {
-    fn new() -> Self {
+    fn new(version: u32) -> Self {
         Self {
+            version,
             scopes: Vec::new(),
             types: HashMap::new(),
             diagnostics: Vec::new(),
@@ -555,6 +557,9 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                 Expr::IntLit { span, .. } => {
                     self.types.insert(*span, TypeKind::Int);
                 },
+                Expr::UintLit { span, .. } => {
+                    self.types.insert(*span, TypeKind::Uint);
+                },
                 Expr::FloatLit { span, .. } => {
                     self.types.insert(*span, TypeKind::Float);
                 },
@@ -759,7 +764,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     };
 
                     // 1. Constructor.
-                    if let Some(result) = constructor_result(callee, &arg_types) {
+                    if let Some(result) = constructor_result(callee, &arg_types, self.version) {
                         self.types.insert(*span, result);
                         return Walk::Continue;
                     }
@@ -870,7 +875,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     if let (Some(result), Some(index_kind)) =
                         (result, self.types.get(&index.span()).copied())
                     {
-                        if index_kind == TypeKind::Int {
+                        if matches!(index_kind, TypeKind::Int | TypeKind::Uint) {
                             self.types.insert(*span, result);
                             if let Some((_, size)) = uniform_array
                                 && let Some(index) = index

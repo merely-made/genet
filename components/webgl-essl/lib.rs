@@ -359,7 +359,7 @@ fn parse_source_with_fragment_output_alias(
     fragment_output_alias: bool,
 ) -> Result<TranslationUnit, Error> {
     let (version, sans_version) = extract_version_directive(source);
-    let tokens = lex::lex(&sans_version)?;
+    let tokens = lex::lex_version(&sans_version, version.unwrap_or(100))?;
     let mut tu = if fragment_output_alias {
         parse::parse_fragment(tokens, sans_version.len())?
     } else {

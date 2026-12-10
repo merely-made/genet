@@ -13,12 +13,14 @@ use super::{InputBinding, OutputBinding};
 pub(super) struct StageTypes {
     pub(super) float_types: [Word; 4],
     pub(super) int_types: [Word; 4],
+    pub(super) uint_types: [Word; 4],
 }
 
 impl StageTypes {
     pub(super) fn location_type(self, kind: TypeKind) -> Option<(Word, u32)> {
         let [float, vec2, vec3, vec4] = self.float_types;
         let [int, ivec2, ivec3, ivec4] = self.int_types;
+        let [uint, uvec2, uvec3, uvec4] = self.uint_types;
         use TypeKind::*;
         Some(match kind {
             Float => (float, 1),
@@ -26,9 +28,13 @@ impl StageTypes {
             Vec3 => (vec3, 1),
             Vec4 => (vec4, 1),
             Int => (int, 1),
+            Uint => (uint, 1),
             Ivec2 => (ivec2, 1),
             Ivec3 => (ivec3, 1),
             Ivec4 => (ivec4, 1),
+            Uvec2 => (uvec2, 1),
+            Uvec3 => (uvec3, 1),
+            Uvec4 => (uvec4, 1),
             Mat2 => (vec2, 2),
             Mat3 => (vec3, 3),
             Mat4 => (vec4, 4),

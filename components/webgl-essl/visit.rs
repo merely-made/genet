@@ -215,8 +215,11 @@ pub fn walk_expr<'tree, V: Visitor<'tree>>(v: &mut V, expr: &'tree Expr) {
         return;
     }
     match expr {
-        Expr::IntLit { .. } | Expr::FloatLit { .. } | Expr::BoolLit { .. } | Expr::Ident { .. } => {
-        },
+        Expr::IntLit { .. }
+        | Expr::UintLit { .. }
+        | Expr::FloatLit { .. }
+        | Expr::BoolLit { .. }
+        | Expr::Ident { .. } => {},
         Expr::Call { args, .. } => {
             let n = args.len();
             for (i, a) in args.iter().enumerate() {

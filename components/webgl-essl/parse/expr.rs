@@ -15,7 +15,7 @@
 use crate::ast::{AssignOp, BinOp, Expr, TypeKind, UnaryOp};
 use crate::error::{Error, ErrorKind};
 use crate::span::Span;
-use crate::token::{Keyword, Punct, TokenKind};
+use crate::token::{Keyword, Punct, Token, TokenKind};
 
 use super::Parser;
 
@@ -181,6 +181,16 @@ impl Parser {
                     _ => unreachable!(),
                 };
                 Ok(Expr::IntLit { value, span })
+            },
+            Some(TokenKind::UintLit(_)) => {
+                let Token {
+                    kind: TokenKind::UintLit(value),
+                    span,
+                } = self.bump().unwrap()
+                else {
+                    unreachable!()
+                };
+                Ok(Expr::UintLit { value, span })
             },
             Some(TokenKind::FloatLit(_)) => {
                 let span = self.peek_span();
@@ -400,6 +410,7 @@ fn type_keyword_spelling(k: Keyword) -> &'static str {
         Keyword::Void => "void",
         Keyword::Bool => "bool",
         Keyword::Int => "int",
+        Keyword::Uint => "uint",
         Keyword::Float => "float",
         Keyword::Vec2 => "vec2",
         Keyword::Vec3 => "vec3",
@@ -410,6 +421,9 @@ fn type_keyword_spelling(k: Keyword) -> &'static str {
         Keyword::Ivec2 => "ivec2",
         Keyword::Ivec3 => "ivec3",
         Keyword::Ivec4 => "ivec4",
+        Keyword::Uvec2 => "uvec2",
+        Keyword::Uvec3 => "uvec3",
+        Keyword::Uvec4 => "uvec4",
         Keyword::Mat2 => "mat2",
         Keyword::Mat3 => "mat3",
         Keyword::Mat4 => "mat4",

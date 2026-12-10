@@ -105,22 +105,27 @@ fn convert_scalar(
     from: TypeKind,
     to: TypeKind,
 ) -> Result<Word, LoweringError> {
-    use TypeKind::{Bool, Float, Int};
+    use TypeKind::{Bool, Float, Int, Uint};
     let result = match (from, to) {
         (from, to) if from == to => return Ok(value),
         (Float, Int) => ctx.b.convert_f_to_s(ctx.type_int, None, value),
         (Int, Float) => ctx.b.convert_s_to_f(ctx.type_float, None, value),
+        (Float, Uint) => ctx.b.convert_f_to_u(ctx.uint_types[0], None, value),
+        (Uint, Float) => ctx.b.convert_u_to_f(ctx.type_float, None, value),
+        (Uint, Int) => ctx.b.bitcast(ctx.type_int, None, value),
+        (Int, Uint) => ctx.b.bitcast(ctx.uint_types[0], None, value),
         (Float, Bool) => {
             let zero = ctx.b.constant_bit32(ctx.type_float, 0);
             ctx.b.f_unord_not_equal(ctx.type_bool, None, value, zero)
         },
-        (Int, Bool) => {
-            let zero = ctx.b.constant_bit32(ctx.type_int, 0);
+        (Int | Uint, Bool) => {
+            let ty = spv_type_for_kind(ctx, from).expect("integer scalar");
+            let zero = ctx.b.constant_bit32(ty, 0);
             ctx.b.i_not_equal(ctx.type_bool, None, value, zero)
         },
-        (Bool, Int | Float) => {
+        (Bool, Int | Uint | Float) => {
             let ty = spv_type_for_kind(ctx, to).expect("numeric scalar");
-            let one_bits = if to == Int { 1 } else { 1.0f32.to_bits() };
+            let one_bits = if to == Float { 1.0f32.to_bits() } else { 1 };
             let one = ctx.b.constant_bit32(ty, one_bits);
             let zero = ctx.b.constant_bit32(ty, 0);
             ctx.b.select(ty, None, value, one, zero)

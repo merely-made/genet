@@ -51,10 +51,15 @@ const MAX_FRAGMENT_UNIFORM_VECTORS: u32 = 16;
 /// each storage class.
 fn slot_count_for(ty: TypeKind) -> u32 {
     match ty {
-        TypeKind::Bool | TypeKind::Int | TypeKind::Float => 1,
+        TypeKind::Bool | TypeKind::Int | TypeKind::Uint | TypeKind::Float => 1,
         TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4 => 1,
         TypeKind::Bvec2 | TypeKind::Bvec3 | TypeKind::Bvec4 => 1,
-        TypeKind::Ivec2 | TypeKind::Ivec3 | TypeKind::Ivec4 => 1,
+        TypeKind::Ivec2
+        | TypeKind::Ivec3
+        | TypeKind::Ivec4
+        | TypeKind::Uvec2
+        | TypeKind::Uvec3
+        | TypeKind::Uvec4 => 1,
         TypeKind::Mat2 => 2,
         TypeKind::Mat3 => 3,
         TypeKind::Mat4 => 4,
@@ -77,9 +82,9 @@ fn struct_components(tu: &TranslationUnit) -> Vec<u32> {
                 TypeKind::Mat2 => 4,
                 TypeKind::Mat3 => 9,
                 TypeKind::Mat4 => 16,
-                TypeKind::Vec2 | TypeKind::Ivec2 | TypeKind::Bvec2 => 2,
-                TypeKind::Vec3 | TypeKind::Ivec3 | TypeKind::Bvec3 => 3,
-                TypeKind::Vec4 | TypeKind::Ivec4 | TypeKind::Bvec4 => 4,
+                TypeKind::Vec2 | TypeKind::Ivec2 | TypeKind::Bvec2 | TypeKind::Uvec2 => 2,
+                TypeKind::Vec3 | TypeKind::Ivec3 | TypeKind::Bvec3 | TypeKind::Uvec3 => 3,
+                TypeKind::Vec4 | TypeKind::Ivec4 | TypeKind::Bvec4 | TypeKind::Uvec4 => 4,
                 other => slot_count_for(other),
             };
             total.saturating_add(count)
@@ -165,10 +170,14 @@ pub enum Severity {
 pub enum WebGlDiagnosticKind {
     /// User function is part of a recursive cycle. ESSL 1.00 §6.1
     /// "Recursion is not allowed."
-    Recursion { cycle: Vec<String> },
+    Recursion {
+        cycle: Vec<String>,
+    },
     /// `discard` used outside a fragment shader. ESSL 1.00 §6.4
     /// reserves discard for fragment shaders.
-    DiscardOutsideFragment { function: String },
+    DiscardOutsideFragment {
+        function: String,
+    },
     /// No `main` function defined; every shader must have one.
     MainNotDefined,
     /// `main` is defined but with the wrong signature; spec mandates
@@ -181,26 +190,42 @@ pub enum WebGlDiagnosticKind {
     /// (ESSL 1.00 Appendix A §4): a counter-style loop with
     /// integer / float init, comparison cond against a constant, and
     /// loop-var increment / decrement step.
-    ForLoopAppendixA { what: &'static str },
+    ForLoopAppendixA {
+        what: &'static str,
+    },
     /// User declaration of an identifier reserved for the
     /// implementation. Names beginning with `gl_`, `webgl_`,
     /// `_webgl_`, or containing `__` are reserved (ESSL 1.00 §3.7).
-    ReservedIdentifier { name: String, reason: &'static str },
+    ReservedIdentifier {
+        name: String,
+        reason: &'static str,
+    },
     /// Expression has more AST nodes than the per-expression complexity
     /// cap allows. Mirrors ANGLE's `limitExpressionComplexity`
     /// `CompileOptions` flag; the default cap is hardcoded today.
-    ExpressionTooComplex { count: usize, limit: usize },
+    ExpressionTooComplex {
+        count: usize,
+        limit: usize,
+    },
     /// Call chain reachable from a user function exceeds the call
     /// stack depth cap. Mirrors ANGLE's `limitCallStackDepth` flag.
-    CallStackTooDeep { depth: usize, limit: usize },
+    CallStackTooDeep {
+        depth: usize,
+        limit: usize,
+    },
     /// Fragment-stage declaration of a float-family type with no
     /// precision qualifier and no preceding `precision <q> float;`
     /// default. ESSL 1.00 §4.5.3: "The fragment language has no
     /// default precision qualifier for floating point types."
-    PrecisionMissingForFloat { name: String, ty: TypeKind },
+    PrecisionMissingForFloat {
+        name: String,
+        ty: TypeKind,
+    },
     /// `switch` discriminant did not resolve to an integer type
     /// (ESSL 3.00 §6.5: "The init-expression must be of type int").
-    SwitchDiscriminantNotInt { actual: TypeKind },
+    SwitchDiscriminantNotInt {
+        actual: TypeKind,
+    },
     /// `case <value>:` label's value is not a literal integer
     /// constant (ESSL 3.00 §6.5: case labels must be integer
     /// constant expressions). The first-pass implementation only
@@ -208,26 +233,37 @@ pub enum WebGlDiagnosticKind {
     CaseValueNotIntegerConstant,
     /// Two `case` labels inside the same switch share the same
     /// integer value.
-    DuplicateCaseValue { value: i64 },
+    DuplicateCaseValue {
+        value: i64,
+    },
     /// `arr[<expr>]` where `<expr>` is neither a literal integer
     /// constant nor an active loop induction variable. ESSL 1.00
     /// Appendix A restricts WebGL 1 array indexing to constant-
     /// index-expressions. ESSL 3.00 relaxes this; the rule is
     /// gated to ESSL 1.00 source.
     IndirectArrayIndex,
+    Essl300IntegerOperator,
     /// `const T x;` declared without an initializer.
     /// ESSL §4.3 requires `const` to have an init.
-    ConstWithoutInit { name: String },
+    ConstWithoutInit {
+        name: String,
+    },
     /// `const T x = <expr>;` where `<expr>` is not a constant
     /// expression per the first-pass acceptance set (literal +
     /// recursive unary/binary on constants).
-    ConstInitNotConstant { name: String },
+    ConstInitNotConstant {
+        name: String,
+    },
     /// Assignment whose LHS targets a `const`-qualified local.
-    ConstAssignment { name: String },
+    ConstAssignment {
+        name: String,
+    },
     /// A non-void user function's body does not end with a
     /// `return <expr>;`. ESSL §6.4: every path through a non-void
     /// function must return a value.
-    MissingReturnInNonVoidFunction { name: String },
+    MissingReturnInNonVoidFunction {
+        name: String,
+    },
     /// `return <expr>;` whose expression type does not match the
     /// declared return type. ESSL §6.1 forbids implicit conversions.
     ReturnTypeMismatch {
@@ -236,10 +272,14 @@ pub enum WebGlDiagnosticKind {
     },
     /// Two user function definitions share the same name AND the
     /// same parameter types. ESSL §6.1.1.
-    FunctionRedefinition { name: String },
+    FunctionRedefinition {
+        name: String,
+    },
     /// `attribute T x;` declared in a fragment shader. ESSL §4.3.3
     /// restricts `attribute` to the vertex stage.
-    AttributeInFragmentShader { name: String },
+    AttributeInFragmentShader {
+        name: String,
+    },
     /// A storage class exceeds its WebGL 1 minimum-guaranteed slot
     /// count. WebGL 1 spec §6.4 fixes:
     /// - attribute: 8 (MAX_VERTEX_ATTRIBS)
@@ -305,6 +345,9 @@ impl WebGlDiagnosticKind {
             WebGlDiagnosticKind::IndirectArrayIndex => {
                 "array index must be a constant or a loop induction variable (ESSL 1.00 Appendix A)"
                     .to_string()
+            },
+            WebGlDiagnosticKind::Essl300IntegerOperator => {
+                "integer remainder and bitwise operators require ESSL 300".into()
             },
             WebGlDiagnosticKind::ConstWithoutInit { name } => {
                 format!("`const {name}` declared without an initializer")
@@ -440,6 +483,7 @@ struct ValidatorVisitor<'tree> {
     /// Appendix A constrains array indexing to constant-index-
     /// expressions; full WebGL conformance requires this.
     indirect_index_sites: Vec<Span>,
+    integer_operator_sites: Vec<Span>,
     /// (name span, name) for `const T x;` declarations missing
     /// an initializer. ESSL §4.3 requires `const` to be initialized.
     const_without_init_named: Vec<(Span, String)>,
@@ -533,6 +577,7 @@ impl<'tree> ValidatorVisitor<'tree> {
             version: tu.version,
             loop_var_stack: Vec::new(),
             indirect_index_sites: Vec::new(),
+            integer_operator_sites: Vec::new(),
             const_without_init_named: Vec::new(),
             const_init_not_constant_named: Vec::new(),
             constant_bindings: ConstantBindings::new(tu),
@@ -728,6 +773,13 @@ impl<'tree> ValidatorVisitor<'tree> {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
                 kind: WebGlDiagnosticKind::IndirectArrayIndex,
+                span: Some(span),
+            });
+        }
+        for span in self.integer_operator_sites {
+            result.errors.push(WebGlDiagnostic {
+                severity: Severity::Error,
+                kind: WebGlDiagnosticKind::Essl300IntegerOperator,
                 span: Some(span),
             });
         }
@@ -1058,6 +1110,23 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 // induction variable references. Gated to ESSL 1.00
                 // (version == None or Some(100)).
                 if self.is_essl_100() {
+                    if matches!(
+                        e,
+                        Expr::Binary {
+                            op: BinOp::Rem
+                                | BinOp::Shl
+                                | BinOp::Shr
+                                | BinOp::BitAnd
+                                | BinOp::BitOr
+                                | BinOp::BitXor,
+                            ..
+                        } | Expr::Unary {
+                            op: UnaryOp::BitNot,
+                            ..
+                        }
+                    ) {
+                        self.integer_operator_sites.push(e.span());
+                    }
                     if let Expr::Index { index, .. } = e {
                         if !self.is_constant_index_expr(index) {
                             self.indirect_index_sites.push(index.span());
@@ -1271,9 +1340,11 @@ fn check_for_appendix_a(stmt: &Stmt) -> Option<&'static str> {
 
 fn count_expr_nodes(e: &Expr) -> usize {
     1 + match e {
-        Expr::IntLit { .. } | Expr::FloatLit { .. } | Expr::BoolLit { .. } | Expr::Ident { .. } => {
-            0
-        },
+        Expr::IntLit { .. }
+        | Expr::UintLit { .. }
+        | Expr::FloatLit { .. }
+        | Expr::BoolLit { .. }
+        | Expr::Ident { .. } => 0,
         Expr::Binary { lhs, rhs, .. } | Expr::Assign { lhs, rhs, .. } => {
             count_expr_nodes(lhs) + count_expr_nodes(rhs)
         },

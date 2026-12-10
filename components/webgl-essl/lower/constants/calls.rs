@@ -19,7 +19,7 @@ impl Folder<'_> {
             .iter()
             .map(|arg| self.fold(arg))
             .collect::<FoldResult<Vec<_>>>()?;
-        if let Some((kind, shape)) = numeric_constructor(name) {
+        if let Some((kind, shape)) = numeric_constructor(name, self.version) {
             return self.fold_constructor(kind, shape, &types, &values);
         }
         if let TypeKind::Struct(index) = result
@@ -162,13 +162,19 @@ impl Folder<'_> {
     }
 
     fn convert(&mut self, value: Folded, to: TypeKind) -> FoldResult {
-        use TypeKind::{Bool, Float, Int};
+        use TypeKind::{Bool, Float, Int, Uint};
         let literal = match (self.literal(value)?, to) {
             (Literal::F32(value), Int) => Literal::I32(value as i32),
             (Literal::I32(value), Float) => Literal::F32(value as f32),
+            (Literal::F32(value), Uint) => Literal::U32(value as u32),
+            (Literal::U32(value), Float) => Literal::F32(value as f32),
+            (Literal::I32(value), Uint) => Literal::U32(value as u32),
+            (Literal::U32(value), Int) => Literal::I32(value as i32),
             (Literal::F32(value), Bool) => Literal::Bool(value != 0.0),
             (Literal::I32(value), Bool) => Literal::Bool(value != 0),
+            (Literal::U32(value), Bool) => Literal::Bool(value != 0),
             (Literal::Bool(value), Int) => Literal::I32(i32::from(value)),
+            (Literal::Bool(value), Uint) => Literal::U32(u32::from(value)),
             (Literal::Bool(value), Float) => Literal::F32(f32::from(u8::from(value))),
             _ => return Ok(value),
         };

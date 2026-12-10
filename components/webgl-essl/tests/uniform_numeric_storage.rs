@@ -144,6 +144,159 @@ fn conditional_uniform_branches_keep_their_side_effects_inside_the_selection() {
     assert_eq!((number_of_stores(accept), number_of_stores(reject)), (2, 2));
 }
 
+#[test]
+fn unsigned_uniforms_use_unsigned_lanes_through_the_linked_block() {
+    let vertex = "#version 300 es\n
+        uniform highp uint highBit;
+        uniform uvec2 pairs[3];
+        uniform uvec3 triple;
+        uniform uvec4 quad;
+        const uint signBit = 0x80000000U;
+        void main() {
+            uvec2 selected = (pairs[1u] >> 1) + 1u;
+            selected += 2u;
+            bool bits = highBit >= signBit && selected != uvec2(0u);
+            gl_Position = vec4(vec2(selected), float(triple.z), float(quad.w)) * float(bits);
+        }";
+    let fragment = "#version 300 es\n
+        precision mediump float;
+        uniform highp uint highBit;
+        uniform uvec2 pairs[3];
+        uniform uint index;
+        out vec4 color;
+        void main() {
+            color = vec4(vec2(pairs[index]), float(highBit / 2u), 1.0);
+        }";
+    let linked = compile_linked(vertex, fragment).expect("ESSL 300 unsigned uniforms");
+    let module = validated_wgsl(&linked.vertex_wgsl);
+    let members = uniform_members(&module);
+    let expected = [
+        ("highBit", TypeKind::Uint, 1, 1, None),
+        ("pairs[0]", TypeKind::Uvec2, 2, 3, Some(16)),
+        ("triple", TypeKind::Uvec3, 3, 1, None),
+        ("quad", TypeKind::Uvec4, 4, 1, None),
+        ("index", TypeKind::Uint, 1, 1, None),
+    ];
+    assert_eq!(linked.reflection.active_uniforms.len(), expected.len());
+    for (uniform, (name, kind, lanes, size, stride)) in
+        linked.reflection.active_uniforms.iter().zip(expected)
+    {
+        assert_eq!(
+            (uniform.name.as_str(), uniform.kind, uniform.size),
+            (name, kind, size)
+        );
+        let UniformStorage::Block {
+            member_index,
+            byte_offset,
+            array_stride,
+            ..
+        } = uniform.storage
+        else {
+            panic!("unsigned uniform must live in the linked block");
+        };
+        assert_eq!(array_stride, stride);
+        let member = &members[member_index as usize];
+        assert_eq!(member.offset, byte_offset);
+        let ty = match module.types[member.ty].inner {
+            TypeInner::Array { base, stride, .. } => {
+                assert_eq!(stride, 16);
+                let TypeInner::Struct { members, .. } = &module.types[base].inner else {
+                    panic!("uvec2 array element needs physical padding");
+                };
+                members[0].ty
+            },
+            _ => member.ty,
+        };
+        assert_eq!(
+            numeric_shape(&module.types[ty].inner),
+            (ScalarKind::Uint, lanes)
+        );
+    }
+    validated_wgsl(&linked.fragment_wgsl);
+}
+
+#[test]
+fn pinned_unsigned_uniform_shader_links_with_its_runner_fragment() {
+    let vertex = include_str!("../../../tests/wpt/webgl/tests/resources/uintUniformShader.vert");
+    let fragment =
+        include_str!("../../../tests/wpt/webgl/tests/resources/noopUniformShaderES3.frag");
+    let linked = compile_linked(vertex, fragment).expect("pinned ESSL 300 unsigned uniforms");
+    assert_eq!(
+        linked
+            .reflection
+            .active_uniforms
+            .iter()
+            .map(|uniform| (uniform.name.as_str(), uniform.kind))
+            .collect::<Vec<_>>(),
+        [
+            ("uval", TypeKind::Uint),
+            ("uval2", TypeKind::Uvec2),
+            ("uval3", TypeKind::Uvec3),
+            ("uval4", TypeKind::Uvec4)
+        ]
+    );
+    validated_wgsl(&linked.vertex_wgsl);
+    validated_wgsl(&linked.fragment_wgsl);
+}
+
+#[test]
+fn lowering_integer_ops_does_not_enable_essl300_operators_in_essl100() {
+    let shader = "uniform int flags;
+        void main() { gl_Position = vec4(float((~flags >> 2) % 5)); }";
+    assert!(matches!(
+        compile_artifact(shader, ShaderStage::Vertex),
+        Err(CompileError::Validate(_))
+    ));
+    let compiled = compile(&format!("#version 300 es\n{shader}"), ShaderStage::Vertex)
+        .expect("ESSL 300 signed bitwise and remainder");
+    validated_wgsl(&compiled.wgsl);
+}
+
+#[test]
+fn unsigned_types_and_literals_are_profile_specific_without_reserving_essl100_identifiers() {
+    let vertex = "void main() { gl_Position = vec4(float(uint(2))); }";
+    assert!(matches!(
+        compile_artifact(vertex, ShaderStage::Vertex),
+        Err(CompileError::Check(_))
+    ));
+    assert!(matches!(
+        compile_artifact(
+            "uniform uint test; void main() { gl_Position = vec4(1.0); }",
+            ShaderStage::Vertex
+        ),
+        Err(CompileError::Parse(_))
+    ));
+    assert!(matches!(
+        compile_artifact(
+            "void main() { gl_Position = vec4(float(2u)); }",
+            ShaderStage::Vertex
+        ),
+        Err(CompileError::Parse(_))
+    ));
+
+    let legacy = "float uint(int uvec2) { return float(uvec2); }
+        void main() { gl_Position = vec4(uint(2)); }";
+    assert!(compile_artifact(legacy, ShaderStage::Vertex).is_ok());
+    assert!(matches!(
+        compile_artifact(&format!("#version 300 es\n{legacy}"), ShaderStage::Vertex),
+        Err(CompileError::Parse(_))
+    ));
+
+    let mixed = "#version 300 es\n
+        uniform uint test;
+        void main() { gl_Position = vec4(float(test + 1)); }";
+    assert!(matches!(
+        compile_artifact(mixed, ShaderStage::Vertex),
+        Err(CompileError::Check(_))
+    ));
+    let overflow = "#version 300 es\n
+        void main() { gl_Position = vec4(float(4294967296u)); }";
+    assert!(matches!(
+        compile_artifact(overflow, ShaderStage::Vertex),
+        Err(CompileError::Parse(_))
+    ));
+}
+
 fn validated_wgsl(source: &str) -> naga::Module {
     let module = naga::front::wgsl::parse_str(source).expect("parse emitted WGSL");
     naga::valid::Validator::new(

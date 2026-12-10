@@ -165,6 +165,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         "getError" => GetError,
         "isContextLost" => IsContextLost,
         "clearColor" => ClearColor([n!(2, f32), n!(3, f32), n!(4, f32), n!(5, f32)]),
+        "clearDepth" => ClearDepth(n!(2, f32)),
         "clear" => Clear(n!(2, u32)),
         "enable" => Enable(n!(2, u32)),
         "disable" => Disable(n!(2, u32)),

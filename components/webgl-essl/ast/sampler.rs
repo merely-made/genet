@@ -5,7 +5,7 @@
 use super::TypeKind;
 use crate::token::Keyword;
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum SamplerDimension {
     D2,
     Cube,
@@ -13,7 +13,7 @@ pub enum SamplerDimension {
     D2Array,
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub enum SamplerClass {
     Float,
     Sint,
@@ -21,7 +21,7 @@ pub enum SamplerClass {
     Depth,
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 pub struct SamplerType {
     pub dimension: SamplerDimension,
     pub class: SamplerClass,

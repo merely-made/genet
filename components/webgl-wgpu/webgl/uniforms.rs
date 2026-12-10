@@ -93,10 +93,7 @@ impl WebGlContext {
             .and_then(|reflection| reflection.uniforms.get(index as usize))
             .and_then(|member| UniformElement::at(member, element))
             .ok_or(WebGlError::InvalidOperation)?;
-        let (rows, columns) = member
-            .kind
-            .block_shape()
-            .ok_or(WebGlError::InvalidOperation)?;
+        let (rows, columns) = member.kind.block_shape();
         let row_bytes = rows as usize * size_of::<i32>();
         let stride = member.matrix_stride.unwrap_or(row_bytes);
         let mut words = Vec::with_capacity((rows * columns) as usize);
@@ -275,9 +272,7 @@ impl WebGlContext {
         data: UniformList<f32>,
         transpose: bool,
     ) -> Result<(), WebGlError> {
-        let (rows, columns) = kind
-            .block_shape()
-            .expect("a float uniform has a block shape");
+        let (rows, columns) = kind.block_shape();
         let (rows, columns) = (rows as usize, columns as usize);
         if rows != columns && columns > 1 && self.profile != Profile::WebGl2 {
             return Err(WebGlError::InvalidOperation);
@@ -565,11 +560,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let Some(sampler) = reflection.samplers.get(index as usize) else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        if sampler.kind != UniformKind::Sampler2D && sampler.kind != UniformKind::SamplerCube {
+        if reflection.samplers.get(index as usize).is_none() {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }

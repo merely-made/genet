@@ -60,7 +60,11 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        self.depth_clear_value = depth.clamp(0.0, 1.0);
+        self.depth_clear_value = if depth.is_nan() {
+            0.0
+        } else {
+            depth.clamp(0.0, 1.0)
+        };
     }
 
     /// `gl.clear(DEPTH_BUFFER_BIT)` equivalent. No-ops with

@@ -326,7 +326,7 @@ pub struct WebGlContext {
     textures: HashMap<WebGlTextureId, TextureObject>,
     /// Additional mutable 2D levels and all mutable cube faces are independent GL images.
     texture_levels: HashMap<WebGlTextureId, HashMap<texture_images::ImageAddress, TextureObject>>,
-    incomplete_textures: HashMap<TextureKind, wgpu::TextureView>,
+    incomplete_textures: HashMap<webgl_essl::ast::SamplerType, wgpu::TextureView>,
     framebuffers: HashMap<WebGlFramebufferId, FramebufferObject>,
     renderbuffers: HashMap<WebGlRenderbufferId, RenderbufferObject>,
     shaders: HashMap<WebGlShaderId, ShaderObject>,
@@ -412,6 +412,7 @@ mod parameters;
 mod pipeline;
 mod programs;
 mod readback;
+mod samplers;
 mod state;
 mod stencil;
 mod texture_images;

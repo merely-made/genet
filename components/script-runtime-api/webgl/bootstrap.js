@@ -92,6 +92,7 @@
     COMPILE_STATUS: 0x8B81, LINK_STATUS: 0x8B82,
     ATTACHED_SHADERS: 0x8B85, ACTIVE_UNIFORMS: 0x8B86, ACTIVE_ATTRIBUTES: 0x8B89,
     FLOAT_VEC2: 0x8B50, FLOAT_VEC3: 0x8B51, FLOAT_VEC4: 0x8B52,
+    SAMPLER_2D: 0x8B5E, SAMPLER_CUBE: 0x8B60,
     INT_VEC2: 0x8B53, INT_VEC3: 0x8B54, INT_VEC4: 0x8B55,
     BOOL: 0x8B56, BOOL_VEC2: 0x8B57, BOOL_VEC3: 0x8B58, BOOL_VEC4: 0x8B59,
     NO_ERROR: 0x0000, INVALID_ENUM: 0x0500, INVALID_VALUE: 0x0501,
@@ -228,6 +229,11 @@
     UNSIGNED_INT_10F_11F_11F_REV: 0x8C3B, UNSIGNED_INT_5_9_9_9_REV: 0x8C3E,
     UNPACK_ROW_LENGTH: 0x0CF2, UNPACK_SKIP_ROWS: 0x0CF3, UNPACK_SKIP_PIXELS: 0x0CF4,
     TEXTURE_IMMUTABLE_FORMAT: 0x912F, TEXTURE_IMMUTABLE_LEVELS: 0x82DF,
+    SAMPLER_3D: 0x8B5F, SAMPLER_2D_SHADOW: 0x8B62, SAMPLER_2D_ARRAY: 0x8DC1,
+    SAMPLER_2D_ARRAY_SHADOW: 0x8DC4, SAMPLER_CUBE_SHADOW: 0x8DC5,
+    INT_SAMPLER_2D: 0x8DCA, INT_SAMPLER_3D: 0x8DCB, INT_SAMPLER_CUBE: 0x8DCC, INT_SAMPLER_2D_ARRAY: 0x8DCF,
+    UNSIGNED_INT_SAMPLER_2D: 0x8DD2, UNSIGNED_INT_SAMPLER_3D: 0x8DD3,
+    UNSIGNED_INT_SAMPLER_CUBE: 0x8DD4, UNSIGNED_INT_SAMPLER_2D_ARRAY: 0x8DD7,
     R16F: 0x822D, R32F: 0x822E, RG16F: 0x822F, RG32F: 0x8230,
     RGB16F: 0x881B, RGB32F: 0x8815, RGBA16F: 0x881A, RGBA32F: 0x8814,
     R11F_G11F_B10F: 0x8C3A, RGB9_E5: 0x8C3D, RGB10_A2: 0x8059, RGB10_A2UI: 0x906F,
@@ -251,6 +257,7 @@
     var ctx = contextState(this);
     send(ctx, 'clearColor', number(r), number(g), number(b), number(a));
   };
+  P.clearDepth = function(value) { send(contextState(this), 'clearDepth', number(value)); };
   P.clear = function(mask) { var ctx = contextState(this); send(ctx, 'clear', u32(mask)); };
   P.enable = function(cap) { var ctx = contextState(this); send(ctx, 'enable', u32(cap)); };
   P.disable = function(cap) { var ctx = contextState(this); send(ctx, 'disable', u32(cap)); };

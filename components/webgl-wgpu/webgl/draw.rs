@@ -415,58 +415,6 @@ impl WebGlContext {
                 Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
         }
     }
-
-    /// A sampler always gets a complete bind-group entry. An unbound or
-    /// uninitialized GL texture samples opaque black.
-    fn resolve_sampler_views(
-        &mut self,
-        reflection: &ProgramReflection,
-        sampler_texture_units: &[Option<u32>],
-    ) -> Result<Vec<(u32, u32, wgpu::TextureView)>, WebGlError> {
-        let mut views = Vec::with_capacity(reflection.samplers.len());
-        for (index, sampler) in reflection.samplers.iter().enumerate() {
-            let unit = sampler_texture_units
-                .get(index)
-                .copied()
-                .flatten()
-                .ok_or(WebGlError::InvalidOperation)? as usize;
-            let (kind, slots) = match sampler.kind {
-                crate::shader::UniformKind::Sampler2D => {
-                    (TextureKind::Texture2D, &self.bound_texture_2d_units)
-                },
-                crate::shader::UniformKind::SamplerCube => {
-                    (TextureKind::TextureCube, &self.bound_texture_cube_units)
-                },
-                _ => return Err(WebGlError::InvalidOperation),
-            };
-            let id = slots.get(unit).ok_or(WebGlError::InvalidOperation)?;
-            let texture = id.and_then(|id| self.textures.get(&id));
-            if texture.is_some_and(|texture| texture.kind != kind) {
-                return Err(WebGlError::InvalidOperation);
-            }
-            let view = match texture.and_then(|texture| texture.gpu.as_ref()) {
-                Some(gpu) => {
-                    match gpu
-                        .texture
-                        .format()
-                        .sample_type(None, Some(self.canvas.device.features()))
-                    {
-                        Some(wgpu::TextureSampleType::Float { .. }) => gpu.view.clone(),
-                        _ => return Err(WebGlError::InvalidOperation),
-                    }
-                },
-                None => self
-                    .incomplete_textures
-                    .entry(kind)
-                    .or_insert_with(|| {
-                        incomplete_texture(&self.canvas.device, &self.canvas.queue, kind)
-                    })
-                    .clone(),
-            };
-            views.push((sampler.image_binding, sampler.sampler_binding, view));
-        }
-        Ok(views)
-    }
 }
 
 fn compatible_fragment_output(
@@ -487,52 +435,6 @@ fn compatible_fragment_output(
         Some(wgpu::TextureSampleType::Float { .. }) if !signed && !unsigned => Ok(false),
         _ => Err(WebGlError::InvalidOperation),
     }
-}
-
-fn incomplete_texture(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    kind: TextureKind,
-) -> wgpu::TextureView {
-    let layers = if kind == TextureKind::TextureCube {
-        6
-    } else {
-        1
-    };
-    let size = wgpu::Extent3d {
-        width: 1,
-        height: 1,
-        depth_or_array_layers: layers,
-    };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("WebGL incomplete texture"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    });
-    queue.write_texture(
-        texture.as_image_copy(),
-        &[0, 0, 0, 255].repeat(layers as usize),
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(4),
-            rows_per_image: Some(1),
-        },
-        size,
-    );
-    let dimension = if kind == TextureKind::TextureCube {
-        wgpu::TextureViewDimension::Cube
-    } else {
-        wgpu::TextureViewDimension::D2
-    };
-    texture.create_view(&wgpu::TextureViewDescriptor {
-        dimension: Some(dimension),
-        ..Default::default()
-    })
 }
 
 fn primitive(mode: u32) -> Result<PrimitiveMode, WebGlError> {

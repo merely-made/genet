@@ -143,9 +143,7 @@ fn build_program_reflection(
         }
         let kind = uniform_kind_from_essl(active.kind)
             .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?;
-        let (rows, columns) = kind
-            .block_shape()
-            .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?;
+        let (rows, columns) = kind.block_shape();
         let row_stride = if columns == 1 {
             rows * std::mem::size_of::<i32>() as u32
         } else {
@@ -169,7 +167,9 @@ fn build_program_reflection(
     // Both stages use the same linked descriptor numbers.
     let mut samplers = Vec::with_capacity(linked.samplers.len());
     for s in &linked.samplers {
-        let kind = uniform_kind_from_essl(s.kind)
+        let kind = s
+            .kind
+            .sampler_type()
             .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?;
         samplers.push(SamplerReflection {
             name: s.name.clone(),
@@ -233,8 +233,6 @@ fn uniform_kind_from_essl(kind: EsslTypeKind) -> Option<UniformKind> {
         EsslTypeKind::Bvec2 => Some(UniformKind::Bool2),
         EsslTypeKind::Bvec3 => Some(UniformKind::Bool3),
         EsslTypeKind::Bvec4 => Some(UniformKind::Bool4),
-        EsslTypeKind::Sampler2D => Some(UniformKind::Sampler2D),
-        EsslTypeKind::SamplerCube => Some(UniformKind::SamplerCube),
         _ => None,
     }
 }

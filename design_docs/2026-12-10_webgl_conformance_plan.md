@@ -336,6 +336,13 @@ O1 to O4 were ruled as W5 to W8.
   ImageData, Canvas 2D and WebGL canvas sources passed real draws on
   both engines. That evidence does not include full texture-FBO row
   order, compressed formats, video uploads, or the 925-case page run.
+- 2026-12-10: The unchanged `tex-storage-2d.html` passed 138/138 on both
+  engines. The generated pack still had a setup stop at missing
+  `clearDepth`; the native clear-depth setter is now dispatched in both
+  profiles. The compiler retains texture dimensions and component types.
+  A real `usampler2D` `texelFetch` draw and an incompatible normalized
+  texture control passed both engines. This does not cover normalized
+  integer sampling (O6) or 3D/array storage.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
   compiler work; it does not expose a capture ABI or submit GPU work.

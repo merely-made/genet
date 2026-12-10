@@ -121,6 +121,10 @@ impl WebGlContext {
                 self.clear_color = value.map(|channel| channel.clamp(0.0, 1.0));
                 Reply::None
             },
+            ClearDepth(value) => {
+                self.set_clear_depth(value);
+                Reply::None
+            },
             Clear(mask) => {
                 if mask & !(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT | STENCIL_BUFFER_BIT) != 0 {
                     return Err(WebGlError::InvalidValue);

@@ -90,3 +90,61 @@ fn texture_pixels<E: ScriptEngine>() {
     "#,
     );
 }
+
+#[test]
+fn webgl2_integer_texel_fetch_binds_the_reflected_component_type() {
+    integer_texel_fetch::<BoaEngine>();
+    integer_texel_fetch::<NovaEngine>();
+}
+
+fn integer_texel_fetch<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    run_in_top(
+        &mut rt,
+        r#"
+        var canvas = document.createElement('canvas'); canvas.width = canvas.height = 4;
+        var gl = canvas.getContext('webgl2');
+        function shader(stage, source) {
+            var shader = gl.createShader(stage);
+            gl.shaderSource(shader, '#version 300 es\n' + source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+            return shader;
+        }
+        var program = gl.createProgram();
+        gl.attachShader(program, shader(gl.VERTEX_SHADER,
+            'in vec2 position; void main(){ gl_Position=vec4(position,0.0,1.0); }'));
+        gl.attachShader(program, shader(gl.FRAGMENT_SHADER,
+            'precision mediump float; uniform highp usampler2D tex; out vec4 color;' +
+            'void main(){ color=vec4(vec3(texelFetch(tex,ivec2(0),0).rgb)/255.0,1.0); }'));
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+        var uniform = gl.getActiveUniform(program, 0);
+        if (uniform === null || uniform.type !== gl.UNSIGNED_INT_SAMPLER_2D)
+            throw new Error('unsigned sampler reflection');
+        gl.useProgram(program);
+        var vertices = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+        var position = gl.getAttribLocation(program, 'position');
+        gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(position);
+        gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8UI,1,1,0,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,
+            new Uint8Array([17,91,231,7]));
+        gl.drawArrays(gl.TRIANGLES,0,3);
+        var result = new Uint8Array(4);
+        gl.readPixels(1,1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,result);
+        if (result.join(',') !== '17,91,231,255' || gl.getError() !== gl.NO_ERROR)
+            throw new Error('integer texture was not read through the linked sampler');
+        gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,
+            new Uint8Array([255,0,0,255]));
+        gl.drawArrays(gl.TRIANGLES,0,3);
+        if (gl.getError() !== gl.INVALID_OPERATION) throw new Error('mismatched sampler and texture accepted');
+        gl.readPixels(1,1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,result);
+        if (result.join(',') !== '17,91,231,255') throw new Error('rejected draw changed the framebuffer');
+    "#,
+    );
+}

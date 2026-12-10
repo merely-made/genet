@@ -2,7 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+use super::samplers::{SamplerView, sample_type, view_dimension};
 use super::*;
+use webgl_essl::ast::SamplerClass;
 
 pub(super) fn f32_slice_to_bytes(values: &[f32]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(values.len() * 4);
@@ -112,16 +114,12 @@ pub(super) fn build_render_pipeline(
         });
     }
     for sampler in &reflection.samplers {
-        let view_dimension = match sampler.kind {
-            crate::shader::UniformKind::SamplerCube => wgpu::TextureViewDimension::Cube,
-            _ => wgpu::TextureViewDimension::D2,
-        };
         group_zero_entries.push(wgpu::BindGroupLayoutEntry {
             binding: sampler.image_binding,
             visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                view_dimension,
+                sample_type: sample_type(sampler.kind.class),
+                view_dimension: view_dimension(sampler.kind.dimension),
                 multisampled: false,
             },
             count: None,
@@ -129,7 +127,11 @@ pub(super) fn build_render_pipeline(
         group_zero_entries.push(wgpu::BindGroupLayoutEntry {
             binding: sampler.sampler_binding,
             visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+            ty: wgpu::BindingType::Sampler(if sampler.kind.class == SamplerClass::Depth {
+                wgpu::SamplerBindingType::Comparison
+            } else {
+                wgpu::SamplerBindingType::NonFiltering
+            }),
             count: None,
         });
     }
@@ -207,7 +209,7 @@ pub(super) fn build_group_zero_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform_block_bytes: Option<&[u8]>,
-    sampler_views: &[(u32, u32, wgpu::TextureView)],
+    sampler_views: &[SamplerView],
 ) -> GroupZero {
     let uniform_buffer = uniform_block_bytes.map(|bytes| {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -226,7 +228,7 @@ pub(super) fn build_group_zero_bind_group(
     });
     let samplers: Vec<wgpu::Sampler> = sampler_views
         .iter()
-        .map(|_| {
+        .map(|view| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("webgl-wgpu sampler"),
                 mag_filter: wgpu::FilterMode::Nearest,
@@ -235,6 +237,7 @@ pub(super) fn build_group_zero_bind_group(
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
                 address_mode_w: wgpu::AddressMode::ClampToEdge,
+                compare: view.compare,
                 ..Default::default()
             })
         })
@@ -246,15 +249,13 @@ pub(super) fn build_group_zero_bind_group(
             resource: buffer.as_entire_binding(),
         });
     }
-    for ((image_binding, sampler_binding, view), sampler) in
-        sampler_views.iter().zip(samplers.iter())
-    {
+    for (view, sampler) in sampler_views.iter().zip(samplers.iter()) {
         entries.push(wgpu::BindGroupEntry {
-            binding: *image_binding,
-            resource: wgpu::BindingResource::TextureView(view),
+            binding: view.image_binding,
+            resource: wgpu::BindingResource::TextureView(&view.view),
         });
         entries.push(wgpu::BindGroupEntry {
-            binding: *sampler_binding,
+            binding: view.sampler_binding,
             resource: wgpu::BindingResource::Sampler(sampler),
         });
     }

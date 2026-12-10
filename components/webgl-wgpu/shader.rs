@@ -103,7 +103,7 @@ pub(crate) struct SamplerReflection {
     pub(crate) name: String,
     pub(crate) image_binding: u32,
     pub(crate) sampler_binding: u32,
-    pub(crate) kind: UniformKind,
+    pub(crate) kind: webgl_essl::ast::SamplerType,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -133,14 +133,12 @@ pub(crate) enum UniformKind {
     Bool2,
     Bool3,
     Bool4,
-    Sampler2D,
-    SamplerCube,
 }
 
 impl UniformKind {
-    pub(crate) fn block_shape(self) -> Option<(u32, u32)> {
+    pub(crate) fn block_shape(self) -> (u32, u32) {
         use UniformKind::*;
-        Some(match self {
+        match self {
             Float32 | Int | Uint | Bool => (1, 1),
             Float32x2 | Int2 | Uint2 | Bool2 => (2, 1),
             Float32x3 | Int3 | Uint3 | Bool3 => (3, 1),
@@ -154,8 +152,7 @@ impl UniformKind {
             Matrix3x4 => (4, 3),
             Matrix4x2 => (2, 4),
             Matrix4x3 => (3, 4),
-            Sampler2D | SamplerCube => return None,
-        })
+        }
     }
 }
 

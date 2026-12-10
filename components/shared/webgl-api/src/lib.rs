@@ -150,6 +150,7 @@ pub enum Command {
         object: ObjectId,
     },
     ClearColor([f32; 4]),
+    ClearDepth(f32),
     Clear(u32),
     ClearStencil(i32),
     StencilMask(u32),

@@ -245,7 +245,10 @@ void main() {
             name: "u_texture".to_string(),
             image_binding: 1,
             sampler_binding: 2,
-            kind: UniformKind::Sampler2D,
+            kind: webgl_essl::ast::SamplerType {
+                dimension: webgl_essl::ast::SamplerDimension::D2,
+                class: webgl_essl::ast::SamplerClass::Float,
+            },
         }]
     );
 }

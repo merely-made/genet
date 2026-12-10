@@ -42,6 +42,8 @@ use crate::span::Span;
 use crate::validate::ShaderStage;
 
 mod constructors;
+mod index;
+mod logic;
 
 #[derive(Debug)]
 pub enum LoweringError {
@@ -1473,7 +1475,8 @@ fn emit_loop_cfg(
         .branch(header)
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
 
-    // Header: OpLoopMerge + conditional branch on the loop cond.
+    // The loop header remains structural: OpLoopMerge must immediately
+    // precede the branch. A condition can emit its own nested selection.
     ctx.b
         .begin_block(Some(header))
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
@@ -1482,6 +1485,13 @@ fn emit_loop_cfg(
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
     match cond {
         Some(c) => {
+            let condition = ctx.b.id();
+            ctx.b
+                .branch(condition)
+                .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
+            ctx.b
+                .begin_block(Some(condition))
+                .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
             let cond_id = lower_expr(ctx, c)?;
             ctx.b
                 .branch_conditional(cond_id, body_label, merge, [])
@@ -3316,7 +3326,7 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             }
             lower_swizzle(ctx, base, field, *span)
         },
-        Expr::Index { base, index, .. } => lower_index_rhs(ctx, base, index),
+        Expr::Index { base, index, .. } => index::lower_index_rhs(ctx, base, index),
         Expr::Unary { op, expr, .. } => lower_unary(ctx, *op, expr),
         Expr::Assign { op, lhs, rhs, span } => {
             // Expression-context assignment (e.g., a for-step
@@ -3548,69 +3558,6 @@ fn lower_lhs_matrix_index_assignment(
     Ok(())
 }
 
-/// Right-hand-side matrix indexing: `m[i]` where `m` is a
-/// `mat_n` returns a `vec_n` column. First-pass support is
-/// restricted to literal-integer indices (the validator's R12
-/// already enforces this for ESSL 1.00 array indexing). For an
-/// Ident base that refers to a column-split matrix
-/// input/output, the lookup skips the assemble step and loads
-/// the column variable directly. Otherwise the matrix value is
-/// produced first and `OpCompositeExtract` picks the column.
-fn lower_index_rhs(ctx: &mut Ctx, base: &Expr, index: &Expr) -> Result<Word, LoweringError> {
-    let base_kind =
-        classify_arg_kind(ctx, base).ok_or_else(|| LoweringError::UnsupportedShape {
-            what: "matrix index base type unknown".into(),
-        })?;
-    let column_kind = base_kind
-        .matrix_column()
-        .ok_or_else(|| LoweringError::UnsupportedShape {
-            what: format!("indexing on non-matrix base type {base_kind:?}"),
-        })?;
-    let col_ty =
-        spv_type_for_kind(ctx, column_kind).ok_or_else(|| LoweringError::UnsupportedShape {
-            what: format!("column type {column_kind:?} for matrix index is not lowered"),
-        })?;
-    let idx_value = match index {
-        Expr::IntLit { value, .. } => *value as u32,
-        _ => {
-            return Err(LoweringError::UnsupportedShape {
-                what: "matrix index must be a literal integer".into(),
-            });
-        },
-    };
-    // Fast path: Ident base referring to a column-split input
-    // or output. The columns are already separate variables, so
-    // we can OpLoad the right one directly without assembling
-    // the matrix first.
-    if let Expr::Ident { name, .. } = base {
-        if let Some(input) = ctx.inputs.get(name) {
-            if input.vars.len() > 1 {
-                let col_var = input.vars[idx_value as usize];
-                let pointee = input.pointee_type;
-                return ctx
-                    .b
-                    .load(pointee, None, col_var, None, [])
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-            }
-        }
-        if let Some(out) = ctx.outputs.get(name) {
-            if out.vars.len() > 1 {
-                let col_var = out.vars[idx_value as usize];
-                return ctx
-                    .b
-                    .load(col_ty, None, col_var, None, [])
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-            }
-        }
-    }
-    // Slow path: lower the base to a matrix SSA value, then
-    // composite-extract the column.
-    let base_value = lower_expr(ctx, base)?;
-    ctx.b
-        .composite_extract(col_ty, None, base_value, [idx_value])
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
-}
-
 fn lower_swizzle(
     ctx: &mut Ctx,
     base: &Expr,
@@ -3726,6 +3673,24 @@ fn lower_binary(
     let rhs_kind = classify_arg_kind(ctx, rhs).ok_or_else(|| LoweringError::UnsupportedShape {
         what: format!("could not classify rhs of binary `{op:?}`"),
     })?;
+    if lhs_kind == TypeKind::Bool && rhs_kind == TypeKind::Bool {
+        match op {
+            BinOp::LogAnd | BinOp::LogOr => {
+                return logic::lower_short_circuit(ctx, op == BinOp::LogAnd, lhs, rhs);
+            },
+            BinOp::Eq | BinOp::Ne => {
+                let lhs = lower_expr(ctx, lhs)?;
+                let rhs = lower_expr(ctx, rhs)?;
+                let result = if op == BinOp::Eq {
+                    ctx.b.logical_equal(ctx.type_bool, None, lhs, rhs)
+                } else {
+                    ctx.b.logical_not_equal(ctx.type_bool, None, lhs, rhs)
+                };
+                return result.map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
+            },
+            _ => {},
+        }
+    }
     let result_kind = ctx.types.get(&span).copied().or_else(|| {
         // Fall back to a structural rule if typecheck did not annotate
         // (e.g. when no diagnostics were emitted but the span did not

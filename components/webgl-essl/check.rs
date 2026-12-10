@@ -26,6 +26,7 @@ use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 mod registry;
 mod typing;
 
+use crate::constructors::ConstructorShape;
 pub use registry::Signature;
 use registry::{LookupOutcome, Registry};
 use typing::{binary_result, constructor_result, swizzle_result, unary_result};
@@ -82,6 +83,8 @@ pub enum TypeDiagnosticKind {
     /// `.field` on a base that is not a vec, or a field that is not a
     /// valid swizzle for the base's component count.
     InvalidSwizzle { base: TypeKind, field: String },
+    /// A subscript must have an integer type.
+    IndexTypeMismatch { index: TypeKind },
     /// `name(args)` where `name` is not a constructor, not a built-in,
     /// and not in scope as a user-defined function.
     UnknownFunction { name: String },
@@ -147,6 +150,12 @@ impl fmt::Display for DiagnosticDisplay<'_> {
             },
             TypeDiagnosticKind::InvalidSwizzle { base, field } => {
                 write!(f, "{line}:{col}: invalid swizzle `.{field}` on {base:?}")
+            },
+            TypeDiagnosticKind::IndexTypeMismatch { index } => {
+                write!(
+                    f,
+                    "{line}:{col}: subscript must be an integer, got {index:?}"
+                )
             },
             TypeDiagnosticKind::UnknownFunction { name } => {
                 write!(f, "{line}:{col}: unknown function `{name}`")
@@ -721,13 +730,25 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                         },
                     }
                 },
-                Expr::Index { base, span, .. } => {
-                    if let Some(column) = self
-                        .types
-                        .get(&base.span())
-                        .and_then(|kind| kind.matrix_column())
+                Expr::Index { base, index, span } => {
+                    let result =
+                        self.types
+                            .get(&base.span())
+                            .and_then(|&kind| match ConstructorShape::of(kind)? {
+                                ConstructorShape::Vector { element, .. } => Some(element),
+                                _ => kind.matrix_column(),
+                            });
+                    if let (Some(result), Some(index_kind)) =
+                        (result, self.types.get(&index.span()).copied())
                     {
-                        self.types.insert(*span, column);
+                        if index_kind == TypeKind::Int {
+                            self.types.insert(*span, result);
+                        } else {
+                            self.diagnostics.push(TypeDiagnostic {
+                                kind: TypeDiagnosticKind::IndexTypeMismatch { index: index_kind },
+                                span: index.span(),
+                            });
+                        }
                     }
                 },
             }

@@ -555,6 +555,7 @@ mod tests {
                 format: RG,
                 ty: UBYTE,
                 pixels: Some(PixelSource {
+                    src_offset: 0,
                     kind: PixelArrayKind::Byte,
                     bytes: vec![32, 191]
                 }),

@@ -8,6 +8,27 @@ use super::*;
 use webgl_api::Reply;
 
 impl WebGlContext {
+    pub(super) fn snapshot_canvas(&self) -> Reply {
+        let (width, height) = self.canvas.output.size;
+        let Some(mut pixels) = read_texture_rgba8(
+            &self.canvas.device,
+            &self.canvas.queue,
+            &self.canvas.output.texture,
+            0,
+            0,
+            width,
+            height,
+        ) else {
+            return Reply::Null;
+        };
+        if !self.context_options.alpha {
+            for pixel in pixels.chunks_exact_mut(4) {
+                pixel[3] = 255;
+            }
+        }
+        Reply::Bytes(pixels)
+    }
+
     pub fn read_pixels(
         &mut self,
         x: u32,

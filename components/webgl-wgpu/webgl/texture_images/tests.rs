@@ -81,6 +81,7 @@ fn subimage(target: u32, level: i32, side: i32, pixels: Vec<u8>) -> Command {
         format: RGBA,
         ty: UBYTE,
         pixels: Some(PixelSource {
+            src_offset: 0,
             kind: PixelArrayKind::Byte,
             bytes: pixels,
         }),
@@ -249,6 +250,7 @@ fn mutable_cube_faces_join_only_when_complete_and_refresh_independently() {
                 format: RGBA,
                 ty: UBYTE,
                 pixels: Some(PixelSource {
+                    src_offset: 0,
                     kind: PixelArrayKind::Byte,
                     bytes: pixels,
                 }),
@@ -340,6 +342,7 @@ fn mutable_half_float_level_pads_rgb_alpha_and_preserves_another_image() {
             [RGBA, UBYTE],
             1,
             Some(PixelSource {
+                src_offset: 0,
                 kind: PixelArrayKind::Byte,
                 bytes: vec![7, 11, 17, 31],
             }),
@@ -352,6 +355,7 @@ fn mutable_half_float_level_pads_rgb_alpha_and_preserves_another_image() {
             [RGB, FLOAT],
             1,
             Some(PixelSource {
+                src_offset: 0,
                 kind,
                 bytes: [1.0f32, 0.5, -2.0]
                     .into_iter()
@@ -409,6 +413,7 @@ fn dom_crop_uses_full_source_dimensions_and_image_bitmap_skips_flip() {
             [RGBA, UBYTE],
             1,
             Some(PixelSource {
+                src_offset: 0,
                 kind: PixelArrayKind::DomRgba8 {
                     width: 2,
                     height: 2,
@@ -531,6 +536,7 @@ fn nearest_sampling_can_draw_an_rgba32f_texture() {
             [RGBA, FLOAT],
             1,
             Some(PixelSource {
+                src_offset: 0,
                 kind: PixelArrayKind::Float32,
                 bytes,
             }),

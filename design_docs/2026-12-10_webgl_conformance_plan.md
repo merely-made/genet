@@ -305,11 +305,10 @@ O1 to O4 were ruled as W5 to W8.
   when that program is not current. The engine binding returns the WebGL
   scalar and vector types, preserves float bit patterns, and rejects a
   location from a prior link. Both script engines passed these controls
-  and four unchanged served uniform pages. `uniform-location.html`
-  stopped in setup before its first check because the shared fragment
-  used vector/scalar division. The compiler now links all three exact
-  setup shader pairs. After that fix, the original page passed its first
-  19 checks on both engines and stopped at the unimplemented `stencilMask`.
+  and four unchanged served uniform pages. `uniform-location.html` first
+  stopped in shader setup at vector/scalar division, then after 19 checks
+  at `stencilMask`. With both fixed, the original page passed 32/32 on
+  Bole and Vano.
 - 2026-12-10: ESSL 3.00 unsigned uniforms retain native `u32` values into
   draws and `getUniform`; WebGL 1 exposes neither their setters nor
   the new vector enums. WebGL 2 float, signed, unsigned, and square
@@ -330,6 +329,13 @@ O1 to O4 were ruled as W5 to W8.
   separate face state, operations, and scissored/masked clears. Both
   script engines passed a pixel test that depends on writing, clearing,
   testing and disabling stencil. Renderbuffer attachments remain open.
+- 2026-12-10: 2D and cube image storage, subimages, immutable storage and
+  copies use the shared format table. All 34 generated format/type
+  tuples uploaded from canonical DOM pixels and yielded the expected
+  native texel on Radeon 780M/Vulkan. WebGL bindings for typed views,
+  ImageData, Canvas 2D and WebGL canvas sources passed real draws on
+  both engines. That evidence does not include full texture-FBO row
+  order, compressed formats, video uploads, or the 925-case page run.
 - 2026-12-10: The linked vertex body's compute-callable IR preserves
   named capture order and values before rasterization. This is verified
   compiler work; it does not expose a capture ABI or submit GPU work.

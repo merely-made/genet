@@ -94,6 +94,8 @@ fn run_in_top<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) {
 mod realms;
 #[path = "webgl_binding/stencil.rs"]
 mod stencil;
+#[path = "webgl_binding/textures.rs"]
+mod textures;
 
 #[path = "webgl_binding/vertex_arrays.rs"]
 mod vertex_arrays;

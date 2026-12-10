@@ -3,11 +3,12 @@
 
 use super::*;
 use webgl_api::{
-    ContextAttributes, ObjectId, ObjectKind, PixelArrayKind, PixelSource, PowerPreference, Profile,
-    ReadDestination, UniformList, UniformValue,
+    ContextAttributes, ObjectId, ObjectKind, PowerPreference, Profile, ReadDestination,
+    UniformList, UniformValue,
 };
 
 mod stencil;
+mod textures;
 
 pub(super) struct CreateContext;
 impl<E: ScriptEngine> NativeFn<E> for CreateContext {
@@ -69,7 +70,9 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
         let command = decode::<E>(cx)?;
         let parameter = matches!(
             command,
-            Command::GetParameter(_) | Command::GetVertexAttrib { .. }
+            Command::GetParameter(_)
+                | Command::GetVertexAttrib { .. }
+                | Command::GetTexParameter { .. }
         );
         let reply = with_webgl_ctx::<E>(cx, index, command);
         if parameter {
@@ -152,6 +155,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
     let name = string::<E>(cx, 1)?;
     Ok(match name.as_str() {
         "drawingBuffer" => DrawingBufferInfo,
+        "snapshotCanvas" => SnapshotCanvas,
         "resize" => Resize {
             width: n!(2, u32),
             height: n!(3, u32),
@@ -477,32 +481,9 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                 },
             }
         },
-        "texImage2D" => {
-            let kind = n!(11, u32);
-            let pixels = if kind != 0 {
-                let input = cx.arg(10);
-                Some(PixelSource {
-                    kind: match kind {
-                        1 => PixelArrayKind::Byte,
-                        2 => PixelArrayKind::UnsignedShort,
-                        _ => PixelArrayKind::Other,
-                    },
-                    bytes: cx.copy_uint8_array(&input)?,
-                })
-            } else {
-                None
-            };
-            TexImage2D {
-                target: n!(2, u32),
-                level: n!(3, i32),
-                internal_format: n!(4, u32),
-                width: n!(5, i32),
-                height: n!(6, i32),
-                border: n!(7, i32),
-                format: n!(8, u32),
-                ty: n!(9, u32),
-                pixels,
-            }
+        "texImage2D" | "texSubImage2D" | "texStorage2D" | "copyTexImage2D"
+        | "copyTexSubImage2D" | "getTexParameter" => {
+            return textures::decode::<E>(cx, &name);
         },
         _ => return stencil::decode::<E>(cx, &name),
     })
@@ -516,6 +497,7 @@ fn encode<E: ScriptEngine>(cx: &mut E::CallCx<'_>, reply: Reply) -> Result<E::Va
         Reply::Int(value) => value.to_string(),
         Reply::Float4(_) => unreachable!("numeric query returns a tagged parameter"),
         Reply::Text(value) => value,
+        Reply::Bytes(bytes) => bytes.into_iter().map(char::from).collect(),
         Reply::Object(value) => value.0.to_string(),
         Reply::Uniform(value) => match value {
             UniformValue::Float(values) => {

@@ -26,6 +26,7 @@
     }) : null;
   var register = registry && FinalizationRegistry.prototype.register;
   var contexts = agent.webglContexts || (agent.webglContexts = new W());
+  var canvasContexts = agent.webglCanvasContexts || (agent.webglCanvasContexts = new W());
   var resources = agent.webglResources || (agent.webglResources = new W());
   var lifetimes = agent.webglRealmLifetimes || (agent.webglRealmLifetimes = create(null));
   var realm = globalThis.__realmId || 0;
@@ -116,6 +117,9 @@
     ZERO: 0, ONE: 1, SRC_ALPHA: 0x0302, ONE_MINUS_SRC_ALPHA: 0x0303,
     // Textures.
     TEXTURE_2D: 0x0DE1, TEXTURE_CUBE_MAP: 0x8513, RGBA: 0x1908, RGB: 0x1907,
+    TEXTURE_CUBE_MAP_POSITIVE_X: 0x8515, TEXTURE_CUBE_MAP_NEGATIVE_X: 0x8516,
+    TEXTURE_CUBE_MAP_POSITIVE_Y: 0x8517, TEXTURE_CUBE_MAP_NEGATIVE_Y: 0x8518,
+    TEXTURE_CUBE_MAP_POSITIVE_Z: 0x8519, TEXTURE_CUBE_MAP_NEGATIVE_Z: 0x851A,
     ALPHA: 0x1906, LUMINANCE: 0x1909, LUMINANCE_ALPHA: 0x190A,
     UNSIGNED_SHORT_4_4_4_4: 0x8033, UNSIGNED_SHORT_5_5_5_1: 0x8034, UNSIGNED_SHORT_5_6_5: 0x8363,
     TEXTURE0: 0x84C0, TEXTURE1: 0x84C1, TEXTURE2: 0x84C2,
@@ -220,7 +224,18 @@
     RGBA8: 0x8058, SRGB8: 0x8C41, SRGB8_ALPHA8: 0x8C43, RGB565: 0x8D62, RGBA4: 0x8056, RGB5_A1: 0x8057,
     VERTEX_ARRAY_BINDING: 0x85B5, VERTEX_ATTRIB_ARRAY_INTEGER: 0x88FD,
     VERTEX_ATTRIB_ARRAY_DIVISOR: 0x88FE, HALF_FLOAT: 0x140B,
-    INT_2_10_10_10_REV: 0x8D9F, UNSIGNED_INT_2_10_10_10_REV: 0x8368 };
+    INT_2_10_10_10_REV: 0x8D9F, UNSIGNED_INT_2_10_10_10_REV: 0x8368,
+    UNSIGNED_INT_10F_11F_11F_REV: 0x8C3B, UNSIGNED_INT_5_9_9_9_REV: 0x8C3E,
+    UNPACK_ROW_LENGTH: 0x0CF2, UNPACK_SKIP_ROWS: 0x0CF3, UNPACK_SKIP_PIXELS: 0x0CF4,
+    TEXTURE_IMMUTABLE_FORMAT: 0x912F, TEXTURE_IMMUTABLE_LEVELS: 0x82DF,
+    R16F: 0x822D, R32F: 0x822E, RG16F: 0x822F, RG32F: 0x8230,
+    RGB16F: 0x881B, RGB32F: 0x8815, RGBA16F: 0x881A, RGBA32F: 0x8814,
+    R11F_G11F_B10F: 0x8C3A, RGB9_E5: 0x8C3D, RGB10_A2: 0x8059, RGB10_A2UI: 0x906F,
+    RED_INTEGER: 0x8D94, RG_INTEGER: 0x8228, RGB_INTEGER: 0x8D98, RGBA_INTEGER: 0x8D99,
+    R8I: 0x8231, R8UI: 0x8232, R16I: 0x8233, R16UI: 0x8234, R32I: 0x8235, R32UI: 0x8236,
+    RG8I: 0x8237, RG8UI: 0x8238, RG16I: 0x8239, RG16UI: 0x823A, RG32I: 0x823B, RG32UI: 0x823C,
+    RGB8I: 0x8D8F, RGB8UI: 0x8D7D, RGB16I: 0x8D89, RGB16UI: 0x8D77, RGB32I: 0x8D83, RGB32UI: 0x8D71,
+    RGBA8I: 0x8D8E, RGBA8UI: 0x8D7C, RGBA16I: 0x8D88, RGBA16UI: 0x8D76, RGBA32I: 0x8D82, RGBA32UI: 0x8D70 };
   for (var name in core2) {
     define(WebGL2RenderingContext, name, { value: core2[name], enumerable: true });
     define(WebGL2RenderingContext.prototype, name, { value: core2[name], enumerable: true });
@@ -395,15 +410,7 @@
   };
   P.activeTexture = function(unit) { send(contextState(this), 'activeTexture', u32(unit)); };
   P.texParameteri = function() { contextState(this); };
-  P.texImage2D = function(target, level, internal, w, h, border, format, type, pixels) {
-    if (arguments.length < 9) throw new TypeError('Unsupported WebGL texture source overload');
-    if (pixels != null && !isView(pixels)) throw new TypeError('WebGL ArrayBufferView required');
-    var name = pixels == null ? null : apply(typedArrayName, pixels, []);
-    var kind = pixels == null ? 0 : name === 'Uint8Array' || name === 'Uint8ClampedArray' ? 1 :
-      name === 'Uint16Array' ? 2 : 3;
-    send(contextState(this), 'texImage2D', u32(target), i32(level), u32(internal), i32(w), i32(h),
-      i32(border), u32(format), u32(type), pixels == null ? null : bytes(pixels), kind);
-  };
+  installTextureImages(P, WebGL2RenderingContext.prototype);
 
   // Draw.
   P.drawElements = function(mode, count, type, offset) {
@@ -461,6 +468,7 @@
   // represented getter types. Invalidated resources on a restored context
   // report INVALID_OPERATION without issuing their old numeric handle.
   var unavailable = { __proto__: null, getProgramParameter: null, getUniform: null,
+    getTexParameter: null,
     getShaderParameter: null, getUniformLocation: null, getAttribLocation: -1,
     getActiveAttrib: null, getActiveUniform: null, getVertexAttrib: null, getVertexAttribOffset: 0,
     getProgramInfoLog: null, getShaderInfoLog: null, getExtension: null,
@@ -498,7 +506,11 @@
   define(P, 'drawingBufferHeight', { enumerable: true, configurable: true,
     get: function() { var ctx = contextState(this); return ctx.lost ? 0 : ctx.height; } });
   canvasBridge.bind = function(context, canvas) {
-    if (has(contexts, context)) get(contexts, context).canvas = canvas;
+    if (has(contexts, context)) {
+      var state = get(contexts, context);
+      state.canvas = canvas;
+      set(canvasContexts, canvas, state);
+    }
   };
   canvasBridge.profile = function(context) { return contextState(context).profile; };
   globalThis.__webglDeviceTransition = function(phase) {

@@ -1,0 +1,134 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+use super::*;
+use webgl_api::{PixelArrayKind, PixelSource};
+
+pub(super) fn decode<E: ScriptEngine>(
+    cx: &mut E::CallCx<'_>,
+    name: &str,
+) -> Result<Command, E::Error> {
+    use Command::*;
+    macro_rules! n {
+        ($slot:literal, $kind:ty) => {
+            number::<E>(cx, $slot)? as $kind
+        };
+    }
+    Ok(match name {
+        "texImage2D" => TexImage2D {
+            target: n!(2, u32),
+            level: n!(3, i32),
+            internal_format: n!(4, u32),
+            width: n!(5, i32),
+            height: n!(6, i32),
+            border: n!(7, i32),
+            format: n!(8, u32),
+            ty: n!(9, u32),
+            pixels: source::<E>(cx)?,
+        },
+        "texSubImage2D" => TexSubImage2D {
+            target: n!(2, u32),
+            level: n!(3, i32),
+            x_offset: n!(4, i32),
+            y_offset: n!(5, i32),
+            width: n!(6, i32),
+            height: n!(7, i32),
+            format: n!(8, u32),
+            ty: n!(9, u32),
+            pixels: source::<E>(cx)?,
+        },
+        "texStorage2D" => TexStorage2D {
+            target: n!(2, u32),
+            levels: n!(3, i32),
+            internal_format: n!(4, u32),
+            width: n!(5, i32),
+            height: n!(6, i32),
+        },
+        "getTexParameter" => GetTexParameter {
+            target: n!(2, u32),
+            pname: n!(3, u32),
+        },
+        "copyTexImage2D" => CopyTexImage2D {
+            target: n!(2, u32),
+            level: n!(3, i32),
+            internal_format: n!(4, u32),
+            x: n!(5, i32),
+            y: n!(6, i32),
+            width: n!(7, i32),
+            height: n!(8, i32),
+            border: n!(9, i32),
+        },
+        "copyTexSubImage2D" => CopyTexSubImage2D {
+            target: n!(2, u32),
+            level: n!(3, i32),
+            x_offset: n!(4, i32),
+            y_offset: n!(5, i32),
+            x: n!(6, i32),
+            y: n!(7, i32),
+            width: n!(8, i32),
+            height: n!(9, i32),
+        },
+        _ => return Err(cx.error("invalid WebGL texture command")),
+    })
+}
+
+fn source<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Option<PixelSource>, E::Error> {
+    let code = number::<E>(cx, 11)? as u32;
+    if code == 0 {
+        return Ok(None);
+    }
+    let mut kind = match code {
+        1 => PixelArrayKind::Byte,
+        2 => PixelArrayKind::UnsignedShort,
+        4 => PixelArrayKind::SignedByte,
+        5 => PixelArrayKind::SignedShort,
+        6 => PixelArrayKind::UnsignedInt,
+        7 => PixelArrayKind::SignedInt,
+        8 => PixelArrayKind::Float32,
+        9 | 10 => {
+            let flags = number::<E>(cx, 14)? as u32;
+            PixelArrayKind::DomRgba8 {
+                width: number::<E>(cx, 12)? as u32,
+                height: number::<E>(cx, 13)? as u32,
+                premultiplied: flags & 1 != 0,
+                apply_unpack_transform: flags & 2 != 0,
+            }
+        },
+        11 => PixelArrayKind::UnavailableDom,
+        _ => PixelArrayKind::Other,
+    };
+    let bytes = match code {
+        10 => {
+            let id = number::<E>(cx, 10)? as u32;
+            let image = cx.host_data().and_then(|data| {
+                let host = data.downcast_ref::<RefCell<HostState>>()?;
+                host.borrow().canvas.image(id)
+            });
+            if let Some(image) = image {
+                let mut bytes = image.data_as_u8_slice().to_vec();
+                if number::<E>(cx, 14)? as u32 & 4 != 0 {
+                    genet_canvas2d::context::pixels::unpremultiply(&mut bytes);
+                }
+                bytes
+            } else {
+                kind = PixelArrayKind::UnavailableDom;
+                Vec::new()
+            }
+        },
+        11 => Vec::new(),
+        _ => {
+            let value = cx.arg(10);
+            cx.copy_uint8_array(&value)?
+        },
+    };
+    let src_offset = if code <= 8 {
+        number::<E>(cx, 12)?.trunc().rem_euclid(2.0f64.powi(64)) as u64
+    } else {
+        0
+    };
+    Ok(Some(PixelSource {
+        kind,
+        bytes,
+        src_offset,
+    }))
+}

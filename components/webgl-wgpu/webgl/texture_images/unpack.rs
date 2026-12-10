@@ -14,6 +14,9 @@ impl WebGlContext {
         size: [u32; 2],
         source: &'a PixelSource,
     ) -> Result<Cow<'a, [u8]>, WebGlError> {
+        if source.kind == PixelArrayKind::UnavailableDom {
+            return Err(WebGlError::InvalidValue);
+        }
         if let PixelArrayKind::DomRgba8 {
             width,
             height,
@@ -21,6 +24,9 @@ impl WebGlContext {
             apply_unpack_transform,
         } = source.kind
         {
+            if source.src_offset != 0 {
+                return Err(WebGlError::InvalidValue);
+            }
             let skip = [self.unpack_skip_pixels, self.unpack_skip_rows];
             let flip_y = apply_unpack_transform && self.unpack_flip_y;
             let premultiply_alpha = if apply_unpack_transform {
@@ -42,8 +48,20 @@ impl WebGlContext {
         if source.kind != row.view_kind() {
             return Err(WebGlError::InvalidOperation);
         }
+        let element_bytes = match source.kind {
+            PixelArrayKind::Byte | PixelArrayKind::SignedByte => 1,
+            PixelArrayKind::UnsignedShort | PixelArrayKind::SignedShort => 2,
+            PixelArrayKind::UnsignedInt | PixelArrayKind::SignedInt | PixelArrayKind::Float32 => 4,
+            _ => return Err(WebGlError::InvalidOperation),
+        };
+        let offset = source
+            .src_offset
+            .checked_mul(element_bytes)
+            .and_then(|offset| usize::try_from(offset).ok())
+            .ok_or(WebGlError::InvalidValue)?;
+        let bytes = source.bytes.get(offset..).ok_or(WebGlError::InvalidValue)?;
         row.unpack_strided(
-            &source.bytes,
+            bytes,
             size,
             UnpackLayout {
                 alignment: self.unpack_alignment,

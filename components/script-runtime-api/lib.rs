@@ -3161,6 +3161,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     ))?;
     engine.eval(include_str!("canvas/image_element.js"))?;
     engine.eval(include_str!("canvas/offscreen.js"))?;
+    engine.eval(include_str!("webgl/texture-sources.js"))?;
     engine.eval(include_str!("canvas/clone.js"))?;
     blob_url::install(engine)?;
     engine.eval("delete globalThis.__formsPrivate")?;

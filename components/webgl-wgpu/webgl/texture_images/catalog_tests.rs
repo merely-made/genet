@@ -101,6 +101,7 @@ fn all_generated_webgl2_color_tuples_write_the_expected_native_texel() {
                 format,
                 ty,
                 pixels: Some(PixelSource {
+                    src_offset: 0,
                     kind: PixelArrayKind::DomRgba8 {
                         width: 1,
                         height: 1,

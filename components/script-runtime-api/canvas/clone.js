@@ -69,24 +69,27 @@
     return slot;
   }
   function bitmapRecord(slot, wire) {
-    if (slot.id < 0) return { w: slot.width, h: slot.height, b: null };
-    if (wire) return { w: slot.width, h: slot.height, a: stage(IMG.STAGE_IMAGE, slot.id) };
+    if (slot.id < 0) return { w: slot.width, h: slot.height, p: slot.premultiplied, b: null };
+    if (wire) return { w: slot.width, h: slot.height, p: slot.premultiplied, a: stage(IMG.STAGE_IMAGE, slot.id) };
     var bytes = new U8(slot.width * slot.height * 4);
     c2d.imageOp(IMG.READ, slot.id, bytes);
-    return { w: slot.width, h: slot.height, b: b64(bytes) };
+    return { w: slot.width, h: slot.height, p: slot.premultiplied, b: b64(bytes) };
   }
   function bitmapFromRecord(r, token) {
-    if (r.b === null) return images.makeBitmap(-1, r.w, r.h);
+    if (r.b === null) return images.makeBitmap(-1, r.w, r.h, true, r.p);
     var id = r.a !== undefined
       ? (token === null ? null : c2d.imageOp(IMG.TAKE_IMAGE, token, r.a))
       : c2d.imageOp(IMG.FROM_DATA, unb64(r.b, U8), r.w, r.h, 1);
     if (id === null) throw dataClone('An ImageBitmap');
-    return images.makeBitmap(+id, r.w, r.h);
+    return images.makeBitmap(+id, r.w, r.h, true, r.p);
   }
   register({
     tag: 'imagebitmap', name: 'ImageBitmap',
     is: function(v) { return images.bitmaps.has(v); },
-    clone: function(v) { var s = bitmapSlot(v); return images.makeBitmap(s.id, s.width, s.height); },
+    clone: function(v) {
+      var s = bitmapSlot(v);
+      return images.makeBitmap(s.id, s.width, s.height, true, s.premultiplied);
+    },
     serialize: function(v, wire) { return bitmapRecord(bitmapSlot(v), wire); },
     deserialize: bitmapFromRecord
   });
@@ -94,7 +97,7 @@
   registerTransferable({
     ctor: globalThis.ImageBitmap, name: 'ImageBitmap', tag: 'imagebitmap',
     transfer: function(v) {
-      var s = bitmapSlot(v), moved = images.makeBitmap(s.id, s.width, s.height);
+      var s = bitmapSlot(v), moved = images.makeBitmap(s.id, s.width, s.height, true, s.premultiplied);
       apply(closeBitmap, v, []);
       return moved;
     },

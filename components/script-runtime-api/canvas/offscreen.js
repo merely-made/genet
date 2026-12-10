@@ -48,9 +48,10 @@
   }
   var finalizer = typeof FinalizationRegistry === 'function'
     ? new FinalizationRegistry(function(id) { release(id); }) : null;
-  function makeBitmap(id, width, height, clean) {
+  function makeBitmap(id, width, height, clean, premultiplied) {
     var object = create(ImageBitmap.prototype),
-      slot = { id: id, width: width, height: height, closed: false, clean: clean !== false };
+      slot = { id: id, width: width, height: height, closed: false, clean: clean !== false,
+        premultiplied: premultiplied !== false };
     set(bitmaps, object, slot);
     if (id >= 0) {
       retain(id);
@@ -345,7 +346,7 @@
     var id = imageOp(IMG.CROP, source.id, sx, sy, sw, sh, w, h, quality, options.orientation === 'flipY' ? 1 : 0);
     if (source.temp) c2d.releaseImage(source.id);
     if (id === null) throw domError('InvalidStateError', 'The ImageBitmap could not be allocated.');
-    return makeBitmap(+id, w, h, source.clean);
+    return makeBitmap(+id, w, h, source.clean, options.premultiply !== 'none');
   }
   function createImageBitmap(image) {
     var args = arguments;

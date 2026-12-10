@@ -109,6 +109,7 @@ pub enum PixelArrayKind {
         premultiplied: bool,
         apply_unpack_transform: bool,
     },
+    UnavailableDom,
     Other,
 }
 
@@ -116,6 +117,8 @@ pub enum PixelArrayKind {
 pub struct PixelSource {
     pub kind: PixelArrayKind,
     pub bytes: Vec<u8>,
+    /// Typed-array source offset in elements; DOM sources use zero.
+    pub src_offset: u64,
 }
 
 #[derive(Debug, PartialEq)]
@@ -128,6 +131,8 @@ pub struct UniformList<T> {
 #[derive(Debug, PartialEq)]
 pub enum Command {
     DrawingBufferInfo,
+    /// The default drawing buffer in DOM row order, independent of FBO bindings.
+    SnapshotCanvas,
     Resize {
         width: u32,
         height: u32,
@@ -521,6 +526,7 @@ pub enum Reply {
     Int(i64),
     Float4([f32; 4]),
     Text(String),
+    Bytes(Vec<u8>),
     Object(ObjectId),
     Uniform(UniformValue),
     Attributes(ContextAttributes),

@@ -104,6 +104,7 @@ impl WebGlContext {
         }
         let result = match command {
             DrawingBufferInfo => self.drawing_buffer_info(),
+            SnapshotCanvas => self.snapshot_canvas(),
             Resize { width, height } => {
                 let (width, height) = fit_drawing_buffer(&self.canvas.device, width, height);
                 if self.resize(width, height).is_err() {

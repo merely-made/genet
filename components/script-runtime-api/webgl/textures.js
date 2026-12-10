@@ -1,0 +1,83 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+function installTextureImages(P, P2) {
+  var domSource;
+  // Canvas image brands are installed later in the same realm bootstrap.
+  agent.installWebGlImageSource = function(resolve) { domSource = resolve; };
+  var bufferKinds = { __proto__: null, Uint8Array: 1, Uint8ClampedArray: 1, Uint16Array: 2,
+    Int8Array: 4, Int16Array: 5, Uint32Array: 6, Int32Array: 7, Float32Array: 8 };
+  function typedPixels(value, offset) {
+    if (value == null) return { args: [null, 0] };
+    var kind = bufferKinds[apply(typedArrayName, value, [])] || 3;
+    return { args: [new U8(bytes(value)), kind, offset] };
+  }
+  function resolveImage(ctx, value, shortForm, offset) {
+    if (!shortForm && (value == null || isView(value))) return typedPixels(value, offset);
+    if (shortForm || ctx.profile === 2) {
+      var sourceContext = get(canvasContexts, value);
+      if (sourceContext) {
+        var snapshot = sourceContext.life.live && !sourceContext.lost ? send(sourceContext, 'snapshotCanvas') : null;
+        if (snapshot === null) return { width: 0, height: 0, args: [null, 11] };
+        var width = sourceContext.width, height = sourceContext.height, data = new U8(snapshot.length);
+        for (var i = 0; i < data.length; ++i) data[i] = apply(charCode, snapshot, [i]);
+        var flags = sourceContext.attributes[0] & 16 ? 3 : 2;
+        return { width: width, height: height, args: [data, 9, width, height, flags] };
+      }
+      if (domSource) return domSource(value);
+    }
+    throw new TypeError('Invalid WebGL texture source');
+  }
+  function upload(ctx, method, parameters, source) {
+    try {
+      send(ctx, method, ...parameters, ...source.args);
+    } finally {
+      if (source.release) source.release();
+    }
+  }
+  P.texImage2D = function(target, level, internal, arg3, arg4, arg5) {
+    var ctx = contextState(this), shortForm = arguments.length === 6;
+    if (!shortForm && arguments.length < 9) throw new TypeError('Invalid texImage2D argument count');
+    target = u32(target);
+    level = i32(level);
+    internal = u32(internal);
+    var width = shortForm ? 0 : i32(arg3), height = shortForm ? 0 : i32(arg4);
+    var border = shortForm ? 0 : i32(arg5);
+    var format = u32(shortForm ? arg3 : arguments[6]), type = u32(shortForm ? arg4 : arguments[7]);
+    var offset = !shortForm && ctx.profile === 2 ? number(arguments[9]) : 0;
+    var source = resolveImage(ctx, shortForm ? arg5 : arguments[8], shortForm, offset);
+    if (shortForm) { width = source.width; height = source.height; }
+    upload(ctx, 'texImage2D', [target, level, internal, width, height, border, format, type], source);
+  };
+  P.texSubImage2D = function(target, level, x, y, arg4, arg5, arg6) {
+    var ctx = contextState(this), shortForm = arguments.length === 7;
+    if (!shortForm && arguments.length < 9) throw new TypeError('Invalid texSubImage2D argument count');
+    target = u32(target);
+    level = i32(level);
+    x = i32(x);
+    y = i32(y);
+    var width = shortForm ? 0 : i32(arg4), height = shortForm ? 0 : i32(arg5);
+    var format = u32(shortForm ? arg4 : arg6), type = u32(shortForm ? arg5 : arguments[7]);
+    var offset = !shortForm && ctx.profile === 2 ? number(arguments[9]) : 0;
+    var source = resolveImage(ctx, shortForm ? arg6 : arguments[8], shortForm, offset);
+    if (shortForm) { width = source.width; height = source.height; }
+    upload(ctx, 'texSubImage2D', [target, level, x, y, width, height, format, type], source);
+  };
+  P2.texStorage2D = function(target, levels, internal, width, height) {
+    var ctx = contextState(this);
+    if (ctx.profile !== 2) throw new TypeError('WebGL2RenderingContext required');
+    if (!ctx.lost) send(ctx, 'texStorage2D', u32(target), i32(levels), u32(internal), i32(width), i32(height));
+  };
+  P.getTexParameter = function(target, pname) {
+    var ctx = contextState(this);
+    return decodeQuery(ctx, send(ctx, 'getTexParameter', u32(target), u32(pname)), 'texture');
+  };
+  P.copyTexImage2D = function(target, level, internal, x, y, width, height, border) {
+    send(contextState(this), 'copyTexImage2D', u32(target), i32(level), u32(internal), i32(x), i32(y),
+      i32(width), i32(height), i32(border));
+  };
+  P.copyTexSubImage2D = function(target, level, xOffset, yOffset, x, y, width, height) {
+    send(contextState(this), 'copyTexSubImage2D', u32(target), i32(level), i32(xOffset), i32(yOffset),
+      i32(x), i32(y), i32(width), i32(height));
+  };
+}

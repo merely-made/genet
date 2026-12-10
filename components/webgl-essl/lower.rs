@@ -227,7 +227,13 @@ pub(crate) struct EmittedUniformMember {
 }
 
 fn run_naga(bytes: &[u8]) -> Result<String, LoweringError> {
-    let mut module = naga::front::spv::parse_u8_slice(bytes, &naga::front::spv::Options::default())
+    // The intermediate keeps ESSL clip-space Y, which already points up
+    // like WGSL clip-space Y. Naga's default flip is for Vulkan SPIR-V.
+    let options = naga::front::spv::Options {
+        adjust_coordinate_space: false,
+        ..Default::default()
+    };
+    let mut module = naga::front::spv::parse_u8_slice(bytes, &options)
         .map_err(|e| LoweringError::NagaParse(format!("{e:?}")))?;
     texture::complete_array_size_helpers(&mut module);
     let info = naga::valid::Validator::new(

@@ -187,6 +187,14 @@ impl Parser {
         let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
         let (name, name_span) = self.expect_ident("variable name")?;
+        let init = if sq == StorageQualifier::Const
+            && matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::Assign)))
+        {
+            self.bump();
+            Some(self.expr()?)
+        } else {
+            None
+        };
         let semi = self.expect_punct(Punct::Semi, "`;`")?;
         Ok(ExternalDecl::Global(GlobalDecl {
             storage: sq,
@@ -194,6 +202,7 @@ impl Parser {
             ty,
             name,
             name_span,
+            init,
             span: start_span.merge(semi),
         }))
     }
@@ -212,6 +221,7 @@ impl Parser {
                     ty: ty.clone(),
                     name,
                     name_span,
+                    init: None,
                     span: ty.span.merge(semi),
                 }))
             },

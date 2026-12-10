@@ -98,6 +98,9 @@ pub fn walk_external_decl<'tree, V: Visitor<'tree>>(v: &mut V, decl: &'tree Exte
             if matches!(v.visit_global_decl(g, Visit::Pre), Walk::Skip) {
                 return;
             }
+            if let Some(init) = &g.init {
+                walk_expr(v, init);
+            }
             v.visit_global_decl(g, Visit::Post);
         },
         ExternalDecl::Function(f) => walk_function_def(v, f),

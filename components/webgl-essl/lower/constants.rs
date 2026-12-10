@@ -1,0 +1,247 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+//! Fold ESSL initializers with Naga's GLSL constant evaluator. Only folded
+//! literal and composite values cross into the shader's SPIR-V module.
+
+use std::collections::HashMap;
+
+use naga::proc::{ConstantEvaluator, ExpressionKindTracker, Layouter};
+use naga::{BinaryOperator, Expression, Handle, Literal, Module, Span as NagaSpan, UnaryOperator};
+use rspirv::spirv::Word;
+
+use crate::ast::{
+    BinOp, Expr, ExternalDecl, StorageQualifier, StructDecl, TranslationUnit, TypeKind, UnaryOp,
+};
+use crate::span::Span;
+
+use super::{Ctx, LoweringError, spv_type_for_kind};
+
+mod calls;
+mod types;
+
+type Folded = Handle<Expression>;
+type FoldResult<T = Folded> = Result<T, String>;
+
+struct Folder<'tree> {
+    module: Module,
+    tracker: ExpressionKindTracker,
+    layout: Layouter,
+    bindings: HashMap<&'tree str, Folded>,
+    structs: Vec<&'tree StructDecl>,
+    types: &'tree HashMap<Span, TypeKind>,
+    version: u32,
+}
+
+pub(super) fn lower_globals(
+    ctx: &mut Ctx,
+    tu: &TranslationUnit,
+) -> Result<HashMap<String, Word>, LoweringError> {
+    let mut values = HashMap::new();
+    let mut folder = Folder {
+        module: Module::default(),
+        tracker: ExpressionKindTracker::new(),
+        layout: Layouter::default(),
+        bindings: HashMap::new(),
+        structs: tu
+            .decls
+            .iter()
+            .filter_map(|decl| match decl {
+                ExternalDecl::Struct(decl) => Some(decl),
+                _ => None,
+            })
+            .collect(),
+        types: ctx.types,
+        version: tu.effective_version(),
+    };
+    for decl in &tu.decls {
+        let ExternalDecl::Global(decl) = decl else {
+            continue;
+        };
+        if decl.storage != StorageQualifier::Const {
+            continue;
+        }
+        let emit = || LoweringError::UnsupportedShape {
+            what: format!("constant `{}` needs a compile-time initializer", decl.name),
+        };
+        let expr = decl.init.as_ref().ok_or_else(emit)?;
+        let value = folder
+            .fold(expr)
+            .and_then(|folded| {
+                let constant = folder.emit(ctx, folded, decl.ty.kind)?;
+                folder.bindings.insert(&decl.name, folded);
+                Ok(constant)
+            })
+            .map_err(|message| LoweringError::UnsupportedShape {
+                what: format!("could not evaluate constant `{}`: {message}", decl.name),
+            })?;
+        values.insert(decl.name.clone(), value);
+    }
+    Ok(values)
+}
+
+impl Folder<'_> {
+    fn append(&mut self, expression: Expression) -> FoldResult {
+        ConstantEvaluator::for_glsl_module(&mut self.module, &mut self.tracker, &mut self.layout)
+            .try_eval_and_append(expression, NagaSpan::UNDEFINED)
+            .map_err(|error| error.to_string())
+    }
+
+    fn literal(&self, value: Folded) -> FoldResult<Literal> {
+        match self.module.global_expressions[value] {
+            Expression::Literal(literal) => Ok(literal),
+            _ => Err("expected a folded scalar".into()),
+        }
+    }
+
+    fn boolean(&self, value: Folded) -> FoldResult<bool> {
+        match self.literal(value)? {
+            Literal::Bool(value) => Ok(value),
+            _ => Err("expected a Boolean condition".into()),
+        }
+    }
+
+    fn kind(&self, expr: &Expr) -> FoldResult<TypeKind> {
+        self.types
+            .get(&expr.span())
+            .copied()
+            .ok_or_else(|| "missing expression type".into())
+    }
+
+    fn access(&mut self, base: Folded, index: u32) -> FoldResult {
+        self.append(Expression::AccessIndex { base, index })
+    }
+
+    fn fold(&mut self, expr: &Expr) -> FoldResult {
+        match expr {
+            Expr::IntLit { value, .. } => {
+                self.append(Expression::Literal(Literal::I32(*value as i32)))
+            },
+            Expr::FloatLit { value, .. } => {
+                self.append(Expression::Literal(Literal::F32(*value as f32)))
+            },
+            Expr::BoolLit { value, .. } => self.append(Expression::Literal(Literal::Bool(*value))),
+            Expr::Ident { name, .. } => self
+                .bindings
+                .get(name.as_str())
+                .copied()
+                .ok_or_else(|| format!("`{name}` is not a previously declared constant")),
+            Expr::Unary { op, expr, .. } => {
+                let value = self.fold(expr)?;
+                let op = match op {
+                    UnaryOp::Pos => return Ok(value),
+                    UnaryOp::Neg => UnaryOperator::Negate,
+                    UnaryOp::Not => UnaryOperator::LogicalNot,
+                    UnaryOp::BitNot if self.version == 300 => UnaryOperator::BitwiseNot,
+                    _ => return Err("invalid unary operator in a constant expression".into()),
+                };
+                self.append(Expression::Unary { op, expr: value })
+            },
+            Expr::Binary { op, lhs, rhs, .. } => self.fold_binary(*op, lhs, rhs),
+            Expr::Ternary {
+                cond, then, else_, ..
+            } => {
+                let cond = self.fold(cond)?;
+                self.fold(if self.boolean(cond)? { then } else { else_ })
+            },
+            Expr::Call { callee, args, .. } => self.fold_call(callee, args, self.kind(expr)?),
+            Expr::Member { base, field, .. } => self.fold_member(base, field, self.kind(expr)?),
+            Expr::Index { base, index, .. } => {
+                let base = self.fold(base)?;
+                let index = self.fold(index)?;
+                let Literal::I32(index) = self.literal(index)? else {
+                    return Err("constant subscript must be an integer".into());
+                };
+                self.access(
+                    base,
+                    u32::try_from(index).map_err(|_| "negative constant subscript")?,
+                )
+            },
+            Expr::Assign { .. } => Err("assignment is not a constant expression".into()),
+        }
+    }
+
+    fn fold_binary(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr) -> FoldResult {
+        let left = self.fold(lhs)?;
+        if let BinOp::LogAnd | BinOp::LogOr = op {
+            let take_rhs = self.boolean(left)? == (op == BinOp::LogAnd);
+            return if take_rhs { self.fold(rhs) } else { Ok(left) };
+        }
+
+        let right = self.fold(rhs)?;
+        if matches!(op, BinOp::Eq | BinOp::Ne) {
+            let equal = self.equal(left, right, self.kind(lhs)?)?;
+            return self.append(Expression::Literal(Literal::Bool(
+                equal == (op == BinOp::Eq),
+            )));
+        }
+        use BinaryOperator as B;
+        let op = match op {
+            BinOp::Add => B::Add,
+            BinOp::Sub => B::Subtract,
+            BinOp::Mul => B::Multiply,
+            BinOp::Div => B::Divide,
+            BinOp::Lt => B::Less,
+            BinOp::Le => B::LessEqual,
+            BinOp::Gt => B::Greater,
+            BinOp::Ge => B::GreaterEqual,
+            BinOp::Rem
+                if self.version == 300
+                    && matches!(
+                        self.kind(lhs)?,
+                        TypeKind::Int | TypeKind::Ivec2 | TypeKind::Ivec3 | TypeKind::Ivec4
+                    ) =>
+            {
+                B::Modulo
+            },
+            BinOp::BitAnd if self.version == 300 => B::And,
+            BinOp::BitOr if self.version == 300 => B::InclusiveOr,
+            BinOp::BitXor if self.version == 300 => B::ExclusiveOr,
+            BinOp::Shl if self.version == 300 => B::ShiftLeft,
+            BinOp::Shr if self.version == 300 => B::ShiftRight,
+            _ => return Err("invalid binary operator in a constant expression".into()),
+        };
+        self.binary(op, left, right)
+    }
+
+    fn binary(&mut self, op: BinaryOperator, left: Folded, right: Folded) -> FoldResult {
+        self.append(Expression::Binary { op, left, right })
+    }
+
+    fn equal(&mut self, left: Folded, right: Folded, kind: TypeKind) -> FoldResult<bool> {
+        if let Some(members) = self.members(kind)? {
+            for (index, member) in members.into_iter().enumerate() {
+                let left = self.access(left, index as u32)?;
+                let right = self.access(right, index as u32)?;
+                if !self.equal(left, right, member)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
+        let value = self.binary(BinaryOperator::Equal, left, right)?;
+        self.boolean(value)
+    }
+
+    fn emit(&mut self, ctx: &mut Ctx, value: Folded, kind: TypeKind) -> FoldResult<Word> {
+        let ty = spv_type_for_kind(ctx, kind).ok_or("constant type is not representable")?;
+        if let Some(members) = self.members(kind)? {
+            let mut constituents = Vec::with_capacity(members.len());
+            for (index, member) in members.into_iter().enumerate() {
+                let member_value = self.access(value, index as u32)?;
+                constituents.push(self.emit(ctx, member_value, member)?);
+            }
+            return Ok(ctx.b.constant_composite(ty, constituents));
+        }
+        Ok(match self.literal(value)? {
+            Literal::Bool(true) if kind == TypeKind::Bool => ctx.b.constant_true(ty),
+            Literal::Bool(false) if kind == TypeKind::Bool => ctx.b.constant_false(ty),
+            Literal::F32(value) if kind == TypeKind::Float => {
+                ctx.b.constant_bit32(ty, value.to_bits())
+            },
+            Literal::I32(value) if kind == TypeKind::Int => ctx.b.constant_bit32(ty, value as u32),
+            _ => return Err("folded value type does not match its declaration".into()),
+        })
+    }
+}

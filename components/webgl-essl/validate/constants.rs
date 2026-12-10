@@ -1,0 +1,105 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+use std::collections::{HashMap, HashSet};
+
+use crate::ast::{Expr, ExternalDecl, TranslationUnit, TypeKind, UnaryOp};
+use crate::constructors::numeric_constructor;
+use crate::span::Span;
+
+pub(super) struct ConstantBindings<'tree> {
+    scopes: Vec<HashMap<&'tree str, bool>>,
+    struct_names: HashSet<&'tree str>,
+}
+
+impl<'tree> ConstantBindings<'tree> {
+    pub(super) fn new(tu: &'tree TranslationUnit) -> Self {
+        let struct_names = tu.decls.iter().filter_map(|decl| match decl {
+            ExternalDecl::Struct(decl) => decl.name.as_deref(),
+            _ => None,
+        });
+        Self {
+            scopes: vec![HashMap::new()],
+            struct_names: struct_names.collect(),
+        }
+    }
+
+    pub(super) fn push(&mut self) {
+        self.scopes.push(HashMap::new());
+    }
+
+    pub(super) fn pop(&mut self) {
+        self.scopes.pop();
+    }
+
+    pub(super) fn bind(&mut self, name: &'tree str, is_const: bool) {
+        self.scopes
+            .last_mut()
+            .expect("binding scope")
+            .insert(name, is_const);
+    }
+
+    pub(super) fn contains(&self, name: &str) -> bool {
+        self.scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(name).copied())
+            .unwrap_or(false)
+    }
+
+    pub(super) fn is_initializer(&self, expr: &Expr, types: &HashMap<Span, TypeKind>) -> bool {
+        let is_const = |expr| self.is_initializer(expr, types);
+        match expr {
+            Expr::IntLit { .. } | Expr::FloatLit { .. } | Expr::BoolLit { .. } => true,
+            Expr::Ident { name, .. } => self.contains(name),
+            Expr::Unary {
+                op: UnaryOp::Pos | UnaryOp::Neg | UnaryOp::Not | UnaryOp::BitNot,
+                expr,
+                ..
+            } => is_const(expr),
+            Expr::Binary { lhs, rhs, .. } => is_const(lhs) && is_const(rhs),
+            Expr::Ternary {
+                cond, then, else_, ..
+            } => is_const(cond) && is_const(then) && is_const(else_),
+            Expr::Member { base, .. } => is_const(base),
+            Expr::Index { base, index, .. } => is_const(base) && is_const(index),
+            Expr::Call { callee, args, .. } => {
+                if !args.iter().all(|arg| is_const(arg)) {
+                    return false;
+                }
+                if numeric_constructor(callee).is_some()
+                    || self.struct_names.contains(callee.as_str())
+                {
+                    return true;
+                }
+                let args: Option<Vec<_>> = args
+                    .iter()
+                    .map(|arg| types.get(&arg.span()).copied())
+                    .collect();
+                args.is_some_and(|args| crate::check::is_constant_builtin(callee, &args))
+            },
+            _ => false,
+        }
+    }
+}
+
+pub(super) fn modified_name(expr: &Expr) -> Option<&str> {
+    let target = match expr {
+        Expr::Assign { lhs, .. } => lhs,
+        Expr::Unary {
+            op: UnaryOp::PreInc | UnaryOp::PreDec | UnaryOp::PostInc | UnaryOp::PostDec,
+            expr,
+            ..
+        } => expr,
+        _ => return None,
+    };
+    let mut target = target.as_ref();
+    loop {
+        match target {
+            Expr::Ident { name, .. } => return Some(name),
+            Expr::Member { base, .. } | Expr::Index { base, .. } => target = base,
+            _ => return None,
+        }
+    }
+}

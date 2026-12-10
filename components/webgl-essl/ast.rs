@@ -85,6 +85,7 @@ pub struct GlobalDecl {
     pub ty: TypeSpec,
     pub name: String,
     pub name_span: Span,
+    pub init: Option<Expr>,
     pub span: Span,
 }
 

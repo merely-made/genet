@@ -41,6 +41,7 @@ use crate::constructors::numeric_constructor;
 use crate::span::Span;
 use crate::validate::ShaderStage;
 
+mod constants;
 mod constructors;
 mod index;
 mod logic;
@@ -356,6 +357,7 @@ struct Ctx<'a> {
     uniform_block_var: Option<Word>,
     /// Cached `OpConstant int <i>` words for OpAccessChain indices.
     int_constants: HashMap<i32, Word>,
+    global_constants: HashMap<String, Word>,
     /// User-defined function name -> list of overload bindings.
     /// Populated by the pre-pass before main is lowered. Each
     /// `Vec` entry is a distinct (name, param-kinds) signature so
@@ -647,6 +649,7 @@ fn build_spirv(
         samplers,
         uniform_block_var,
         int_constants: HashMap::new(),
+        global_constants: HashMap::new(),
         user_fns: HashMap::new(),
         fn_params: HashMap::new(),
         locals: HashMap::new(),
@@ -696,6 +699,8 @@ fn build_spirv(
         }
         ctx.struct_types.push(StructTypeInfo { type_id, fields });
     }
+
+    ctx.global_constants = constants::lower_globals(&mut ctx, tu)?;
 
     // Emit user function definitions before main, so OpFunctionCall
     // in main can reference them by id. ESSL allows forward
@@ -2398,10 +2403,16 @@ fn lower_struct_field_read(
     field: &str,
     struct_idx: u32,
 ) -> Result<Word, LoweringError> {
-    let (chain, leaf_kind) = build_struct_access_chain(ctx, base, field, struct_idx)?;
-    let leaf_ty = spv_type_for_kind(ctx, leaf_kind).expect("checked in helper");
+    let &(index, leaf_kind) = ctx.struct_types[struct_idx as usize]
+        .fields
+        .get(field)
+        .ok_or_else(|| LoweringError::UnsupportedShape {
+            what: format!("unknown field `{field}`"),
+        })?;
+    let leaf_ty = spv_type_for_kind(ctx, leaf_kind).expect("registered field type");
+    let value = lower_expr(ctx, base)?;
     ctx.b
-        .load(leaf_ty, None, chain, None, [])
+        .composite_extract(leaf_ty, None, value, [index])
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
 }
 
@@ -2933,6 +2944,9 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .load(local.pointee_type, None, local.var, None, [])
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
+            if let Some(&constant) = ctx.global_constants.get(name) {
+                return Ok(constant);
+            }
             if let Some(binding) = ctx.inputs.get(name) {
                 let pointee = binding.pointee_type;
                 if binding.vars.len() == 1 {
@@ -3318,9 +3332,7 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
         Expr::Member {
             base, field, span, ..
         } => {
-            // Dispatch on the base kind: struct base → field
-            // lookup via OpAccessChain + OpLoad; vector base →
-            // swizzle (existing path).
+            // Read a struct field or vector swizzle from the base value.
             if let Some(TypeKind::Struct(idx)) = classify_arg_kind(ctx, base) {
                 return lower_struct_field_read(ctx, base, field, idx);
             }

@@ -27,6 +27,10 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+mod constants;
+
+use constants::{ConstantBindings, modified_name};
+
 use crate::ast::{
     BinOp, Expr, ExternalDecl, ForInit, FunctionDef, GlobalDecl, LocalDecl, PrecisionDecl, Stmt,
     TranslationUnit, TypeKind, UnaryOp,
@@ -99,7 +103,7 @@ pub(crate) fn validate_with_types(
     stage: ShaderStage,
     types: &std::collections::HashMap<Span, TypeKind>,
 ) -> ValidationResult {
-    let mut v = ValidatorVisitor::new(stage, types.clone(), tu.version);
+    let mut v = ValidatorVisitor::new(stage, types.clone(), tu);
     walk_translation_unit(&mut v, tu);
     v.finalize(tu, source)
 }
@@ -420,12 +424,8 @@ struct ValidatorVisitor<'tree> {
     /// (name span, name) for `const T x = <expr>;` declarations
     /// whose initializer is not a constant expression.
     const_init_not_constant_named: Vec<(Span, String)>,
-    /// Names of currently-in-scope `const` locals. Used by R15 to
-    /// flag assignments that target a const binding.
-    const_locals: HashSet<String>,
-    /// (assignment-expression span, target name) for assignments
-    /// whose LHS is a `const`-qualified local. ESSL §4.3 forbids
-    /// modifying a `const` variable.
+    constant_bindings: ConstantBindings<'tree>,
+    /// (expression span, target name) for modifications of a const binding.
     const_assignment_sites: Vec<(Span, String)>,
     /// (function-def span, name) for non-void user functions whose
     /// body does not end with a `Stmt::Return`. ESSL §6.4 requires
@@ -478,7 +478,10 @@ impl<'tree> ValidatorVisitor<'tree> {
     fn is_constant_index_expr(&self, e: &Expr) -> bool {
         match e {
             Expr::IntLit { .. } => true,
-            Expr::Ident { name, .. } => self.loop_var_stack.iter().any(|v| v == name),
+            Expr::Ident { name, .. } => {
+                self.constant_bindings.contains(name)
+                    || self.loop_var_stack.iter().any(|v| v == name)
+            },
             Expr::Unary { expr, .. } => self.is_constant_index_expr(expr),
             Expr::Binary { lhs, rhs, .. } => {
                 self.is_constant_index_expr(lhs) && self.is_constant_index_expr(rhs)
@@ -487,7 +490,7 @@ impl<'tree> ValidatorVisitor<'tree> {
         }
     }
 
-    fn new(stage: ShaderStage, types: HashMap<Span, TypeKind>, version: Option<u32>) -> Self {
+    fn new(stage: ShaderStage, types: HashMap<Span, TypeKind>, tu: &'tree TranslationUnit) -> Self {
         Self {
             stage,
             current_function: None,
@@ -505,12 +508,12 @@ impl<'tree> ValidatorVisitor<'tree> {
             case_value_not_constant: Vec::new(),
             case_duplicates: Vec::new(),
             switch_case_stack: Vec::new(),
-            version,
+            version: tu.version,
             loop_var_stack: Vec::new(),
             indirect_index_sites: Vec::new(),
             const_without_init_named: Vec::new(),
             const_init_not_constant_named: Vec::new(),
-            const_locals: HashSet::new(),
+            constant_bindings: ConstantBindings::new(tu),
             const_assignment_sites: Vec::new(),
             missing_return_sites: Vec::new(),
             current_return_ty: None,
@@ -545,6 +548,16 @@ impl<'tree> ValidatorVisitor<'tree> {
             return;
         }
         self.precision_missing.push((span, name.to_string(), ty));
+    }
+
+    fn note_const_initializer(&mut self, name: &str, span: Span, init: Option<&Expr>) {
+        match init {
+            None => self.const_without_init_named.push((span, name.into())),
+            Some(init) if !self.constant_bindings.is_initializer(init, &self.types) => {
+                self.const_init_not_constant_named.push((span, name.into()));
+            },
+            Some(_) => {},
+        }
     }
 
     fn finalize(self, src: &TranslationUnit, source_text: &str) -> ValidationResult {
@@ -876,6 +889,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
         match visit {
             Visit::Pre => {
                 self.current_function = Some(fd.name.as_str());
+                self.constant_bindings.push();
                 if fd.name == "main" {
                     self.main_info = Some(MainInfo {
                         return_ty: fd.return_ty.kind,
@@ -886,6 +900,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 self.note_reserved_if_any(&fd.name, fd.name_span);
                 for p in &fd.params {
                     self.note_reserved_if_any(&p.name, p.span);
+                    self.constant_bindings.bind(&p.name, false);
                 }
                 // R16: non-void function must end with a return on
                 // every path. First-pass check is purely structural:
@@ -913,6 +928,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 }
             },
             Visit::Post => {
+                self.constant_bindings.pop();
                 self.current_function = None;
                 self.current_return_ty = None;
             },
@@ -921,8 +937,21 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
         Walk::Continue
     }
 
+    fn visit_block(&mut self, _: &'tree crate::ast::Block, visit: Visit) -> Walk {
+        match visit {
+            Visit::Pre => self.constant_bindings.push(),
+            Visit::Post => self.constant_bindings.pop(),
+            Visit::In => {},
+        }
+        Walk::Continue
+    }
+
     fn visit_global_decl(&mut self, g: &'tree GlobalDecl, visit: Visit) -> Walk {
+        let is_const = g.storage == crate::ast::StorageQualifier::Const;
         if visit == Visit::Pre {
+            if is_const {
+                self.note_const_initializer(&g.name, g.name_span, g.init.as_ref());
+            }
             self.note_reserved_if_any(&g.name, g.name_span);
             self.note_precision_missing_if_any(
                 &g.name,
@@ -937,6 +966,8 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 self.attribute_in_fragment_sites
                     .push((g.span, g.name.clone()));
             }
+        } else if visit == Visit::Post {
+            self.constant_bindings.bind(&g.name, is_const);
         }
         Walk::Continue
     }
@@ -950,25 +981,11 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 d.ty.kind,
                 d.precision.is_some(),
             );
-            // R14: `const T x = <expr>;` requires <expr> to be a
-            // constant expression. The first-pass acceptance set is
-            // literal IntLit / FloatLit / BoolLit and unary / binary
-            // expressions formed recursively from constants.
             if d.is_const {
-                match &d.init {
-                    None => {
-                        self.const_without_init_named
-                            .push((d.name_span, d.name.clone()));
-                    },
-                    Some(e) => {
-                        if !is_constant_initializer(e) {
-                            self.const_init_not_constant_named
-                                .push((d.name_span, d.name.clone()));
-                        }
-                    },
-                }
-                self.const_locals.insert(d.name.clone());
+                self.note_const_initializer(&d.name, d.name_span, d.init.as_ref());
             }
+        } else if visit == Visit::Post {
+            self.constant_bindings.bind(&d.name, d.is_const);
         }
         Walk::Continue
     }
@@ -1014,15 +1031,10 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                         }
                     }
                 }
-                // R15: assignment to a `const` local. The LHS must
-                // not name an identifier the validator has seen
-                // declared `const` (tracked in `const_locals`).
-                if let Expr::Assign { lhs, span, .. } = e {
-                    if let Expr::Ident { name, .. } = lhs.as_ref() {
-                        if self.const_locals.contains(name) {
-                            self.const_assignment_sites.push((*span, name.clone()));
-                        }
-                    }
+                if let Some(name) = modified_name(e)
+                    && self.constant_bindings.contains(name)
+                {
+                    self.const_assignment_sites.push((e.span(), name.into()));
                 }
             },
             Visit::Post => {
@@ -1065,6 +1077,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                     }
                 },
                 Stmt::For { span, init, .. } => {
+                    self.constant_bindings.push();
                     if let Some(what) = check_for_appendix_a(s) {
                         self.for_loop_violations.push((*span, what));
                     }
@@ -1121,6 +1134,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 }
                 if matches!(s, Stmt::For { .. }) {
                     self.loop_var_stack.pop();
+                    self.constant_bindings.pop();
                 }
             },
             Visit::In => {},
@@ -1315,23 +1329,6 @@ fn stmt_path_returns(s: &Stmt) -> bool {
             else_: Some(else_),
             ..
         } => stmt_path_returns(then) && stmt_path_returns(else_),
-        _ => false,
-    }
-}
-
-// ---------- R14: constant-expression check for `const` inits ---------
-
-/// First-pass acceptance set for an ESSL constant expression: any
-/// literal, optionally combined recursively by unary or binary
-/// operators. Identifiers (even `const`-bound ones) and calls are
-/// not yet folded.
-fn is_constant_initializer(e: &Expr) -> bool {
-    match e {
-        Expr::IntLit { .. } | Expr::FloatLit { .. } | Expr::BoolLit { .. } => true,
-        Expr::Unary { expr, .. } => is_constant_initializer(expr),
-        Expr::Binary { lhs, rhs, .. } => {
-            is_constant_initializer(lhs) && is_constant_initializer(rhs)
-        },
         _ => false,
     }
 }

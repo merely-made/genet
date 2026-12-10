@@ -31,6 +31,15 @@ pub use registry::Signature;
 use registry::{LookupOutcome, Registry};
 use typing::{binary_result, constructor_result, swizzle_result, unary_result};
 
+pub(crate) fn is_constant_builtin(name: &str, args: &[TypeKind]) -> bool {
+    static BUILTINS: std::sync::LazyLock<Registry> =
+        std::sync::LazyLock::new(Registry::with_builtins);
+    !matches!(
+        args.first(),
+        Some(TypeKind::Sampler2D | TypeKind::SamplerCube)
+    ) && matches!(BUILTINS.lookup(name, args), LookupOutcome::Match(_))
+}
+
 /// Public entry: run the first typecheck pass over a parsed
 /// translation unit. The result holds resolved types keyed by node
 /// span plus any diagnostics produced along the way.
@@ -393,7 +402,19 @@ impl<'tree> Visitor<'tree> for TypeChecker {
     }
 
     fn visit_global_decl(&mut self, g: &'tree GlobalDecl, visit: Visit) -> Walk {
-        if visit == Visit::Pre {
+        if visit == Visit::Post {
+            if let Some(init) = &g.init
+                && let Some(&rhs) = self.types.get(&init.span())
+                && g.ty.kind != rhs
+            {
+                self.diagnostics.push(TypeDiagnostic {
+                    kind: TypeDiagnosticKind::AssignTypeMismatch {
+                        lhs: g.ty.kind,
+                        rhs,
+                    },
+                    span: init.span(),
+                });
+            }
             self.define_in_current(
                 &g.name,
                 ScopeEntry::var(g.ty.kind, g.name_span, SymbolKind::Global),

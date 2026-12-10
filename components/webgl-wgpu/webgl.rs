@@ -79,7 +79,9 @@ pub enum PrimitiveMode {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum IndexType {
+    UnsignedByte,
     UnsignedShort,
+    UnsignedInt,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -180,6 +182,8 @@ struct VertexAttribState {
     enabled: bool,
     buffer: Option<WebGlBufferId>,
     size: u32,
+    ty: u32,
+    normalized: bool,
     stride: u64,
     offset: u64,
 }
@@ -190,6 +194,8 @@ impl Default for VertexAttribState {
             enabled: false,
             buffer: None,
             size: 4,
+            ty: 0x1406,
+            normalized: false,
             stride: 0,
             offset: 0,
         }
@@ -199,7 +205,8 @@ impl Default for VertexAttribState {
 struct BufferObject {
     buffer: wgpu::Buffer,
     byte_len: u64,
-    index_u16: Option<Vec<u16>>,
+    /// Initial contents. A size-only allocation reads as zero without a CPU copy.
+    bytes: Option<Vec<u8>>,
 }
 
 struct TextureObject {
@@ -252,6 +259,7 @@ struct AttributeBufferLayout {
     format: VertexAttributeKind,
     stride: u64,
     offset: u64,
+    constant: bool,
 }
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
@@ -282,6 +290,9 @@ struct ProgramObject {
     link_revision: u64,
     attached_vertex_shader: Option<WebGlShaderId>,
     attached_fragment_shader: Option<WebGlShaderId>,
+    requested_attribute_locations: HashMap<String, u32>,
+    /// API locations in the same order as the translated shader inputs.
+    attribute_locations: Vec<Option<u32>>,
     translated: Option<TranslatedProgram>,
     reflection: Option<ProgramReflection>,
     pipelines: HashMap<VertexPipelineKey, PipelineObject>,
@@ -317,9 +328,11 @@ pub struct WebGlContext {
     shaders: HashMap<WebGlShaderId, ShaderObject>,
     programs: HashMap<WebGlProgramId, ProgramObject>,
     translated_programs: HashMap<ProgramCacheKey, TranslatedProgram>,
-    attribs: [VertexAttribState; MAX_VERTEX_ATTRIBS],
+    default_vertex_array: vertex_arrays::VertexArrayState,
+    vertex_arrays: HashMap<ObjectId, vertex_arrays::VertexArrayState>,
+    bound_vertex_array: Option<ObjectId>,
+    generic_attribs: [[f32; 4]; MAX_VERTEX_ATTRIBS],
     bound_array_buffer: Option<WebGlBufferId>,
-    bound_element_array_buffer: Option<WebGlBufferId>,
     bound_texture_2d_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
     bound_texture_cube_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
     active_texture_unit: u32,
@@ -395,6 +408,8 @@ mod programs;
 mod readback;
 mod state;
 mod uniforms;
+mod vertex_arrays;
+mod vertex_inputs;
 
 #[cfg(test)]
 mod test_support;
@@ -446,9 +461,11 @@ impl WebGlContext {
             shaders: HashMap::new(),
             programs: HashMap::new(),
             translated_programs: HashMap::new(),
-            attribs: [VertexAttribState::default(); MAX_VERTEX_ATTRIBS],
+            default_vertex_array: vertex_arrays::VertexArrayState::default(),
+            vertex_arrays: HashMap::new(),
+            bound_vertex_array: None,
+            generic_attribs: [[0.0, 0.0, 0.0, 1.0]; MAX_VERTEX_ATTRIBS],
             bound_array_buffer: None,
-            bound_element_array_buffer: None,
             bound_texture_2d_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             bound_texture_cube_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             active_texture_unit: 0,

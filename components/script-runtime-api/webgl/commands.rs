@@ -65,13 +65,24 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let index = string::<E>(cx, 0)?.parse().ok();
         let command = decode::<E>(cx)?;
-        let parameter = matches!(command, Command::GetParameter(_));
+        let parameter = matches!(
+            command,
+            Command::GetParameter(_) | Command::GetVertexAttrib { .. }
+        );
         let reply = with_webgl_ctx::<E>(cx, index, command);
         if parameter {
             let parameter = match reply {
                 Reply::Int(value) => format!("i{value}"),
                 Reply::Bool(value) => if value { "b1" } else { "b0" }.to_owned(),
                 Reply::Text(value) => format!("s{value}"),
+                Reply::Object(id) => format!("o{}", id.0),
+                Reply::Float4(values) => format!(
+                    "f{},{},{},{}",
+                    values[0].to_bits(),
+                    values[1].to_bits(),
+                    values[2].to_bits(),
+                    values[3].to_bits()
+                ),
                 _ => return Ok(cx.make_null()),
             };
             return cx.make_string(&parameter);
@@ -215,6 +226,11 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             program: id!(2),
             name: string::<E>(cx, 3)?,
         },
+        "bindAttribLocation" => BindAttribLocation {
+            program: id!(2),
+            index: n!(3, u32),
+            name: string::<E>(cx, 4)?,
+        },
         "useProgram" => UseProgram(id!(2)),
         "getAttribLocation" => GetAttribLocation {
             program: id!(2),
@@ -229,6 +245,29 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             location: id!(3),
         },
         "enableVertexAttribArray" => EnableVertexAttribArray(n!(2, u32)),
+        "disableVertexAttribArray" => DisableVertexAttribArray(n!(2, u32)),
+        "vertexAttrib" => VertexAttrib {
+            index: n!(2, u32),
+            values: [n!(3, f32), n!(4, f32), n!(5, f32), n!(6, f32)],
+        },
+        "vertexAttribList" => {
+            let view = cx.arg(4);
+            VertexAttribList {
+                index: n!(2, u32),
+                width: n!(3, u32),
+                values: cx.copy_float32_array(&view)?,
+            }
+        },
+        "getVertexAttrib" => GetVertexAttrib {
+            index: n!(2, u32),
+            pname: n!(3, u32),
+        },
+        "getVertexAttribOffset" => GetVertexAttribOffset {
+            index: n!(2, u32),
+            pname: n!(3, u32),
+        },
+        "createVertexArray" => CreateVertexArray,
+        "bindVertexArray" => BindVertexArray(id!(2)),
         "vertexAttribPointer" => VertexAttribPointer {
             index: n!(2, u32),
             size: n!(3, i32),
@@ -345,6 +384,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                 "shader" => ObjectKind::Shader,
                 "program" => ObjectKind::Program,
                 "texture" => ObjectKind::Texture,
+                "vertexArray" => ObjectKind::VertexArray,
                 _ => return Err(cx.error("invalid WebGL object kind")),
             };
             let object = id!(3);
@@ -440,6 +480,7 @@ fn encode<E: ScriptEngine>(cx: &mut E::CallCx<'_>, reply: Reply) -> Result<E::Va
         Reply::Null => return Ok(cx.make_null()),
         Reply::Bool(value) => if value { "1" } else { "0" }.to_owned(),
         Reply::Int(value) => value.to_string(),
+        Reply::Float4(_) => unreachable!("numeric query returns a tagged parameter"),
         Reply::Text(value) => value,
         Reply::Object(value) => value.0.to_string(),
         Reply::Uniform(value) => match value {

@@ -2,69 +2,44 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use super::pipeline::{
-    build_group_zero_bind_group, build_render_pipeline, effective_vertex_stride, vertex_stride,
-};
+use super::pipeline::{build_group_zero_bind_group, build_render_pipeline};
 use super::*;
-
-/// Per-attribute resolution. Holds the buffer ID rather than
-/// the buffer reference so the borrow checker lets the call
-/// site interleave it with `programs` mutation.
-#[derive(Clone, Copy)]
-struct AttributeResolution {
-    buffer_id: WebGlBufferId,
-}
+use webgl_api::{Command, Reply};
 
 impl WebGlContext {
-    fn resolve_attribute_pipeline_inputs(
-        &self,
-        reflection: &ProgramReflection,
-        max_vertex_index: u64,
-    ) -> Result<(Vec<AttributeBufferLayout>, Vec<AttributeResolution>), WebGlError> {
-        let mut layouts = Vec::with_capacity(reflection.attributes.len());
-        let mut resolutions = Vec::with_capacity(reflection.attributes.len());
-        for attribute in &reflection.attributes {
-            let attrib = *self
-                .attribs
-                .get(attribute.location as usize)
-                .ok_or(WebGlError::InvalidOperation)?;
-            if !attrib.enabled || !matches!(attrib.size, 1 | 2 | 3 | 4) {
-                return Err(WebGlError::InvalidOperation);
-            }
-            // WebGL fills missing components when the vertex array format
-            // has fewer components than the shader input (and ignores extra
-            // components in the opposite direction). Keep the configured
-            // array width for the GPU vertex format instead of requiring an
-            // exact match with the reflected shader type.
-            let format = match attrib.size {
-                1 => VertexAttributeKind::Float32,
-                2 => VertexAttributeKind::Float32x2,
-                3 => VertexAttributeKind::Float32x3,
-                4 => VertexAttributeKind::Float32x4,
-                _ => unreachable!(),
-            };
-            let kind_bytes = vertex_stride(format);
-            let stride = effective_vertex_stride(attrib, format);
-            if stride < kind_bytes {
-                return Err(WebGlError::InvalidOperation);
-            }
-            let buffer_id = attrib.buffer.ok_or(WebGlError::InvalidOperation)?;
-            let buffer = self
-                .buffers
-                .get(&buffer_id)
-                .ok_or(WebGlError::InvalidOperation)?;
-            let required_bytes = attrib.offset + max_vertex_index * stride + kind_bytes;
-            if required_bytes > buffer.byte_len {
-                return Err(WebGlError::InvalidOperation);
-            }
-            layouts.push(AttributeBufferLayout {
-                format,
-                stride,
-                offset: attrib.offset,
-            });
-            resolutions.push(AttributeResolution { buffer_id });
-        }
-        Ok((layouts, resolutions))
+    pub(super) fn execute_draw_command(&mut self, command: Command) -> Result<Reply, WebGlError> {
+        use Command::*;
+        let reply = match command {
+            DrawArrays { mode, first, count } => {
+                let mode = primitive(mode)?;
+                if first < 0 || count < 0 {
+                    return Err(WebGlError::InvalidValue);
+                }
+                self.draw_arrays(mode, first as u32, count as u32);
+                Reply::None
+            },
+            DrawElements {
+                mode,
+                count,
+                ty,
+                offset,
+            } => {
+                let mode = primitive(mode)?;
+                let index_type = match ty {
+                    0x1401 => IndexType::UnsignedByte,
+                    0x1403 => IndexType::UnsignedShort,
+                    0x1405 if self.profile == Profile::WebGl2 => IndexType::UnsignedInt,
+                    _ => return Err(WebGlError::InvalidEnum),
+                };
+                if count < 0 || offset < 0 {
+                    return Err(WebGlError::InvalidValue);
+                }
+                self.draw_elements(mode, count as u32, index_type, offset as u64);
+                Reply::None
+            },
+            _ => unreachable!("only this command family reaches the dispatcher"),
+        };
+        Ok(reply)
     }
 
     pub fn draw_arrays(&mut self, mode: PrimitiveMode, first: u32, count: u32) {
@@ -94,15 +69,22 @@ impl WebGlContext {
         let uniform_block_bytes = program.uniform_block_bytes.clone();
         let sampler_texture_units = program.sampler_texture_units.clone();
 
-        let max_vertex_index = (first as u64 + count as u64).saturating_sub(1);
-        let (attribute_layouts, resolutions) =
-            match self.resolve_attribute_pipeline_inputs(&reflection, max_vertex_index) {
-                Ok(v) => v,
-                Err(error) => {
-                    self.record_error(error);
-                    return;
-                },
-            };
+        let Some(end) = first.checked_add(count) else {
+            self.record_error(WebGlError::InvalidValue);
+            return;
+        };
+        let max_vertex_index = u64::from(end - 1);
+        let (attribute_layouts, resolutions) = match self.resolve_attribute_pipeline_inputs(
+            &reflection,
+            &program.attribute_locations,
+            max_vertex_index,
+        ) {
+            Ok(v) => v,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
         let depth_state = if self.depth_test_enabled && self.canvas.has_depth() {
             Some(self.depth_func)
         } else {
@@ -231,12 +213,9 @@ impl WebGlContext {
                 return;
             }
             for (slot, resolution) in resolutions.iter().enumerate() {
-                let Some(buffer) = self.buffers.get(&resolution.buffer_id) else {
-                    continue;
-                };
-                pass.set_vertex_buffer(slot as u32, buffer.buffer.slice(..));
+                resolution.bind(slot, &mut pass);
             }
-            pass.draw(first..first + count, 0..1);
+            pass.draw(first..end, 0..1);
         }
         self.canvas.queue.submit([encoder.finish()]);
         if self.bound_framebuffer.is_none() {
@@ -259,10 +238,6 @@ impl WebGlContext {
         if count == 0 {
             return;
         }
-        if index_type != IndexType::UnsignedShort || offset % 2 != 0 {
-            self.record_error(WebGlError::InvalidValue);
-            return;
-        }
         let Some(program_id) = self.current_program else {
             self.record_error(WebGlError::InvalidOperation);
             return;
@@ -281,39 +256,25 @@ impl WebGlContext {
         };
         let uniform_block_bytes = program.uniform_block_bytes.clone();
         let sampler_texture_units = program.sampler_texture_units.clone();
-        let Some(index_buffer_id) = self.bound_element_array_buffer else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
+        let index_input = match self.resolve_indexed_input(index_type, count, offset) {
+            Ok(Some(input)) => input,
+            Ok(None) => return,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
         };
-        let Some(index_buffer) = self.buffers.get(&index_buffer_id) else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
+        let (attribute_layouts, resolutions) = match self.resolve_attribute_pipeline_inputs(
+            &reflection,
+            &program.attribute_locations,
+            index_input.max_vertex,
+        ) {
+            Ok(inputs) => inputs,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
         };
-        let required_index_bytes = offset + count as u64 * 2;
-        if required_index_bytes > index_buffer.byte_len {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        }
-        let Some(indices) = index_buffer.index_u16.as_ref() else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let first_index = (offset / 2) as usize;
-        let last_index_exclusive = first_index + count as usize;
-        let Some(index_slice) = indices.get(first_index..last_index_exclusive) else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let max_vertex_index = index_slice.iter().copied().max().unwrap_or(0) as u64;
-
-        let (attribute_layouts, resolutions) =
-            match self.resolve_attribute_pipeline_inputs(&reflection, max_vertex_index) {
-                Ok(v) => v,
-                Err(error) => {
-                    self.record_error(error);
-                    return;
-                },
-            };
         let depth_state = if self.depth_test_enabled && self.canvas.has_depth() {
             Some(self.depth_func)
         } else {
@@ -442,15 +403,9 @@ impl WebGlContext {
                 return;
             }
             for (slot, resolution) in resolutions.iter().enumerate() {
-                let Some(buffer) = self.buffers.get(&resolution.buffer_id) else {
-                    continue;
-                };
-                pass.set_vertex_buffer(slot as u32, buffer.buffer.slice(..));
+                resolution.bind(slot, &mut pass);
             }
-            if let Some(index_buffer) = self.buffers.get(&index_buffer_id) {
-                pass.set_index_buffer(index_buffer.buffer.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(first_index as u32..first_index as u32 + count, 0, 0..1);
-            }
+            index_input.draw(&mut pass);
         }
         self.canvas.queue.submit([encoder.finish()]);
         if self.bound_framebuffer.is_none() {
@@ -544,4 +499,11 @@ fn incomplete_texture(
         dimension: Some(dimension),
         ..Default::default()
     })
+}
+
+fn primitive(mode: u32) -> Result<PrimitiveMode, WebGlError> {
+    match mode {
+        0x0004 => Ok(PrimitiveMode::Triangles),
+        _ => Err(WebGlError::InvalidEnum),
+    }
 }

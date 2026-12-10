@@ -1,0 +1,67 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+  function installVertexArrays(P) {
+    P.enableVertexAttribArray = function(index) {
+      var ctx = contextState(this);
+      send(ctx, 'enableVertexAttribArray', u32(index));
+    };
+    P.disableVertexAttribArray = function(index) {
+      if (!arguments.length) throw new TypeError('Vertex attribute index required');
+      send(contextState(this), 'disableVertexAttribArray', u32(index));
+    };
+    P.getVertexAttrib = function(index, pname) {
+      if (arguments.length < 2) throw new TypeError('Vertex attribute query requires an index and a parameter');
+      var ctx = contextState(this);
+      return decodeQuery(ctx, send(ctx, 'getVertexAttrib', u32(index), u32(pname)), 'buffer');
+    };
+    P.getVertexAttribOffset = function(index, pname) {
+      if (arguments.length < 2) throw new TypeError('Vertex attribute query requires an index and a parameter');
+      var reply = send(contextState(this), 'getVertexAttribOffset', u32(index), u32(pname));
+      return reply === null ? 0 : N(reply);
+    };
+    [1, 2, 3, 4].forEach(function(width) {
+      P['vertexAttrib' + width + 'f'] = function(index, x, y, z, w) {
+        if (arguments.length <= width) throw new TypeError('Vertex attribute values required');
+        var ctx = contextState(this);
+        send(ctx, 'vertexAttrib', u32(index), number(x), width > 1 ? number(y) : 0,
+          width > 2 ? number(z) : 0, width > 3 ? number(w) : 1);
+      };
+      P['vertexAttrib' + width + 'fv'] = function(index, value) {
+        if (arguments.length < 2 || value == null) throw new TypeError('Vertex attribute list required');
+        var ctx = contextState(this), list = new F32(value);
+        send(ctx, 'vertexAttribList', u32(index), width, list);
+      };
+    });
+    function vertexArrayContext(value) {
+      var ctx = contextState(value);
+      if (ctx.profile !== 2) throw new TypeError('WebGL2RenderingContext required');
+      return ctx;
+    }
+    WebGL2RenderingContext.prototype.createVertexArray = function() {
+      var ctx = vertexArrayContext(this);
+      return ctx.lost ? null : ctx.wrapQueryResult(ctx, 'vertexArray', send(ctx, 'createVertexArray'));
+    };
+    WebGL2RenderingContext.prototype.bindVertexArray = function(vao) {
+      var ctx = vertexArrayContext(this);
+      if (!arguments.length) throw new TypeError('Vertex array required');
+      if (!ctx.lost) send(ctx, 'bindVertexArray', resourceId(ctx, vao, 'vertexArray', true));
+    };
+    WebGL2RenderingContext.prototype.deleteVertexArray = function(vao) {
+      var ctx = vertexArrayContext(this);
+      if (!arguments.length) throw new TypeError('Vertex array required');
+      if (!ctx.lost) {
+        var id = resourceId(ctx, vao, 'vertexArray', true);
+        send(ctx, 'delete', 'vertexArray', id);
+        delete ctx.queryWrappers[id];
+      }
+    };
+    WebGL2RenderingContext.prototype.isVertexArray = function(vao) {
+      var ctx = vertexArrayContext(this);
+      if (!arguments.length) throw new TypeError('Vertex array required');
+      return !ctx.lost && send(ctx, 'isObject', 'vertexArray', resourceId(ctx, vao, 'vertexArray', true)) === '1';
+    };
+    P.vertexAttribPointer = function(index, size, type, normalized, stride, offset) {
+      send(contextState(this), 'vertexAttribPointer', u32(index), i32(size), u32(type), +!!normalized, i32(stride), number(offset));
+    };
+  }

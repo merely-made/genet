@@ -110,6 +110,11 @@ impl WebGlContext {
                 self.canvas.device.limits().max_texture_dimension_2d,
             )),
             0x8869 => Reply::Int(MAX_VERTEX_ATTRIBS as i64),
+            0x8894 => vertex_arrays::buffer_binding(self.bound_array_buffer),
+            0x8895 => vertex_arrays::buffer_binding(self.vertex_array().element_buffer),
+            0x85b5 if self.profile == Profile::WebGl2 => {
+                self.bound_vertex_array.map_or(Reply::Null, Reply::Object)
+            },
             0x8872 | 0x8b4d => Reply::Int(MAX_TEXTURE_IMAGE_UNITS as i64),
             0x8b9a => Reply::Int(0x1401),
             0x8b9b => Reply::Int(0x1908),

@@ -129,6 +129,7 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
         "(function() { 'use strict';\n",
         include_str!("bootstrap.js"),
         include_str!("uniforms.js"),
+        include_str!("vertex-arrays.js"),
         "\n})();"
     ))?;
     Ok(())

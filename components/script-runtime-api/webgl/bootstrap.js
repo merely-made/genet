@@ -20,6 +20,11 @@
   var instances = [];
   var Weak = typeof WeakRef === 'function' ? WeakRef : null;
   var deref = Weak && Weak.prototype.deref;
+  var registry = Weak && typeof FinalizationRegistry === 'function'
+    ? new FinalizationRegistry(function(stale) {
+      if (stale.cache[stale.id] === stale.entry) delete stale.cache[stale.id];
+    }) : null;
+  var register = registry && FinalizationRegistry.prototype.register;
   var contexts = agent.webglContexts || (agent.webglContexts = new W());
   var resources = agent.webglResources || (agent.webglResources = new W());
   var lifetimes = agent.webglRealmLifetimes || (agent.webglRealmLifetimes = create(null));
@@ -73,8 +78,14 @@
     POINTS: 0x0000, LINES: 0x0001, LINE_LOOP: 0x0002, LINE_STRIP: 0x0003,
     TRIANGLES: 0x0004, TRIANGLE_STRIP: 0x0005, TRIANGLE_FAN: 0x0006,
     ARRAY_BUFFER: 0x8892, ELEMENT_ARRAY_BUFFER: 0x8893,
+    ARRAY_BUFFER_BINDING: 0x8894, ELEMENT_ARRAY_BUFFER_BINDING: 0x8895,
+    VERTEX_ATTRIB_ARRAY_ENABLED: 0x8622, VERTEX_ATTRIB_ARRAY_SIZE: 0x8623,
+    VERTEX_ATTRIB_ARRAY_STRIDE: 0x8624, VERTEX_ATTRIB_ARRAY_TYPE: 0x8625,
+    CURRENT_VERTEX_ATTRIB: 0x8626, VERTEX_ATTRIB_ARRAY_POINTER: 0x8645,
+    VERTEX_ATTRIB_ARRAY_NORMALIZED: 0x886A, VERTEX_ATTRIB_ARRAY_BUFFER_BINDING: 0x889F,
     STATIC_DRAW: 0x88E4, DYNAMIC_DRAW: 0x88E8, STREAM_DRAW: 0x88E0,
-    FLOAT: 0x1406, INT: 0x1404, UNSIGNED_INT: 0x1405, UNSIGNED_BYTE: 0x1401, UNSIGNED_SHORT: 0x1403,
+    BYTE: 0x1400, FLOAT: 0x1406, INT: 0x1404, SHORT: 0x1402,
+    UNSIGNED_BYTE: 0x1401, UNSIGNED_SHORT: 0x1403, UNSIGNED_INT: 0x1405,
     VERTEX_SHADER: 0x8B31, FRAGMENT_SHADER: 0x8B30,
     COMPILE_STATUS: 0x8B81, LINK_STATUS: 0x8B82,
     ATTACHED_SHADERS: 0x8B85, ACTIVE_UNIFORMS: 0x8B86, ACTIVE_ATTRIBUTES: 0x8B89,
@@ -116,6 +127,7 @@
   function WebGLTexture() { throw new TypeError('Illegal constructor'); }
   function WebGLUniformLocation() { throw new TypeError('Illegal constructor'); }
   function WebGLActiveInfo() { throw new TypeError('Illegal constructor'); }
+  function WebGLVertexArrayObject() { throw new TypeError('Illegal constructor'); }
   var activeInfos = new W();
   ['name', 'size', 'type'].forEach(function(name, index) {
     define(WebGLActiveInfo.prototype, name, { enumerable: true, configurable: true,
@@ -144,12 +156,17 @@
     if (id == null) return null;
     var value = create(constructor.prototype);
     set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id });
+    if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray')) {
+      var cache = ctx.queryWrappers;
+      var entry = cache[id] = Weak ? new Weak(value) : value;
+      if (registry) apply(register, registry, [value, { cache: cache, id: id, entry: entry }]);
+    }
     return value;
   }
   function number(value) { return +value; }
   function u32(value) { return number(value) >>> 0; }
   function i32(value) { return number(value) | 0; }
-  var F32 = Float32Array, U8 = Uint8Array, AB = ArrayBuffer;
+  var F32 = Float32Array, U8 = Uint8Array, U32 = Uint32Array, AB = ArrayBuffer;
   var typedArrayName = O.getOwnPropertyDescriptor(O.getPrototypeOf(U8.prototype), Symbol.toStringTag).get;
   var isView = AB.isView;
   function bytes(view) {
@@ -163,7 +180,8 @@
     if (token !== constructionToken) throw new TypeError('Illegal constructor');
     var state = { id: id, life: lifetime(), generation: 0, lost: false,
       notify: false, eligible: false, pendingError: 0, canvas: null, width: width, height: height,
-      profile: profile, attributes: attributes, externalTextureKey: '', dispatch: nativeDispatch };
+      profile: profile, attributes: attributes, externalTextureKey: '', dispatch: nativeDispatch,
+      queryWrappers: create(null), wrapQueryResult: wrapQueryResult };
     instances[instances.length] = Weak ? new Weak(self) : self;
     set(contexts, self, state);
     setDrawingBuffer(state, send(state, 'drawingBuffer'));
@@ -185,7 +203,10 @@
   inheritBase(WebGL2RenderingContext);
   var core2 = { UNSIGNED_INT_VEC2: 0x8DC6, UNSIGNED_INT_VEC3: 0x8DC7, UNSIGNED_INT_VEC4: 0x8DC8,
     RED: 0x1903, RG: 0x8227, R8: 0x8229, RG8: 0x822B, RGB8: 0x8051,
-    RGBA8: 0x8058, SRGB8: 0x8C41, SRGB8_ALPHA8: 0x8C43, RGB565: 0x8D62, RGBA4: 0x8056, RGB5_A1: 0x8057 };
+    RGBA8: 0x8058, SRGB8: 0x8C41, SRGB8_ALPHA8: 0x8C43, RGB565: 0x8D62, RGBA4: 0x8056, RGB5_A1: 0x8057,
+    VERTEX_ARRAY_BINDING: 0x85B5, VERTEX_ATTRIB_ARRAY_INTEGER: 0x88FD,
+    VERTEX_ATTRIB_ARRAY_DIVISOR: 0x88FE, HALF_FLOAT: 0x140B,
+    INT_2_10_10_10_REV: 0x8D9F, UNSIGNED_INT_2_10_10_10_REV: 0x8368 };
   for (var name in core2) {
     define(WebGL2RenderingContext, name, { value: core2[name], enumerable: true });
     define(WebGL2RenderingContext.prototype, name, { value: core2[name], enumerable: true });
@@ -345,13 +366,7 @@
     var s = send(ctx, 'getAttribLocation', resourceId(ctx, program, 'program'), text);
     return s === null ? -1 : parseInteger(s, 10) | 0;
   };
-  P.enableVertexAttribArray = function(index) {
-    var ctx = contextState(this);
-    send(ctx, 'enableVertexAttribArray', u32(index));
-  };
-  P.vertexAttribPointer = function(index, size, type, normalized, stride, offset) {
-    send(contextState(this), 'vertexAttribPointer', u32(index), i32(size), u32(type), +!!normalized, i32(stride), number(offset));
-  };
+  installVertexArrays(P);
   installUniforms(P, WebGL2RenderingContext.prototype);
 
   // Textures.
@@ -387,20 +402,30 @@
   // Extensions are not exposed yet.
   P.getExtension = function(name) { contextState(this); return null; };
   P.getSupportedExtensions = function() { contextState(this); return []; };
-  P.getParameter = function(pname) {
-    var reply = send(contextState(this), 'getParameter', u32(pname));
+  function wrapQueryResult(ctx, kind, id) {
+    if (id === null) return null;
+    var entry = ctx.queryWrappers[id];
+    var found = entry && (Weak ? apply(deref, entry, []) : entry);
+    return found || makeResource(ctx, kind === 'vertexArray' ? WebGLVertexArrayObject : WebGLBuffer, kind, id);
+  }
+  function decodeQuery(ctx, reply, kind) {
     if (reply === null) return null;
     switch (reply[0]) {
       case 'i': return N(reply.slice(1));
       case 'b': return reply[1] === '1';
       case 's': return reply.slice(1);
+      case 'o': return ctx.wrapQueryResult(ctx, kind, reply.slice(1));
+      case 'f': return new F32(new U32(reply.slice(1).split(',')).buffer);
       default: return null;
     }
+  }
+  P.getParameter = function(pname) {
+    var ctx = contextState(this), name = u32(pname);
+    return decodeQuery(ctx, send(ctx, 'getParameter', name), name === 0x85B5 ? 'vertexArray' : 'buffer');
   };
-  // webgl-essl assigns attribute locations in declaration order, which
-  // matches how the utils bind them (0, 1, ...), so this is a safe no-op.
   P.bindAttribLocation = function(program, index, name) {
-    resourceId(contextState(this), program, 'program');
+    var ctx = contextState(this);
+    send(ctx, 'bindAttribLocation', resourceId(ctx, program, 'program'), u32(index), S(name));
   };
   P.texParameterf = function(target, pname, param) { contextState(this); };
   P.pixelStorei = function(pname, param) { send(contextState(this), 'pixelStorei', u32(pname), i32(param)); };
@@ -420,7 +445,7 @@
   // report INVALID_OPERATION without issuing their old numeric handle.
   var unavailable = { __proto__: null, getProgramParameter: null, getUniform: null,
     getShaderParameter: null, getUniformLocation: null, getAttribLocation: -1,
-    getActiveAttrib: null, getActiveUniform: null,
+    getActiveAttrib: null, getActiveUniform: null, getVertexAttrib: null, getVertexAttribOffset: 0,
     getProgramInfoLog: null, getShaderInfoLog: null, getExtension: null,
     getSupportedExtensions: null, getParameter: null, getContextAttributes: null, isEnabled: false,
     isProgram: false, isShader: false, isBuffer: false, isTexture: false };
@@ -470,6 +495,7 @@
       if (phase === 'mark-lost' && !state.lost) {
         state.lost = true;
         state.generation++;
+        state.queryWrappers = create(null);
         state.pendingError = K.CONTEXT_LOST_WEBGL;
         state.externalTextureKey = '';
         state.notify = true;
@@ -501,6 +527,7 @@
   globalThis.WebGLTexture = WebGLTexture;
   globalThis.WebGLUniformLocation = WebGLUniformLocation;
   globalThis.WebGLActiveInfo = WebGLActiveInfo;
+  globalThis.WebGLVertexArrayObject = WebGLVertexArrayObject;
 
   // Host / test helper: a bare context at the given drawing-buffer size
   // (defaults to the HTML canvas 300x150). A missing or refusing factory

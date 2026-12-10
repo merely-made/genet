@@ -93,6 +93,9 @@ fn run_in_top<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) {
 #[path = "webgl_binding/realms.rs"]
 mod realms;
 
+#[path = "webgl_binding/vertex_arrays.rs"]
+mod vertex_arrays;
+
 #[test]
 fn webgl_js_surface_draws_uniform_color_triangle_end_to_end() {
     let mut rt = Runtime::<BoaEngine>::new().expect("runtime");

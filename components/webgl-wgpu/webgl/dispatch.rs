@@ -55,6 +55,7 @@ impl WebGlContext {
                 Command::GetAttribLocation { .. } | Command::GetFragDataLocation { .. } => {
                     Reply::Int(-1)
                 },
+                Command::GetVertexAttribOffset { .. } => Reply::Int(0),
                 Command::IsEnabled(_) | Command::IsObject { .. } => Reply::Bool(false),
                 _ => Reply::Null,
             };
@@ -82,6 +83,23 @@ impl WebGlContext {
 
     fn execute(&mut self, command: Command) -> Result<Reply, WebGlError> {
         use Command::*;
+        if self.profile != Profile::WebGl2
+            && matches!(
+                command,
+                CreateVertexArray
+                    | BindVertexArray(_)
+                    | Delete {
+                        kind: ObjectKind::VertexArray,
+                        ..
+                    }
+                    | IsObject {
+                        kind: ObjectKind::VertexArray,
+                        ..
+                    }
+            )
+        {
+            return Err(WebGlError::InvalidOperation);
+        }
         let result = match command {
             DrawingBufferInfo => self.drawing_buffer_info(),
             Resize { width, height } => {
@@ -173,11 +191,27 @@ impl WebGlContext {
                 }
                 if self.objects.get(&object) == Some(&kind) {
                     self.objects.remove(&object);
-                    self.retired_objects.push((object, kind));
+                    if kind == ObjectKind::VertexArray {
+                        self.delete_vertex_array(object);
+                    } else {
+                        if kind == ObjectKind::Buffer && self.profile == Profile::WebGl2 {
+                            self.detach_deleted_buffer(WebGlBufferId(object.0));
+                        }
+                        self.retired_objects.push((object, kind));
+                    }
                 }
                 Reply::None
             },
+            IsObject {
+                kind: ObjectKind::VertexArray,
+                object,
+            } => Reply::Bool(self.is_vertex_array(object)),
             IsObject { kind, object } => Reply::Bool(self.objects.get(&object) == Some(&kind)),
+            CreateVertexArray => Reply::Object(self.create_vertex_array()),
+            BindVertexArray(id) => {
+                self.bind_vertex_array(id)?;
+                Reply::None
+            },
             CreateBuffer => Reply::Object(ObjectId(self.create_buffer().0)),
             BindBuffer { target, buffer } => {
                 let target = buffer_target(target)?;
@@ -280,6 +314,15 @@ impl WebGlContext {
                 let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
                 Reply::Int(i64::from(self.get_attrib_location(id, &name)))
             },
+            BindAttribLocation {
+                program,
+                index,
+                name,
+            } => {
+                let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
+                self.bind_attrib_location(id, index, name)?;
+                Reply::None
+            },
             GetUniformLocation { program, name } => {
                 let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
                 let Some(location) = self.get_uniform_location(id, &name) else {
@@ -294,33 +337,13 @@ impl WebGlContext {
                 let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
                 Reply::Uniform(self.get_uniform(id, location)?)
             },
-            EnableVertexAttribArray(index) => {
-                self.enable_vertex_attrib_array(index);
-                Reply::None
-            },
-            VertexAttribPointer {
-                index,
-                size,
-                ty,
-                normalized,
-                stride,
-                offset,
-            } => {
-                if ty != 0x1406 {
-                    return Err(WebGlError::InvalidEnum);
-                }
-                if !(1..=4).contains(&size) || !(0..=255).contains(&stride) || offset < 0 {
-                    return Err(WebGlError::InvalidValue);
-                }
-                self.vertex_attrib_pointer_f32(
-                    index,
-                    size as u32,
-                    normalized,
-                    stride as u64,
-                    offset as u64,
-                );
-                Reply::None
-            },
+            command @ (EnableVertexAttribArray(_)
+            | DisableVertexAttribArray(_)
+            | VertexAttrib { .. }
+            | VertexAttribList { .. }
+            | GetVertexAttrib { .. }
+            | GetVertexAttribOffset { .. }
+            | VertexAttribPointer { .. }) => self.execute_vertex_attrib_command(command)?,
             command @ (Uniform1f { .. }
             | Uniform2f { .. }
             | Uniform3f { .. }
@@ -429,29 +452,8 @@ impl WebGlContext {
                 )?;
                 Reply::None
             },
-            DrawArrays { mode, first, count } => {
-                let mode = primitive(mode)?;
-                if first < 0 || count < 0 {
-                    return Err(WebGlError::InvalidValue);
-                }
-                self.draw_arrays(mode, first as u32, count as u32);
-                Reply::None
-            },
-            DrawElements {
-                mode,
-                count,
-                ty,
-                offset,
-            } => {
-                let mode = primitive(mode)?;
-                if ty != 0x1403 {
-                    return Err(WebGlError::InvalidEnum);
-                }
-                if count < 0 || offset < 0 {
-                    return Err(WebGlError::InvalidValue);
-                }
-                self.draw_elements(mode, count as u32, IndexType::UnsignedShort, offset as u64);
-                Reply::None
+            command @ (DrawArrays { .. } | DrawElements { .. }) => {
+                self.execute_draw_command(command)?
             },
             ReadPixels {
                 x,
@@ -575,13 +577,6 @@ fn buffer_target(value: u32) -> Result<BufferTarget, WebGlError> {
     match value {
         0x8892 => Ok(BufferTarget::ArrayBuffer),
         0x8893 => Ok(BufferTarget::ElementArrayBuffer),
-        _ => Err(WebGlError::InvalidEnum),
-    }
-}
-
-fn primitive(mode: u32) -> Result<PrimitiveMode, WebGlError> {
-    match mode {
-        0x0004 => Ok(PrimitiveMode::Triangles),
         _ => Err(WebGlError::InvalidEnum),
     }
 }

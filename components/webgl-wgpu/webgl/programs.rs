@@ -107,6 +107,8 @@ impl WebGlContext {
                 link_revision: 0,
                 attached_vertex_shader: None,
                 attached_fragment_shader: None,
+                requested_attribute_locations: HashMap::new(),
+                attribute_locations: Vec::new(),
                 translated: None,
                 reflection: None,
                 pipelines: HashMap::new(),
@@ -212,6 +214,16 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
+        let Some(attribute_locations) =
+            assign_attribute_locations(&reflection, &program_object.requested_attribute_locations)
+        else {
+            self.set_program_link_failure(
+                program,
+                "program link failed: conflicting vertex attribute locations",
+            );
+            return;
+        };
+        program_object.attribute_locations = attribute_locations;
         program_object.translated = Some(translated);
         program_object.uniform_block_bytes = vec![0u8; reflection.uniform_block_size as usize];
         // WebGL initializes sampler uniforms to texture unit 0. Keeping them
@@ -306,6 +318,10 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return -1;
         }
+        if name.len() > 256 {
+            self.record_error(WebGlError::InvalidValue);
+            return -1;
+        }
         let Some(program) = self.programs.get(&program) else {
             self.record_error(WebGlError::InvalidOperation);
             return -1;
@@ -317,8 +333,30 @@ impl WebGlContext {
         reflection
             .attributes
             .iter()
-            .find(|attribute| attribute.name == name)
-            .map_or(-1, |attribute| attribute.location as i32)
+            .zip(&program.attribute_locations)
+            .find(|(attribute, _)| attribute.name == name)
+            .and_then(|(_, location)| *location)
+            .map_or(-1, |location| location as i32)
+    }
+
+    pub(super) fn bind_attrib_location(
+        &mut self,
+        program: WebGlProgramId,
+        index: u32,
+        name: String,
+    ) -> Result<(), WebGlError> {
+        if index as usize >= MAX_VERTEX_ATTRIBS || name.len() > 256 {
+            return Err(WebGlError::InvalidValue);
+        }
+        if name.starts_with("gl_") {
+            return Err(WebGlError::InvalidOperation);
+        }
+        let program = self
+            .programs
+            .get_mut(&program)
+            .ok_or(WebGlError::InvalidOperation)?;
+        program.requested_attribute_locations.insert(name, index);
+        Ok(())
     }
 
     pub(super) fn live_uniform(&self, id: ObjectId) -> Result<WebGlUniformLocation, WebGlError> {
@@ -406,11 +444,9 @@ impl WebGlContext {
     }
 
     pub fn enable_vertex_attrib_array(&mut self, index: u32) {
-        let Some(attrib) = self.attrib_mut(index) else {
-            self.record_error(WebGlError::InvalidValue);
-            return;
-        };
-        attrib.enabled = true;
+        if let Err(error) = self.set_vertex_attrib_array(index, true) {
+            self.record_error(error);
+        }
     }
 
     pub fn vertex_attrib_pointer_f32(
@@ -425,21 +461,54 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        if normalized || !matches!(size, 1 | 2 | 3 | 4) || stride % 4 != 0 || offset % 4 != 0 {
-            self.record_error(WebGlError::InvalidValue);
-            return;
+        let pointer = VertexAttribState {
+            size,
+            ty: 0x1406,
+            normalized,
+            stride,
+            offset,
+            ..Default::default()
+        };
+        if let Err(error) = self.set_attrib_pointer(index, pointer) {
+            self.record_error(error);
         }
-        let Some(bound) = self.bound_array_buffer else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let Some(attrib) = self.attrib_mut(index) else {
-            self.record_error(WebGlError::InvalidValue);
-            return;
-        };
-        attrib.buffer = Some(bound);
-        attrib.size = size;
-        attrib.stride = stride;
-        attrib.offset = offset;
     }
+}
+
+fn assign_attribute_locations(
+    reflection: &ProgramReflection,
+    requested: &HashMap<String, u32>,
+) -> Option<Vec<Option<u32>>> {
+    let mut occupied = [false; MAX_VERTEX_ATTRIBS];
+    let mut active_slots = [(false, None); MAX_VERTEX_ATTRIBS];
+    if reflection.attributes.len() > active_slots.len() {
+        return None;
+    }
+    for (slot, attribute) in active_slots.iter_mut().zip(&reflection.attributes) {
+        let active = reflection
+            .active_attributes
+            .iter()
+            .any(|active| active.name == attribute.name);
+        if !active {
+            continue;
+        }
+        slot.0 = true;
+        if let Some(&index) = requested.get(&attribute.name) {
+            if std::mem::replace(occupied.get_mut(index as usize)?, true) {
+                return None;
+            }
+            slot.1 = Some(index);
+        }
+    }
+    let mut locations = Vec::with_capacity(reflection.attributes.len());
+    for &(active, assigned) in &active_slots[..reflection.attributes.len()] {
+        let mut location = assigned;
+        if active && assigned.is_none() {
+            let first_free = occupied.iter_mut().position(|occupied| !*occupied)?;
+            occupied[first_free] = true;
+            location = Some(first_free as u32);
+        }
+        locations.push(location);
+    }
+    Some(locations)
 }

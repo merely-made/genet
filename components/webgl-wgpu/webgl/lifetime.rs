@@ -23,8 +23,8 @@ impl WebGlContext {
             ObjectKind::Buffer => {
                 let id = WebGlBufferId(object.0);
                 if self.bound_array_buffer == Some(id)
-                    || self.bound_element_array_buffer == Some(id)
-                    || self.attribs.iter().any(|attrib| attrib.buffer == Some(id))
+                    || self.default_vertex_array.references(id)
+                    || self.vertex_arrays.values().any(|vao| vao.references(id))
                 {
                     return false;
                 }
@@ -90,8 +90,10 @@ impl WebGlContext {
             ObjectKind::UniformLocation => {
                 self.uniform_locations.remove(&object);
             },
-            ObjectKind::VertexArray
-            | ObjectKind::Sampler
+            ObjectKind::VertexArray => {
+                self.vertex_arrays.remove(&object);
+            },
+            ObjectKind::Sampler
             | ObjectKind::Query
             | ObjectKind::Sync
             | ObjectKind::TransformFeedback => {},

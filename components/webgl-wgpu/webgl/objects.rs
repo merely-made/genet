@@ -33,7 +33,7 @@ impl WebGlContext {
         }
         match target {
             BufferTarget::ArrayBuffer => self.bound_array_buffer = buffer,
-            BufferTarget::ElementArrayBuffer => self.bound_element_array_buffer = buffer,
+            BufferTarget::ElementArrayBuffer => self.vertex_array_mut().element_buffer = buffer,
         }
     }
 
@@ -468,23 +468,16 @@ impl WebGlContext {
                     })
             },
         };
-        let index_u16 = if target == BufferTarget::ElementArrayBuffer {
-            Some(match data {
-                BufferData::Size(_) => vec![0; byte_len as usize / 2],
-                BufferData::Bytes(bytes) => bytes
-                    .chunks_exact(2)
-                    .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
-                    .collect(),
-            })
-        } else {
-            None
+        let bytes = match data {
+            BufferData::Size(_) => None,
+            BufferData::Bytes(bytes) => Some(bytes),
         };
         self.buffers.insert(
             id,
             BufferObject {
                 buffer,
                 byte_len,
-                index_u16,
+                bytes,
             },
         );
         Ok(())
@@ -525,7 +518,7 @@ impl WebGlContext {
             BufferObject {
                 buffer,
                 byte_len: bytes.len() as u64,
-                index_u16: None,
+                bytes: Some(bytes),
             },
         );
     }
@@ -564,7 +557,7 @@ impl WebGlContext {
             BufferObject {
                 buffer,
                 byte_len: bytes.len() as u64,
-                index_u16: Some(data.to_vec()),
+                bytes: Some(bytes),
             },
         );
     }

@@ -201,6 +201,11 @@ pub enum Command {
         program: ObjectId,
         name: String,
     },
+    BindAttribLocation {
+        program: ObjectId,
+        index: u32,
+        name: String,
+    },
     UseProgram(ObjectId),
     GetAttribLocation {
         program: ObjectId,
@@ -215,6 +220,26 @@ pub enum Command {
         location: ObjectId,
     },
     EnableVertexAttribArray(u32),
+    DisableVertexAttribArray(u32),
+    VertexAttrib {
+        index: u32,
+        values: [f32; 4],
+    },
+    VertexAttribList {
+        index: u32,
+        width: u32,
+        values: Vec<f32>,
+    },
+    GetVertexAttrib {
+        index: u32,
+        pname: u32,
+    },
+    GetVertexAttribOffset {
+        index: u32,
+        pname: u32,
+    },
+    CreateVertexArray,
+    BindVertexArray(ObjectId),
     VertexAttribPointer {
         index: u32,
         size: i32,
@@ -383,6 +408,7 @@ pub enum Reply {
     Null,
     Bool(bool),
     Int(i64),
+    Float4([f32; 4]),
     Text(String),
     Object(ObjectId),
     Uniform(UniformValue),

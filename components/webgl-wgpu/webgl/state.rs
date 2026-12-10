@@ -134,9 +134,8 @@ impl WebGlContext {
         self.retired_objects.clear();
         self.uniform_locations.clear();
         self.translated_programs.clear();
-        self.attribs = [VertexAttribState::default(); MAX_VERTEX_ATTRIBS];
+        self.reset_vertex_arrays();
         self.bound_array_buffer = None;
-        self.bound_element_array_buffer = None;
         self.bound_texture_2d_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.bound_texture_cube_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.active_texture_unit = 0;
@@ -166,7 +165,7 @@ impl WebGlContext {
     pub(super) fn bound_buffer_for_target(&self, target: BufferTarget) -> Option<WebGlBufferId> {
         match target {
             BufferTarget::ArrayBuffer => self.bound_array_buffer,
-            BufferTarget::ElementArrayBuffer => self.bound_element_array_buffer,
+            BufferTarget::ElementArrayBuffer => self.vertex_array().element_buffer,
         }
     }
 
@@ -257,10 +256,6 @@ impl WebGlContext {
         Some((size.width, size.height))
     }
 
-    pub(super) fn attrib_mut(&mut self, index: u32) -> Option<&mut VertexAttribState> {
-        self.attribs.get_mut(index as usize)
-    }
-
     pub(super) fn record_error(&mut self, error: WebGlError) {
         if self.pending_error == WebGlError::NoError {
             self.pending_error = error;
@@ -274,6 +269,7 @@ impl WebGlContext {
         };
         program.translated = None;
         program.reflection = None;
+        program.attribute_locations.clear();
         program.pipelines.clear();
         program.uniform_block_bytes.clear();
         program.sampler_texture_units.clear();

@@ -38,14 +38,6 @@ pub(super) fn vertex_stride(kind: VertexAttributeKind) -> u64 {
     }
 }
 
-pub(super) fn effective_vertex_stride(attrib: VertexAttribState, kind: VertexAttributeKind) -> u64 {
-    if attrib.stride == 0 {
-        vertex_stride(kind)
-    } else {
-        attrib.stride
-    }
-}
-
 pub(super) fn build_render_pipeline(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
@@ -81,7 +73,11 @@ pub(super) fn build_render_pipeline(
         .map(|(attrs, layout)| {
             Some(wgpu::VertexBufferLayout {
                 array_stride: layout.stride,
-                step_mode: wgpu::VertexStepMode::Vertex,
+                step_mode: if layout.constant {
+                    wgpu::VertexStepMode::Instance
+                } else {
+                    wgpu::VertexStepMode::Vertex
+                },
                 attributes: attrs,
             })
         })

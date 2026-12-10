@@ -30,6 +30,11 @@ def cli():
     commands.add_parser("prepare", help="write the case manifest and wpt serve alias file")
     comparison = commands.add_parser("compare", help="compare both engines with both headed references")
     comparison.add_argument("--ledger", type=Path, help="write per-case classifications to a new JSONL file")
+    comparison.add_argument(
+        "--references-only",
+        action="store_true",
+        help="report browser health and agreement without reading Genet journals",
+    )
     run = commands.add_parser("run", help="drive one Genet engine and shard")
     run.add_argument("--binary", type=Path, required=True)
     run.add_argument("--engine", choices=["bole", "vano"], required=True)
@@ -213,7 +218,6 @@ def census(args, corpus):
         print(f"{args.engine} WebGL {profile}: {passes}/{len(results)} all-pass; {dict(summary)}")
 
 
-
 def engine_reports(out, engine):
     done = {}
     for journal in out.glob(f"{engine}-[0-9]*.jsonl"):
@@ -236,41 +240,74 @@ def ref_verdict(report):
     return "pass" if report["pass"] else None
 
 
-def compare(out, ledger):
+
+def reference_classification(chromium, firefox):
+    if chromium is None or firefox is None:
+        return "reference-unscored"
+    if chromium != firefox:
+        return "suspect-reference-disagreement"
+    return "reference-joint-pass" if chromium == "pass" else "reference-joint-failure"
+
+
+def compare(out, ledger, references_only=False):
     corpus = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-    engines = {
-        engine: engine_reports(out, engine)
-        for engine in ("bole", "vano", "reference-chromium", "reference-firefox")
+    browsers = {
+        browser: engine_reports(out, f"reference-{browser}")
+        for browser in ("chromium", "firefox")
     }
-    summary = {(engine, profile): Counter() for engine in ("bole", "vano") for profile in ("1", "2")}
+    engines = {} if references_only else {
+        engine: engine_reports(out, engine) for engine in ("bole", "vano")
+    }
+    profiles = ("1", "2")
+    browser_outcomes = {(browser, profile): Counter() for browser in browsers for profile in profiles}
+    browser_verdicts = {(browser, profile): Counter() for browser in browsers for profile in profiles}
+    reference_summary = {profile: Counter() for profile in profiles}
+    genet_summary = {(engine, profile): Counter() for engine in engines for profile in profiles}
 
     classifications = []
     for case in corpus["cases"]:
         target = key(case)
-        chromium = ref_verdict(engines["reference-chromium"].get(target))
-        firefox = ref_verdict(engines["reference-firefox"].get(target))
+        profile = case["profile"]
+        verdicts = {}
+        for browser, reports in browsers.items():
+            result = reports.get(target)
+            verdict = ref_verdict(result)
+            browser_outcomes[browser, profile][result["outcome"] if result else "missing"] += 1
+            browser_verdicts[browser, profile][verdict or "unscored"] += 1
+            verdicts[browser] = verdict
+        reference = reference_classification(verdicts["chromium"], verdicts["firefox"])
+        reference_summary[profile][reference] += 1
+
         decisions = {}
-        for engine in ("bole", "vano"):
-            genet = engines[engine].get(target)
-            if chromium is None or firefox is None:
-                verdict = "reference-unscored"
-            elif chromium != firefox:
-                verdict = "suspect-reference-disagreement"
-            elif chromium == "fail":
-                verdict = "reference-joint-failure"
-            elif not genet:
+        for engine, reports in engines.items():
+            if reference != "reference-joint-pass":
+                verdict = reference
+            elif target not in reports:
                 verdict = "genet-unscored"
             else:
-                verdict = "genet-pass" if page_passed(genet) else "genet-gap"
-            summary[engine, case["profile"]][verdict] += 1
+                verdict = "genet-pass" if page_passed(reports[target]) else "genet-gap"
+            genet_summary[engine, profile][verdict] += 1
             decisions[engine] = verdict
-        classifications.append({**case, "chromium": chromium, "firefox": firefox, **decisions})
+        classifications.append({**case, **verdicts, "reference": reference, **decisions})
 
     if ledger:
         with ledger.open("x", encoding="utf-8") as stream:
             for classification in classifications:
                 stream.write(json.dumps(classification) + "\n")
-    for (engine, profile), counts in summary.items():
+    for (browser, profile), outcomes in browser_outcomes.items():
+        verdicts = browser_verdicts[browser, profile]
+        health = {
+            "expected": sum(outcomes.values()),
+            "recorded": sum(outcomes.values()) - outcomes["missing"],
+            "all_pass": verdicts["pass"],
+            "failed": verdicts["fail"],
+            "unscored": verdicts["unscored"],
+            "outcomes": dict(outcomes),
+        }
+        print(f"{browser} WebGL {profile}: {json.dumps(health, sort_keys=True)}")
+    for profile, counts in reference_summary.items():
+        print(f"reference agreement WebGL {profile}: {json.dumps(dict(counts), sort_keys=True)}")
+    for (engine, profile), counts in genet_summary.items():
         print(f"{engine} WebGL {profile}: {json.dumps(dict(counts), sort_keys=True)}")
 
 
@@ -278,7 +315,7 @@ def main():
     args = cli()
     args.out = args.out.resolve()
     if args.command == "compare":
-        compare(args.out, args.ledger)
+        compare(args.out, args.ledger, args.references_only)
         return
     corpus = manifest()
     aliases = prepare(args.out, corpus)

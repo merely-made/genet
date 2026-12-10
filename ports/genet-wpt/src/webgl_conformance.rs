@@ -396,6 +396,11 @@ impl WebGlHandler for WgpuWebGl {
     }
 }
 
+/// The wgpu-backed context factory the conformance and census runs install.
+pub(crate) fn webgl_factory() -> script_runtime_api::WebGlFactory {
+    Box::new(|w, h| Some(Box::new(WgpuWebGl::new(w, h))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -409,10 +414,6 @@ mod tests {
             .join("..")
             .join("tests")
             .join("wpt")
-    }
-
-    fn webgl_factory() -> script_runtime_api::WebGlFactory {
-        Box::new(|w, h| Some(Box::new(WgpuWebGl::new(w, h))))
     }
 
     /// Run one conformance HTML (path relative to `tests/wpt/webgl/tests`)

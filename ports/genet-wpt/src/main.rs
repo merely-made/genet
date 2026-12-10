@@ -53,6 +53,8 @@ mod test262;
 mod testdriver;
 #[cfg(all(test, feature = "webgl-tests"))]
 mod webgl_conformance;
+#[cfg(all(test, feature = "webgl-tests"))]
+mod webgl_census;
 mod worker_helper;
 
 // The upstream WPT checkout lives under `tests/wpt/tests/`

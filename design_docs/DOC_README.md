@@ -93,6 +93,7 @@ landing notes and the Realms status history, is archived whole as
 ### Conformance records
 
 - [Web platform WPT census](2026-09-06_web_platform_wpt_census.md): census method and the September baselines.
+- [WebGL conformance census](2026-12-10_webgl_conformance_census.md): first full Khronos run (WebGL 1: 174 of 935 pages; WebGL 2: no context) and the ranked gap map.
 - [Standards-to-features ledger](2026-09-07_standards_to_features_ledger.md): standards mapped to Genet features.
 
 ## Outside this tree

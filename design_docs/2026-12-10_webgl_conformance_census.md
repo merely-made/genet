@@ -1,0 +1,160 @@
+# WebGL conformance census and gap map (2026-12-10)
+
+First full run of the Khronos WebGL conformance suite against Genet's WebGL.
+A measurement, not a plan: the plan it feeds is
+`netrender/netrender-notes/2026-05-06_webgl_over_wgpu_plan.md` (G1 to G6), and
+the buckets below are the ones its G6 asks for.
+
+## Headline
+
+| Suite | Pages | Pages fully passing | Subtests passed (Bole) |
+| --- | --- | --- | --- |
+| WebGL 1 (`conformance/`) | 935 | 174 (18.6%) | 6,971 of 11,603 reported |
+| WebGL 2 (`conformance2/`) | 1,180 | 4, all vacuous | 1,288 of 3,070 reported |
+| dEQP (`deqp/`, GLES3) | 824 | 0 | 824 of 1,584 reported |
+
+Subtest totals undercount the gap: a page that throws stops reporting, so its
+remaining subtests never enter the denominator. Page counts are the honest
+figure. The four WebGL 2 passes are pages that check something other than a
+WebGL 2 context (`no-experimental-webgl2`, two preprocessor pages, a
+drawing-buffer page).
+
+Bole and Vano agree on 2,935 of 2,939 page verdicts. The four differences are
+all `conformance/glsl` pages that fail on one engine and hang or crash on the
+other.
+
+## What was run
+
+- Suite: the import under `tests/wpt/webgl/tests`, upstream commit
+  `eeeb0204fc38` (`tests/wpt/webgl/tools/COMMIT`), every page reachable from
+  `00_test_list.txt`: 2,939 pages.
+- Genet `c1d4e56e68b`, release test build, `--features webgl-tests`. The tree
+  also held another lane's uncommitted DOM edits under
+  `script-runtime-api/dom`; none touch WebGL.
+- Runner: `ports/genet-wpt/src/webgl_census.rs` (ignored test
+  `webgl_conformance_census`), which drives a list of pages through
+  `run_test_with_webgl` and writes one JSON line per page. The driver,
+  summarizer and raw lines are in
+  `Code/testing/genet/webgl-census-c1d4e56e68b/` on O-PC (`driver.py`,
+  `summarize.py`, `gaps.py`, `boa-*.jsonl`, `nova-*.jsonl`).
+- Host: O-PC, RTX 4060 laptop GPU, wgpu `LowPower` adapter,
+  `Limits::downlevel_defaults()`, 10 s drive deadline per page.
+
+Limits of this instrument:
+
+- Disk mode, no server. Pages that fetch shader files by XHR, load images or
+  video, or start workers cannot pass here (about 108 WebGL 1 pages: 40 fail on
+  the load, 68 time out). They are harness gaps until rerun in server mode.
+- The context under test is the harness bridge `WgpuWebGl` in
+  `webgl_conformance.rs`, not the production handler in
+  `genet-render-host/src/webgl/handler.rs`. Both sit behind the same
+  `WebGlHandler` trait, so the binding ceiling is shared, but the bridge drops
+  `viewport` and every primitive mode except `TRIANGLES`. The production
+  handler was not measured.
+- Nothing was compared against a reference browser run of the same import.
+
+## The three layers and where each stops
+
+| Layer | Where | WebGL 1 coverage |
+| --- | --- | --- |
+| JS surface | `script-runtime-api/webgl/bootstrap.js` | 53 of 137 methods, 54 of 297 constants, no extensions (`getSupportedExtensions()` is `[]`) |
+| Host seam | `WebGlHandler` trait, 37 methods | float buffers, RGBA8 2D textures, `drawArrays`, `uniform4f`, `uniform1i`, `uniformMatrix4fv` |
+| Backend | `webgl-wgpu` `WebGlContext` | wider than the seam: framebuffers, renderbuffers, `draw_elements`, `u16` index buffers, depth test and func, scissor, viewport, cube faces, `uniform1f/2f/3f`, `uniform2fv/3fv/4fv`, `uniform_matrix3fv` |
+
+`getContext('webgl2')` returns null. There is no `WebGL2RenderingContext`
+interface object. ESSL 3.00 parsing is partly present in `webgl-essl`.
+
+## WebGL 1 pages by failure bucket (Bole, 935 pages)
+
+| Pages | Bucket | Note |
+| --- | --- | --- |
+| 174 | pass | 121 of them in `conformance/glsl` |
+| 190 | API: method not bound | `TypeError: not a callable function` on the first unbound call |
+| 127 | API: missing object or attribute | 117 in `conformance/ogles`, where `gl.canvas.width` reads through an undefined `gl.canvas` |
+| 120 | API: binding rejects valid arguments | `Invalid WebGL resource` (91), `Finite WebGL number required` (11), `vertexAttribPointer: only FLOAT` (10), `texImage2D` nine-argument RGBA8 form only (8) |
+| 101 | shader translation or validation | wrong compile or link verdict |
+| 72 | other assertion | 38 in `conformance/more`; includes `getParameter` returning null for limits and the missing `getContextAttributes` |
+| 68 | timeout or hang | mostly image, video and async loads; see instrument limits |
+| 40 | harness | XHR shader loads, worker cancellation |
+| 24 | rendering mismatch | wrong pixels |
+| 15 | API validation | wrong or missing GL error |
+| 4 | backend panic or crash | listed below |
+
+By area, pages passing: glsl 121 of 314, extensions 16 of 52 (all
+"unsupported extension behaves" pages), textures 10 of 163, typedarrays 6 of 7,
+more 6 of 53, attribs 3 of 15, context 3 of 21, rendering 3 of 44, programs 2
+of 12, buffers, canvas, limits and misc 1 each, and 0 in ogles (141),
+uniforms (29), offscreencanvas (12), state (9), renderbuffers (7) and
+reading (3).
+
+## Gap map, ranked by pages blocked
+
+Counts for unbound methods are non-passing WebGL 1 pages whose own source
+calls the method (the shared `webgl-test-utils.js` excluded). A page usually
+needs several, so the counts overlap.
+
+1. **Bind what the backend already has.** `uniform1f` (327 pages) and the rest
+   of the float uniform family, `drawElements` (76), the framebuffer and
+   renderbuffer family (`bindFramebuffer` 108, `createFramebuffer` 106,
+   `framebufferTexture2D` 98, `checkFramebufferStatus` 89, renderbuffers about
+   78), `scissor` (36), `depthFunc`, cube map targets. `webgl-test-utils.js`
+   itself calls `drawElements`, `uniform4fv`, `checkFramebufferStatus` and
+   `texSubImage2D`, so its helpers fail on most pages until these exist.
+   Work is in `bootstrap.js`, `commands.rs`, the `WebGlHandler` trait and both
+   handler implementations; no backend work.
+2. **Introspection.** `getActiveUniform` (159), `getActiveAttrib` (155),
+   `getUniform` (34), `getVertexAttrib`, `getAttachedShaders`,
+   `getShaderSource`, `getTexParameter`, `getBufferParameter`,
+   `getContextAttributes`, and `getParameter` for the implementation limits.
+   Needs reflection data out of `webgl-essl` linking.
+3. **Depth and texture updates.** `depthRange` (151), `clearDepth` (123),
+   `texSubImage2D` (138), `generateMipmap` (67), `bufferSubData` (25),
+   `copyTexImage2D` and `copyTexSubImage2D` (24, 19). Backend and seam work.
+4. **Stop throwing where the spec does not.** 120 pages. Null and deleted
+   objects, null uniform locations, non-finite numbers and non-`FLOAT` attrib
+   types must be accepted or turned into a GL error, never a `TypeError`.
+   `texImage2D` needs its other formats, types and source overloads.
+5. **`gl.canvas` in the harness route.** 117 `ogles` pages die on
+   `gl.canvas.width`. `bootstrap.js` defines the getter and binds the canvas
+   through `canvasBridge.bind`; why it is unset on this path is undiagnosed.
+6. **Remaining uniform and attrib setters.** Integer and array forms
+   (`uniform2i` to `uniform4iv`, `uniform1fv`, `uniformMatrix2fv`, about 57
+   pages each), `vertexAttrib1f` to `4fv`, `disableVertexAttribArray` (60),
+   `detachShader` (59), `validateProgram` (53).
+7. **Shader translator.** 101 pages with a wrong compile or link verdict, on
+   top of the 190 glsl pages that fail for API reasons. `ivec`/`bvec`
+   constructor and return forms, reserved words, uniform packing limits. Four
+   "should-not-crash" pages (`long-expressions`, `temp-expressions`,
+   `nested-functions`, `shader-uniform-packing-restrictions`) hang or crash
+   one or both engines.
+8. **Fixed-function state with no backend yet.** Blend (`blendFunc` 20 and
+   five siblings), stencil (seven methods, about 12 pages each), `cullFace`,
+   `frontFace`, `polygonOffset`, `depthMask`, `lineWidth`, `sampleCoverage`,
+   `hint`, non-triangle primitive modes, compressed textures.
+9. **Extensions.** None are exposed. The `conformance/extensions` passes are
+   the "absent extension" paths.
+10. **Backend robustness.** Three wgpu validation panics:
+    `rendering/texture-switch-performance` (bind group with zero entries
+    against a layout expecting more), `reading/read-pixels-test` (negative
+    `x` cast to `u32` in the harness bridge), and
+    `rendering/preservedrawingbuffer-leak` (4096 canvas against the
+    downlevel 2048 limit; should be a lost or failed context, not a panic).
+11. **Harness.** Server mode for the census so XHR, image, video and worker
+    pages can be scored; about 108 WebGL 1 pages.
+12. **WebGL 2 (plan G5).** Not started: no context, no interface. All 1,180
+    `conformance2` pages and all 824 dEQP pages are blocked on it. 925 of the
+    `conformance2` pages are the generated texture-format matrix. The plan's
+    own gate (W5) holds WebGL 2 until the WebGL 1 ladder above is further
+    along; that ordering is Mark's to change.
+
+## Rerunning
+
+```text
+cargo test --release -p genet-wpt --features webgl-tests --no-run
+python driver.py <test binary> boa|nova <shard> <shards>
+python summarize.py boa nova
+```
+
+Three shards per engine took about an hour per engine on O-PC. The driver
+resumes from its output and records a page that kills or stalls the process
+as `crash` or `hang`.

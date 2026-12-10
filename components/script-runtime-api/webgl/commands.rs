@@ -3,7 +3,8 @@
 
 use super::*;
 use webgl_api::{
-    ContextAttributes, ObjectId, ObjectKind, PowerPreference, Profile, ReadDestination,
+    ContextAttributes, ObjectId, ObjectKind, PixelArrayKind, PixelSource, PowerPreference, Profile,
+    ReadDestination,
 };
 
 pub(super) struct CreateContext;
@@ -64,7 +65,17 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let index = string::<E>(cx, 0)?.parse().ok();
         let command = decode::<E>(cx)?;
+        let parameter = matches!(command, Command::GetParameter(_));
         let reply = with_webgl_ctx::<E>(cx, index, command);
+        if parameter {
+            let parameter = match reply {
+                Reply::Int(value) => format!("i{value}"),
+                Reply::Bool(value) => if value { "b1" } else { "b0" }.to_owned(),
+                Reply::Text(value) => format!("s{value}"),
+                _ => return Ok(cx.make_null()),
+            };
+            return cx.make_string(&parameter);
+        }
         encode::<E>(cx, reply)
     }
 }
@@ -106,6 +117,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             height: n!(3, u32),
         },
         "getContextAttributes" => GetContextAttributes,
+        "getParameter" => GetParameter(n!(2, u32)),
         "getError" => GetError,
         "isContextLost" => IsContextLost,
         "clearColor" => ClearColor([n!(2, f32), n!(3, f32), n!(4, f32), n!(5, f32)]),
@@ -196,6 +208,10 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             texture: id!(3),
         },
         "activeTexture" => ActiveTexture(n!(2, u32)),
+        "pixelStorei" => PixelStorei {
+            pname: n!(2, u32),
+            value: n!(3, i32),
+        },
         "drawArrays" => DrawArrays {
             mode: n!(2, u32),
             first: n!(3, i32),
@@ -257,9 +273,17 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             }
         },
         "texImage2D" => {
-            let pixels = if n!(11, u32) != 0 {
+            let kind = n!(11, u32);
+            let pixels = if kind != 0 {
                 let input = cx.arg(10);
-                Some(cx.copy_uint8_array(&input)?)
+                Some(PixelSource {
+                    kind: match kind {
+                        1 => PixelArrayKind::Byte,
+                        2 => PixelArrayKind::UnsignedShort,
+                        _ => PixelArrayKind::Other,
+                    },
+                    bytes: cx.copy_uint8_array(&input)?,
+                })
             } else {
                 None
             };
@@ -322,9 +346,10 @@ fn encode<E: ScriptEngine>(cx: &mut E::CallCx<'_>, reply: Reply) -> Result<E::Va
             x,
             y,
             row_bytes,
+            destination_stride,
             bytes,
         } => {
-            let mut text = format!("{x},{y},{row_bytes};");
+            let mut text = format!("{x},{y},{row_bytes},{destination_stride};");
             text.extend(bytes.into_iter().map(char::from));
             text
         },

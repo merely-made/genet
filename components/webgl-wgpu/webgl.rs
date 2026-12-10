@@ -207,6 +207,7 @@ struct TextureObject {
     view: wgpu::TextureView,
     kind: TextureKind,
     size: (u32, u32),
+    renderable: bool,
 }
 
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
@@ -255,6 +256,7 @@ struct AttributeBufferLayout {
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 struct VertexPipelineKey {
+    target_format: wgpu::TextureFormat,
     /// One entry per declared vertex attribute, in declaration
     /// order. Each carries the stride / offset the WebGL caller
     /// configured via `vertexAttribPointer` — the pipeline is
@@ -321,6 +323,11 @@ pub struct WebGlContext {
     bound_texture_2d_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
     bound_texture_cube_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
     active_texture_unit: u32,
+    unpack_alignment: u32,
+    pack_alignment: u32,
+    unpack_flip_y: bool,
+    unpack_premultiply_alpha: bool,
+    unpack_color_conversion: i32,
     bound_framebuffer: Option<WebGlFramebufferId>,
     bound_renderbuffer: Option<WebGlRenderbufferId>,
     current_program: Option<WebGlProgramId>,
@@ -379,8 +386,10 @@ pub(super) fn unpack_color_mask(bits: u8) -> [bool; 4] {
 mod clear;
 mod dispatch;
 mod draw;
+mod formats;
 mod lifetime;
 mod objects;
+mod parameters;
 mod pipeline;
 mod programs;
 mod readback;
@@ -443,6 +452,11 @@ impl WebGlContext {
             bound_texture_2d_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             bound_texture_cube_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             active_texture_unit: 0,
+            unpack_alignment: 4,
+            pack_alignment: 4,
+            unpack_flip_y: false,
+            unpack_premultiply_alpha: false,
+            unpack_color_conversion: 0x9244,
             bound_framebuffer: None,
             bound_renderbuffer: None,
             current_program: None,

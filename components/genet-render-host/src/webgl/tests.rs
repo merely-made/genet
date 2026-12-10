@@ -254,6 +254,7 @@ fn production_handler_draws_a_triangle() {
         x: 0,
         y: 0,
         row_bytes: 4,
+        destination_stride: 4,
         bytes: vec![0, 0, 0, 255],
     };
     gl.dispatch(Command::Enable(0x0b44));
@@ -284,6 +285,7 @@ fn production_handler_draws_a_triangle() {
             x: 0,
             y: 0,
             row_bytes: 4,
+            destination_stride: 4,
             bytes: vec![0, 255, 0, 255]
         }
     );
@@ -317,6 +319,7 @@ fn production_scissor_and_readback_intersect_the_buffer() {
             x: 1,
             y: 1,
             row_bytes: 8,
+            destination_stride: 12,
             bytes: vec![255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         }
     );

@@ -94,8 +94,17 @@
     ZERO: 0, ONE: 1, SRC_ALPHA: 0x0302, ONE_MINUS_SRC_ALPHA: 0x0303,
     // Textures.
     TEXTURE_2D: 0x0DE1, TEXTURE_CUBE_MAP: 0x8513, RGBA: 0x1908, RGB: 0x1907,
+    ALPHA: 0x1906, LUMINANCE: 0x1909, LUMINANCE_ALPHA: 0x190A,
+    UNSIGNED_SHORT_4_4_4_4: 0x8033, UNSIGNED_SHORT_5_5_5_1: 0x8034, UNSIGNED_SHORT_5_6_5: 0x8363,
     TEXTURE0: 0x84C0, TEXTURE1: 0x84C1, TEXTURE2: 0x84C2,
     TEXTURE_MIN_FILTER: 0x2801, TEXTURE_MAG_FILTER: 0x2800,
+    PACK_ALIGNMENT: 0x0D05, UNPACK_ALIGNMENT: 0x0CF5,
+    VENDOR: 0x1F00, RENDERER: 0x1F01, VERSION: 0x1F02, SHADING_LANGUAGE_VERSION: 0x8B8C,
+    MAX_TEXTURE_SIZE: 0x0D33, MAX_VERTEX_ATTRIBS: 0x8869, MAX_TEXTURE_IMAGE_UNITS: 0x8872,
+    MAX_COMBINED_TEXTURE_IMAGE_UNITS: 0x8B4D, IMPLEMENTATION_COLOR_READ_TYPE: 0x8B9A,
+    IMPLEMENTATION_COLOR_READ_FORMAT: 0x8B9B,
+    UNPACK_FLIP_Y_WEBGL: 0x9240, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241,
+    UNPACK_COLORSPACE_CONVERSION_WEBGL: 0x9243, BROWSER_DEFAULT_WEBGL: 0x9244, NONE: 0,
     TEXTURE_WRAP_S: 0x2802, TEXTURE_WRAP_T: 0x2803,
     NEAREST: 0x2600, LINEAR: 0x2601, CLAMP_TO_EDGE: 0x812F, REPEAT: 0x2901,
   };
@@ -165,6 +174,12 @@
   }
   inheritBase(WebGLRenderingContext);
   inheritBase(WebGL2RenderingContext);
+  var core2 = { RED: 0x1903, RG: 0x8227, R8: 0x8229, RG8: 0x822B, RGB8: 0x8051,
+    RGBA8: 0x8058, SRGB8: 0x8C41, SRGB8_ALPHA8: 0x8C43, RGB565: 0x8D62, RGBA4: 0x8056, RGB5_A1: 0x8057 };
+  for (var name in core2) {
+    define(WebGL2RenderingContext, name, { value: core2[name], enumerable: true });
+    define(WebGL2RenderingContext.prototype, name, { value: core2[name], enumerable: true });
+  }
   P._resizeDrawingBuffer = function(width, height) {
     var ctx = contextState(this), w = max(1, u32(width)), h = max(1, u32(height));
     ctx.width = w; ctx.height = h;
@@ -211,7 +226,7 @@
     if (!reply) return;
     var start = reply.indexOf(';') + 1;
     var fields = reply.slice(0, start - 1).split(',');
-    var left = N(fields[0]), bottom = N(fields[1]), rowBytes = N(fields[2]), stride = width * 4;
+    var left = N(fields[0]), bottom = N(fields[1]), rowBytes = N(fields[2]), stride = N(fields[3]);
     var rows = (reply.length - start) / rowBytes;
     for (var row = 0; row < rows; row++) {
       var offset = (bottom + row) * stride + left * 4;
@@ -336,8 +351,12 @@
   P.texParameteri = function() { contextState(this); };
   P.texImage2D = function(target, level, internal, w, h, border, format, type, pixels) {
     if (arguments.length < 9) throw new TypeError('Unsupported WebGL texture source overload');
+    if (pixels != null && !isView(pixels)) throw new TypeError('WebGL ArrayBufferView required');
+    var name = pixels == null ? null : apply(typedArrayName, pixels, []);
+    var kind = pixels == null ? 0 : name === 'Uint8Array' || name === 'Uint8ClampedArray' ? 1 :
+      name === 'Uint16Array' ? 2 : 3;
     send(contextState(this), 'texImage2D', u32(target), i32(level), u32(internal), i32(w), i32(h),
-      i32(border), u32(format), u32(type), pixels == null ? null : bytes(pixels), +(pixels != null));
+      i32(border), u32(format), u32(type), pixels == null ? null : bytes(pixels), kind);
   };
 
   // Draw.
@@ -358,10 +377,16 @@
   // No extensions are exposed at this layer.
   P.getExtension = function(name) { contextState(this); return null; };
   P.getSupportedExtensions = function() { contextState(this); return []; };
-  // getParameter: the conformance utils mostly read this behind feature
-  // gates the smoke doesn't hit. Return null (unknown) for now; specific
-  // pnames get real values as conformance needs them.
-  P.getParameter = function(pname) { contextState(this); return null; };
+  P.getParameter = function(pname) {
+    var reply = send(contextState(this), 'getParameter', u32(pname));
+    if (reply === null) return null;
+    switch (reply[0]) {
+      case 'i': return N(reply.slice(1));
+      case 'b': return reply[1] === '1';
+      case 's': return reply.slice(1);
+      default: return null;
+    }
+  };
   // webgl-essl assigns attribute locations in declaration order, which
   // matches how the utils bind them (0, 1, ...), so this is a safe no-op.
   P.bindAttribLocation = function(program, index, name) {
@@ -370,7 +395,7 @@
   // Sampler/pixel-store parameters: we sample NEAREST / CLAMP and treat
   // RGBA8 tightly-packed, which covers the smoke.
   P.texParameterf = function(target, pname, param) { contextState(this); };
-  P.pixelStorei = function(pname, param) { contextState(this); };
+  P.pixelStorei = function(pname, param) { send(contextState(this), 'pixelStorei', u32(pname), i32(param)); };
   // Object deletion: the backend reclaims on context drop; explicit
   // deletes are accepted as no-ops so teardown code runs.
   P.deleteProgram = function(p) { var ctx = contextState(this); send(ctx, 'delete', 'program', resourceId(ctx, p, 'program', true)); };

@@ -140,6 +140,11 @@ impl WebGlContext {
         self.bound_texture_2d_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.bound_texture_cube_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.active_texture_unit = 0;
+        self.unpack_alignment = 4;
+        self.pack_alignment = 4;
+        self.unpack_flip_y = false;
+        self.unpack_premultiply_alpha = false;
+        self.unpack_color_conversion = 0x9244;
         self.color_mask = [true; 4];
         self.bound_framebuffer = None;
         self.bound_renderbuffer = None;
@@ -182,7 +187,7 @@ impl WebGlContext {
                 texture
                     ._texture
                     .create_view(&wgpu::TextureViewDescriptor::default()),
-                wgpu::TextureFormat::Rgba8Unorm,
+                texture._texture.format(),
                 self.texture_extent(texture_id)?,
             ));
         }
@@ -209,7 +214,11 @@ impl WebGlContext {
         match (framebuffer.color_texture, framebuffer.color_renderbuffer) {
             (None, None) => WebGlFramebufferStatus::IncompleteMissingAttachment,
             (Some(texture_id), None) => {
-                if self.textures.contains_key(&texture_id) {
+                if self
+                    .textures
+                    .get(&texture_id)
+                    .is_some_and(|texture| texture.renderable)
+                {
                     WebGlFramebufferStatus::Complete
                 } else {
                     WebGlFramebufferStatus::IncompleteAttachment

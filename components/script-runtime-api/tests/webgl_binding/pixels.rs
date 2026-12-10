@@ -25,6 +25,37 @@ fn webgl_read_pixels_does_not_write_outside_the_framebuffer() {
     "#,
     );
 }
+
+#[test]
+fn webgl_profile_formats_and_pack_alignment_reach_the_backend() {
+    let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    run_in_top(
+        &mut rt,
+        r#"
+        var canvas = document.createElement('canvas'); canvas.width = canvas.height = 2;
+        var gl = canvas.getContext('webgl2');
+        if (gl.getParameter(gl.VERSION) !== 'WebGL 2.0') throw new Error('profile query');
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([127]));
+        if (gl.getError() !== gl.NO_ERROR) throw new Error('WebGL 2 sized color upload');
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint16Array([127]));
+        if (gl.getError() !== gl.INVALID_OPERATION) throw new Error('wrong view for texture type');
+        gl.pixelStorei(gl.PACK_ALIGNMENT, 8);
+        if (gl.getParameter(gl.PACK_ALIGNMENT) !== 8) throw new Error('pack alignment query');
+        gl.clearColor(0, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+        var dst = new Uint8ClampedArray(20); dst.fill(61);
+        gl.readPixels(0, -1, 1, 3, gl.RGBA, gl.UNSIGNED_BYTE, dst);
+        if (dst.join(',') !== '61,61,61,61,61,61,61,61,0,255,0,255,61,61,61,61,0,255,0,255' ||
+            gl.getError() !== gl.NO_ERROR) throw new Error('pack stride or clipping');
+        var gl1 = document.createElement('canvas').getContext('webgl');
+        if (gl1.R8 !== undefined) throw new Error('WebGL 2 enum exposed on WebGL 1');
+        gl1.bindTexture(gl1.TEXTURE_2D, gl1.createTexture());
+        gl1.texImage2D(gl1.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl1.UNSIGNED_BYTE, new Uint8Array([127]));
+        if (gl1.getError() !== gl1.INVALID_ENUM) throw new Error('WebGL 1 accepted WebGL 2 format');
+    "#,
+    );
+}
 // =====================================================================
 // Conformance-shaped receipt: the clear portion of the Khronos WebGL
 // conformance test `conformance/rendering/gl-clear.html`, written the

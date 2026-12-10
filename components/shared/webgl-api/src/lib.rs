@@ -94,6 +94,19 @@ pub enum ReadDestination {
     OtherView,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PixelArrayKind {
+    Byte,
+    UnsignedShort,
+    Other,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct PixelSource {
+    pub kind: PixelArrayKind,
+    pub bytes: Vec<u8>,
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Command {
     DrawingBufferInfo,
@@ -102,6 +115,7 @@ pub enum Command {
         height: u32,
     },
     GetContextAttributes,
+    GetParameter(u32),
     GetError,
     IsContextLost,
     Delete {
@@ -205,6 +219,10 @@ pub enum Command {
         texture: ObjectId,
     },
     ActiveTexture(u32),
+    PixelStorei {
+        pname: u32,
+        value: i32,
+    },
     TexImage2D {
         target: u32,
         level: i32,
@@ -214,7 +232,7 @@ pub enum Command {
         border: i32,
         format: u32,
         ty: u32,
-        pixels: Option<Vec<u8>>,
+        pixels: Option<PixelSource>,
     },
     DrawArrays {
         mode: u32,
@@ -257,6 +275,7 @@ pub enum Reply {
         x: u32,
         y: u32,
         row_bytes: u32,
+        destination_stride: u64,
         bytes: Vec<u8>,
     },
 }

@@ -92,6 +92,7 @@ impl WebGlContext {
                 self.drawing_buffer_info()
             },
             GetContextAttributes => Reply::Attributes(self.context_options),
+            GetParameter(name) => self.parameter(name)?,
             GetError | IsContextLost => unreachable!("handled before execution"),
             ClearColor(value) => {
                 self.clear_color = value.map(|channel| channel.clamp(0.0, 1.0));
@@ -347,6 +348,25 @@ impl WebGlContext {
                 self.active_texture(index);
                 Reply::None
             },
+            PixelStorei { pname, value } => {
+                match pname {
+                    0x0d05 | 0x0cf5 => {
+                        if !matches!(value, 1 | 2 | 4 | 8) {
+                            return Err(WebGlError::InvalidValue);
+                        }
+                        if pname == 0x0d05 {
+                            self.pack_alignment = value as u32;
+                        } else {
+                            self.unpack_alignment = value as u32;
+                        }
+                    },
+                    0x9240 => self.unpack_flip_y = value != 0,
+                    0x9241 => self.unpack_premultiply_alpha = value != 0,
+                    0x9243 if matches!(value, 0 | 0x9244) => self.unpack_color_conversion = value,
+                    _ => return Err(WebGlError::InvalidEnum),
+                }
+                Reply::None
+            },
             TexImage2D {
                 target,
                 level,
@@ -358,18 +378,26 @@ impl WebGlContext {
                 ty,
                 pixels,
             } => {
-                if target != TEXTURE_2D
-                    || format != RGBA
-                    || ty != UNSIGNED_BYTE
-                    || !(internal_format == RGBA
-                        || self.profile == Profile::WebGl2 && internal_format == 0x8058)
-                {
+                if target != TEXTURE_2D {
                     return Err(WebGlError::InvalidEnum);
                 }
                 if level != 0 || border != 0 || width < 0 || height < 0 {
                     return Err(WebGlError::InvalidValue);
                 }
-                self.upload_base_rgba8(width as u32, height as u32, pixels.as_deref())?;
+                let format = formats::upload_format(self.profile, internal_format, format, ty)
+                    .ok_or(WebGlError::InvalidEnum)?;
+                if pixels
+                    .as_ref()
+                    .is_some_and(|data| data.kind != format.view_kind())
+                {
+                    return Err(WebGlError::InvalidOperation);
+                }
+                self.upload_base_texture(
+                    format,
+                    width as u32,
+                    height as u32,
+                    pixels.as_ref().map(|data| data.bytes.as_slice()),
+                )?;
                 Reply::None
             },
             DrawArrays { mode, first, count } => {
@@ -414,10 +442,17 @@ impl WebGlContext {
                 let ReadDestination::Bytes(destination_bytes) = destination else {
                     return Err(WebGlError::InvalidOperation);
                 };
-                if u64::from(width as u32) * u64::from(height as u32) * 4 > destination_bytes {
+                let row_bytes = width as u64 * 4;
+                let stride = row_bytes.next_multiple_of(u64::from(self.pack_alignment));
+                let required = if height == 0 {
+                    0
+                } else {
+                    (height as u64 - 1) * stride + row_bytes
+                };
+                if required > destination_bytes {
                     return Err(WebGlError::InvalidOperation);
                 }
-                self.read_webgl_rgba8(x, y, width, height)?
+                self.read_webgl_rgba8(x, y, width, height, stride)?
             },
         };
         Ok(result)
@@ -476,7 +511,7 @@ impl WebGlContext {
         }
     }
 
-    fn capability(&mut self, cap: u32) -> Result<&mut bool, WebGlError> {
+    pub(super) fn capability(&mut self, cap: u32) -> Result<&mut bool, WebGlError> {
         match cap {
             DEPTH_TEST => Ok(&mut self.depth_test_enabled),
             DITHER => Ok(&mut self.dither_enabled),

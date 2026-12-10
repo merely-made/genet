@@ -35,7 +35,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidValue);
             return Ok(Vec::new());
         }
-        Ok(read_texture_rect_rgba8(
+        let Some(pixels) = read_texture_rgba8(
             &self.canvas.device,
             &self.canvas.queue,
             texture,
@@ -43,7 +43,11 @@ impl WebGlContext {
             y,
             width,
             height,
-        ))
+        ) else {
+            self.record_error(WebGlError::InvalidOperation);
+            return Ok(Vec::new());
+        };
+        Ok(pixels)
     }
 
     pub(super) fn read_webgl_rgba8(
@@ -52,6 +56,7 @@ impl WebGlContext {
         y: i32,
         width: i32,
         height: i32,
+        destination_stride: u64,
     ) -> Result<Reply, WebGlError> {
         if width < 0 || height < 0 {
             return Err(WebGlError::InvalidValue);
@@ -73,7 +78,7 @@ impl WebGlContext {
         }
         let width = (right - left) as u32;
         let rows = (top - bottom) as u32;
-        let mut bytes = read_texture_rect_rgba8(
+        let mut bytes = read_texture_rgba8(
             &self.canvas.device,
             &self.canvas.queue,
             texture,
@@ -81,7 +86,8 @@ impl WebGlContext {
             (target_height - top) as u32,
             width,
             rows,
-        );
+        )
+        .ok_or(WebGlError::InvalidOperation)?;
         let row_bytes = width * 4;
         // Wgpu copies from the top edge; WebGL packs from the bottom edge.
         for row in 0..(rows / 2) as usize {
@@ -94,12 +100,13 @@ impl WebGlContext {
             x: (left - x) as u32,
             y: (bottom - y) as u32,
             row_bytes,
+            destination_stride,
             bytes,
         })
     }
 }
 
-fn read_texture_rect_rgba8(
+fn read_texture_rgba8(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
@@ -107,8 +114,15 @@ fn read_texture_rect_rgba8(
     y: u32,
     width: u32,
     height: u32,
-) -> Vec<u8> {
-    let row_bytes = width * 4;
+) -> Option<Vec<u8>> {
+    use wgpu::TextureFormat::*;
+    let bytes_per_pixel = match texture.format() {
+        R8Unorm => 1,
+        Rg8Unorm => 2,
+        Rgba8Unorm | Rgba8UnormSrgb | Bgra8Unorm | Bgra8UnormSrgb => 4,
+        _ => return None,
+    };
+    let row_bytes = width * bytes_per_pixel;
     let padded_row_bytes =
         row_bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let buffer_size = padded_row_bytes as u64 * height as u64;
@@ -164,5 +178,18 @@ fn read_texture_rect_rgba8(
     }
     drop(mapped);
     buffer.unmap();
-    pixels
+    Some(match texture.format() {
+        R8Unorm => pixels.into_iter().flat_map(|r| [r, 0, 0, 255]).collect(),
+        Rg8Unorm => pixels
+            .chunks_exact(2)
+            .flat_map(|rg| [rg[0], rg[1], 0, 255])
+            .collect(),
+        Bgra8Unorm | Bgra8UnormSrgb => {
+            for bgra in pixels.chunks_exact_mut(4) {
+                bgra.swap(0, 2);
+            }
+            pixels
+        },
+        _ => pixels,
+    })
 }

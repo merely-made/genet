@@ -55,7 +55,7 @@ how it clips and blends, and which generation is presented. Genet owns what
   real GPU. A page the two browsers disagree on is flagged as a suspect
   test, and a page both fail is not counted as Genet's gap.
 
-## What exists
+## What existed at the first census
 
 | Piece | Where | State |
 | --- | --- | --- |
@@ -269,3 +269,9 @@ O1 to O4 were ruled as W5 to W8.
   covers both engines, cross-realm dispatch, device recovery, signed
   scissor/readback, and pixels dependent on depth, blend, and culling.
   This does not close D2's full capability gate or D4's format matrix.
+- 2026-12-10: Normalized 2D texture uploads use a shared format table
+  for both profiles and validate the supplied typed view. The backend
+  applies byte alignment, and readback preserves padding and clips the
+  requested rows. Sized formats are visible only on WebGL 2. Integer,
+  floating-point, compressed, DOM-source, and layered texture paths,
+  plus the 925-page matrix run, remain open.

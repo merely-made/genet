@@ -108,19 +108,6 @@ impl WebGlContext {
         } else {
             None
         };
-        let pipeline_key = VertexPipelineKey {
-            attribute_layouts: attribute_layouts.clone(),
-            depth_state,
-            color_write_mask: color_mask_bits(self.color_mask),
-            blend: self.blend_enabled.then_some(self.blend),
-            front_face: self.front_face,
-            cull_face: if self.cull_enabled {
-                self.cull_face
-            } else {
-                None
-            },
-        };
-
         let topology = match mode {
             PrimitiveMode::Triangles => wgpu::PrimitiveTopology::TriangleList,
         };
@@ -135,6 +122,19 @@ impl WebGlContext {
         let Some((view, target_format, extent)) = self.current_color_target_view() else {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
+        };
+        let pipeline_key = VertexPipelineKey {
+            target_format,
+            attribute_layouts: attribute_layouts.clone(),
+            depth_state,
+            color_write_mask: color_mask_bits(self.color_mask),
+            blend: self.blend_enabled.then_some(self.blend),
+            front_face: self.front_face,
+            cull_face: if self.cull_enabled {
+                self.cull_face
+            } else {
+                None
+            },
         };
 
         let sampler_views = match self.resolve_sampler_views(&reflection, &sampler_texture_units) {
@@ -319,19 +319,6 @@ impl WebGlContext {
         } else {
             None
         };
-        let pipeline_key = VertexPipelineKey {
-            attribute_layouts: attribute_layouts.clone(),
-            depth_state,
-            color_write_mask: color_mask_bits(self.color_mask),
-            blend: self.blend_enabled.then_some(self.blend),
-            front_face: self.front_face,
-            cull_face: if self.cull_enabled {
-                self.cull_face
-            } else {
-                None
-            },
-        };
-
         let topology = match mode {
             PrimitiveMode::Triangles => wgpu::PrimitiveTopology::TriangleList,
         };
@@ -346,6 +333,19 @@ impl WebGlContext {
         let Some((view, target_format, extent)) = self.current_color_target_view() else {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
+        };
+        let pipeline_key = VertexPipelineKey {
+            target_format,
+            attribute_layouts: attribute_layouts.clone(),
+            depth_state,
+            color_write_mask: color_mask_bits(self.color_mask),
+            blend: self.blend_enabled.then_some(self.blend),
+            front_face: self.front_face,
+            cull_face: if self.cull_enabled {
+                self.cull_face
+            } else {
+                None
+            },
         };
 
         let sampler_views = match self.resolve_sampler_views(&reflection, &sampler_texture_units) {

@@ -3,17 +3,80 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 use rspirv::dr::{Builder, Operand};
-use rspirv::spirv::{FunctionControl, ImageOperands, Word};
+use rspirv::spirv::{Decoration, FunctionControl, ImageOperands, StorageClass, Word};
 
 use crate::ast::{Expr, SamplerDimension};
+use crate::reflect::MipSizeTable;
 
 use super::{
-    Ctx, LoweringError, SamplerBinding, build_error, lower_expr, sampler_binding,
-    spv_type_for_kind, unsupported,
+    Ctx, LoweringError, SamplerBinding, StageTypes, build_error, lower_expr,
+    sampler_binding, spv_type_for_kind, unsupported,
 };
 use crate::lower::logic::lower_selection;
 
 const ARRAY_SIZE_HELPER: &str = "webgl_essl_array_texture_size";
+
+pub(super) fn register_size_table(b: &mut Builder, types: StageTypes, table: &MipSizeTable) -> Word {
+    let rows = b.constant_bit32(
+        types.int_types[0],
+        table.samplers.len() as u32 * MipSizeTable::LEVELS,
+    );
+    let array = b.type_array(types.int_types[3], rows);
+    b.decorate(array, Decoration::ArrayStride, [Operand::LiteralBit32(16)]);
+    let block = b.type_struct([array]);
+    b.decorate(block, Decoration::Block, []);
+    b.member_decorate(block, 0, Decoration::Offset, [Operand::LiteralBit32(0)]);
+    let pointer = b.type_pointer(None, StorageClass::Uniform, block);
+    let var = b.variable(pointer, None, StorageClass::Uniform, None);
+    super::decorate_binding(b, var, 0, table.binding);
+    var
+}
+
+fn mip_size(
+    ctx: &mut Ctx,
+    sampler: SamplerBinding,
+    level: Word,
+    table: Word,
+    first: u32,
+) -> Result<Word, LoweringError> {
+    let int = ctx.type_int;
+    let zero = ctx.b.constant_bit32(int, 0);
+    let limit = ctx.b.constant_bit32(int, MipSizeTable::LEVELS);
+    let start = ctx.b.constant_bit32(int, first);
+    // Unsigned comparison excludes negative (high-bit-set) signed LODs as well.
+    let level_in_range = ctx
+        .b
+        .u_less_than(ctx.type_bool, None, level, limit)
+        .map_err(build_error)?;
+    let result = spv_type_for_kind(ctx, sampler.ty.size_kind()).expect("texture size result");
+    let undefined = ctx.b.constant_null(result);
+    lower_selection(
+        ctx,
+        level_in_range,
+        result,
+        |ctx| {
+            let index = ctx.b.i_add(int, None, start, level).map_err(build_error)?;
+            let pointer = ctx.b.type_pointer(None, StorageClass::Uniform, ctx.type_ivec4);
+            let ptr = ctx
+                .b
+                .access_chain(pointer, None, table, [zero, index])
+                .map_err(build_error)?;
+            let extent = ctx
+                .b
+                .load(ctx.type_ivec4, None, ptr, None, [])
+                .map_err(build_error)?;
+            let components = match sampler.ty.dimension {
+                SamplerDimension::D2 | SamplerDimension::Cube => &[0, 1][..],
+                SamplerDimension::D3 | SamplerDimension::D2Array => &[0, 1, 2][..],
+            };
+            ctx.b
+                .vector_shuffle(result, None, extent, extent, components.iter().copied())
+                .map_err(build_error)
+        },
+        |_| Ok(undefined),
+    )
+}
+
 
 pub(super) fn emit_array_size_helper(
     b: &mut Builder,
@@ -94,8 +157,11 @@ pub(super) fn size(ctx: &mut Ctx, args: &[Expr]) -> Result<Word, LoweringError> 
         ));
     };
     let sampler = sampler_binding(ctx, texture)?;
-    let image = sampler.image(ctx)?;
     let level = lower_expr(ctx, level)?;
+    if let Some((table, first)) = sampler.mip_sizes {
+        return mip_size(ctx, sampler, level, table, first);
+    }
+    let image = sampler.image(ctx)?;
     image_size(ctx, sampler, image, level)
 }
 

@@ -17,6 +17,7 @@ mod depth_images;
 #[cfg(test)]
 mod float_tests;
 mod images;
+mod mip_sizes;
 
 #[derive(Clone, Copy)]
 pub(super) struct TextureSampling {
@@ -182,6 +183,7 @@ pub(super) struct SamplerView {
     pub(super) view: wgpu::TextureView,
     pub(super) native_sampler: wgpu::SamplerDescriptor<'static>,
     pub(super) integer_state: Option<[u32; 8]>,
+    pub(super) mip_sizes: Option<mip_sizes::SamplerMipSizes>,
 }
 
 impl SamplerView {
@@ -396,6 +398,11 @@ impl WebGlContext {
                 view,
                 native_sampler,
                 integer_state: integer.then(|| sampling.integer_binding()),
+                mip_sizes: reflection
+                    .mip_sizes
+                    .as_ref()
+                    .filter(|table| table.samplers.contains(&index))
+                    .map(|table| self.sampler_mip_sizes(id, kind, sampling, table.binding)),
             });
         }
         Ok(views)

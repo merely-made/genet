@@ -29,6 +29,8 @@ use crate::span::Span;
 use crate::validate::ShaderStage;
 
 mod activity;
+mod sampler_queries;
+pub use sampler_queries::{MipSizeTable, SamplerBinding};
 pub(crate) mod std140;
 
 /// One immutable layout decision shared by both stages of a linked program.
@@ -37,6 +39,7 @@ pub(crate) struct LinkedProgramPlan {
     pub(crate) uniforms: Vec<LinkedUniform>,
     pub(crate) varyings: Vec<LinkedVarying>,
     pub(crate) samplers: Vec<SamplerBinding>,
+    pub(crate) mip_sizes: Option<MipSizeTable>,
     pub(crate) named_blocks: std140::LinkedBlocks,
 }
 
@@ -146,6 +149,7 @@ pub struct LinkedProgramReflection {
     pub uniform_block_size: u32,
     pub varyings: Vec<LinkedVarying>,
     pub samplers: Vec<SamplerBinding>,
+    pub mip_sizes: Option<MipSizeTable>,
     pub fragment_float_precision: Option<PrecisionQualifier>,
     /// Statically reachable declarations, including linked built-in state.
     pub active_attributes: Vec<ActiveAttribute>,
@@ -274,17 +278,19 @@ impl LinkedProgramPlan {
             }
         }
         let first_block_binding = 1 + 2 * samplers.len() as u32;
+        let mip_sizes = sampler_queries::reflect([vertex, fragment], &samplers, first_block_binding);
         let named_blocks = std140::LinkedBlocks::link(
             vertex_blocks,
             fragment_blocks,
             vertex_uses,
             fragment_uses,
-            first_block_binding,
+            first_block_binding + u32::from(mip_sizes.is_some()),
         )?;
         Ok(Self {
             uniforms,
             varyings,
             samplers,
+            mip_sizes,
             named_blocks,
         })
     }
@@ -364,21 +370,6 @@ pub struct UniformBinding {
     pub member_index: u32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct SamplerBinding {
-    pub name: String,
-    /// Exact ESSL sampler type. See `TypeKind::sampler_type` for its
-    /// texture-view dimension and sampled component class.
-    pub kind: TypeKind,
-    /// `@binding(N)` of the image variable.
-    pub image_binding: u32,
-    /// `@binding(N+1)` of the native sampler, or the sampling state block
-    /// for a native integer image.
-    pub sampler_binding: u32,
-    /// Always `0` today; webgl-essl emits a single
-    /// `@group(0)`.
-    pub descriptor_set: u32,
-}
 
 /// Build a [`ProgramReflection`] for `tu` at `stage`. Always
 /// succeeds — this is a pure layout walk that consults only

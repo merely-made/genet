@@ -200,6 +200,7 @@ fn build_program_reflection(
         attributes,
         uniforms,
         samplers,
+        mip_sizes: linked.mip_sizes.clone(),
         uniform_block_size,
         fragment_float_precision,
         active_attributes: linked.active_attributes.clone(),

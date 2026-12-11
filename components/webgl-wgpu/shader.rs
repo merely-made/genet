@@ -55,6 +55,7 @@ pub(crate) struct ProgramReflection {
     /// Every sampler uniform in source order. The image is at `@binding(N)`,
     /// and its sampler or integer sampling state is at `@binding(N+1)`.
     pub(crate) samplers: Vec<SamplerReflection>,
+    pub(crate) mip_sizes: Option<webgl_essl::reflect::MipSizeTable>,
     /// Total byte size of the uniform `Block` buffer. `0` when
     /// the program has no non-sampler uniforms.
     pub(crate) uniform_block_size: u32,

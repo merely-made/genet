@@ -80,7 +80,14 @@ pub(super) fn validate_sample_bindings(
     if sampled > limits.max_sampled_textures_per_shader_stage as usize
         || sampled - integer > limits.max_samplers_per_shader_stage as usize
         || integer + usize::from(reflection.uniform_block_size != 0)
+            + usize::from(reflection.mip_sizes.is_some())
             > limits.max_uniform_buffers_per_shader_stage as usize
+        || reflection.mip_sizes.as_ref().is_some_and(|table| {
+            use webgl_essl::reflect::MipSizeTable;
+            table.binding >= limits.max_bindings_per_bind_group
+                || table.samplers.len() as u64 * u64::from(MipSizeTable::LEVELS) * 16
+                    > limits.max_uniform_buffer_binding_size
+        })
         || reflection
             .samplers
             .iter()

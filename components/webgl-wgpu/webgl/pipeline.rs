@@ -271,6 +271,18 @@ pub(super) fn program_binding_layout(
             count: None,
         });
     }
+    if let Some(table) = &reflection.mip_sizes {
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: table.binding,
+            visibility,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        });
+    }
     for block in &reflection.uniform_blocks {
         let stages = if visibility == wgpu::ShaderStages::COMPUTE {
             block.referenced_by_vertex.then_some(visibility)
@@ -382,6 +394,30 @@ pub(super) fn build_group_zero_bind_group(
                 SamplerCompanion::Native(sampler) => wgpu::BindingResource::Sampler(sampler),
                 SamplerCompanion::Integer(state) => state.as_entire_binding(),
             },
+        });
+    }
+    let mut mip_tables = resources
+        .samplers
+        .iter()
+        .filter_map(|view| view.mip_sizes.as_ref());
+    let mip_sizes = mip_tables.next().map(|first| {
+        use wgpu::util::DeviceExt as _;
+        let bytes: Vec<u8> = std::iter::once(first)
+            .chain(mip_tables)
+            .flat_map(|table| table.extents.iter().flatten())
+            .flat_map(|word| word.to_le_bytes())
+            .collect();
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("WebGL texture mip dimensions"),
+            contents: &bytes,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        (first.binding, buffer)
+    });
+    if let Some((binding, buffer)) = &mip_sizes {
+        entries.push(wgpu::BindGroupEntry {
+            binding: *binding,
+            resource: buffer.as_entire_binding(),
         });
     }
     for block in resources

@@ -373,6 +373,7 @@ fn lower_linked(
         uniform_block_size: vertex_block_size,
         varyings: plan.varyings.clone(),
         samplers: plan.samplers.clone(),
+        mip_sizes: plan.mip_sizes.clone(),
         fragment_float_precision: fragment.tu.fragment_float_precision(),
         ..Default::default()
     };

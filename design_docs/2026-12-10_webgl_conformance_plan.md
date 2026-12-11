@@ -806,3 +806,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   the 104 authored integer cases by source. Both engines close all 68
   canvas-subrectangle pages. SVG and video source support, Canvas-family
   failures on Vano, and remaining texture regressions keep D4 open.
+- 2026-12-11: Explicit `textureSize` queries read legal mip dimensions
+  independently of the minification filter, without widening native sampling
+  views. Both engines verify the 3D PBO-upload shape and a disjoint attached
+  mip on native pixels. The unchanged mip-level page gains the immutable
+  nonzero-base size check on both engines and still has six separate
+  mip-generation or partial-level failures. The broad D4 journals stay frozen.

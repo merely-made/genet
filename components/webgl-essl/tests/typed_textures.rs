@@ -459,3 +459,53 @@ fn has_image(
             && module.types[global.ty].inner == expected
     })
 }
+
+#[test]
+fn float_size_table_is_private_and_shared_with_vertex_capture() {
+    let vertex = compile_artifact(
+        "#version 300 es
+        uniform highp sampler3D source;
+        uniform int mip;
+        out vec3 capturedSize;
+        void main() {
+            capturedSize = vec3(textureSize(source, mip));
+            gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+        }",
+        ShaderStage::Vertex,
+    )
+    .expect("vertex texture size");
+    let fragment = compile_artifact(
+        "#version 300 es
+        precision highp float;
+        uniform highp sampler2D image;
+        uniform int mip;
+        out vec4 color;
+        void main() {
+            color = texture(image, vec2(0.5)) + vec4(vec2(textureSize(image, mip)), 0.0, 0.0);
+        }",
+        ShaderStage::Fragment,
+    )
+    .expect("fragment texture size and sample");
+    let linked = link_compiled(&vertex, &fragment).expect("link texture sizes");
+    let capture = webgl_essl::lower::compile_capture(&vertex, &fragment, &["capturedSize".into()])
+        .expect("capture texture size");
+    let table = linked
+        .reflection
+        .mip_sizes
+        .as_ref()
+        .expect("private extent table");
+    assert_eq!(table.samplers, [0, 1]);
+    assert_eq!(linked.reflection.active_uniforms.len(), 3);
+    for source in [&linked.vertex_wgsl, &linked.fragment_wgsl, &capture.wgsl] {
+        let module = validate(source);
+        assert!(!source.contains("textureDimensions"));
+        assert!(module.global_variables.iter().any(|(_, global)| {
+            global.space == naga::AddressSpace::Uniform
+                && global
+                    .binding
+                    .as_ref()
+                    .is_some_and(|slot| slot.group == 0 && slot.binding == table.binding)
+        }));
+    }
+    assert!(linked.fragment_wgsl.contains("textureSample("));
+}

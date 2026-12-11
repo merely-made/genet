@@ -31,6 +31,7 @@ pub(super) struct SamplerBinding {
     sampled_image_type: Word,
     ty: SamplerType,
     array_size_function: Option<Word>,
+    mip_sizes: Option<(Word, u32)>,
 }
 
 pub(super) fn register(
@@ -50,6 +51,9 @@ pub(super) fn register(
     let mut bindings = HashMap::new();
     let mut array_size_functions = HashMap::new();
     let mut integer_state = None;
+    let mip_sizes = plan
+        .and_then(|plan| plan.mip_sizes.as_ref())
+        .map(|table| (table, query::register_size_table(b, types, table)));
     if !layout.is_empty() {
         b.capability(Capability::ImageQuery);
     }
@@ -63,7 +67,11 @@ pub(super) fn register(
         let Some(ty) = global.ty.kind.sampler_type() else {
             continue;
         };
-        let Some(slot) = layout.iter().find(|slot| slot.name == global.name) else {
+        let Some((index, slot)) = layout
+            .iter()
+            .enumerate()
+            .find(|(_, slot)| slot.name == global.name)
+        else {
             return Err(unsupported("sampler has no linked binding"));
         };
         let component = match ty.class {
@@ -123,6 +131,13 @@ pub(super) fn register(
                 sampled_image_type: b.type_sampled_image(image_type),
                 ty,
                 array_size_function,
+                mip_sizes: mip_sizes.and_then(|(table, var)| {
+                    table
+                        .samplers
+                        .iter()
+                        .position(|&sampler| sampler == index)
+                        .map(|row| (var, row as u32 * reflect::MipSizeTable::LEVELS))
+                }),
             },
         );
     }

@@ -75,11 +75,11 @@ pub(super) fn default_uniform_limits(limits: &wgpu::Limits) -> UniformVectorLimi
 }
 
 fn stage_block_limit(limits: &wgpu::Limits) -> u32 {
-    // A program can use its default uniform block alongside all these slots.
-    // Integer sampler companions consume further physical slots at link time.
+    // A program can use its default block and private mip dimensions alongside
+    // these slots. Integer sampler companions consume further slots at link time.
     limits
         .max_uniform_buffers_per_shader_stage
-        .saturating_sub(1)
+        .saturating_sub(2)
         .min(12)
 }
 
@@ -105,6 +105,7 @@ pub(super) fn validate_uniform_blocks(
     // Group zero already contains the default setter block and a uniform
     // companion for each integer sampler. Those also use physical stage slots.
     let reserved = usize::from(reflection.uniform_block_size != 0)
+        + usize::from(reflection.mip_sizes.is_some())
         + reflection
             .samplers
             .iter()

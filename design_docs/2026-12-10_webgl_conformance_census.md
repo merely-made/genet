@@ -202,6 +202,16 @@ external package name, version, source, and checksum entries. The
 published stack can continue changing without altering these frozen
 journals; later source revisions have separate runs.
 
+Comparison keeps raw page outcomes separate from assertion coverage.
+An explicit fixture report that an extension was absent is not an
+ordinary full-coverage pass. The pinned extension enumerator can cover
+an empty or shorter advertised catalog. Other shorter assertion counts
+are reported as unresolved coverage differences, not inferred extension
+skips. `compare --baseline-out <sealed-directory>` also identifies
+regressions against joint browser passes and separates stop classes
+such as invalid resources and noncallable methods. The old frozen runs
+are read without rewriting their journals.
+
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1
 cases. There are 884 shared URLs, for 2,939 unique URLs and 3,823
 profile-page cases. Do not compare the WebGL-2-only URL count of 1,973

@@ -14,6 +14,7 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 from urllib.request import urlopen
@@ -30,6 +31,7 @@ def cli():
     commands.add_parser("prepare", help="write the case manifest and wpt serve alias file")
     comparison = commands.add_parser("compare", help="compare both engines with both headed references")
     comparison.add_argument("--ledger", type=Path, help="write per-case classifications to a new JSONL file")
+    comparison.add_argument("--baseline-out", type=Path, help="read a sealed matched baseline and flag joint-reference regressions")
     comparison.add_argument(
         "--references-only",
         action="store_true",
@@ -249,7 +251,51 @@ def reference_classification(chromium, firefox):
     return "reference-joint-pass" if chromium == "pass" else "reference-joint-failure"
 
 
-def compare(out, ledger, references_only=False):
+ABSENT_EXTENSION = re.compile(r"No ([A-Za-z0-9_]+) support -- this is legal\.?$")
+
+# The frozen reporter retained only the last assertion (usually the JS-test
+# epilogue). In this pinned WebGL 1 fixture only the no-ANGLE branch passes with
+# exactly five Khronos assertions and reaches that epilogue.
+ANGLE_ABSENT = ("1", "conformance/extensions/angle-instanced-arrays.html")
+EXTENSION_CATALOG = "conformance/extensions/get-extension.html"
+AUDITED_IMPORT = "eeeb0204fc382851ac984a348f920e0d99927abb"
+
+
+def pass_coverage(target, report, chromium, import_commit):
+    absent = set((report.get("khronos") or {}).get("absent_extensions", []))
+    last = (report.get("last_subtest") or {}).get("name", "")
+    if marker := ABSENT_EXTENSION.fullmatch(last):
+        absent.add(marker[1])
+    if (import_commit == AUDITED_IMPORT and target == ANGLE_ABSENT
+            and report["pass"] == 5 and last == "successfullyParsed is true"):
+        absent.add("ANGLE_instanced_arrays")
+    if absent:
+        return "extension-absent", sorted(absent)
+    if (import_commit == AUDITED_IMPORT and target[1] == EXTENSION_CATALOG
+            and report["pass"] == 1 and last == "successfullyParsed is true"):
+        return "extension-catalog-empty", []
+    if ref_verdict(chromium) == "pass" and report["pass"] < chromium["pass"]:
+        if import_commit == AUDITED_IMPORT and target[1] == EXTENSION_CATALOG:
+            # Its entire assertion body iterates the advertised extension list.
+            return "extension-catalog-shortfall", []
+        return "shorter-assertion-count", []
+    return "all-pass", []
+
+
+def stop_class(report):
+    if report["outcome"] == "ran":
+        return None
+    message = (report.get("message") or "").lower()
+    if "invalid webgl resource" in message:
+        return "invalid-webgl-resource"
+    if "unbound method" in message:
+        return "unbound-method"
+    if any(phrase in message for phrase in ("not callable", "not a callable", "not a function")):
+        return "noncallable-value"
+    return report.get("reason") or report["outcome"]
+
+
+def compare(out, ledger, references_only=False, baseline_out=None):
     corpus = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     browsers = {
         browser: engine_reports(out, f"reference-{browser}")
@@ -258,11 +304,17 @@ def compare(out, ledger, references_only=False):
     engines = {} if references_only else {
         engine: engine_reports(out, engine) for engine in ("bole", "vano")
     }
+    if baseline_out and json.loads((baseline_out / "manifest.json").read_text(encoding="utf-8")) != corpus:
+        raise ValueError("the baseline and candidate manifests differ")
+    baselines = {engine: engine_reports(baseline_out, engine) for engine in engines} if baseline_out else {}
     profiles = ("1", "2")
     browser_outcomes = {(browser, profile): Counter() for browser in browsers for profile in profiles}
     browser_verdicts = {(browser, profile): Counter() for browser in browsers for profile in profiles}
     reference_summary = {profile: Counter() for profile in profiles}
     genet_summary = {(engine, profile): Counter() for engine in engines for profile in profiles}
+    native_coverage = {(engine, profile): Counter() for engine in engines for profile in profiles}
+    stops = {(engine, profile): Counter() for engine in engines for profile in profiles}
+    regressions = {(engine, profile): 0 for engine in engines for profile in profiles}
 
     classifications = []
     for case in corpus["cases"]:
@@ -279,16 +331,48 @@ def compare(out, ledger, references_only=False):
         reference_summary[profile][reference] += 1
 
         decisions = {}
+        details = {}
         for engine, reports in engines.items():
+            report = reports.get(target)
+            passed = bool(report and page_passed(report))
+            coverage = None
+            absent = []
+            if passed:
+                coverage, absent = pass_coverage(
+                    target, report, browsers["chromium"].get(target), corpus["import_commit"],
+                )
+                native_coverage[engine, profile][coverage] += 1
+            stop = stop_class(report) if report else None
+            if stop:
+                stops[engine, profile][stop] += 1
+            baseline = baselines.get(engine, {}).get(target)
+            regression = bool(
+                reference == "reference-joint-pass" and baseline and page_passed(baseline)
+                and report and not passed
+            )
+            regressions[engine, profile] += regression
             if reference != "reference-joint-pass":
                 verdict = reference
-            elif target not in reports:
+            elif report is None:
                 verdict = "genet-unscored"
+            elif passed:
+                verdict = "genet-pass" if coverage == "all-pass" else f"genet-pass-{coverage}"
             else:
-                verdict = "genet-pass" if page_passed(reports[target]) else "genet-gap"
+                verdict = "genet-gap"
             genet_summary[engine, profile][verdict] += 1
             decisions[engine] = verdict
-        classifications.append({**case, **verdicts, "reference": reference, **decisions})
+            if report is not None:
+                chromium = browsers["chromium"].get(target)
+                details[engine] = {
+                    "outcome": report["outcome"], "pass": report["pass"], "fail": report["fail"],
+                    "chromium_pass": chromium["pass"] if chromium else None,
+                    "coverage": coverage, "absent_extensions": absent, "stop": stop,
+                    "message": report.get("message"), "regression": regression,
+                }
+        classification = {**case, **verdicts, "reference": reference, **decisions}
+        if details:
+            classification["genet"] = details
+        classifications.append(classification)
 
     if ledger:
         with ledger.open("x", encoding="utf-8") as stream:
@@ -309,13 +393,20 @@ def compare(out, ledger, references_only=False):
         print(f"reference agreement WebGL {profile}: {json.dumps(dict(counts), sort_keys=True)}")
     for (engine, profile), counts in genet_summary.items():
         print(f"{engine} WebGL {profile}: {json.dumps(dict(counts), sort_keys=True)}")
+        report = {
+            "native_passing_coverage": dict(native_coverage[engine, profile]),
+            "stop_classes": dict(stops[engine, profile]),
+        }
+        if baseline_out:
+            report["joint_reference_regressions"] = regressions[engine, profile]
+        print(f"{engine} WebGL {profile} evidence: {json.dumps(report, sort_keys=True)}")
 
 
 def main():
     args = cli()
     args.out = args.out.resolve()
     if args.command == "compare":
-        compare(args.out, args.ledger, args.references_only)
+        compare(args.out, args.ledger, args.references_only, args.baseline_out)
         return
     corpus = manifest()
     aliases = prepare(args.out, corpus)

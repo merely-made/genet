@@ -26,6 +26,8 @@ pub(super) struct KhronosReport {
     wpt_started: bool,
     last_subtest: Option<Sample>,
     failures: Vec<Sample>,
+    #[serde(default)]
+    absent_extensions: Vec<String>,
 }
 
 pub(super) struct CaseReports {
@@ -177,6 +179,7 @@ pub(super) fn record(rel: &str, profile: &str, reports: CaseReports) -> serde_js
         "khronos": khronos.as_ref().map(|report| json!({
             "pass": report.pass, "fail": report.fail, "skip": report.skip,
             "finish_calls": report.finish_calls, "wrong_path_calls": report.wrong_path_calls,
+            "absent_extensions": report.absent_extensions,
         })),
         "capture_error": capture_error.as_deref().map(clip),
     })

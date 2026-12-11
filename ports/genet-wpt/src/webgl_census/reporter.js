@@ -9,6 +9,8 @@
     const sampleLimit = 8;
     const messageLimit = 300;
     const failures = [];
+    const absentExtensions = [];
+    const absentExtension = /^No ([A-Za-z0-9_]+) support -- this is legal\.?$/;
     let pass = 0;
     let fail = 0;
     let skip = 0;
@@ -36,6 +38,10 @@
             } else if (success) {
                 ++pass;
                 lastStatus = 0;
+                if (absentExtensions.length < sampleLimit && name.startsWith("No ")) {
+                    const absent = absentExtension.exec(name);
+                    if (absent && !absentExtensions.includes(absent[1])) absentExtensions.push(absent[1]);
+                }
             } else {
                 ++fail;
                 lastStatus = 1;
@@ -59,7 +65,7 @@
             pass, fail, skip, finish_calls: finishCalls, wrong_path_calls: wrongPathCalls,
             wpt_started: wptStarted,
             last_subtest: lastName === null ? null : sample(lastName, lastStatus),
-            failures,
+            failures, absent_extensions: absentExtensions,
         }),
     });
 })(window, Object.defineProperty, JSON.stringify, String);

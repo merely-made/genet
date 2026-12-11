@@ -24,6 +24,20 @@ fn verify_queries<E: ScriptEngine>() {
         var other = __createWebGLContext(4, 4, 2);
         function check(result, note) { if (!result) throw new Error(note); }
         function error(expected, note) { check(gl.getError() === expected, note); }
+        for (const name of ['webgl', 'webgl2']) {
+          const canvas = document.createElement('canvas');
+          canvas.width = 4;
+          canvas.height = 3;
+          const ctx = canvas.getContext(name);
+          const initial = ctx.getParameter(ctx.VIEWPORT);
+          check(initial instanceof Int32Array && String(initial) === '0,0,4,3', 'typed initial viewport');
+          ctx.viewport(-2, -3, 4, 3);
+          canvas.width = 6;
+          ctx.viewport(0, 0, -1, 3);
+          check(ctx.getError() === ctx.INVALID_VALUE, 'negative viewport width');
+          check(ctx.drawingBufferWidth === 6 && String(ctx.getParameter(ctx.VIEWPORT)) === '-2,-3,4,3',
+            'signed viewport survives resize and invalid state update');
+        }
         function shader(stage, text) {
           var shader = gl.createShader(stage);
           gl.shaderSource(shader, text);

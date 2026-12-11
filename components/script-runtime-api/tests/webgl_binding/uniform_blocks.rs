@@ -96,17 +96,19 @@ fn indexed_uniform_buffers_feed_raster_and_capture<E: ScriptEngine>() {
 
         const offset = gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT);
         const buffer = gl.createBuffer();
-        gl.bindBuffer(gl.UNIFORM_BUFFER, buffer);
+        gl.bindBufferRange(gl.UNIFORM_BUFFER, 2, buffer, offset, 96);
+        error(gl.NO_ERROR, 'range binding before backing allocation');
+        draw();
+        error(gl.INVALID_OPERATION, 'unbacked indexed range cannot feed a draw');
         const words = new Float32Array((offset + 80) / 4);
         words[offset / 4 + 9] = 2;
         words.set([.5, 0, .5, .5], offset / 4 + 16);
         gl.bufferData(gl.UNIFORM_BUFFER, words, gl.STATIC_DRAW);
-        gl.bindBufferRange(gl.UNIFORM_BUFFER, 2, buffer, offset, 80);
         gl.bindBufferRange(gl.UNIFORM_BUFFER, 2, buffer, offset + 1, 80);
         error(gl.INVALID_VALUE, 'misaligned binding');
         check(gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, 2) === buffer &&
               gl.getIndexedParameter(gl.UNIFORM_BUFFER_START, 2) === offset &&
-              gl.getIndexedParameter(gl.UNIFORM_BUFFER_SIZE, 2) === 80, 'range survives rejection');
+              gl.getIndexedParameter(gl.UNIFORM_BUFFER_SIZE, 2) === 96, 'range survives allocation and rejection');
         const other = __createWebGLContext(1, 1, 2);
         gl.bindBufferBase(gl.UNIFORM_BUFFER, 2, other.createBuffer());
         error(gl.INVALID_OPERATION, 'foreign backing');
@@ -130,7 +132,14 @@ fn indexed_uniform_buffers_feed_raster_and_capture<E: ScriptEngine>() {
         check(String(conversions) === 'mode,start,end,count,type,offset', 'range draw WebIDL conversion order');
         check(pixel() === '255,0,0,255', 'indexed range draw reads both blocks despite hints');
         gl.bindBuffer(gl.UNIFORM_BUFFER, buffer);
-        gl.bufferSubData(gl.UNIFORM_BUFFER, offset + 64, new Float32Array([0, .5, .5, .5]));
+        const tint = new Float32Array([0, .5, .5, .5]);
+        gl.bufferSubData(gl.UNIFORM_BUFFER, offset + 64, tint.buffer);
+        try {
+            gl.bufferSubData(gl.UNIFORM_BUFFER, offset + 64, tint.buffer, 0);
+            throw new Error('raw buffer accepted by the sub-range overload');
+        } catch (err) {
+            check(err instanceof TypeError, 'sub-range overload still requires a view');
+        }
         gl.bindBuffer(gl.UNIFORM_BUFFER, null);
         draw();
         check(pixel() === '0,255,0,255', 'draw reads updated backing through same range');

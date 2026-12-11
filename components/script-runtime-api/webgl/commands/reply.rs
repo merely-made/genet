@@ -16,6 +16,7 @@ pub(super) fn encode_parameter<E: ScriptEngine>(
         Reply::Bool(value) => if value { "b1" } else { "b0" }.to_owned(),
         Reply::Text(value) => format!("s{value}"),
         Reply::UIntList(values) => format!("u{}", serde_json::json!(values)),
+        Reply::Uniform(UniformValue::Int(values)) => format!("I{}", serde_json::json!(values)),
         Reply::Object(id) => format!("o{}", id.0),
         Reply::Float4(values) => format!(
             "f{},{},{},{}",

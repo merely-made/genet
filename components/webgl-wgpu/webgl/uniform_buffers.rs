@@ -169,16 +169,8 @@ impl WebGlContext {
                     if offset < 0 || size <= 0 || offset % alignment != 0 {
                         return Err(WebGlError::InvalidValue);
                     }
-                    let bytes = self
-                        .buffers
-                        .get(&buffer)
-                        .map_or(0, |buffer| buffer.byte_len);
-                    if offset
-                        .checked_add(size)
-                        .is_none_or(|end| end as u64 > bytes)
-                    {
-                        return Err(WebGlError::InvalidValue);
-                    }
+                    // Indexed state retains the requested span even when the buffer has no
+                    // store yet or is reallocated. Draws check the actual block's backing.
                     Ok((offset as u64, size as u64))
                 })
                 .transpose()?;

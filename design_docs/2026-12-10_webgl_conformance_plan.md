@@ -705,3 +705,12 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   masks in real GPU output. Nine unchanged OGLES groups still stop in both
   profiles, but each engine/profile executes four new passing checks before
   the next blockers: function prototypes or whole-structure comparison.
+- 2026-12-11: Buffer uploads accept the raw ArrayBuffer form of
+  `bufferSubData` while keeping ranges and compressed uploads view-only.
+  Uniform-buffer queries preserve the requested indexed range across
+  reallocations; actual draws and capture validate live backing. `VIEWPORT`
+  returns current signed coordinates as an `Int32Array`. Both engines finish
+  the unchanged indexed-state and uniform-block-size pages at five and 35
+  checks. The nine primary Khronos transform-feedback pages finish all 459
+  checks per engine. The larger dEQP capture and occlusion tests still hit
+  authored harness timeouts without reporting a finish.

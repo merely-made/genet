@@ -81,7 +81,7 @@
     ARRAY_BUFFER: 0x8892, ELEMENT_ARRAY_BUFFER: 0x8893,
     ARRAY_BUFFER_BINDING: 0x8894, ELEMENT_ARRAY_BUFFER_BINDING: 0x8895,
     FRAMEBUFFER_BINDING: 0x8CA6, FRAMEBUFFER: 0x8D40, COLOR_ATTACHMENT0: 0x8CE0,
-    CURRENT_PROGRAM: 0x8B8D,
+    CURRENT_PROGRAM: 0x8B8D, VIEWPORT: 0x0BA2,
     FRAMEBUFFER_COMPLETE: 0x8CD5, FRAMEBUFFER_INCOMPLETE_ATTACHMENT: 0x8CD6,
     FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT: 0x8CD7,
     VERTEX_ATTRIB_ARRAY_ENABLED: 0x8622, VERTEX_ATTRIB_ARRAY_SIZE: 0x8623,
@@ -196,7 +196,7 @@
   function number(value) { return +value; }
   function u32(value) { return number(value) >>> 0; }
   function i32(value) { return number(value) | 0; }
-  var F32 = Float32Array, U8 = Uint8Array, U32 = Uint32Array, AB = ArrayBuffer;
+  var F32 = Float32Array, I32 = Int32Array, U8 = Uint8Array, U32 = Uint32Array, AB = ArrayBuffer;
   var typedArrayName = O.getOwnPropertyDescriptor(O.getPrototypeOf(U8.prototype), Symbol.toStringTag).get;
   var typedByteLength = O.getOwnPropertyDescriptor(O.getPrototypeOf(U8.prototype), 'byteLength').get;
   var isView = AB.isView;
@@ -473,6 +473,7 @@
       case 'o': return ctx.wrapQueryResult(ctx, kind, reply.slice(1));
       case 'f': return new F32(new U32(reply.slice(1).split(',')).buffer);
       case 'u': return new U32(parseJSON(reply.slice(1)));
+      case 'I': return new I32(parseJSON(reply.slice(1)));
       default: return null;
     }
   }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use webgl_api::Reply;
+use webgl_api::{Reply, UniformValue};
 
 impl WebGlContext {
     pub(super) fn fragment_data_location(
@@ -222,6 +222,7 @@ impl WebGlContext {
             0x0b72 => Reply::Bool(self.depth.write),
             0x0b73 => Reply::Float(self.depth.clear),
             0x0b74 => Reply::Int(self.depth.compare as i64),
+            0x0ba2 => Reply::Uniform(UniformValue::Int(self.viewport.to_vec())),
             0x0c22 => Reply::Float4(self.clear_color),
             0x0d52..=0x0d55 => {
                 Reply::Int(i64::from(self.current_color_bits((name - 0x0d52) as usize)))

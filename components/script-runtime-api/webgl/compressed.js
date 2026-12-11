@@ -3,21 +3,40 @@
 
   var blockElementSizes = { __proto__: null, Int16Array: 2, Uint16Array: 2, Float16Array: 2,
     Int32Array: 4, Uint32Array: 4, Float32Array: 4, Float64Array: 8, BigInt64Array: 8, BigUint64Array: 8 };
-  function clientBytes(ctx, source, offset, length) {
-    if (!isView(source)) throw new TypeError('WebGL compressed data requires an ArrayBufferView');
+  var bufferLength = O.getOwnPropertyDescriptor(AB.prototype, 'byteLength').get;
+  var sharedBufferLength = typeof SharedArrayBuffer === 'function'
+    ? O.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, 'byteLength').get : null;
+  function clientViewBytes(ctx, source, offset, length) {
     var elementBytes = blockElementSizes[apply(typedArrayName, source, [])] || 1;
     return [new U8(bytes(source)), elementBytes, ctx.profile === 2 ? number(offset) : 0,
       ctx.profile === 2 ? u32(length) : 0];
   }
   function blockSource(ctx, source, offset, length) {
     if (ctx.profile === 2 && typeof source === 'number') return [1, i32(source), number(offset)];
-    return [0, ...clientBytes(ctx, source, offset, length)];
+    if (!isView(source)) throw new TypeError('WebGL compressed data requires an ArrayBufferView');
+    return [0, ...clientViewBytes(ctx, source, offset, length)];
+  }
+  function rawBufferBytes(source) {
+    try { apply(bufferLength, source, []); }
+    catch (e) {
+      if (!sharedBufferLength) throw e;
+      apply(sharedBufferLength, source, []);
+    }
+    return [new U8(new U8(source)), 1, 0, 0];
   }
   P.bufferSubData = function(target, offset, data) {
     var ctx = contextState(this);
     if (arguments.length < 3) throw new TypeError('WebGL buffer subdata required');
-    send(ctx, 'bufferSubData', u32(target), number(offset),
-      ...clientBytes(ctx, data, arguments[3], arguments[4]));
+    target = u32(target);
+    offset = number(offset);
+    var source;
+    if (isView(data)) source = clientViewBytes(ctx, data, arguments[3], arguments[4]);
+    else {
+      if (ctx.profile === 2 && arguments.length >= 4)
+        throw new TypeError('WebGL buffer sub-range requires an ArrayBufferView');
+      source = rawBufferBytes(data);
+    }
+    send(ctx, 'bufferSubData', target, offset, ...source);
   };
   P.compressedTexImage2D = function(target, level, format, width, height, border, data) {
     var ctx = contextState(this);

@@ -231,10 +231,19 @@ reference browsers passed. After-Vano is running on the same frozen setup.
 
 Against the matched baseline and the joint browser passes, Bole gained
 224 WebGL 1 pages and 833 WebGL 2 pages. All seven regressions are in
-WebGL 1. Those seven pass on both engines in later focused runs, which
-do not change the frozen counts. The Bole shard and paired delta audits
-are in `matched-after/sealed-bole-audit.json` and
+WebGL 1. Those seven pass on both engines at `af71df0fd8c`: the five shader
+pages finish two checks each, the WebGL 1 context prototype page finishes
+six, and the texture-size page finishes 205 in each profile. These later
+focused results do not change the frozen counts. The Bole shard and paired
+delta audits are in `matched-after/sealed-bole-audit.json` and
 `matched-after/bole-shard-paired-audit.json` in the evidence directory.
+
+In the same later run both engines complete 50 checks on the extension
+enumerator, compared with Chromium's 246. This is still an extension-catalog
+shortfall. The ANGLE instancing page takes its enabled path and records 112
+checks on each debug engine before the harness deadline, without a Khronos
+failure or finish. The earlier successful 168-check focused run remains
+separate from this stopped result.
 
 The anonymous noncallable stops cannot all be assigned to missing GL
 methods. In targeted runs of unchanged dEQP `conditionals.html` on the

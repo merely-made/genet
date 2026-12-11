@@ -77,7 +77,12 @@ pub(super) fn lower_index_rhs(
     index: &Expr,
 ) -> Result<Word, LoweringError> {
     if let Expr::Ident { name, .. } = base
-        && let Some(variable) = lookup_writable_variable(ctx, name)
+        && let Some(variable) = lookup_writable_variable(ctx, name).or_else(|| {
+            if ctx.fn_params.contains_key(name) {
+                return None;
+            }
+            ctx.inputs.get(name).and_then(|input| input.array)
+        })
         && variable.array_length.is_some()
     {
         let target = LhsTarget {
@@ -86,13 +91,6 @@ pub(super) fn lower_index_rhs(
             storage: variable.storage,
         };
         let (target, ty) = writable_element(ctx, target, variable.array_length, index)?;
-        return ctx
-            .b
-            .load(ty, None, target.var, None, [])
-            .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")));
-    }
-    if let Some(target) = super::stage_io::output_array_element(ctx, base, index)? {
-        let ty = spv_type_for_kind(ctx, target.kind).expect("fragment output element type");
         return ctx
             .b
             .load(ty, None, target.var, None, [])

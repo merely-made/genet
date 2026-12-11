@@ -13,7 +13,7 @@ use crate::constructors::ConstructorShape;
 use super::{
     Ctx, LhsTarget, LoweringError, MainCtx, OutputBinding, classify_arg_kind, emit_typed_binary,
     index, int_constant, lookup_writable_variable, lower_expr, parse_swizzle_indices,
-    resolve_lhs_target, spv_type_for_kind, stage_io, store_to_output,
+    resolve_lhs_target, spv_type_for_kind, store_to_output,
 };
 
 pub(super) fn assign(
@@ -136,9 +136,6 @@ impl<'a> Place<'a> {
                 index: subscript,
                 ..
             } => {
-                if let Some(target) = stage_io::output_array_element(ctx, base, subscript)? {
-                    return Self::pointer(ctx, target);
-                }
                 match Self::resolve(ctx, base, main)? {
                     Self::Pointer {
                         target,

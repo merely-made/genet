@@ -2,14 +2,16 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+use std::collections::HashMap;
+
 use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{BuiltIn, Decoration, StorageClass, Word};
 
-use crate::ast::{Expr, GlobalDecl, StorageQualifier, TypeKind};
+use crate::ast::{GlobalDecl, MAX_EXPR_NODES, StorageQualifier, TypeKind};
 
 use super::{
-    Ctx, InputBinding, LhsTarget, LoweringError, OutputBinding, int_constant, lookup_local,
-    lower_expr, spv_type_for_kind,
+    Ctx, InputBinding, LoweringError, OutputBinding, VariableBinding, int_constant,
+    spv_type_for_kind,
 };
 
 #[derive(Clone, Copy)]
@@ -66,6 +68,7 @@ pub(super) fn builtin_input(
     b.decorate(var, Decoration::BuiltIn, [Operand::BuiltIn(builtin)]);
     InputBinding {
         vars: vec![var],
+        array: None,
         pointee_type: ty,
         kind,
         storage: StorageClass::Input,
@@ -101,66 +104,149 @@ pub(super) fn point_size(
     }
 }
 
-pub(super) fn output_array_element(
-    ctx: &mut Ctx,
-    base: &Expr,
-    index: &Expr,
-) -> Result<Option<LhsTarget>, LoweringError> {
-    let Expr::Ident { name, .. } = base else {
-        return Ok(None);
-    };
-    if ctx.fn_params.contains_key(name) || lookup_local(ctx, name).is_some() {
-        return Ok(None);
-    }
-    let Some(output) = ctx.outputs.get(name) else {
-        return Ok(None);
-    };
-    let Some(array) = output.array else {
-        return Ok(None);
-    };
-    if let Some(value) = index.integer_literal()
-        && !(0..output.vars.len() as i64).contains(&value)
-    {
-        return Err(LoweringError::UnsupportedShape {
-            what: format!("fragment output array subscript {value} is out of bounds"),
-        });
-    }
-    let kind = output.kind;
-    let ty = spv_type_for_kind(ctx, kind).expect("fragment output element type");
-    let storage = StorageClass::Private;
-    let pointer = ctx.b.type_pointer(None, storage, ty);
-    let index = lower_expr(ctx, index)?;
-    let var = ctx
-        .b
-        .access_chain(pointer, None, array, [index])
-        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
-    Ok(Some(LhsTarget { var, kind, storage }))
+pub(super) fn location_count(length: Option<u32>, columns: u32) -> Result<u32, LoweringError> {
+    length
+        .unwrap_or(1)
+        .checked_mul(columns)
+        .filter(|&count| count != 0 && count as usize <= MAX_EXPR_NODES)
+        .ok_or_else(|| LoweringError::UnsupportedShape {
+            what: "stage array exceeds the supported location count".into(),
+        })
 }
 
+pub(super) fn array_type(
+    b: &mut Builder,
+    uint: Word,
+    arrays: &mut HashMap<(Word, u32), Word>,
+    element: Word,
+    length: u32,
+) -> Word {
+    *arrays.entry((element, length)).or_insert_with(|| {
+        let length = b.constant_bit32(uint, length);
+        b.type_array(element, length)
+    })
+}
+
+pub(super) fn private_array(
+    b: &mut Builder,
+    types: StageTypes,
+    arrays: &mut HashMap<(Word, u32), Word>,
+    kind: TypeKind,
+    column_type: Word,
+    length: u32,
+) -> VariableBinding {
+    let element = kind
+        .matrix_dimensions()
+        .map_or(column_type, |(columns, rows)| {
+            types.matrix_types[columns as usize - 2][rows as usize - 2]
+        });
+    let pointee_type = array_type(b, types.uint_types[0], arrays, element, length);
+    let storage = StorageClass::Private;
+    let pointer = b.type_pointer(None, storage, pointee_type);
+    let var = b.variable(pointer, None, storage, None);
+    VariableBinding {
+        var,
+        pointee_type,
+        kind,
+        array_length: Some(length),
+        storage,
+    }
+}
+
+/// Assemble each interpolated location into the shader's private input array
+/// before user functions run. Shader reads then use ordinary array indexing.
+pub(super) fn read_input_arrays(ctx: &mut Ctx) -> Result<(), LoweringError> {
+    let mut arrays: Vec<_> = ctx
+        .inputs
+        .values()
+        .filter_map(|input| Some((input.array?, input.pointee_type, input.vars.clone())))
+        .collect();
+    arrays.sort_unstable_by_key(|(array, _, _)| array.var);
+    for (array, column_ty, vars) in arrays {
+        let (element_ty, columns) = element_layout(ctx, array.kind)?;
+        let mut elements = Vec::with_capacity(vars.len() / columns);
+        for item in vars.chunks_exact(columns) {
+            let values = item
+                .iter()
+                .map(|&variable| {
+                    ctx.b
+                        .load(column_ty, None, variable, None, [])
+                        .map_err(build_error)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let value = if columns == 1 {
+                values[0]
+            } else {
+                ctx.b
+                    .composite_construct(element_ty, None, values)
+                    .map_err(build_error)?
+            };
+            elements.push(value);
+        }
+        let value = ctx
+            .b
+            .composite_construct(array.pointee_type, None, elements)
+            .map_err(build_error)?;
+        ctx.b
+            .store(array.var, value, None, [])
+            .map_err(build_error)?;
+    }
+    Ok(())
+}
+
+/// Export existing private output arrays once when the entry point returns.
+/// Locations are array-major and, within a matrix, column-major.
 pub(super) fn write_output_arrays(ctx: &mut Ctx) -> Result<(), LoweringError> {
     let mut arrays: Vec<_> = ctx
         .outputs
         .values()
-        .filter(|output| output.array.is_some())
-        .cloned()
+        .filter_map(|output| Some((output.array?, output.vars.clone())))
         .collect();
-    arrays.sort_unstable_by_key(|output| output.vars[0]);
-    let error = |error| LoweringError::SpirvBuild(format!("{error:?}"));
-    for output in arrays {
-        let array = output.array.expect("filtered");
-        let ty = spv_type_for_kind(ctx, output.kind).expect("fragment output element type");
-        let pointer = ctx.b.type_pointer(None, StorageClass::Private, ty);
-        for (index, variable) in output.vars.into_iter().enumerate() {
+    arrays.sort_unstable_by_key(|(array, _)| array.var);
+    for (array, vars) in arrays {
+        let (element_ty, columns) = element_layout(ctx, array.kind)?;
+        let pointer = ctx.b.type_pointer(None, StorageClass::Private, element_ty);
+        let column_type = array
+            .kind
+            .matrix_column()
+            .and_then(|kind| spv_type_for_kind(ctx, kind));
+        for (index, item) in vars.chunks_exact(columns).enumerate() {
             let index = int_constant(ctx, index as i32);
             let element = ctx
                 .b
-                .access_chain(pointer, None, array, [index])
-                .map_err(error)?;
-            let value = ctx.b.load(ty, None, element, None, []).map_err(error)?;
-            ctx.b.store(variable, value, None, []).map_err(error)?;
+                .access_chain(pointer, None, array.var, [index])
+                .map_err(build_error)?;
+            let value = ctx
+                .b
+                .load(element_ty, None, element, None, [])
+                .map_err(build_error)?;
+            for (column, &variable) in item.iter().enumerate() {
+                let part = if let Some(ty) = column_type {
+                    ctx.b
+                        .composite_extract(ty, None, value, [column as u32])
+                        .map_err(build_error)?
+                } else {
+                    value
+                };
+                ctx.b.store(variable, part, None, []).map_err(build_error)?;
+            }
         }
     }
     Ok(())
+}
+
+fn element_layout(ctx: &Ctx, kind: TypeKind) -> Result<(Word, usize), LoweringError> {
+    let ty = spv_type_for_kind(ctx, kind).ok_or_else(|| LoweringError::UnsupportedShape {
+        what: format!("stage array element type {kind:?} is not lowered"),
+    })?;
+    let columns = kind
+        .matrix_dimensions()
+        .map_or(1, |(columns, _)| columns as usize);
+    Ok((ty, columns))
+}
+
+fn build_error(error: rspirv::dr::Error) -> LoweringError {
+    LoweringError::SpirvBuild(format!("{error:?}"))
 }
 
 pub(super) fn interpolation(b: &mut Builder, var: Word, decl: &GlobalDecl) {

@@ -39,6 +39,7 @@ void main() {
             kind: TypeKind::Vec2,
             location: 0,
             explicit_location: false,
+            array_length: None,
         }]
     );
     assert!(r.outputs.is_empty());

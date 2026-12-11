@@ -88,6 +88,7 @@ pub struct LinkedVarying {
     pub name: String,
     pub kind: TypeKind,
     pub location: u32,
+    pub array_length: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -208,7 +209,12 @@ impl LinkedProgramPlan {
                 .iter()
                 .find(|output| output.name == input.name)
                 .ok_or(())?;
-            if input.kind != output.kind {
+            if input.kind != output.kind
+                || input.array_length != output.array_length
+                || (input.array_length.is_some()
+                    && varying_interpolation(vertex, &output.name)
+                        != varying_interpolation(fragment, &input.name))
+            {
                 return Err(());
             }
         }
@@ -218,6 +224,7 @@ impl LinkedProgramPlan {
                     name: output.name.clone(),
                     kind: output.kind,
                     location: output.location,
+                    array_length: output.array_length,
                 });
             }
         }
@@ -336,6 +343,7 @@ pub struct InputBinding {
     /// `column_count(kind)` consecutive Locations.
     pub location: u32,
     pub explicit_location: bool,
+    pub array_length: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -415,6 +423,7 @@ pub fn reflect(tu: &TranslationUnit, stage: ShaderStage) -> ProgramReflection {
                     kind: g.ty.kind,
                     location,
                     explicit_location: g.location.is_some(),
+                    array_length: g.array_length,
                 });
             }
             continue;
@@ -477,6 +486,16 @@ pub fn reflect(tu: &TranslationUnit, stage: ShaderStage) -> ProgramReflection {
 /// stage input or output. Matrix kinds are column-split so
 /// they consume one slot per column. Sampler / void / struct
 /// kinds aren't location-shaped and return 0.
+fn varying_interpolation(tu: &TranslationUnit, name: &str) -> Option<StorageQualifier> {
+    tu.decls
+        .iter()
+        .find_map(|declaration| match declaration {
+            ExternalDecl::Global(global) if global.name == name => global.interpolation,
+            _ => None,
+        })
+        .filter(|&qualifier| qualifier != StorageQualifier::Smooth)
+}
+
 pub(crate) fn location_span_for(kind: TypeKind) -> u32 {
     match kind {
         TypeKind::Float

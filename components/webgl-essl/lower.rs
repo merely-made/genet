@@ -571,6 +571,7 @@ struct InputBinding {
     /// at sequential Locations. The Ident-lookup site loads each
     /// column and composite-constructs the matrix.
     vars: Vec<Word>,
+    array: Option<VariableBinding>,
     /// SPIR-V type Word the `OpLoad` returns. For non-matrix
     /// inputs that's the value type; for matrix inputs it's the
     /// per-column vec_n type.
@@ -587,9 +588,8 @@ struct OutputBinding {
     /// a non-matrix output; N entries for a column-split matrix
     /// output (one per column, sequential Locations).
     vars: Vec<Word>,
-    /// Private indexed value for a fragment output array. Its elements
-    /// are copied to the individual interface variables at entry-point exit.
-    array: Option<Word>,
+    /// Private logical array, exported to flat interface locations on return.
+    array: Option<VariableBinding>,
     /// ESSL value type of the assembled binding (matches the
     /// declared `varying`/`out` type).
     kind: TypeKind,
@@ -615,12 +615,13 @@ struct UniformField {
 }
 
 fn logical_array_type(ctx: &mut Ctx, element: Word, length: u32) -> Word {
-    *ctx.logical_array_types
-        .entry((element, length))
-        .or_insert_with(|| {
-            let length = ctx.b.constant_bit32(ctx.uint_types[0], length);
-            ctx.b.type_array(element, length)
-        })
+    stage_io::array_type(
+        &mut ctx.b,
+        ctx.uint_types[0],
+        &mut ctx.logical_array_types,
+        element,
+        length,
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -711,7 +712,16 @@ fn build_spirv(
     // Inputs: vertex attributes always; fragment varyings under
     // ShaderStage::Fragment.
     let reflection = crate::reflect::reflect(tu, stage);
-    let mut inputs = register_inputs(&mut b, tu, stage, stage_types, plan, &reflection);
+    let mut array_types = HashMap::new();
+    let mut inputs = register_inputs(
+        &mut b,
+        tu,
+        stage,
+        stage_types,
+        plan,
+        &reflection,
+        &mut array_types,
+    )?;
     if stage == ShaderStage::Vertex && tu.effective_version() == 300 {
         inputs.insert(
             "gl_VertexID".into(),
@@ -734,7 +744,13 @@ fn build_spirv(
     // variables decorated with sequential Locations. Fragment shaders
     // use the single gl_FragColor output and don't register varyings
     // here.
-    let mut outputs = register_varying_outputs(&mut b, tu, stage_types, &reflection.outputs);
+    let mut outputs = register_varying_outputs(
+        &mut b,
+        tu,
+        stage_types,
+        &reflection.outputs,
+        &mut array_types,
+    )?;
     if stage == ShaderStage::Vertex {
         outputs.insert(
             "gl_PointSize".into(),
@@ -882,7 +898,7 @@ fn build_spirv(
         types,
         glsl_std_450: None,
         struct_types: Vec::new(),
-        logical_array_types: HashMap::new(),
+        logical_array_types: array_types,
         struct_name_to_idx: HashMap::new(),
     };
 
@@ -1010,7 +1026,8 @@ fn register_varying_outputs(
     tu: &TranslationUnit,
     types: StageTypes,
     reflected: &[crate::reflect::OutputBinding],
-) -> HashMap<String, OutputBinding> {
+    array_types: &mut HashMap<(Word, u32), Word>,
+) -> Result<HashMap<String, OutputBinding>, LoweringError> {
     let mut outputs = HashMap::new();
     // Output storage qualifiers per stage:
     //   Vertex   stage: `varying` (ESSL 1.00) + `out` (ESSL 3.00).
@@ -1028,7 +1045,7 @@ fn register_varying_outputs(
         };
         let base_location = binding.location;
         let ptr_ty = b.type_pointer(None, StorageClass::Output, column_type);
-        let count = binding.array_length.unwrap_or(column_count);
+        let count = stage_io::location_count(binding.array_length, column_count)?;
         let mut vars = Vec::with_capacity(count as usize);
         for column in 0..count {
             let var = b.variable(ptr_ty, None, StorageClass::Output, None);
@@ -1041,10 +1058,7 @@ fn register_varying_outputs(
             vars.push(var);
         }
         let array = binding.array_length.map(|length| {
-            let length = b.constant_bit32(types.int_types[0], length);
-            let ty = b.type_array(column_type, length);
-            let pointer = b.type_pointer(None, StorageClass::Private, ty);
-            b.variable(pointer, None, StorageClass::Private, None)
+            stage_io::private_array(b, types, array_types, kind, column_type, length)
         });
         outputs.insert(
             g.name.clone(),
@@ -1056,7 +1070,7 @@ fn register_varying_outputs(
             },
         );
     }
-    outputs
+    Ok(outputs)
 }
 
 /// Context describing main's special output target. Threaded
@@ -1090,6 +1104,7 @@ fn lower_main_body(
     // Function-storage OpVariables to live in the function's
     // first block.
     pre_allocate_locals(ctx, &main.body.stmts)?;
+    stage_io::read_input_arrays(ctx)?;
     // Push main's outermost lexical scope so top-level locals
     // declared directly in the function body (not in a nested
     // Block) have somewhere to register.
@@ -1214,7 +1229,10 @@ fn lookup_writable_variable(ctx: &Ctx, name: &str) -> Option<VariableBinding> {
         if ctx.fn_params.contains_key(name) {
             return None;
         }
-        ctx.private_globals.get(name).copied()
+        ctx.private_globals
+            .get(name)
+            .copied()
+            .or_else(|| ctx.outputs.get(name).and_then(|output| output.array))
     })
 }
 
@@ -1976,7 +1994,8 @@ fn register_inputs(
     types: StageTypes,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
     reflection: &crate::reflect::ProgramReflection,
-) -> HashMap<String, InputBinding> {
+    array_types: &mut HashMap<(Word, u32), Word>,
+) -> Result<HashMap<String, InputBinding>, LoweringError> {
     let mut inputs = HashMap::new();
     for d in &tu.decls {
         let ExternalDecl::Global(g) = d else { continue };
@@ -2014,8 +2033,9 @@ fn register_inputs(
                 StorageClass::Input
             };
         let ptr_ty = b.type_pointer(None, storage, column_type);
-        let mut vars = Vec::with_capacity(column_count as usize);
-        for column in 0..column_count {
+        let count = stage_io::location_count(binding.array_length, column_count)?;
+        let mut vars = Vec::with_capacity(count as usize);
+        for column in 0..count {
             let var = b.variable(ptr_ty, None, storage, None);
             if storage == StorageClass::Input {
                 b.decorate(
@@ -2027,17 +2047,21 @@ fn register_inputs(
             }
             vars.push(var);
         }
+        let array = binding.array_length.map(|length| {
+            stage_io::private_array(b, types, array_types, kind, column_type, length)
+        });
         inputs.insert(
             g.name.clone(),
             InputBinding {
                 vars,
+                array,
                 pointee_type: column_type,
                 kind,
                 storage,
             },
         );
     }
-    inputs
+    Ok(inputs)
 }
 
 /// Best-effort AST-side classification of an expression's lowered
@@ -2651,6 +2675,12 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                 return Ok(constant);
             }
             if let Some(binding) = ctx.inputs.get(name) {
+                if let Some(array) = binding.array {
+                    return ctx
+                        .b
+                        .load(array.pointee_type, None, array.var, None, [])
+                        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
+                }
                 let pointee = binding.pointee_type;
                 if binding.vars.len() == 1 {
                     let var = binding.vars[0];
@@ -2694,11 +2724,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             // outputs, the load assembles the matrix from its
             // column variables.
             if let Some(out) = ctx.outputs.get(name) {
-                if out.array.is_some() {
-                    return Err(LoweringError::UnsupportedShape {
-                        what: format!("fragment output array `{name}` needs an element index"),
-                    });
-                }
                 if out.vars.len() == 1 {
                     let kind = out.kind;
                     let ty = spv_type_for_kind(ctx, kind).ok_or_else(|| {
@@ -3067,11 +3092,6 @@ fn store_to_output(
     name: &str,
     value: Word,
 ) -> Result<(), LoweringError> {
-    if out.array.is_some() {
-        return Err(LoweringError::UnsupportedShape {
-            what: format!("fragment output array `{name}` needs an element index"),
-        });
-    }
     if out.vars.len() == 1 {
         ctx.b
             .store(out.vars[0], value, None, [])

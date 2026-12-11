@@ -318,7 +318,7 @@ impl WebGlContext {
                 return Ok(Reply::ActiveInfo {
                     name: item.name.clone(),
                     ty: parameters::variable_type(item.kind)?,
-                    size: 1,
+                    size: item.size,
                 });
             },
             BindBuffer {

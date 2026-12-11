@@ -1006,29 +1006,29 @@ impl<'tree> ValidatorVisitor<'tree> {
         let mut first_varying: Option<Span> = None;
         for d in &src.decls {
             let ExternalDecl::Global(g) = d else { continue };
-            let slots = slot_count_for(g.ty.kind);
+            let slots = slot_count_for(g.ty.kind).saturating_mul(g.array_length.unwrap_or(1));
             if slots == 0 {
                 continue;
             }
             match g.storage {
                 crate::ast::StorageQualifier::Attribute => {
-                    attr_slots += slots;
+                    attr_slots = attr_slots.saturating_add(slots);
                     first_attr.get_or_insert(g.span);
                 },
                 crate::ast::StorageQualifier::Varying => {
-                    varying_slots += slots;
+                    varying_slots = varying_slots.saturating_add(slots);
                     first_varying.get_or_insert(g.span);
                 },
                 crate::ast::StorageQualifier::In if self.stage == ShaderStage::Vertex => {
-                    attr_slots += slots;
+                    attr_slots = attr_slots.saturating_add(slots);
                     first_attr.get_or_insert(g.span);
                 },
                 crate::ast::StorageQualifier::In => {
-                    varying_slots += slots;
+                    varying_slots = varying_slots.saturating_add(slots);
                     first_varying.get_or_insert(g.span);
                 },
                 crate::ast::StorageQualifier::Out if self.stage == ShaderStage::Vertex => {
-                    varying_slots += slots;
+                    varying_slots = varying_slots.saturating_add(slots);
                     first_varying.get_or_insert(g.span);
                 },
                 _ => {},

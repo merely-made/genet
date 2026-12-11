@@ -226,7 +226,13 @@ impl Parser {
         let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
         let (name, name_span) = self.expect_ident("variable name")?;
-        let array_length = if matches!(sq, StorageQualifier::Uniform | StorageQualifier::Out) {
+        let array_length = if matches!(
+            sq,
+            StorageQualifier::Uniform
+                | StorageQualifier::Varying
+                | StorageQualifier::In
+                | StorageQualifier::Out
+        ) {
             self.global_array_length()?
         } else {
             None

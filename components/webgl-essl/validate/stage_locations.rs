@@ -13,6 +13,7 @@ pub(super) fn check(
     limits: StageLocationLimits,
     errors: &mut Vec<WebGlDiagnostic>,
 ) {
+    check_varying_arrays(tu, stage, errors);
     if tu.effective_version() < 300 {
         return;
     }
@@ -33,12 +34,6 @@ pub(super) fn check(
                 global,
                 "location qualifiers apply only to vertex inputs and fragment outputs".into(),
             );
-        } else if global.storage == StorageQualifier::Out && global.array_length.is_some() {
-            error(
-                errors,
-                global,
-                "vertex output array lowering is not supported".into(),
-            );
         }
     }
     let layout = reflect(tu, stage);
@@ -49,6 +44,7 @@ pub(super) fn check(
         let kind = declaration.ty.kind;
         let count = global_location_span(declaration);
         if count == 0
+            || (!fragment && declaration.array_length.is_some())
             || matches!(
                 kind,
                 TypeKind::Bool | TypeKind::Bvec2 | TypeKind::Bvec3 | TypeKind::Bvec4
@@ -106,6 +102,58 @@ pub(super) fn check(
             );
         }
         occupied.push((location, end));
+    }
+}
+
+fn check_varying_arrays(
+    tu: &TranslationUnit,
+    stage: ShaderStage,
+    errors: &mut Vec<WebGlDiagnostic>,
+) {
+    for declaration in &tu.decls {
+        let ExternalDecl::Global(global) = declaration else {
+            continue;
+        };
+        if global.array_length.is_none()
+            || !matches!(
+                (stage, global.storage),
+                (_, StorageQualifier::Varying)
+                    | (ShaderStage::Vertex, StorageQualifier::Out)
+                    | (ShaderStage::Fragment, StorageQualifier::In)
+            )
+        {
+            continue;
+        }
+        let kind = global.ty.kind;
+        let integer = matches!(
+            kind,
+            TypeKind::Int
+                | TypeKind::Ivec2
+                | TypeKind::Ivec3
+                | TypeKind::Ivec4
+                | TypeKind::Uint
+                | TypeKind::Uvec2
+                | TypeKind::Uvec3
+                | TypeKind::Uvec4
+        );
+        let float = matches!(
+            kind,
+            TypeKind::Float | TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4
+        ) || kind.matrix_dimensions().is_some();
+        if !(float
+            || (tu.effective_version() == 300
+                && integer
+                && global.interpolation == Some(StorageQualifier::Flat)))
+        {
+            error(
+                errors,
+                global,
+                format!(
+                    "invalid varying array type or interpolation for {}",
+                    global.name
+                ),
+            );
+        }
     }
 }
 

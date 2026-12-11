@@ -40,6 +40,8 @@ pub struct CaptureInput {
 pub struct CaptureVarying {
     pub name: String,
     pub kind: TypeKind,
+    /// Number of captured values of this type (one for a selected element).
+    pub size: u32,
     pub word_count: u32,
 }
 
@@ -260,6 +262,7 @@ fn emit_capture(mut capture: CaptureBody) -> Result<CaptureShader, LoweringError
             .map(|varying| CaptureVarying {
                 name: varying.name,
                 kind: varying.kind,
+                size: varying.size,
                 word_count: varying.word_count,
             })
             .collect(),

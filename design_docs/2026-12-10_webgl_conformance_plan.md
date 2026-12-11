@@ -729,3 +729,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   verifies seven WebGL 1 regressions on the frozen build, and records their
   later passing original tests separately. This is comparison evidence,
   not a release conformance verdict.
+- 2026-12-11: Array varyings flatten into checked consecutive stage locations
+  for raster and reflect whole arrays or explicit elements for transform
+  feedback. Both engines verify real raster pixels and both packed capture
+  layouts, including exact output order and untouched buffer ranges. The
+  original generated selected-element case advances past the old array
+  compile failure; Bole reaches 167 checks without a Khronos failure and
+  Vano hits the outer watchdog without a result. Neither page qualifies.

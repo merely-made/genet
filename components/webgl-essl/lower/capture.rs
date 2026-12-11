@@ -49,7 +49,8 @@ pub(super) struct Argument {
 pub(super) struct CaptureOutput {
     pub(super) name: String,
     pub(super) kind: TypeKind,
-    /// The ordinary function returns matrices as one field per ESSL column.
+    pub(super) size: u32,
+    /// The ordinary function returns one field per array element and matrix column.
     pub(super) return_members: Vec<u32>,
     pub(super) word_count: u32,
 }
@@ -63,7 +64,9 @@ pub(super) fn build_capture_body(
     let mut shader_outputs = reflection.outputs;
     let position = shader_outputs
         .iter()
-        .map(|output| output.location + location_count(output.kind))
+        .map(|output| {
+            output.location + location_count(output.kind) * output.array_length.unwrap_or(1)
+        })
         .max()
         .unwrap_or(0);
     let point_size = position + 1;
@@ -82,19 +85,21 @@ pub(super) fn build_capture_body(
         },
     ]);
 
-    let mut names = HashSet::new();
+    let mut locations = HashSet::new();
     let requested = varying_names
         .iter()
         .map(|name| {
-            if !names.insert(name.as_str()) {
+            let output = select_output(&shader_outputs, name)?;
+            if !output
+                .locations
+                .clone()
+                .all(|location| locations.insert(location))
+            {
                 return Err(shape(format!(
-                    "duplicate transform feedback varying `{name}`"
+                    "duplicate transform feedback varying {name:?}"
                 )));
             }
-            shader_outputs
-                .iter()
-                .find(|output| output.name == *name)
-                .ok_or_else(|| shape(format!("unknown transform feedback varying `{name}`")))
+            Ok(output)
         })
         .collect::<Result<Vec<_>, _>>()?;
 
@@ -189,7 +194,7 @@ pub(super) fn build_capture_body(
         let columns = location_count(output.kind);
         let size = word_count(output.kind)?;
         let expected = (scalar_kind(output.kind), size / columns);
-        let return_members = (output.location..output.location + columns).map(|location| {
+        let return_members = output.locations.map(|location| {
             let (index, member) = members.iter().enumerate().find(|(_, member)| {
                 matches!(member.binding, Some(Binding::Location { location: actual, .. }) if actual == location)
             }).ok_or_else(|| shape(format!("unmapped capture output `{}`", output.name)))?;
@@ -199,10 +204,11 @@ pub(super) fn build_capture_body(
             Ok(index as u32)
         }).collect::<Result<Vec<_>, _>>()?;
         Ok(CaptureOutput {
-            name: output.name.clone(),
+            name: output.name.to_owned(),
             kind: output.kind,
+            size: output.size,
             return_members,
-            word_count: size,
+            word_count: size * output.size,
         })
     }).collect::<Result<Vec<_>, _>>()?;
 
@@ -235,6 +241,51 @@ pub(super) fn build_capture_body(
         arguments,
         input_stride_words,
         outputs,
+    })
+}
+
+struct SelectedOutput<'a> {
+    name: &'a str,
+    kind: TypeKind,
+    size: u32,
+    locations: std::ops::Range<u32>,
+}
+
+fn select_output<'a>(
+    outputs: &[reflect::OutputBinding],
+    name: &'a str,
+) -> Result<SelectedOutput<'a>, LoweringError> {
+    let unknown = || shape(format!("unknown transform feedback varying {name:?}"));
+    let (base, element) = if let Some((base, suffix)) = name.split_once('[') {
+        let index = suffix.strip_suffix(']').ok_or_else(unknown)?;
+        if index.is_empty()
+            || !index.bytes().all(|byte| byte.is_ascii_digit())
+            || (index.len() > 1 && index.starts_with('0'))
+        {
+            return Err(unknown());
+        }
+        (base, Some(index.parse::<u32>().map_err(|_| unknown())?))
+    } else {
+        (name, None)
+    };
+    let output = outputs
+        .iter()
+        .find(|output| output.name == base)
+        .ok_or_else(unknown)?;
+    let columns = location_count(output.kind);
+    let (start, size) = if let Some(index) = element {
+        if !output.array_length.is_some_and(|length| index < length) {
+            return Err(unknown());
+        }
+        (output.location + columns * index, 1)
+    } else {
+        (output.location, output.array_length.unwrap_or(1))
+    };
+    Ok(SelectedOutput {
+        name,
+        kind: output.kind,
+        size,
+        locations: start..start + columns * size,
     })
 }
 

@@ -14,10 +14,9 @@
 //! The seam is html5ever's own: [`Tokenizer::feed`] returns
 //! `TokenizerResult::Script(handle)` when the tree builder pops a `</script>`,
 //! having already inserted the element and its text. The caller runs it and
-//! calls `feed` again. `document.write` is then literally
-//! [`BufferQueue::push_front`] on the parser's input buffer — the spec's
-//! "insertion point", which is immediately after the currently executing
-//! script's own position in the input stream.
+//! calls `feed` again. `document.write` feeds text at the insertion point
+//! immediately after the executing script's position. If that input hits
+//! another script, subsequent writes queue behind the unread written text.
 //!
 //! Two things this file deliberately does **not** own: which scripts run and in
 //! what order (that is the host's script-timing model, in `script-runtime-api`),
@@ -28,8 +27,8 @@
 //! at each pause. That keeps the engine out of a `&self` tree-sink call, which
 //! is re-entrant into a live tokenizer.
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::rc::Rc;
 
@@ -586,12 +585,21 @@ pub struct DocumentParser<A: DomAccess> {
     /// remainder goes in on the first `feed`; while
     /// [`ParserPolicy::upgrade_at_creation`] is set it is fed a tag at a time
     /// so the driver regains control at element creation.
-    pending: RefCell<std::collections::VecDeque<StrTendril>>,
+    pending: RefCell<VecDeque<StrTendril>>,
     /// How many chunks at the front of `pending` are `document.write` source
     /// still to tokenize. While a custom element is defined, written source is
-    /// queued a tag at a time like the document's own, so [`pump_written`]
+    /// queued a tag at a time like the document's own, so [`Self::pump_written`]
     /// can hand control back at element creation inside the write.
-    written_chunks: std::cell::Cell<usize>,
+    written_chunks: Cell<usize>,
+    blocked_write: RefCell<Option<BlockedWrite>>,
+}
+
+/// A script discovered inside a write, not yet handed to the parser driver.
+/// Its tail and later writes by the same caller precede the document's unread
+/// input, but cannot be consumed until the driver handles this script.
+struct BlockedWrite {
+    script: NodeId,
+    tail: VecDeque<StrTendril>,
 }
 
 impl<A: DomAccess> DocumentParser<A> {
@@ -602,8 +610,9 @@ impl<A: DomAccess> DocumentParser<A> {
         Self {
             parser,
             policy,
-            pending: RefCell::new(std::collections::VecDeque::new()),
-            written_chunks: std::cell::Cell::new(0),
+            pending: RefCell::new(VecDeque::new()),
+            written_chunks: Cell::new(0),
+            blocked_write: RefCell::new(None),
         }
     }
 
@@ -626,13 +635,15 @@ impl<A: DomAccess> DocumentParser<A> {
     /// currently executing script's position in the input stream. This is
     /// `document.write` during parsing, and it is why the parser has to own its
     /// own buffer queue rather than being handed one string.
-    /// Everything the tokenizer has not read yet is handed back to `pending`
-    /// first, so the written text becomes the *whole* of the buffer queue. That
-    /// is what makes the insertion point a point: [`pump_written`] can then
-    /// tokenize exactly the inserted characters and stop, leaving the
-    /// document's remaining source — and a later write — after it.
+    /// Unread source is handed back to `pending` so [`Self::pump_written`]
+    /// can stop after the inserted characters. While a written script awaits
+    /// the driver, later writes append at the same caller's insertion point.
     pub fn write_at_insertion_point(&self, source: &str) {
         if source.is_empty() {
+            return;
+        }
+        if let Some(blocked) = self.blocked_write.borrow_mut().as_mut() {
+            blocked.tail.push_back(StrTendril::from(source));
             return;
         }
         self.reclaim_input();
@@ -645,25 +656,40 @@ impl<A: DomAccess> DocumentParser<A> {
         for chunk in chunks.iter().rev() {
             pending.push_front(StrTendril::from(chunk.as_str()));
         }
-        self.written_chunks.set(self.written_chunks.get() + chunks.len());
+        self.written_chunks
+            .set(self.written_chunks.get() + chunks.len());
     }
 
-    /// Tokenize the characters written at the insertion point and stop there.
+    /// Tokenize written characters up to the insertion point or a script.
+    /// Return true at an element creation pause so the caller can upgrade it.
     ///
     /// HTML's `document.write` has the parser process the inserted characters
     /// during the call, and *only* those: the source after the insertion point
     /// is not consumed, or a second write in the same script would land after
     /// markup that follows the first one in the document.
-    pub fn pump_written(&self) -> ParsePause {
+    pub fn pump_written(&self) -> bool {
+        if self.blocked_write.borrow().is_some() {
+            return false;
+        }
         loop {
             match self.parser.tokenizer.feed(&self.parser.input_buffer) {
-                TokenizerResult::Script(node) => return ParsePause::Script(node),
+                TokenizerResult::Script(script) => {
+                    let mut tail = VecDeque::new();
+                    while let Some(chunk) = self.parser.input_buffer.pop_front() {
+                        tail.push_back(chunk);
+                    }
+                    let count = self.written_chunks.replace(0);
+                    tail.extend(self.pending.borrow_mut().drain(..count));
+                    self.blocked_write
+                        .replace(Some(BlockedWrite { script, tail }));
+                    return false;
+                },
                 TokenizerResult::Done => {
                     if self.policy.upgrade_at_creation() && self.policy.has_custom_candidates() {
-                        return ParsePause::Created;
+                        return true;
                     }
                     if !self.feed_written_chunk() {
-                        return ParsePause::Done;
+                        return false;
                     }
                 },
                 _ => continue,
@@ -687,7 +713,13 @@ impl<A: DomAccess> DocumentParser<A> {
 
     /// Whether the tokenizer has consumed everything pushed so far.
     pub fn input_is_empty(&self) -> bool {
-        self.parser.input_buffer.is_empty() && self.pending.borrow().is_empty()
+        self.parser.input_buffer.is_empty()
+            && self.pending.borrow().is_empty()
+            && self
+                .blocked_write
+                .borrow()
+                .as_ref()
+                .is_none_or(|blocked| blocked.tail.is_empty())
     }
 
     /// Move the next slice of pushed source into the tokenizer's buffer queue.
@@ -739,7 +771,8 @@ impl<A: DomAccess> DocumentParser<A> {
         }
         // Unread text taken back mid-write is written source still owed.
         if self.written_chunks.get() > 0 {
-            self.written_chunks.set(self.written_chunks.get() + taken.len());
+            self.written_chunks
+                .set(self.written_chunks.get() + taken.len());
         }
         let mut pending = self.pending.borrow_mut();
         for chunk in taken.into_iter().rev() {
@@ -750,6 +783,15 @@ impl<A: DomAccess> DocumentParser<A> {
     /// Tokenize until a `<script>` is popped, an upgrade is owed, or the input
     /// runs out.
     pub fn resume(&self) -> ParsePause {
+        if let Some(BlockedWrite { script, tail }) = self.blocked_write.take() {
+            // The new script can write ahead of this tail, but its write pump
+            // must stop before consuming any of the caller's remaining input.
+            let mut pending = self.pending.borrow_mut();
+            for chunk in tail.into_iter().rev() {
+                pending.push_front(chunk);
+            }
+            return ParsePause::Script(script);
+        }
         // A definition may have appeared since the last pause, and the
         // tokenizer is usually holding the whole rest of the document. Take
         // back what it has not read yet so it can be handed over a tag at a

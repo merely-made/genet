@@ -276,6 +276,69 @@ fn document_write_lands_at_the_insertion_point<E: ScriptEngine>() {
     );
 }
 
+fn written_blocking_scripts_preserve_each_insertion_point<E: ScriptEngine>() {
+    let loader = TableLoader(vec![
+        (
+            "first.js",
+            r#"
+                trace.push('first:' + !!document.getElementById('outer-tail'));
+                document.write('<x-probe id=inner><span></span></x-probe>');
+                trace.push('wrote-inner:' + !!document.getElementById('inner'));
+                document.write('<script src=nested.js></script><i id=nested-tail></i>');
+                document.write('<i id=nested-later></i>');
+                trace.push('first-end:' + !!document.getElementById('nested-later'));
+            "#,
+        ),
+        (
+            "nested.js",
+            r#"
+                trace.push('nested:' + !!document.getElementById('nested-tail'));
+                document.write('<i id=deep></i>');
+                trace.push('wrote-deep:' + !!document.getElementById('deep'));
+            "#,
+        ),
+        ("last.js", "trace.push('last')"),
+    ]);
+    for definition in [
+        "",
+        "customElements.define('x-probe', class extends HTMLElement {
+            connectedCallback() { trace.push('connected:' + this.childNodes.length); }
+        });",
+    ] {
+        let html = format!(
+            r#"<body><script>
+                window.trace = ['outer'];
+                {definition}
+                document.write('<script src=first.js><\/script><i id=outer-tail></i>');
+                document.write('<script>trace.push("inline")<\/script><i id=middle></i>');
+                document.write('<script src=last.js><\/script><i id=outer-later></i>');
+                trace.push('outer-end:' + !!document.getElementById('middle'));
+            </script><i id=original></i><script>trace.push('original')</script>"#
+        );
+        let mut rt = Runtime::<E>::new().expect("runtime");
+        rt.parse_document_interleaved(&html, &loader);
+        let connected = if definition.is_empty() {
+            ""
+        } else {
+            "connected:0,"
+        };
+        assert_eq!(
+            read(&mut rt, "String(trace)"),
+            format!(
+                "outer,outer-end:false,first:false,{connected}wrote-inner:true,first-end:false,\
+                 nested:false,wrote-deep:true,inline,last,original"
+            )
+        );
+        assert_eq!(
+            read(
+                &mut rt,
+                "Array.from(document.body.children).filter(n => n.id).map(n => n.id).join(',')"
+            ),
+            "inner,deep,nested-tail,nested-later,outer-tail,middle,outer-later,original"
+        );
+    }
+}
+
 /// `document.currentScript` names the classic script now running, and is null
 /// outside one.
 fn current_script_names_the_running_script<E: ScriptEngine>() {
@@ -769,6 +832,8 @@ both_engines! {
     thrown_parser_scripts_report_and_continue
         => (thrown_parser_reports_on_boa, thrown_parser_reports_on_nova),
     document_write_lands_at_the_insertion_point => (write_point_on_boa, write_point_on_nova),
+    written_blocking_scripts_preserve_each_insertion_point
+        => (nested_write_order_on_boa, nested_write_order_on_nova),
     current_script_names_the_running_script => (current_script_on_boa, current_script_on_nova),
     readiness_transitions_fire_in_order => (readiness_on_boa, readiness_on_nova),
     readiness_events_survive_deleting_the_event_global

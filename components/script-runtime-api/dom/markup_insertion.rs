@@ -9,11 +9,9 @@
 //!
 //! - **During a parse**, `document.write` is not a DOM operation at all: it
 //!   inserts source at the *insertion point* of the tokenizer's input stream,
-//!   immediately after the running script's own position. The native therefore
-//!   only queues the text; the parser driver in [`crate::parse`] pops the queue
-//!   when the script returns and pushes it onto the buffer queue, which is the
-//!   spec's insertion point exactly. Nothing else can be correct — the DOM has
-//!   no way to express "half an open tag".
+//!   immediately after the running script's own position. The native parses
+//!   written markup synchronously up to the next script. The parser driver in
+//!   [`crate::parse`] handles that script before parsing the queued remainder.
 //!
 //! - **After a parse**, `document.write` implies `document.open`, which
 //!   *replaces* the document — and then opens a source stream of its own. That
@@ -88,12 +86,6 @@ pub struct MarkupState {
     /// both for the document's own parse and for a post-parse
     /// `document.open`. `None` = nothing is parsing.
     pub open_stream: Option<OpenStream>,
-    /// A pause the `document.write` pump reached that the document parser's
-    /// driver has not consumed yet. `document.write` tokenizes its own source
-    /// immediately (HTML: the parser processes the inserted characters), so it
-    /// can reach the next `<script>` before the driver's loop does; the driver
-    /// takes it from here rather than resuming past it.
-    pub stalled: Option<ParsePause>,
     /// How many `document.write` calls re-entered the token stream, for the
     /// parse report.
     pub writes_applied: usize,
@@ -151,7 +143,6 @@ pub(crate) fn open_stream_begin(host: &mut HostState) {
     host.dom = std::mem::replace(&mut *cell.borrow_mut(), ScriptedDom::new());
     host.dom.set_parsing(true);
     host.markup.open_stream = Some(OpenStream { cell, parser });
-    host.markup.stalled = None;
     host.markup.ready_state = ReadyState::Loading;
 }
 
@@ -174,9 +165,6 @@ pub(crate) fn stream_policy(host: &HostState) -> Option<Rc<ParserPolicy>> {
 /// The driver's `resume`: a pause `document.write` already reached, else one
 /// more turn of the tokenizer.
 pub(crate) fn stream_resume(host: &mut HostState) -> ParsePause {
-    if let Some(pause) = host.markup.stalled.take() {
-        return pause;
-    }
     let Some(stream) = host.markup.open_stream.take() else {
         return ParsePause::Done;
     };
@@ -210,16 +198,9 @@ fn write_pump(host: &mut HostState) -> bool {
     let Some(stream) = host.markup.open_stream.take() else {
         return false;
     };
-    let pause = with_parked(host, &stream, || stream.parser.pump_written());
+    let created = with_parked(host, &stream, || stream.parser.pump_written());
     host.markup.open_stream = Some(stream);
-    match pause {
-        ParsePause::Done => false,
-        ParsePause::Created => true,
-        pause => {
-            host.markup.stalled = Some(pause);
-            false
-        },
-    }
+    created
 }
 
 /// Run `f` with the arena parked in the stream's cell, where the tokenizer
@@ -270,7 +251,6 @@ pub(crate) fn open_stream_close(host: &mut HostState) {
     parser.end();
     host.dom = std::mem::replace(&mut *cell.borrow_mut(), ScriptedDom::new());
     host.dom.set_parsing(false);
-    host.markup.stalled = None;
     host.markup.current_script = None;
 }
 
@@ -285,7 +265,6 @@ pub(crate) fn open_stream_abort(host: &mut HostState) {
     drop(parser);
     host.dom = std::mem::replace(&mut *cell.borrow_mut(), ScriptedDom::new());
     host.dom.set_parsing(false);
-    host.markup.stalled = None;
     host.markup.current_script = None;
 }
 
@@ -555,9 +534,9 @@ impl<E: ScriptEngine> NativeFn<E> for DocOpen {
 
 /// `__docWrite(text)` — `document.write` / `writeln`.
 ///
-/// The text goes to the insertion point of the document's source stream —
-/// implying `document.open` if nothing is parsing — and is tokenized straight
-/// away, so the markup is in the DOM before `document.write` returns.
+/// Insert text in the document's source stream, implying `document.open` if
+/// nothing is parsing. Markup is visible before the call returns unless a
+/// written script still awaits the parser driver.
 ///
 /// Who runs a `<script>` it reaches differs, and only that: while the
 /// document's own parser is active the pause is stalled for

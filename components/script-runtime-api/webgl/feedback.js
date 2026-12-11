@@ -85,9 +85,9 @@
   };
   feedbackMethods.getBufferSubData = function(target, offset, destination, dstOffset, length) {
     var ctx = feedbackContext(this, arguments.length, 3);
-    if (!isView(destination)) throw new TypeError('WebGL buffer destination must be a view');
-    var output = bytes(destination);
-    var elementSize = destination.BYTES_PER_ELEMENT || 1;
+    var output = bufferViewBytes(destination);
+    if (!output) throw new TypeError('WebGL buffer destination must be a view');
+    var elementSize = bufferElementBytes(destination);
     var start = Math.trunc(number(dstOffset || 0)) * elementSize;
     var count = u32(length) * elementSize || output.length - start;
     var valid = start >= 0 && count >= 0 && start + count <= output.length;

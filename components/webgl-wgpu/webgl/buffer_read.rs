@@ -148,6 +148,21 @@ impl BufferObject {
 }
 
 impl WebGlContext {
+    pub(super) fn buffer_parameter(&self, target: u32, pname: u32) -> Result<Reply, WebGlError> {
+        let target = buffer_target(self.profile, target)?;
+        if !matches!(pname, 0x8764 | 0x8765) {
+            return Err(WebGlError::InvalidEnum);
+        }
+        let id = self
+            .bound_buffer_for_target(target)
+            .ok_or(WebGlError::InvalidOperation)?;
+        let store = self.buffers.get(&id);
+        Ok(Reply::Int(match pname {
+            0x8764 => store.map_or(0, |buffer| buffer.byte_len) as i64,
+            _ => i64::from(store.map_or(super::objects::STATIC_DRAW, |buffer| buffer.usage)),
+        }))
+    }
+
     pub(super) fn buffer_sub_data(
         &mut self,
         target: u32,
@@ -158,10 +173,11 @@ impl WebGlContext {
         let id = self.transfer_buffer_binding(target)?;
         let data = client_byte_range(source)?;
         let start = u64::try_from(offset).map_err(|_| WebGlError::InvalidValue)?;
-        self.buffers
-            .get_mut(&id)
-            .ok_or(WebGlError::InvalidOperation)?
-            .write_bytes(&self.canvas, start, data)?;
+        match self.buffers.get_mut(&id) {
+            Some(buffer) => buffer.write_bytes(&self.canvas, start, data)?,
+            None if start == 0 && data.is_empty() => {},
+            None => return Err(WebGlError::InvalidValue),
+        }
         Ok(Reply::None)
     }
 

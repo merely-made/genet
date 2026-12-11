@@ -20,7 +20,7 @@ pub use color_buffers::{ClearBufferValue, ColorBufferCommand};
 pub use compressed::{BlockSource, ClientBytes, CompressedTextureCommand};
 pub use context::{ContextAttributes, ContextRequest, PowerPreference, Profile};
 pub use feedback::TransformFeedbackCommand;
-pub use objects::{ObjectId, ObjectKind};
+pub use objects::{BufferData, ObjectId, ObjectKind};
 pub use pixels::{PixelArrayKind, PixelSource, ReadDestination};
 pub use query::QueryCommand;
 pub use renderbuffer::RenderbufferCommand;
@@ -43,12 +43,6 @@ pub const WIRE_DECLARATIONS: &[&str] = &[
     include_str!("reply.rs"),
     include_str!("uniform_blocks.rs"),
 ];
-
-#[derive(Debug, PartialEq)]
-pub enum BufferData {
-    Size(i64),
-    Bytes(Vec<u8>),
-}
 
 #[derive(Debug, PartialEq)]
 pub struct UniformList<T> {
@@ -190,6 +184,10 @@ pub enum Command {
         target: u32,
         data: BufferData,
         usage: u32,
+    },
+    GetBufferParameter {
+        target: u32,
+        pname: u32,
     },
     GetBufferSubData {
         target: u32,

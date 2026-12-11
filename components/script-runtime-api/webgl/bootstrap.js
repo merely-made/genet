@@ -80,6 +80,7 @@
     TRIANGLES: 0x0004, TRIANGLE_STRIP: 0x0005, TRIANGLE_FAN: 0x0006,
     ARRAY_BUFFER: 0x8892, ELEMENT_ARRAY_BUFFER: 0x8893,
     ARRAY_BUFFER_BINDING: 0x8894, ELEMENT_ARRAY_BUFFER_BINDING: 0x8895,
+    BUFFER_SIZE: 0x8764, BUFFER_USAGE: 0x8765,
     FRAMEBUFFER_BINDING: 0x8CA6, FRAMEBUFFER: 0x8D40, COLOR_ATTACHMENT0: 0x8CE0,
     CURRENT_PROGRAM: 0x8B8D, VIEWPORT: 0x0BA2,
     FRAMEBUFFER_COMPLETE: 0x8CD5, FRAMEBUFFER_INCOMPLETE_ATTACHMENT: 0x8CD6,
@@ -329,9 +330,11 @@
     var targetValue = u32(target);
     send(ctx, 'bindBuffer', targetValue, resourceId(ctx, buf, 'buffer', true));
   };
-  P.bufferData = function(target, value, usage) {
-    var ctx = contextState(this), source = typeof value === 'object' && value !== null;
-    send(ctx, 'bufferData', u32(target), source ? bytes(value) : number(value), u32(usage), +source);
+  P.getBufferParameter = function(target, pname) {
+    var ctx = contextState(this);
+    if (arguments.length < 2) throw new TypeError('WebGL buffer target and parameter required');
+    var reply = send(ctx, 'getBufferParameter', u32(target), u32(pname));
+    return reply === null ? null : N(reply);
   };
 
   // Shaders.

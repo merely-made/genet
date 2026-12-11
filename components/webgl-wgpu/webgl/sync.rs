@@ -34,6 +34,7 @@ impl WebGlContext {
             Command::Finish
                 | Command::ReadPixels { .. }
                 | Command::GetParameter(_)
+                | Command::GetBufferParameter { .. }
                 | Command::GetSyncParameter { .. }
                 | Command::ClientWaitSync { flags: 0, .. }
                 | Command::Query(QueryCommand::Parameter { .. })

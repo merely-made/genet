@@ -312,16 +312,10 @@ impl WebGlContext {
                 data,
                 usage,
             } => {
-                let target = buffer_target(self.profile, target)?;
-                if !matches!(usage, 0x88e0 | 0x88e4 | 0x88e8)
-                    && !(self.profile == Profile::WebGl2
-                        && matches!(usage, 0x88e1 | 0x88e2 | 0x88e5 | 0x88e6 | 0x88e9 | 0x88ea))
-                {
-                    return Err(WebGlError::InvalidEnum);
-                }
-                self.buffer_data_raw(target, data)?;
+                self.buffer_data_raw(target, data, usage)?;
                 Reply::None
             },
+            GetBufferParameter { target, pname } => self.buffer_parameter(target, pname)?,
             GetBufferSubData {
                 target,
                 offset,

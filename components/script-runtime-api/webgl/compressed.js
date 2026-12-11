@@ -6,35 +6,61 @@
   var bufferLength = O.getOwnPropertyDescriptor(AB.prototype, 'byteLength').get;
   var sharedBufferLength = typeof SharedArrayBuffer === 'function'
     ? O.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, 'byteLength').get : null;
-  function clientViewBytes(ctx, source, offset, length) {
-    var elementBytes = blockElementSizes[apply(typedArrayName, source, [])] || 1;
-    return [new U8(bytes(source)), elementBytes, ctx.profile === 2 ? number(offset) : 0,
+  var bufferTypedProto = O.getPrototypeOf(U8.prototype);
+  var bufferTyped = O.getOwnPropertyDescriptor(bufferTypedProto, 'buffer').get;
+  var bufferTypedOffset = O.getOwnPropertyDescriptor(bufferTypedProto, 'byteOffset').get;
+  var bufferDataView = O.getOwnPropertyDescriptor(DataView.prototype, 'buffer').get;
+  var bufferDataOffset = O.getOwnPropertyDescriptor(DataView.prototype, 'byteOffset').get;
+  var bufferDataLength = O.getOwnPropertyDescriptor(DataView.prototype, 'byteLength').get;
+  function bufferViewBytes(source) {
+    if (apply(typedArrayName, source, []) !== undefined) {
+      return new U8(apply(bufferTyped, source, []), apply(bufferTypedOffset, source, []),
+        apply(typedByteLength, source, []));
+    }
+    var buffer;
+    try { buffer = apply(bufferDataView, source, []); } catch (_) { return null; }
+    return new U8(buffer, apply(bufferDataOffset, source, []), apply(bufferDataLength, source, []));
+  }
+  function bufferElementBytes(source) { return blockElementSizes[apply(typedArrayName, source, [])] || 1; }
+  function clientViewBytes(ctx, source, view, offset, length) {
+    return [new U8(view), bufferElementBytes(source), ctx.profile === 2 ? number(offset) : 0,
       ctx.profile === 2 ? u32(length) : 0];
   }
   function blockSource(ctx, source, offset, length) {
     if (ctx.profile === 2 && typeof source === 'number') return [1, i32(source), number(offset)];
-    if (!isView(source)) throw new TypeError('WebGL compressed data requires an ArrayBufferView');
-    return [0, ...clientViewBytes(ctx, source, offset, length)];
+    var view = bufferViewBytes(source);
+    if (!view) throw new TypeError('WebGL compressed data requires an ArrayBufferView');
+    return [0, ...clientViewBytes(ctx, source, view, offset, length)];
   }
-  function rawBufferBytes(source) {
-    try { apply(bufferLength, source, []); }
-    catch (e) {
-      if (!sharedBufferLength) throw e;
-      apply(sharedBufferLength, source, []);
-    }
-    return [new U8(new U8(source)), 1, 0, 0];
+  function isRawBuffer(source) {
+    if (source === null || typeof source !== 'object') return false;
+    try { apply(bufferLength, source, []); return true; } catch (_) {}
+    if (!sharedBufferLength) return false;
+    try { apply(sharedBufferLength, source, []); return true; } catch (_) { return false; }
   }
+  P.bufferData = function(target, value, usage) {
+    var ctx = contextState(this);
+    if (arguments.length < 3) throw new TypeError('WebGL buffer data and usage required');
+    target = u32(target);
+    var kind = value === null || value === undefined ? 2 : 0;
+    var view = kind === 2 ? null : bufferViewBytes(value);
+    if (view) { value = new U8(view); kind = 1; }
+    else if (isRawBuffer(value)) { value = new U8(new U8(value)); kind = 1; }
+    else if (kind === 0) value = number(value);
+    send(ctx, 'bufferData', target, value, u32(usage), kind);
+  };
   P.bufferSubData = function(target, offset, data) {
     var ctx = contextState(this);
     if (arguments.length < 3) throw new TypeError('WebGL buffer subdata required');
     target = u32(target);
     offset = number(offset);
-    var source;
-    if (isView(data)) source = clientViewBytes(ctx, data, arguments[3], arguments[4]);
+    var source, view = bufferViewBytes(data);
+    if (view) source = clientViewBytes(ctx, data, view, arguments[3], arguments[4]);
     else {
       if (ctx.profile === 2 && arguments.length >= 4)
         throw new TypeError('WebGL buffer sub-range requires an ArrayBufferView');
-      source = rawBufferBytes(data);
+      if (!isRawBuffer(data)) throw new TypeError('WebGL buffer source required');
+      source = [new U8(new U8(data)), 1, 0, 0];
     }
     send(ctx, 'bufferSubData', target, offset, ...source);
   };

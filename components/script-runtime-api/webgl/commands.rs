@@ -493,17 +493,26 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             }
         },
         "bufferData" => {
-            let data = if n!(5, u32) != 0 {
-                let view = cx.arg(3);
-                webgl_api::BufferData::Bytes(cx.copy_uint8_array(&view)?)
-            } else {
-                webgl_api::BufferData::Size(n!(3, i64))
+            let data = match n!(5, u32) {
+                0 => {
+                    let size = n!(3, f64);
+                    webgl_api::BufferData::Size(if size.is_finite() { size as i64 } else { 0 })
+                },
+                1 => {
+                    let view = cx.arg(3);
+                    webgl_api::BufferData::Bytes(cx.copy_uint8_array(&view)?)
+                },
+                _ => webgl_api::BufferData::Null,
             };
             BufferData {
                 target: n!(2, u32),
                 data,
                 usage: n!(4, u32),
             }
+        },
+        "getBufferParameter" => GetBufferParameter {
+            target: n!(2, u32),
+            pname: n!(3, u32),
         },
         "uniform1fv" | "uniform2fv" | "uniform3fv" | "uniform4fv" => {
             let input = cx.arg(3);

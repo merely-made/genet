@@ -197,6 +197,7 @@ impl Default for WebGlContextAttributes {
 struct BufferObject {
     buffer: wgpu::Buffer,
     byte_len: u64,
+    usage: u32,
     /// Initial contents. A size-only allocation reads as zero without a CPU copy.
     bytes: Option<Vec<u8>>,
     gpu_written: bool,

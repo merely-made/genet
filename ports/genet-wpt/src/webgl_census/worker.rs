@@ -183,6 +183,14 @@ onmessage = function(e) {
   const restored = new Uint8Array(4);
   gl2.getBufferSubData(gl2.ARRAY_BUFFER, 0, restored);
   check(restored.join(',') === '0,255,128,1', 'binary round trip');
+  check(gl2.getBufferParameter(gl2.ARRAY_BUFFER, gl2.BUFFER_SIZE) === 4 &&
+        gl2.getBufferParameter(gl2.ARRAY_BUFFER, gl2.BUFFER_USAGE) === gl2.STATIC_DRAW,
+        'worker buffer store metadata');
+  gl2.bufferData(gl2.ARRAY_BUFFER, null, gl2.DYNAMIC_DRAW);
+  check(gl2.getError() === gl2.INVALID_VALUE &&
+        gl2.getBufferParameter(gl2.ARRAY_BUFFER, gl2.BUFFER_SIZE) === 4 &&
+        gl2.getBufferParameter(gl2.ARRAY_BUFFER, gl2.BUFFER_USAGE) === gl2.STATIC_DRAW,
+        'worker null buffer source preserves the existing store');
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   check(gl.getError() === gl.INVALID_OPERATION, 'foreign resource');
   const image = b.transferToImageBitmap(), read = new OffscreenCanvas(5, 5).getContext('2d');

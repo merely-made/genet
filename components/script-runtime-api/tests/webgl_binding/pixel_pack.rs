@@ -34,6 +34,11 @@ fn check_packed_pixels<E: ScriptEngine>() {
       check(old.copyBufferSubData === undefined && old.PIXEL_PACK_BUFFER === undefined &&
         old.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) === null && old.getError() === old.INVALID_ENUM,
         'PIXEL_PACK_BUFFER and copies must not leak onto WebGL 1');
+      check(old.getBufferParameter(gl.PIXEL_PACK_BUFFER, old.BUFFER_SIZE) === null &&
+        old.getError() === old.INVALID_ENUM, 'WebGL 1 rejects WebGL 2 buffer targets');
+      error(gl.INVALID_OPERATION, () => {
+        check(gl.getBufferParameter(gl.PIXEL_PACK_BUFFER, gl.BUFFER_SIZE) === null, 'unbound query');
+      });
       solid(1, 0, 0);
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(0, 1, 2, 1);
@@ -44,7 +49,17 @@ fn check_packed_pixels<E: ScriptEngine>() {
       var sentinel = new Uint8Array(52).fill(0xa5);
       var red = [255,0,0,255], blue = [0,0,255,255];
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
+      check(gl.getBufferParameter(gl.PIXEL_PACK_BUFFER, gl.BUFFER_SIZE) === 0 &&
+        gl.getBufferParameter(gl.PIXEL_PACK_BUFFER, gl.BUFFER_USAGE) === gl.STATIC_DRAW,
+        'binding with no store exposes default size and usage');
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, 53, gl.STREAM_DRAW);
+      check(gl.getBufferParameter(gl.PIXEL_PACK_BUFFER, gl.BUFFER_SIZE) === 53,
+        'size excludes native buffer padding');
       gl.bufferData(gl.PIXEL_PACK_BUFFER, sentinel, gl.STATIC_READ);
+      error(gl.INVALID_VALUE, () => gl.bufferData(gl.PIXEL_PACK_BUFFER, null, gl.DYNAMIC_COPY));
+      check(gl.getBufferParameter(gl.PIXEL_PACK_BUFFER, gl.BUFFER_SIZE) === sentinel.length &&
+        gl.getBufferParameter(gl.PIXEL_PACK_BUFFER, gl.BUFFER_USAGE) === gl.STATIC_READ,
+        'failed reallocation leaves logical size and usage unchanged');
       check(gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) === pack, 'buffer wrapper identity');
       gl.pixelStorei(gl.PACK_ALIGNMENT, 8);
       gl.pixelStorei(gl.PACK_ROW_LENGTH, 3);

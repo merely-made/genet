@@ -749,3 +749,12 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   resource stops. The remaining Vano WebGL 2 page panics in the native JS
   heap; it is not counted as a pass. Both engines pass eight separate GPU
   and language controls.
+- 2026-12-11: Buffer store size and usage now come from live native state.
+  The nullable and numeric overloads preserve the existing store on invalid
+  input; shared typed views keep their destination ranges. Both engines pass
+  all 74 checks on the original WebGL 1 and 2 buffer-source page. The separate
+  readback page still differs on source overruns: the
+  [Khronos specification](https://registry.khronos.org/webgl/specs/latest/2.0/#BUFFER_OBJECTS)
+  requires `INVALID_OPERATION`, while the pinned fixture and both headed
+  references expect `INVALID_VALUE`. The native error remains unchanged.
+  Matching protocol 20 workers verify the metadata and nullable-source error.

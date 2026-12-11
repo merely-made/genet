@@ -7,6 +7,8 @@ use super::*;
 use webgl_api::BufferData;
 use wgpu::util::DeviceExt;
 
+pub(super) const STATIC_DRAW: u32 = 0x88e4;
+
 impl WebGlContext {
     pub fn create_buffer(&mut self) -> WebGlBufferId {
         WebGlBufferId(self.allocate_object(ObjectKind::Buffer).0)
@@ -319,9 +321,17 @@ impl WebGlContext {
 
     pub(super) fn buffer_data_raw(
         &mut self,
-        target: BufferTarget,
+        target: u32,
         data: BufferData,
+        usage: u32,
     ) -> Result<(), WebGlError> {
+        let target = super::buffer_read::buffer_target(self.profile, target)?;
+        if !matches!(usage, 0x88e0 | STATIC_DRAW | 0x88e8)
+            && !(self.profile == Profile::WebGl2
+                && matches!(usage, 0x88e1 | 0x88e2 | 0x88e5 | 0x88e6 | 0x88e9 | 0x88ea))
+        {
+            return Err(WebGlError::InvalidEnum);
+        }
         let id = self
             .bound_buffer_for_target(target)
             .ok_or(WebGlError::InvalidOperation)?;
@@ -332,45 +342,46 @@ impl WebGlContext {
         {
             return Err(WebGlError::InvalidOperation);
         }
-        let byte_len = match &data {
-            BufferData::Size(size) => u64::try_from(*size).map_err(|_| WebGlError::InvalidValue)?,
-            BufferData::Bytes(data) => data.len() as u64,
+        let (byte_len, bytes) = match data {
+            BufferData::Size(size) => (
+                u64::try_from(size).map_err(|_| WebGlError::InvalidValue)?,
+                None,
+            ),
+            BufferData::Bytes(data) => (data.len() as u64, Some(data)),
+            BufferData::Null => return Err(WebGlError::InvalidValue),
         };
         let aligned = byte_len.checked_add(3).ok_or(WebGlError::InvalidValue)? & !3;
         if aligned > self.canvas.device.limits().max_buffer_size {
             return Err(WebGlError::InvalidValue);
         }
-        let usage = wgpu::BufferUsages::VERTEX
+        let native_usage = wgpu::BufferUsages::VERTEX
             | wgpu::BufferUsages::INDEX
             | wgpu::BufferUsages::UNIFORM
             | wgpu::BufferUsages::COPY_DST
             | wgpu::BufferUsages::COPY_SRC;
-        let buffer = match &data {
-            BufferData::Size(_) => self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = match &bytes {
+            None => self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("WebGL buffer"),
                 size: aligned,
-                usage,
+                usage: native_usage,
                 mapped_at_creation: false,
             }),
-            BufferData::Bytes(bytes) => {
+            Some(bytes) => {
                 self.canvas
                     .device
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("WebGL buffer"),
                         contents: bytes,
-                        usage,
+                        usage: native_usage,
                     })
             },
-        };
-        let bytes = match data {
-            BufferData::Size(_) => None,
-            BufferData::Bytes(bytes) => Some(bytes),
         };
         self.buffers.insert(
             id,
             BufferObject {
                 buffer,
                 byte_len,
+                usage,
                 bytes,
                 gpu_written: false,
             },
@@ -416,6 +427,7 @@ impl WebGlContext {
             BufferObject {
                 buffer,
                 byte_len: bytes.len() as u64,
+                usage: STATIC_DRAW,
                 bytes: Some(bytes),
                 gpu_written: false,
             },
@@ -459,6 +471,7 @@ impl WebGlContext {
             BufferObject {
                 buffer,
                 byte_len: bytes.len() as u64,
+                usage: STATIC_DRAW,
                 bytes: Some(bytes),
                 gpu_written: false,
             },

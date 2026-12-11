@@ -25,3 +25,10 @@ pub enum ObjectKind {
     Sync,
     TransformFeedback,
 }
+
+#[derive(Debug, PartialEq)]
+pub enum BufferData {
+    Size(i64),
+    Bytes(Vec<u8>),
+    Null,
+}

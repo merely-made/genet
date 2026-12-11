@@ -184,7 +184,7 @@ fn webgl_js_surface_draws_uniform_color_triangle_end_to_end() {
         var buf = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, buf);
         gl.bufferData(gl.ARRAY_BUFFER,
-                      [-0.8, -0.8, 0.8, -0.8, 0.0, 0.8],
+                      new Float32Array([-0.8, -0.8, 0.8, -0.8, 0.0, 0.8]),
                       gl.STATIC_DRAW);
         gl.enableVertexAttribArray(posLoc);
         gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
@@ -286,7 +286,7 @@ fn html_canvas_get_context_webgl_returns_a_rendering_context() {
         ctx.uniform4f(uloc, 1.0, 0.5, 0.0, 1.0);
         var buf = ctx.createBuffer();
         ctx.bindBuffer(ctx.ARRAY_BUFFER, buf);
-        ctx.bufferData(ctx.ARRAY_BUFFER, [-0.8, -0.8, 0.8, -0.8, 0.0, 0.8], ctx.STATIC_DRAW);
+        ctx.bufferData(ctx.ARRAY_BUFFER, new Float32Array([-0.8, -0.8, 0.8, -0.8, 0.0, 0.8]), ctx.STATIC_DRAW);
         ctx.enableVertexAttribArray(loc);
         ctx.vertexAttribPointer(loc, 2, ctx.FLOAT, false, 0, 0);
         ctx.drawArrays(ctx.TRIANGLES, 0, 3);
@@ -432,7 +432,7 @@ fn two_canvases_get_independent_contexts() {
             gl.uniform4f(gl.getUniformLocation(p, 'u'), r, g, b, 1.0);
             var buf = gl.createBuffer();
             gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-            gl.bufferData(gl.ARRAY_BUFFER, [-1.0,-1.0, 3.0,-1.0, -1.0,3.0], gl.STATIC_DRAW);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
             gl.enableVertexAttribArray(loc);
             gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
             gl.drawArrays(gl.TRIANGLES, 0, 3);

@@ -20,7 +20,11 @@ impl WebGlContext {
                 Reply::Object(ObjectId(self.create_shader(stage).0))
             },
             ShaderSource { shader, source } => {
-                let id = self.shader_name(shader)?;
+                // Converting the source to a string can retire the shader
+                // before this command reaches the backend.
+                let id = self
+                    .shader_name(shader)
+                    .map_err(|_| WebGlError::InvalidOperation)?;
                 self.shader_source(id, &source);
                 Reply::None
             },

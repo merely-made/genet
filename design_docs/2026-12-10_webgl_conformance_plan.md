@@ -1,6 +1,7 @@
 # WebGL conformance plan (2026-12-10)
 
-**Status (2026-12-11): in progress.** D1 to D6 remain the acceptance gates.
+**Status (2026-12-11): in progress.** The D1 matched production census is
+sealed. D2 through D6 are not closed for release.
 
 Carries Genet's WebGL from the first census
 ([2026-12-10_webgl_conformance_census.md](2026-12-10_webgl_conformance_census.md):
@@ -720,3 +721,11 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   previously stopped OGLES groups now finish on both engines in both
   profiles: 36 completed runs and 596 authored checks. Separate GPU controls
   verify array copy-back, overload selection and structure equality.
+- 2026-12-11: The matched D1 production census is sealed. Chromium, Firefox,
+  and both native engines have all 3,823 records on the pinned import.
+  The native before and after builds use the same Netrender 0.3.1 resolution
+  and enabled hardware configuration. The [census](2026-12-10_webgl_conformance_census.md)
+  separates ordinary passes, extension absence and other shorter paths,
+  verifies seven WebGL 1 regressions on the frozen build, and records their
+  later passing original tests separately. This is comparison evidence,
+  not a release conformance verdict.

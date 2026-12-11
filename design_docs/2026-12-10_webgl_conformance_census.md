@@ -193,8 +193,7 @@ Both sealed journals contain all 3,823 manifest keys once and in order.
 
 A suspect has opposing completed verdicts, and a stopped or missing
 result leaves the case unscored. The agreement and disagreement ledgers
-retain the individual cases. Exact-pin Genet results are separate and
-not yet complete.
+retain the individual cases. The matched exact-pin Genet results are below.
 
 The first matched Genet pair uses pre-dispatch `2d831ad2493` and
 post-dispatch `9a7e86910fb`, with identical serving and reporting code.
@@ -220,23 +219,45 @@ regressions against joint browser passes and separates stop classes
 such as invalid resources and noncallable methods. The old frozen runs
 are read without rewriting their journals.
 
-Frozen after-Bole sealed at 23:56:51 ET with all 3,823 keys once and in
-manifest order. The coverage columns below count only the pages that both
-reference browsers passed. After-Vano is running on the same frozen setup.
+Both frozen after journals are sealed: Bole at 23:56:51 ET on December 10
+and Vano at 03:29:20 ET on December 11. Each contains all 3,823 profile-page
+keys once and in manifest order. From the joint reference column onward,
+counts include only the cases that both reference browsers passed.
 
-| Profile | Raw passes | Joint reference passes reached | Ordinary | Explicit extension absence | Empty catalog | Unresolved shorter |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| WebGL 1.0.4 | 412/966 | 410/937 | 378 | 1 | 1 | 30 |
-| WebGL 2.0.1 | 861/2,857 | 846/2,594 | 809 | 0 | 1 | 36 |
+| Engine | Profile | Raw passes | Joint reference passes reached | Ordinary | Explicit extension absence | Empty catalog | Unresolved shorter |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bole | WebGL 1.0.4 | 412/966 | 410/937 | 378 | 1 | 1 | 30 |
+| Vano | WebGL 1.0.4 | 407/966 | 406/937 | 374 | 1 | 1 | 30 |
+| Bole | WebGL 2.0.1 | 861/2,857 | 846/2,594 | 809 | 0 | 1 | 36 |
+| Vano | WebGL 2.0.1 | 904/2,857 | 889/2,594 | 852 | 0 | 1 | 36 |
 
 Against the matched baseline and the joint browser passes, Bole gained
-224 WebGL 1 pages and 833 WebGL 2 pages. All seven regressions are in
-WebGL 1. Those seven pass on both engines at `af71df0fd8c`: the five shader
+224 WebGL 1 pages and 833 WebGL 2 pages; Vano gained 220 and 876.
+Both engines have the same seven regressions, all in WebGL 1. Those seven
+pass on both engines at `af71df0fd8c`: the five shader
 pages finish two checks each, the WebGL 1 context prototype page finishes
 six, and the texture-size page finishes 205 in each profile. These later
-focused results do not change the frozen counts. The Bole shard and paired
-delta audits are in `matched-after/sealed-bole-audit.json` and
-`matched-after/bole-shard-paired-audit.json` in the evidence directory.
+focused results do not change the frozen counts. The sealed per-case ledger
+and provenance audit are `matched-after/reviewer-comparison.jsonl` and
+`matched-after/reviewer-audit.json` in the evidence directory.
+
+The frozen comparison records the main stop classes separately. The
+noncallable counts include anonymous JS failures, not a count of missing
+WebGL methods. The frozen journals contain zero literal `unbound method`
+messages in this stop classification.
+
+| Engine | Profile | Invalid WebGL resource | Noncallable value |
+| --- | --- | ---: | ---: |
+| Bole | WebGL 1.0.4 | 170 | 95 |
+| Vano | WebGL 1.0.4 | 169 | 95 |
+| Bole | WebGL 2.0.1 | 181 | 983 |
+| Vano | WebGL 2.0.1 | 181 | 983 |
+
+The frozen WebGL 2 texture subtree contains all 925 required cases. Bole
+records 417 raw passes, including three shorter paths, and Vano records
+459, also including three shorter paths. This is not the later ImageBitmap
+or other focused retest: the frozen subtree includes 61 watchdog hangs on
+Bole and 34 on Vano. Neither completes the D4 texture gate.
 
 In the same later run both engines complete 50 checks on the extension
 enumerator, compared with Chromium's 246. This is still an extension-catalog
@@ -256,6 +277,12 @@ The independent resource control still distinguishes a WebIDL `TypeError`
 for `null` from a GL error for a real foreign shader. The broader refresh
 and the targeted fix have separate journals under
 `Code/testing/genet/webgl-ogles-review-2026-12-11/`.
+
+At `3652b4c25a5`, prototypes, array parameters and composite comparisons
+finish nine further OGLES pages in both profiles on both engines (36 runs,
+596 checks). A separate eight-page group finishes another 32 runs and
+528 checks. All 68 runs had stopped on the earlier refresh. These targeted
+results do not rescore the full manifest at the later commit.
 
 The anonymous noncallable stops cannot all be assigned to missing GL
 methods. In targeted runs of unchanged dEQP `conditionals.html` on the

@@ -10,6 +10,7 @@ use webgl_api::{
 mod compressed;
 mod feedback;
 mod queries;
+mod renderbuffers;
 mod reply;
 mod stencil;
 mod sync;
@@ -84,6 +85,17 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
                 | Command::Query(QueryCommand::Parameter { .. })
         );
         let reply = with_webgl_ctx::<E>(cx, index, command);
+        // Dense rows can go straight into the branded JS byte view. Keep the
+        // row protocol for clipped/strided writes and engines without a native
+        // view operation: unrelated destination bytes must not be rewritten.
+        if let Reply::PixelRows { x: 0, y: 0, row_bytes, destination_stride, bytes } = &reply {
+            if u64::from(*row_bytes) == *destination_stride {
+                let target = cx.arg(10);
+                if cx.write_byte_array(&target, bytes).is_ok() {
+                    return Ok(cx.undefined());
+                }
+            }
+        }
         if parameter {
             let parameter = match reply {
                 Reply::Int(value) => format!("i{value}"),
@@ -459,6 +471,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             let kind = match string::<E>(cx, 2)?.as_str() {
                 "buffer" => ObjectKind::Buffer,
                 "framebuffer" => ObjectKind::Framebuffer,
+                "renderbuffer" => ObjectKind::Renderbuffer,
                 "shader" => ObjectKind::Shader,
                 "program" => ObjectKind::Program,
                 "texture" => ObjectKind::Texture,
@@ -560,6 +573,10 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         | "copyTexSubImage2D" | "getTexParameter" | "setTexParameter" | "texImage3D"
         | "texSubImage3D" | "texStorage3D" | "copyTexSubImage3D" => {
             return textures::decode::<E>(cx, &name);
+        },
+        "createRenderbuffer" | "bindRenderbuffer" | "renderbufferStorage"
+        | "getRenderbufferParameter" | "framebufferRenderbuffer" | "getFramebufferAttachmentParameter" => {
+            return renderbuffers::decode::<E>(cx, &name);
         },
         _ => return stencil::decode::<E>(cx, &name),
     })

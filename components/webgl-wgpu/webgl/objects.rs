@@ -22,10 +22,6 @@ impl WebGlContext {
         id
     }
 
-    pub fn create_renderbuffer(&mut self) -> WebGlRenderbufferId {
-        WebGlRenderbufferId(self.allocate_object(ObjectKind::Renderbuffer).0)
-    }
-
     pub fn bind_buffer(&mut self, target: BufferTarget, buffer: Option<WebGlBufferId>) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
@@ -104,14 +100,6 @@ impl WebGlContext {
             return;
         }
         self.active_texture_unit = unit;
-    }
-
-    pub fn bind_renderbuffer(&mut self, renderbuffer: Option<WebGlRenderbufferId>) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        self.bound_renderbuffer = renderbuffer;
     }
 
     pub fn tex_image_2d_rgba8(&mut self, width: u32, height: u32, pixels: &[u8]) {
@@ -242,42 +230,6 @@ impl WebGlContext {
                 width,
                 height,
                 depth_or_array_layers: 1,
-            },
-        );
-    }
-
-    pub fn renderbuffer_storage_rgba8(&mut self, width: u32, height: u32) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        if width == 0 || height == 0 {
-            self.record_error(WebGlError::InvalidValue);
-            return;
-        }
-        let Some(id) = self.bound_renderbuffer else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("webgl-wgpu rgba8 renderbuffer"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        self.renderbuffers.insert(
-            id,
-            RenderbufferObject {
-                texture,
-                size: (width, height),
             },
         );
     }

@@ -3,17 +3,53 @@
 
 use super::formats::FormatRow;
 use super::*;
-use webgl_api::{Command, Reply};
+use webgl_api::{Command, RenderbufferCommand, Reply};
+
+mod parameters;
+mod targets;
 
 const FRAMEBUFFER: u32 = 0x8d40;
 const DRAW_FRAMEBUFFER: u32 = 0x8ca9;
 const READ_FRAMEBUFFER: u32 = 0x8ca8;
 const COLOR_ATTACHMENT0: u32 = 0x8ce0;
+const DEPTH_ATTACHMENT: u32 = 0x8d00;
+const STENCIL_ATTACHMENT: u32 = 0x8d20;
+const DEPTH_STENCIL_ATTACHMENT: u32 = 0x821a;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum FramebufferAttachment {
     Texture(TextureAttachment),
     Renderbuffer(WebGlRenderbufferId),
+}
+
+#[derive(Default)]
+pub(super) struct FramebufferObject {
+    pub(super) color: Option<FramebufferAttachment>,
+    depth: Option<FramebufferAttachment>,
+    stencil: Option<FramebufferAttachment>,
+    combined: Option<FramebufferAttachment>,
+    was_bound: bool,
+}
+
+impl FramebufferObject {
+    pub(super) fn attachments(&self) -> impl Iterator<Item = FramebufferAttachment> {
+        [self.color, self.depth, self.stencil, self.combined]
+            .into_iter()
+            .flatten()
+    }
+
+    fn detach(&mut self, attachment: FramebufferAttachment) {
+        for slot in [
+            &mut self.color,
+            &mut self.depth,
+            &mut self.stencil,
+            &mut self.combined,
+        ] {
+            if *slot == Some(attachment) {
+                *slot = None;
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -30,10 +66,11 @@ pub(super) struct ColorAttachment<'a> {
     pub level: u32,
     pub layer: u32,
     pub row: Option<FormatRow>,
+    pub implicit_alpha: bool,
 }
 
 impl ColorAttachment<'_> {
-    fn view(&self) -> (wgpu::TextureView, Option<u32>) {
+    fn view(&self) -> ColorTarget {
         let volume = self.texture.dimension() == wgpu::TextureDimension::D3;
         let view = self.texture.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(if volume {
@@ -47,8 +84,44 @@ impl ColorAttachment<'_> {
             array_layer_count: (!volume).then_some(1),
             ..Default::default()
         });
-        (view, volume.then_some(self.layer))
+        ColorTarget {
+            view,
+            format: self.texture.format(),
+            size: self.size,
+            depth_slice: volume.then_some(self.layer),
+            implicit_alpha: self.implicit_alpha,
+        }
     }
+}
+
+pub(super) struct ColorTarget {
+    pub(super) view: wgpu::TextureView,
+    pub(super) format: wgpu::TextureFormat,
+    pub(super) size: (u32, u32),
+    pub(super) depth_slice: Option<u32>,
+    pub(super) implicit_alpha: bool,
+}
+
+impl ColorTarget {
+    pub(super) fn load(&self) -> wgpu::RenderPassColorAttachment<'_> {
+        wgpu::RenderPassColorAttachment {
+            view: &self.view,
+            depth_slice: self.depth_slice,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
+        }
+    }
+}
+
+pub(super) struct DepthStencilTarget<'a> {
+    pub(super) view: &'a wgpu::TextureView,
+    pub(super) format: wgpu::TextureFormat,
+    pub(super) size: (u32, u32),
+    pub(super) depth: bool,
+    pub(super) stencil: bool,
 }
 
 pub(super) fn physical_y(image_rows: bool, height: i64, bottom: i64, top: i64) -> i64 {
@@ -83,6 +156,8 @@ impl WebGlContext {
                     WebGlFramebufferStatus::Complete => 0x8cd5,
                     WebGlFramebufferStatus::IncompleteAttachment => 0x8cd6,
                     WebGlFramebufferStatus::IncompleteMissingAttachment => 0x8cd7,
+                    WebGlFramebufferStatus::IncompleteDimensions => 0x8cd9,
+                    WebGlFramebufferStatus::Unsupported => 0x8cdd,
                 }))
             },
             Command::FramebufferTexture2D {
@@ -150,6 +225,43 @@ impl WebGlContext {
                 Ok(Reply::None)
             },
             _ => unreachable!(),
+        }
+    }
+
+    pub(super) fn renderbuffer_attachment_command(
+        &mut self,
+        command: RenderbufferCommand,
+    ) -> Result<Reply, WebGlError> {
+        match command {
+            RenderbufferCommand::Attach {
+                target,
+                attachment,
+                renderbuffer_target,
+                renderbuffer,
+            } => {
+                let target = self.framebuffer_target(target)?;
+                renderbuffers::validate_target(renderbuffer_target)?;
+                let renderbuffer = self.optional_object(renderbuffer, ObjectKind::Renderbuffer)?;
+                if renderbuffer.is_some_and(|id| !self.is_renderbuffer(ObjectId(id))) {
+                    return Err(WebGlError::InvalidOperation);
+                }
+                self.set_framebuffer_attachment(
+                    target,
+                    attachment,
+                    renderbuffer
+                        .map(|id| FramebufferAttachment::Renderbuffer(WebGlRenderbufferId(id))),
+                )?;
+                Ok(Reply::None)
+            },
+            RenderbufferCommand::AttachmentParameter {
+                target,
+                attachment,
+                pname,
+            } => {
+                let id = self.framebuffer_binding(self.framebuffer_target(target)?);
+                self.attachment_parameter(id, attachment, pname)
+            },
+            _ => unreachable!("only renderbuffer attachment commands enter this path"),
         }
     }
 
@@ -238,29 +350,42 @@ impl WebGlContext {
         attachment: u32,
         texture: Option<TextureAttachment>,
     ) -> Result<(), WebGlError> {
-        if attachment != COLOR_ATTACHMENT0 {
-            return Err(WebGlError::InvalidEnum);
-        }
         if texture
             .is_some_and(|texture| self.texture_targets.get(&texture.id) != Some(&texture.kind))
         {
             return Err(WebGlError::InvalidOperation);
         }
-        self.set_framebuffer_color(target, texture.map(FramebufferAttachment::Texture))
+        self.set_framebuffer_attachment(
+            target,
+            attachment,
+            texture.map(FramebufferAttachment::Texture),
+        )
     }
 
-    fn set_framebuffer_color(
+    fn set_framebuffer_attachment(
         &mut self,
         target: FramebufferTarget,
-        color: Option<FramebufferAttachment>,
+        attachment: u32,
+        image: Option<FramebufferAttachment>,
     ) -> Result<(), WebGlError> {
         let id = self
             .framebuffer_binding(target)
             .ok_or(WebGlError::InvalidOperation)?;
-        self.framebuffers
+        let fbo = self
+            .framebuffers
             .get_mut(&id)
-            .ok_or(WebGlError::InvalidOperation)?
-            .color = color;
+            .ok_or(WebGlError::InvalidOperation)?;
+        match attachment {
+            COLOR_ATTACHMENT0 => fbo.color = image,
+            DEPTH_ATTACHMENT => fbo.depth = image,
+            STENCIL_ATTACHMENT => fbo.stencil = image,
+            DEPTH_STENCIL_ATTACHMENT if self.profile == Profile::WebGl1 => fbo.combined = image,
+            DEPTH_STENCIL_ATTACHMENT => {
+                fbo.depth = image;
+                fbo.stencil = image;
+            },
+            _ => return Err(WebGlError::InvalidEnum),
+        }
         self.collect_retired_objects();
         Ok(())
     }
@@ -288,8 +413,9 @@ impl WebGlContext {
         } else if renderbuffer.is_some_and(|id| !self.renderbuffers.contains_key(&id)) {
             Err(WebGlError::InvalidOperation)
         } else {
-            self.set_framebuffer_color(
+            self.set_framebuffer_attachment(
                 FramebufferTarget::Both,
+                COLOR_ATTACHMENT0,
                 renderbuffer.map(FramebufferAttachment::Renderbuffer),
             )
         };
@@ -306,69 +432,25 @@ impl WebGlContext {
         self.current_framebuffer_status()
     }
 
-    fn framebuffer_status(&self, id: Option<WebGlFramebufferId>) -> WebGlFramebufferStatus {
-        let Some(id) = id else {
-            return WebGlFramebufferStatus::Complete;
-        };
-        let Some(framebuffer) = self.framebuffers.get(&id) else {
-            return WebGlFramebufferStatus::IncompleteAttachment;
-        };
-        if framebuffer.color.is_none() {
-            WebGlFramebufferStatus::IncompleteMissingAttachment
-        } else if self.color_attachment(Some(id)).is_some() {
-            WebGlFramebufferStatus::Complete
-        } else {
-            WebGlFramebufferStatus::IncompleteAttachment
+    pub(super) fn detach_deleted_renderbuffer(&mut self, renderbuffer: WebGlRenderbufferId) {
+        if self.bound_renderbuffer == Some(renderbuffer) {
+            self.bound_renderbuffer = None;
+        }
+        for id in [self.bound_framebuffer, self.read_framebuffer]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(fbo) = self.framebuffers.get_mut(&id) {
+                fbo.detach(FramebufferAttachment::Renderbuffer(renderbuffer));
+            }
         }
     }
 
-    pub(super) fn current_framebuffer_status(&self) -> WebGlFramebufferStatus {
-        self.framebuffer_status(self.bound_framebuffer)
-    }
-
-    pub(super) fn read_framebuffer_status(&self) -> WebGlFramebufferStatus {
-        self.framebuffer_status(self.read_framebuffer)
-    }
-
-    pub(super) fn color_attachment(
+    fn renderbuffer_image(
         &self,
-        id: Option<WebGlFramebufferId>,
-    ) -> Option<ColorAttachment<'_>> {
-        let Some(framebuffer) = id else {
-            return Some(ColorAttachment {
-                texture: &self.canvas.output.texture,
-                size: self.canvas.output.size,
-                level: 0,
-                layer: 0,
-                row: None,
-            });
-        };
-        match self.framebuffers.get(&framebuffer)?.color? {
-            FramebufferAttachment::Texture(attachment) => self.texture_attachment(attachment),
-            FramebufferAttachment::Renderbuffer(id) => {
-                let renderbuffer = self.renderbuffers.get(&id)?;
-                Some(ColorAttachment {
-                    texture: &renderbuffer.texture,
-                    size: renderbuffer.size,
-                    level: 0,
-                    layer: 0,
-                    row: None,
-                })
-            },
-        }
-    }
-
-    pub(super) fn current_color_target_view(
-        &self,
-    ) -> Option<(
-        wgpu::TextureView,
-        wgpu::TextureFormat,
-        (u32, u32),
-        Option<u32>,
-    )> {
-        let color = self.color_attachment(self.bound_framebuffer)?;
-        let (view, depth_slice) = color.view();
-        Some((view, color.texture.format(), color.size, depth_slice))
+        id: WebGlRenderbufferId,
+    ) -> Option<&renderbuffers::RenderbufferImage> {
+        self.renderbuffers.get(&id)?.image.as_ref()
     }
 
     pub(super) fn raster_front_face(&self) -> wgpu::FrontFace {

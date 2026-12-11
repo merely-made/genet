@@ -12,17 +12,16 @@ impl WebGlContext {
     }
 
     /// `gl.enable(DEPTH_TEST)` / `gl.disable(DEPTH_TEST)`
-    /// equivalent. Records `InvalidOperation` if depth-test is
-    /// enabled on a canvas that wasn't built with `depth = true`
-    /// — there's no attachment to test against. Toggling rebakes
-    /// the pipeline on next draw (the depth state is part of the
-    /// pipeline cache key).
+    /// equivalent for typed callers. Records `InvalidOperation` when
+    /// enabling the test without an attached depth buffer.
     pub fn set_depth_test_enabled(&mut self, enabled: bool) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        if enabled && !self.canvas.has_depth() {
+        if enabled
+            && !self.current_depth_stencil_target().is_some_and(|target| target.depth)
+        {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }
@@ -63,9 +62,7 @@ impl WebGlContext {
         self.depth.clear = depth::clamp_depth(depth);
     }
 
-    /// `gl.clear(DEPTH_BUFFER_BIT)` equivalent. No-ops with
-    /// `InvalidOperation` if the canvas was built without a
-    /// depth attachment.
+    /// `gl.clear(DEPTH_BUFFER_BIT)` equivalent for the bound draw target.
     pub fn clear_depth_buffer(&mut self) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
@@ -75,29 +72,38 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        if !self.canvas.has_depth() {
+        let Some(target) = self
+            .current_depth_stencil_target()
+            .filter(|target| target.depth)
+        else {
             self.record_error(WebGlError::InvalidOperation);
             return;
-        }
+        };
         if !self.depth.write {
             return;
         }
         if self.scissor_test_enabled {
-            self.clear_scissored_depth(self.depth.clear);
+            self.clear_scissored_depth(target, self.depth.clear);
         } else {
-            self.clear_default_depth(self.depth.clear);
+            self.clear_entire_depth_stencil(target.view, Some(self.depth.clear), None);
         }
         self.finished = false;
     }
 
     pub(super) fn initialize_default_depth(&self) {
-        self.clear_default_depth(1.0);
+        if let Some(view) = self.canvas.depth_view() {
+            let depth = self.canvas.has_depth().then_some(1.0);
+            let stencil = self.canvas.has_stencil().then_some(0);
+            self.clear_entire_depth_stencil(view, depth, stencil);
+        }
     }
 
-    fn clear_default_depth(&self, clear: f32) {
-        let Some(view) = self.canvas.depth_view() else {
-            return;
-        };
+    fn clear_entire_depth_stencil(
+        &self,
+        view: &wgpu::TextureView,
+        depth: Option<f32>,
+        stencil: Option<u32>,
+    ) {
         let mut encoder =
             self.canvas
                 .device
@@ -110,11 +116,8 @@ impl WebGlContext {
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
+                    depth_ops: depth.map(renderbuffers::clear_to),
+                    stencil_ops: stencil.map(renderbuffers::clear_to),
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,

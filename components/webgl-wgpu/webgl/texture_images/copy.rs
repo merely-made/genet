@@ -123,7 +123,7 @@ impl WebGlContext {
         }
         let color = self
             .color_attachment(self.read_framebuffer)
-            .ok_or(WebGlError::InvalidFramebufferOperation)?;
+            .ok_or(WebGlError::InvalidOperation)?;
         let source_row = color.row.unwrap_or_else(formats::rgba8_format);
         let texture = color.texture;
         let native_copy = row.native_copy(source_row) && texture.format() == row.storage;

@@ -454,3 +454,11 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   page compile in the exact-source probe. The earlier page exception
   came from attaching a null shader after compilation failed, rather
   than a failure of foreign-resource GL error handling.
+- 2026-12-10: Single-sample renderbuffers use live framebuffer color,
+  depth and stencil attachments. Physical tests verify initialized
+  storage, scissors in FBO row order and a separate default framebuffer.
+  With the production host, the unchanged color, depth and stencil
+  initialization pages finish 15/15, 43/43 and 43/43 on both engines
+  in both profiles. Worker protocol 7 includes renderbuffer commands; older
+  helpers are not compatible. This does not qualify depth textures,
+  multiple render targets or multisample renderbuffers.

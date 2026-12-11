@@ -459,6 +459,7 @@ impl WebGlContext {
             | CheckFramebufferStatus(_)
             | FramebufferTexture2D { .. }
             | FramebufferTextureLayer { .. }) => self.framebuffer_command(command)?,
+            Renderbuffer(command) => self.renderbuffer_command(command)?,
             CreateTexture => Reply::Object(ObjectId(self.create_texture().0)),
             BindTexture { target, texture } => {
                 let id = self

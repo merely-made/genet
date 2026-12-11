@@ -26,9 +26,13 @@ fn recover<E: ScriptEngine>() {
             seen.push(gl.isContextLost() && refuse.isContextLost());
             seen.push(gl.getError() === gl.CONTEXT_LOST_WEBGL && gl.getError() === gl.NO_ERROR);
             duringLoss = gl.createBuffer();
+            var framebuffer = gl.createFramebuffer(), renderbuffer = gl.createRenderbuffer();
             seen.push(duringLoss instanceof WebGLBuffer && !gl.isBuffer(duringLoss) && !gl.isBuffer(buffer) &&
                       gl.createProgram() instanceof WebGLProgram && gl.createTexture() instanceof WebGLTexture &&
-                      gl.createShader(gl.VERTEX_SHADER) instanceof WebGLShader && gl.drawingBufferWidth === 0);
+                      gl.createShader(gl.VERTEX_SHADER) instanceof WebGLShader && gl.drawingBufferWidth === 0 &&
+                      framebuffer instanceof WebGLFramebuffer && !gl.isFramebuffer(framebuffer) &&
+                      renderbuffer instanceof WebGLRenderbuffer && !gl.isRenderbuffer(renderbuffer) &&
+                      gl.getRenderbufferParameter(gl.RENDERBUFFER, gl.RENDERBUFFER_WIDTH) === null);
             e.preventDefault();
         });
         b.addEventListener('webglcontextlost', function() { events.push('declined'); });

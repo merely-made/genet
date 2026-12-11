@@ -93,9 +93,27 @@
   delete globalThis.__domRegisterHooks;
 
   // Annex B compatibility used by the upstream WebGL helpers. Nova and some
-  // Boa builds intentionally omit this legacy method from the base realm;
+  // Boa builds omit some legacy members from the base realm;
   // install the small ES-compatible surface at the browser-host boundary so
-  // third-party web content sees the same String API on both engines.
+  // third-party web content sees the same descriptors on both engines.
+  if (!Object.getOwnPropertyDescriptor(Object.prototype, '__proto__')) {
+    var builtInObject = Object, getPrototype = Object.getPrototypeOf, setPrototype = Object.setPrototypeOf;
+    var prototypeTypeError = TypeError;
+    var prototypeAccessor = Object.getOwnPropertyDescriptor({
+      get __proto__() {
+        'use strict';
+        return getPrototype(this);
+      },
+      set __proto__(prototype) {
+        'use strict';
+        if (this === null || this === undefined) throw new prototypeTypeError('Invalid __proto__ receiver');
+        if (builtInObject(this) === this && (prototype === null || builtInObject(prototype) === prototype))
+          setPrototype(this, prototype);
+      }
+    }, '__proto__');
+    prototypeAccessor.enumerable = false;
+    Object.defineProperty(Object.prototype, '__proto__', prototypeAccessor);
+  }
   if (typeof String.prototype.substr !== 'function') {
     String.prototype.substr = function(start, length) {
       var value = String(this);

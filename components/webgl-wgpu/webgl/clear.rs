@@ -12,13 +12,15 @@ impl WebGlContext {
         if mask & !(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT | STENCIL_BUFFER_BIT) != 0 {
             return Err(WebGlError::InvalidValue);
         }
+        if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
+            return Err(WebGlError::InvalidFramebufferOperation);
+        }
         if mask & COLOR_BUFFER_BIT != 0 {
             let [r, g, b, a] = self.clear_color.map(f64::from);
             self.clear(wgpu::Color { r, g, b, a });
         }
         if mask & DEPTH_BUFFER_BIT != 0
-            && self.bound_framebuffer.is_none()
-            && self.canvas.has_depth()
+            && self.current_depth_stencil_target().is_some_and(|target| target.depth)
         {
             self.clear_depth_buffer();
         }
@@ -28,7 +30,7 @@ impl WebGlContext {
         Ok(())
     }
 
-    pub fn clear(&mut self, color: wgpu::Color) {
+    pub fn clear(&mut self, mut color: wgpu::Color) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
@@ -37,20 +39,28 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        let Some((view, format, extent, depth_slice)) = self.current_color_target_view() else {
-            self.record_error(WebGlError::InvalidFramebufferOperation);
+        let Some(target) = self.current_color_target_view() else {
             return;
         };
+        if target.implicit_alpha {
+            color.a = 1.0;
+        }
         // A partial color mask can't go through `LoadOp::Clear` (wgpu clears
         // all channels regardless of mask). Emulate it with a full-viewport
         // quad that writes the clear color through the masked channels only,
         // preserving the rest.
         if self.color_mask != [true; 4] || self.scissor_test_enabled {
-            let scissor = self.draw_scissor(extent);
+            let scissor = self.draw_scissor(target.size);
             if scissor[2] == 0 || scissor[3] == 0 {
                 return;
             }
-            self.masked_clear(&view, format, color, scissor, depth_slice);
+            self.masked_clear(
+                &target.view,
+                target.format,
+                color,
+                scissor,
+                target.depth_slice,
+            );
             self.mark_canvas_drawn();
             return;
         }
@@ -64,8 +74,8 @@ impl WebGlContext {
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("webgl-wgpu context clear"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice,
+                    view: &target.view,
+                    depth_slice: target.depth_slice,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(color),

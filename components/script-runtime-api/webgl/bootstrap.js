@@ -194,6 +194,7 @@
   function i32(value) { return number(value) | 0; }
   var F32 = Float32Array, U8 = Uint8Array, U32 = Uint32Array, AB = ArrayBuffer;
   var typedArrayName = O.getOwnPropertyDescriptor(O.getPrototypeOf(U8.prototype), Symbol.toStringTag).get;
+  var typedByteLength = O.getOwnPropertyDescriptor(O.getPrototypeOf(U8.prototype), 'byteLength').get;
   var isView = AB.isView;
   function bytes(view) {
     if (isView(view)) return new U8(view.buffer, view.byteOffset, view.byteLength);
@@ -308,7 +309,7 @@
     var viewName = dst == null ? null : apply(typedArrayName, dst, []);
     var kind = dst == null ? 0 : viewName === 'Uint8Array' || viewName === 'Uint8ClampedArray' ? 1 : 2;
     var reply = send(ctx, 'readPixels', i32(x), i32(y), width, height, u32(format), u32(type),
-      kind === 1 ? dst.byteLength : 0, kind);
+      kind === 1 ? apply(typedByteLength, dst, []) : 0, kind, dst);
     if (!reply) return;
     var start = reply.indexOf(';') + 1;
     var fields = reply.slice(0, start - 1).split(',');
@@ -448,7 +449,7 @@
   };
 
   var queryConstructors = { buffer: WebGLBuffer, vertexArray: WebGLVertexArrayObject, program: WebGLProgram,
-    framebuffer: WebGLFramebuffer, texture: WebGLTexture };
+    framebuffer: WebGLFramebuffer, renderbuffer: WebGLRenderbuffer, texture: WebGLTexture };
   function wrapQueryResult(ctx, kind, id) {
     if (id === null) return null;
     var entry = ctx.queryWrappers[id];
@@ -473,6 +474,7 @@
     if (name === core2.VERTEX_ARRAY_BINDING) kind = 'vertexArray';
     else if (name === K.CURRENT_PROGRAM) kind = 'program';
     else if (name === K.FRAMEBUFFER_BINDING || name === core2.READ_FRAMEBUFFER_BINDING) kind = 'framebuffer';
+    else if (name === renderbufferEnums.RENDERBUFFER_BINDING) kind = 'renderbuffer';
     else if (feedbackConstants && name === feedbackConstants.TRANSFORM_FEEDBACK_BINDING) kind = 'transformFeedback';
     else if (name === core2.TEXTURE_BINDING_3D || name === core2.TEXTURE_BINDING_2D_ARRAY) kind = 'texture';
     return decodeQuery(ctx, send(ctx, 'getParameter', name), kind);
@@ -497,20 +499,20 @@
   // represented getter types. Invalidated resources on a restored context
   // report INVALID_OPERATION without issuing their old numeric handle.
   var unavailable = { __proto__: null, getProgramParameter: null, getUniform: null,
-    getTexParameter: null,
+    getTexParameter: null, getRenderbufferParameter: null, getFramebufferAttachmentParameter: null,
     getShaderParameter: null, getUniformLocation: null, getAttribLocation: -1,
     getActiveAttrib: null, getActiveUniform: null, getVertexAttrib: null, getVertexAttribOffset: 0,
     getProgramInfoLog: null, getShaderInfoLog: null, getExtension: null,
     getSupportedExtensions: null, getParameter: null, getContextAttributes: null, isEnabled: false,
-    isProgram: false, isShader: false, isBuffer: false, isTexture: false };
+    isProgram: false, isShader: false, isBuffer: false, isTexture: false, isFramebuffer: false, isRenderbuffer: false };
   function guarded(name, original) {
     return function() {
       var ctx = contextState(this);
       if (ctx.lost) {
-        // Resource creation during loss returns a branded, already-invalid
-        // object without allocating a native object (WebGL 1, context loss).
         switch (name) {
           case 'createBuffer': return makeResource(ctx, WebGLBuffer, 'buffer', '0');
+          case 'createFramebuffer': return makeResource(ctx, WebGLFramebuffer, 'framebuffer', '0');
+          case 'createRenderbuffer': return makeResource(ctx, WebGLRenderbuffer, 'renderbuffer', '0');
           case 'createProgram': return makeResource(ctx, WebGLProgram, 'program', '0');
           case 'createTexture': return makeResource(ctx, WebGLTexture, 'texture', '0');
           case 'createShader':

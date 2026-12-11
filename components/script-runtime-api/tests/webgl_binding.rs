@@ -167,7 +167,17 @@ fn webgl_js_surface_draws_uniform_color_triangle_end_to_end() {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
 
         var err = gl.getError();
-        var center = (p => (gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p), p))(new Uint8Array(4));
+        var backing = new Uint8Array(12).fill(173);
+        var center = new Uint8ClampedArray(backing.buffer, 4, 4);
+        var indexOf = String.prototype.indexOf;
+        try {
+          String.prototype.indexOf = function() { throw Error('dense pixels must use the native view'); };
+          gl.readPixels(16, 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, center);
+        } finally {
+          String.prototype.indexOf = indexOf;
+        }
+        var clipped = new Uint8Array(8).fill(173);
+        gl.readPixels(-1, 16, 2, 1, gl.RGBA, gl.UNSIGNED_BYTE, clipped);
         var bag = {
           vsOk: vsOk,
           fsOk: fsOk,
@@ -179,6 +189,8 @@ fn webgl_js_surface_draws_uniform_color_triangle_end_to_end() {
           g: center[1],
           b: center[2],
           a: center[3],
+          edges: backing[0] === 173 && backing[3] === 173 && backing[8] === 173 && backing[11] === 173,
+          clipped: clipped.join(','),
         };
     "#;
     rt.eval(setup).expect("setup");
@@ -189,6 +201,8 @@ fn webgl_js_surface_draws_uniform_color_triangle_end_to_end() {
     assert_eq!(read(&mut rt, "String(bag.posLoc)"), "0");
     assert_eq!(read(&mut rt, "String(bag.gotColorLoc)"), "true");
     assert_eq!(read(&mut rt, "String(bag.err)"), "0");
+    assert_eq!(read(&mut rt, "String(bag.edges)"), "true");
+    assert_eq!(read(&mut rt, "bag.clipped"), "173,173,173,173,0,0,0,255");
     assert_eq!(read(&mut rt, "String(bag.r)"), "0");
     assert_eq!(read(&mut rt, "String(bag.g)"), "255");
     assert_eq!(read(&mut rt, "String(bag.b)"), "0");

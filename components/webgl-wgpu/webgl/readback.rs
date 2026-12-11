@@ -60,7 +60,7 @@ impl WebGlContext {
             return Ok(Vec::new());
         }
         let Some(color) = self.color_attachment(self.read_framebuffer) else {
-            self.record_error(WebGlError::InvalidFramebufferOperation);
+            self.record_error(WebGlError::InvalidOperation);
             return Ok(Vec::new());
         };
         let (target_width, target_height) = color.size;
@@ -102,7 +102,7 @@ impl WebGlContext {
         }
         let color = self
             .color_attachment(self.read_framebuffer)
-            .ok_or(WebGlError::InvalidFramebufferOperation)?;
+            .ok_or(WebGlError::InvalidOperation)?;
         let (x, y) = (i64::from(x), i64::from(y));
         let (target_width, target_height) = (i64::from(color.size.0), i64::from(color.size.1));
         let left = x.clamp(0, target_width);

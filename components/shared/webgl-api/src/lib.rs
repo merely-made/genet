@@ -9,12 +9,14 @@ mod context;
 mod feedback;
 mod pixels;
 mod query;
+mod renderbuffer;
 mod reply;
 pub use compressed::{BlockSource, ClientBytes, CompressedTextureCommand};
 pub use context::{ContextAttributes, ContextRequest, PowerPreference, Profile};
 pub use feedback::TransformFeedbackCommand;
 pub use pixels::{PixelArrayKind, PixelSource, ReadDestination};
 pub use query::QueryCommand;
+pub use renderbuffer::RenderbufferCommand;
 pub use reply::{Reply, UniformValue};
 
 /// Plain declarations used by the host's separately versioned worker codec.
@@ -26,6 +28,7 @@ pub const WIRE_DECLARATIONS: &[&str] = &[
     include_str!("feedback.rs"),
     include_str!("pixels.rs"),
     include_str!("query.rs"),
+    include_str!("renderbuffer.rs"),
     include_str!("reply.rs"),
 ];
 
@@ -425,6 +428,7 @@ pub enum Command {
         framebuffer: ObjectId,
     },
     CheckFramebufferStatus(u32),
+    Renderbuffer(RenderbufferCommand),
     FramebufferTexture2D {
         target: u32,
         attachment: u32,

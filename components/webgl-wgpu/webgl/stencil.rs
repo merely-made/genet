@@ -21,6 +21,7 @@ pub(super) struct Stencil {
 pub(super) struct DepthStencilDraw {
     pub(super) state: wgpu::DepthStencilState,
     pub(super) reference: u32,
+    pub(super) size: (u32, u32),
     view: wgpu::TextureView,
     depth: bool,
     stencil: bool,
@@ -44,12 +45,13 @@ impl DepthStencilDraw {
 
 impl WebGlContext {
     pub(super) fn draw_depth_stencil(&self) -> Result<Option<DepthStencilDraw>, WebGlError> {
-        if self.bound_framebuffer.is_some() {
+        let Some(target) = self.current_depth_stencil_target() else {
             return Ok(None);
-        }
-        let depth = self.depth.enabled && self.canvas.has_depth();
-        let stencil_enabled = self.stencil.enabled && self.canvas.has_stencil();
-        if !depth && !stencil_enabled {
+        };
+        let depth = self.depth.enabled && target.depth;
+        let stencil_enabled = self.stencil.enabled && target.stencil;
+        let depth_stencil_only = self.color_attachment(self.bound_framebuffer).is_none();
+        if !depth && !stencil_enabled && !depth_stencil_only {
             return Ok(None);
         }
         let (stencil, reference) = if stencil_enabled {
@@ -57,15 +59,12 @@ impl WebGlContext {
         } else {
             (wgpu::StencilState::default(), 0)
         };
-        let (Some(view), Some(format)) = (self.canvas.depth_view(), self.canvas.depth_format())
-        else {
-            return Ok(None);
-        };
+        let has_depth = target.format.has_depth_aspect();
         Ok(Some(DepthStencilDraw {
             state: wgpu::DepthStencilState {
-                format,
-                depth_write_enabled: Some(depth && self.depth.write),
-                depth_compare: Some(if depth {
+                format: target.format,
+                depth_write_enabled: has_depth.then_some(depth && self.depth.write),
+                depth_compare: has_depth.then_some(if depth {
                     self.depth.compare.to_wgpu()
                 } else {
                     wgpu::CompareFunction::Always
@@ -74,25 +73,25 @@ impl WebGlContext {
                 bias: wgpu::DepthBiasState::default(),
             },
             reference,
-            view: view.clone(),
-            depth,
-            stencil: stencil_enabled,
+            size: target.size,
+            view: target.view.clone(),
+            depth: depth || (depth_stencil_only && target.depth),
+            stencil: stencil_enabled || (depth_stencil_only && target.stencil),
         }))
     }
 
-    pub(super) fn clear_stencil_buffer(&self) -> Result<(), WebGlError> {
+    pub(super) fn clear_stencil_buffer(&mut self) -> Result<(), WebGlError> {
         if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
             return Err(WebGlError::InvalidFramebufferOperation);
         }
-        if self.bound_framebuffer.is_some() || !self.canvas.has_stencil() {
-            return Ok(());
-        }
-        let (Some(view), Some(format)) = (self.canvas.depth_view(), self.canvas.depth_format())
+        let Some(target) = self
+            .current_depth_stencil_target()
+            .filter(|target| target.stencil)
         else {
             return Ok(());
         };
         let (value, mask) = self.stencil.clear_value();
-        let scissor = self.draw_scissor(self.canvas.output.size);
+        let scissor = self.draw_scissor(target.size);
         if mask == 0 || scissor[2] == 0 || scissor[3] == 0 {
             return Ok(());
         }
@@ -106,7 +105,7 @@ impl WebGlContext {
                 label: Some("WebGL stencil clear"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view,
+                    view: target.view,
                     depth_ops: None,
                     stencil_ops: Some(wgpu::Operations {
                         load: if full_clear {
@@ -122,7 +121,7 @@ impl WebGlContext {
                 multiview_mask: None,
             });
             if !full_clear {
-                let pipeline = masked_stencil_clear(device, format, mask);
+                let pipeline = masked_stencil_clear(device, target.format, mask);
                 pass.set_pipeline(&pipeline);
                 pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
                 pass.set_stencil_reference(value);
@@ -130,6 +129,7 @@ impl WebGlContext {
             }
         }
         self.canvas.queue.submit([encoder.finish()]);
+        self.finished = false;
         Ok(())
     }
 }
@@ -169,8 +169,10 @@ fn masked_stencil_clear(
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: Some(wgpu::DepthStencilState {
             format,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
+            depth_write_enabled: format.has_depth_aspect().then_some(false),
+            depth_compare: format
+                .has_depth_aspect()
+                .then_some(wgpu::CompareFunction::Always),
             stencil: wgpu::StencilState {
                 front: face,
                 back: face,

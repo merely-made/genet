@@ -75,6 +75,10 @@ impl FormatRow {
         self.internal
     }
 
+    pub(super) fn external_format(self) -> u32 {
+        self.external
+    }
+
     pub(super) fn source_type(self) -> u32 {
         self.ty
     }

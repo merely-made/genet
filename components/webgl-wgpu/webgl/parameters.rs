@@ -166,14 +166,22 @@ impl WebGlContext {
             0x9243 => Reply::Int(i64::from(self.unpack_color_conversion)),
             0x86a3 => self.extensions.compressed_formats(),
             0x9245 | 0x9246 => return self.extensions.unmasked_parameter(name),
-            0x0d33 | 0x851c => Reply::Int(i64::from(
+            0x0d33 | 0x84e8 | 0x851c => Reply::Int(i64::from(
                 self.canvas.device.limits().max_texture_dimension_2d,
             )),
+            0x8cdf | 0x8824 if self.profile == Profile::WebGl2 => Reply::Int(1),
             0x8869 => Reply::Int(MAX_VERTEX_ATTRIBS as i64),
             0x0b70 => Reply::Float2(self.depth.range),
             0x0b72 => Reply::Bool(self.depth.write),
             0x0b73 => Reply::Float(self.depth.clear),
             0x0b74 => Reply::Int(self.depth.compare as i64),
+            0x0c22 => Reply::Float4(self.clear_color),
+            0x0d52..=0x0d55 => Reply::Int(i64::from(self.current_color_bits((name - 0x0d52) as usize))),
+            0x0d56 => Reply::Int(i64::from(self.depth_stencil_bits(true))),
+            0x0d57 => Reply::Int(i64::from(self.depth_stencil_bits(false))),
+            0x8ca7 => self
+                .bound_renderbuffer
+                .map_or(Reply::Null, |id| Reply::Object(ObjectId(id.0))),
             0x8b8d => self
                 .current_program
                 .map_or(Reply::Null, |program| Reply::Object(ObjectId(program.0))),

@@ -13,10 +13,7 @@ impl WebGlContext {
         sampling: TextureSampling,
     ) -> Result<Option<wgpu::TextureView>, WebGlError> {
         let dimension = view_dimension(sampler);
-        let integer = integer_class(sampler.class);
-        if integer && !sampling.integer_filters_complete() {
-            return Ok(None);
-        }
+        let filters_complete = !integer_class(sampler.class) || sampling.integer_filters_complete();
         if let Some(texture) = self
             .textures
             .get(&id)
@@ -26,6 +23,9 @@ impl WebGlContext {
                 return Ok(None);
             };
             self.require_sampling_class(gpu, sampler.class)?;
+            if !filters_complete {
+                return Ok(None);
+            }
             let last = texture.immutable_levels - 1;
             let base = sampling.base_level.min(last);
             let max = sampling.max_level.max(base).min(last);
@@ -49,7 +49,7 @@ impl WebGlContext {
         };
         self.require_sampling_class(gpu, sampler.class)?;
         let mipmaps_required = sampling.uses_mipmaps();
-        if mipmaps_required && sampling.max_level < base {
+        if !filters_complete || (mipmaps_required && sampling.max_level < base) {
             return Ok(None);
         }
 

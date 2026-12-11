@@ -104,6 +104,8 @@ pub enum WebGlFramebufferStatus {
     Complete,
     IncompleteMissingAttachment,
     IncompleteAttachment,
+    IncompleteDimensions,
+    Unsupported,
 }
 
 /// One face of a cube-map texture. Matches the WebGL
@@ -218,16 +220,8 @@ enum TextureKind {
     Texture2DArray,
 }
 
-struct RenderbufferObject {
-    texture: wgpu::Texture,
-    size: (u32, u32),
-}
-
-#[derive(Default)]
-struct FramebufferObject {
-    color: Option<framebuffers::FramebufferAttachment>,
-    was_bound: bool,
-}
+use framebuffers::FramebufferObject;
+use renderbuffers::RenderbufferObject;
 
 struct ShaderObject {
     stage: ShaderStage,
@@ -258,7 +252,7 @@ struct AttributeBufferLayout {
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 struct VertexPipelineKey {
-    target_format: wgpu::TextureFormat,
+    target_format: Option<wgpu::TextureFormat>,
     image_rows: bool,
     topology: wgpu::PrimitiveTopology,
     strip_index_format: Option<wgpu::IndexFormat>,
@@ -426,6 +420,7 @@ mod pipeline;
 mod programs;
 mod queries;
 mod readback;
+mod renderbuffers;
 mod samplers;
 mod state;
 mod stencil;
@@ -446,6 +441,8 @@ mod tests_framebuffer;
 mod tests_index_texture;
 #[cfg(test)]
 mod tests_queries;
+#[cfg(test)]
+mod tests_renderbuffers;
 #[cfg(test)]
 mod tests_variants;
 #[cfg(test)]

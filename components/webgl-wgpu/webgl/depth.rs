@@ -73,15 +73,15 @@ impl WebGlContext {
         Ok(())
     }
 
-    pub(super) fn clear_scissored_depth(&self, value: f32) {
-        let [x, y, width, height] = self.draw_scissor(self.canvas.output.size);
+    pub(super) fn clear_scissored_depth(
+        &self,
+        target: framebuffers::DepthStencilTarget<'_>,
+        value: f32,
+    ) {
+        let [x, y, width, height] = self.draw_scissor(target.size);
         if width == 0 || height == 0 {
             return;
         }
-        let (Some(view), Some(format)) = (self.canvas.depth_view(), self.canvas.depth_format())
-        else {
-            return;
-        };
         let device = &self.canvas.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("WebGL scissored depth clear"),
@@ -107,7 +107,7 @@ impl WebGlContext {
             },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
-                format,
+                format: target.format,
                 depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::Always),
                 stencil: Default::default(),
@@ -141,7 +141,7 @@ impl WebGlContext {
                 label: Some("WebGL scissored depth clear"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view,
+                    view: target.view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,

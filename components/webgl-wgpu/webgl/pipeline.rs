@@ -42,7 +42,6 @@ pub(super) fn vertex_stride(kind: VertexAttributeKind) -> u64 {
 
 pub(super) fn build_render_pipeline(
     device: &wgpu::Device,
-    format: wgpu::TextureFormat,
     translated: &TranslatedProgram,
     reflection: &ProgramReflection,
     pipeline_key: &VertexPipelineKey,
@@ -129,13 +128,15 @@ pub(super) fn build_render_pipeline(
             module: &fragment_shader,
             entry_point: Some("main"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: pipeline_key.blend,
-                write_mask: color_writes_from_mask(unpack_color_mask(
-                    pipeline_key.color_write_mask,
-                )),
-            })],
+            targets: &[pipeline_key
+                .target_format
+                .map(|format| wgpu::ColorTargetState {
+                    format,
+                    blend: pipeline_key.blend,
+                    write_mask: color_writes_from_mask(unpack_color_mask(
+                        pipeline_key.color_write_mask,
+                    )),
+                })],
         }),
         primitive: wgpu::PrimitiveState {
             topology: pipeline_key.topology,

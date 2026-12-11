@@ -24,8 +24,8 @@ use crate::canvas::FrameSlots;
 use crate::worker::{FromWorker, ToWorker, WorkerBoot, WorkerPolicy, worker_main};
 use crate::worker_wire::{Frame, read_frame, read_json, write_canvas, write_json, write_message};
 
-/// 6: worker-scoped WebGL requests, replies and device transitions.
-const PROTOCOL_VERSION: u32 = 6;
+/// 7: the ordinal-encoded WebGL schema includes renderbuffer commands.
+const PROTOCOL_VERSION: u32 = 7;
 
 /// Concrete engine built into the selected helper executable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

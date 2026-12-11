@@ -9,6 +9,7 @@ impl WebGlContext {
         match kind {
             ObjectKind::VertexArray => self.is_vertex_array(object),
             ObjectKind::Framebuffer => self.is_framebuffer(object),
+            ObjectKind::Renderbuffer => self.is_renderbuffer(object),
             ObjectKind::TransformFeedback => self.is_feedback(object),
             ObjectKind::Query => self.queries.is_query(object),
             _ => self.objects.get(&object) == Some(&kind),
@@ -38,6 +39,9 @@ impl WebGlContext {
             },
             ObjectKind::Framebuffer => {
                 self.unbind_deleted_framebuffer(WebGlFramebufferId(object.0))
+            },
+            ObjectKind::Renderbuffer => {
+                self.detach_deleted_renderbuffer(WebGlRenderbufferId(object.0))
             },
             ObjectKind::VertexArray => self.delete_vertex_array(object),
             _ => {},
@@ -114,7 +118,8 @@ impl WebGlContext {
                     || self
                         .framebuffers
                         .values()
-                        .any(|fbo| matches!(fbo.color, Some(FramebufferAttachment::Texture(texture)) if texture.id == id))
+                        .flat_map(FramebufferObject::attachments)
+                        .any(|image| matches!(image, FramebufferAttachment::Texture(texture) if texture.id == id))
                 {
                     return false;
                 }
@@ -136,7 +141,8 @@ impl WebGlContext {
                     || self
                         .framebuffers
                         .values()
-                        .any(|fbo| matches!(fbo.color, Some(FramebufferAttachment::Renderbuffer(attached)) if attached == id))
+                        .flat_map(FramebufferObject::attachments)
+                        .any(|image| image == FramebufferAttachment::Renderbuffer(id))
                 {
                     return false;
                 }

@@ -426,6 +426,7 @@ impl WebGlContext {
         };
         let gpu = object.gpu.as_ref().filter(|_| object.renderable)?;
         Some(ColorAttachment {
+            implicit_alpha: false,
             texture: &gpu.texture,
             size: (size[0], size[1]),
             level: gpu_level,

@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use super::feedback::{ActiveFeedback, Primitive};
+use super::feedback::{ActiveFeedback, CapturePipelineKey, Primitive};
 use super::feedback_gpu::{CapturePipeline, CaptureTarget};
 use super::pipeline::{GroupZeroResources, program_binding_layout};
 use super::vertex_arrays::{packed_type, scalar_size};
@@ -103,29 +103,33 @@ impl WebGlContext {
             .reflection
             .as_ref()
             .ok_or(WebGlError::InvalidOperation)?;
-        let filterable_samplers: Vec<_> = resources
-            .samplers
-            .iter()
-            .map(|view| view.uses_filtering())
-            .collect();
+        let key = CapturePipelineKey {
+            filterable_samplers: resources
+                .samplers
+                .iter()
+                .map(|view| view.uses_filtering())
+                .collect(),
+            depth_range: self.depth.override_key(shader.depth_range),
+        };
         if !program
             .feedback
             .pipeline
             .as_ref()
-            .is_some_and(|(key, _)| *key == filterable_samplers)
+            .is_some_and(|(cached, _)| *cached == key)
         {
             let resources = program_binding_layout(
                 &self.canvas.device,
                 reflection,
                 wgpu::ShaderStages::COMPUTE,
-                &filterable_samplers,
+                &key.filterable_samplers,
             );
-            let pipeline = CapturePipeline::new(&self.canvas.device, shader, resources);
+            let pipeline =
+                CapturePipeline::new(&self.canvas.device, shader, resources, key.depth_range);
             self.programs
                 .get_mut(&active.program)
                 .expect("linked")
                 .feedback
-                .pipeline = Some((filterable_samplers, pipeline));
+                .pipeline = Some((key, pipeline));
         }
         let program = &self.programs[&active.program];
         let feedback = &program.feedback;

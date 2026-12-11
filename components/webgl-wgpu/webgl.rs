@@ -262,6 +262,7 @@ struct VertexPipelineKey {
     multisample: wgpu::MultisampleState,
     image_rows: bool,
     fragment_window_height: Option<u32>,
+    depth_range: Option<[u32; 2]>,
     filterable_samplers: Vec<bool>,
     topology: wgpu::PrimitiveTopology,
     strip_index_format: Option<wgpu::IndexFormat>,

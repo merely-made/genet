@@ -103,6 +103,9 @@ impl WebGlContext {
             fragment_window_height: (translated.fragment_window.y_bias
                 && self.bound_framebuffer.is_none())
             .then_some(self.canvas.output.size.1),
+            depth_range: self
+                .depth
+                .override_key(translated.depth_range.vertex || translated.depth_range.fragment),
             filterable_samplers: sampler_views.iter().map(|view| view.uses_filtering()).collect(),
             topology: mode.topology(),
             strip_index_format: None,
@@ -155,7 +158,7 @@ impl WebGlContext {
                 self.record_error(WebGlError::InvalidOperation);
                 return;
             };
-            program.pipelines.insert(pipeline_key.clone(), pipeline);
+            program.cache_render_pipeline(&pipeline_key, pipeline);
         }
         let Some(program) = self.programs.get(&program_id) else {
             self.record_error(WebGlError::InvalidOperation);
@@ -334,6 +337,9 @@ impl WebGlContext {
             fragment_window_height: (translated.fragment_window.y_bias
                 && self.bound_framebuffer.is_none())
             .then_some(self.canvas.output.size.1),
+            depth_range: self
+                .depth
+                .override_key(translated.depth_range.vertex || translated.depth_range.fragment),
             filterable_samplers: sampler_views.iter().map(|view| view.uses_filtering()).collect(),
             topology,
             strip_index_format: matches!(
@@ -366,7 +372,7 @@ impl WebGlContext {
                 self.record_error(WebGlError::InvalidOperation);
                 return;
             };
-            program.pipelines.insert(pipeline_key.clone(), pipeline);
+            program.cache_render_pipeline(&pipeline_key, pipeline);
         }
         let Some(program) = self.programs.get(&program_id) else {
             self.record_error(WebGlError::InvalidOperation);

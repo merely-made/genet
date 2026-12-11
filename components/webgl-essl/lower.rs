@@ -180,7 +180,7 @@ pub(crate) fn lower_to_wgsl_with_types(
 pub(crate) fn lower_linked_vertex(
     shader: &PreparedShader,
     plan: &crate::reflect::LinkedProgramPlan,
-) -> Result<(String, String), LoweringError> {
+) -> Result<(RasterShader, String), LoweringError> {
     let bytes = serialize_spirv(
         &shader.tu,
         shader.stage,
@@ -189,7 +189,7 @@ pub(crate) fn lower_linked_vertex(
         FragmentDepth::Unused,
         shader.constants,
     )?;
-    let screen = naga_pipeline(bytes.clone(), false)?;
+    let screen = naga_pipeline_with_window(bytes.clone(), false)?;
     let image = naga_pipeline(bytes, true)?;
     Ok((screen, image))
 }
@@ -197,7 +197,7 @@ pub(crate) fn lower_linked_vertex(
 pub(crate) fn lower_linked_fragment(
     shader: &PreparedShader,
     plan: &crate::reflect::LinkedProgramPlan,
-) -> Result<(String, Option<String>, crate::FragmentWindow), LoweringError> {
+) -> Result<(RasterShader, Option<String>), LoweringError> {
     let depth = FragmentDepth::for_shader(&shader.tu, shader.stage, &shader.call_outputs);
     let emit = |mode| {
         naga_pipeline_with_window(
@@ -212,13 +212,13 @@ pub(crate) fn lower_linked_fragment(
             false,
         )
     };
-    let (fragment, window) = emit(depth)?;
+    let fragment = emit(depth)?;
     let depthless = if depth == FragmentDepth::Export {
-        Some(emit(FragmentDepth::Private)?.0)
+        Some(emit(FragmentDepth::Private)?.wgsl)
     } else {
         None
     };
-    Ok((fragment, depthless, window))
+    Ok((fragment, depthless))
 }
 
 fn serialize_spirv(
@@ -246,13 +246,19 @@ fn serialize_spirv(
 /// emit paths can panic on malformed intermediate IR. For adversarial
 /// shader input the boundary is load-bearing, not just defensive.
 fn naga_pipeline(bytes: Vec<u8>, image_rows: bool) -> Result<String, LoweringError> {
-    naga_pipeline_with_window(bytes, image_rows).map(|(wgsl, _)| wgsl)
+    naga_pipeline_with_window(bytes, image_rows).map(|shader| shader.wgsl)
+}
+
+pub(crate) struct RasterShader {
+    pub(crate) wgsl: String,
+    pub(crate) fragment_window: crate::FragmentWindow,
+    pub(crate) depth_range: bool,
 }
 
 fn naga_pipeline_with_window(
     bytes: Vec<u8>,
     image_rows: bool,
-) -> Result<(String, crate::FragmentWindow), LoweringError> {
+) -> Result<RasterShader, LoweringError> {
     let join_result = std::thread::Builder::new()
         .name("webgl-essl-naga".into())
         .stack_size(8 * 1024 * 1024)
@@ -336,10 +342,7 @@ pub(crate) struct EmittedUniformMember {
     pub(crate) fields: Vec<Self>,
 }
 
-fn run_naga(
-    bytes: &[u8],
-    image_rows: bool,
-) -> Result<(String, crate::FragmentWindow), LoweringError> {
+fn run_naga(bytes: &[u8], image_rows: bool) -> Result<RasterShader, LoweringError> {
     // The intermediate keeps ESSL clip-space Y, which already points up
     // like WGSL clip-space Y on the screen. For framebuffer image rows,
     // negate only the final position Y so GL bottom maps to physical row 0.
@@ -351,8 +354,11 @@ fn run_naga(
         .map_err(|e| LoweringError::NagaParse(format!("{e:?}")))?;
     raster_depth::map_clip_depth(&mut module)?;
     texture::complete_array_size_helpers(&mut module);
-    let window = fragment_window::overrides(&module);
-    Ok((wgsl::emit(&mut module)?, window))
+    Ok(RasterShader {
+        fragment_window: fragment_window::overrides(&module),
+        depth_range: fragment_window::has_depth_range(&module),
+        wgsl: wgsl::emit(&mut module)?,
+    })
 }
 
 fn panic_payload_msg(payload: Box<dyn std::any::Any + Send>) -> String {
@@ -734,11 +740,28 @@ fn build_spirv(
         );
     }
 
-    if stage == ShaderStage::Fragment && fragment_window::uses_position(tu) {
-        inputs.insert(
-            crate::ast::FRAG_COORD.into(),
-            stage_io::builtin_input(&mut b, BuiltIn::FragCoord, type_vec4, TypeKind::Vec4),
-        );
+    if stage == ShaderStage::Fragment {
+        for (name, builtin, ty, kind) in [
+            (
+                crate::ast::FRAG_COORD,
+                BuiltIn::FragCoord,
+                type_vec4,
+                TypeKind::Vec4,
+            ),
+            (
+                crate::ast::FRONT_FACING,
+                BuiltIn::FrontFacing,
+                type_bool,
+                TypeKind::Bool,
+            ),
+        ] {
+            if fragment_window::uses_input(tu, name) {
+                inputs.insert(
+                    name.into(),
+                    stage_io::builtin_input(&mut b, builtin, ty, kind),
+                );
+            }
+        }
     }
 
     // Outputs: under ShaderStage::Vertex, varyings become Output
@@ -2678,6 +2701,9 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             }
             if let Some(value) = ctx.builtin_constants.get(name) {
                 return Ok(int_constant(ctx, value));
+            }
+            if name == crate::ast::DEPTH_RANGE {
+                return fragment_window::depth_range(ctx);
             }
             if let Some(&constant) = ctx.global_constants.get(name) {
                 return Ok(constant);

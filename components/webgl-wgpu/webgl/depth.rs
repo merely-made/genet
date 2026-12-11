@@ -25,6 +25,12 @@ impl Default for DepthState {
     }
 }
 
+impl DepthState {
+    pub(super) fn override_key(&self, used: bool) -> Option<[u32; 2]> {
+        used.then(|| self.range.map(f32::to_bits))
+    }
+}
+
 pub(super) fn clamp_depth(value: f32) -> f32 {
     if value.is_nan() {
         0.0

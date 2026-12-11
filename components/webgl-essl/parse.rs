@@ -16,7 +16,10 @@
 //! [`Parser::eat_keyword`]) live here; submodules read them through
 //! private-but-child-visible Rust scoping rules.
 
-use crate::ast::{MatrixOrder, TranslationUnit};
+use crate::ast::{
+    DEPTH_RANGE, DEPTH_RANGE_DECL, DEPTH_RANGE_FIELDS, DEPTH_RANGE_TYPE, ExternalDecl, MatrixOrder,
+    PrecisionQualifier, StructDecl, StructField, TranslationUnit, TypeKind, TypeSpec,
+};
 use crate::error::{Error, ErrorKind};
 use crate::span::Span;
 use crate::token::{Keyword, Punct, Token, TokenKind};
@@ -55,6 +58,30 @@ fn parse_with_fragment_output_alias(
     };
     let start = p.peek_span().start;
     let mut decls = Vec::new();
+    if p.tokens.iter().any(|token| {
+        matches!(&token.kind, TokenKind::Ident(name) if name == DEPTH_RANGE || name == DEPTH_RANGE_TYPE)
+    }) {
+        // Intern the implicit type before authored structures. It participates
+        // in ordinary member access and aggregate copies, not user reflection.
+        let span = DEPTH_RANGE_DECL;
+        p.struct_indices.insert(DEPTH_RANGE_TYPE.into(), 0);
+        p.next_struct_index = 1;
+        decls.push(ExternalDecl::Struct(StructDecl {
+            name: Some(DEPTH_RANGE_TYPE.into()),
+            name_span: None,
+            fields: DEPTH_RANGE_FIELDS
+                .map(|name| StructField {
+                    ty: TypeSpec { kind: TypeKind::Float, span },
+                    precision: Some(PrecisionQualifier::High),
+                    name: name.into(),
+                    name_span: span,
+                    array_length: None,
+                    span,
+                })
+                .into(),
+            span,
+        }));
+    }
     while !p.at_end() {
         if !p.file_scope_struct(&mut decls)? {
             p.external_decl(&mut decls)?;

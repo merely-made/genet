@@ -15,6 +15,12 @@ use crate::token::Keyword;
 pub(crate) const LEGACY_FRAG_DATA_ZERO: &str = "gl_FragData[0]";
 pub(crate) const FRAG_DEPTH_EXT: &str = "gl_FragDepthEXT";
 pub(crate) const FRAG_COORD: &str = "gl_FragCoord";
+pub(crate) const FRONT_FACING: &str = "gl_FrontFacing";
+pub(crate) const DEPTH_RANGE: &str = "gl_DepthRange";
+pub(crate) const DEPTH_RANGE_TYPE: &str = "gl_DepthRangeParameters";
+pub(crate) const DEPTH_RANGE_FIELDS: [&str; 3] = ["near", "far", "diff"];
+// No authored identifier can have an empty extent at offset zero.
+pub(crate) const DEPTH_RANGE_DECL: Span = Span { start: 0, end: 0 };
 pub(crate) const DERIVATIVES: [&str; 3] = ["dFdx", "dFdy", "fwidth"];
 
 pub(crate) fn is_derivative(name: &str) -> bool {

@@ -14,13 +14,15 @@ use naga::{
 use crate::{CompiledShader, LinkedCompileError, ast::TypeKind, plan_link, validate};
 
 use super::capture::{CaptureBody, build_capture_body};
-use super::{LoweringError, panic_payload_msg};
+use super::{LoweringError, fragment_window, panic_payload_msg};
 
 pub const CAPTURE_WORKGROUP_SIZE: u32 = 64;
 
 #[derive(Clone, Debug)]
 pub struct CaptureShader {
     pub wgsl: String,
+    /// The compute vertex body reads the draw's viewport depth state.
+    pub depth_range: bool,
     /// Each record starts with vertex ID and instance ID as raw u32.
     pub input_stride_words: u32,
     pub inputs: Vec<CaptureInput>,
@@ -244,6 +246,7 @@ fn emit_capture(mut capture: CaptureBody) -> Result<CaptureShader, LoweringError
     let wgsl = super::wgsl::emit(module)?;
     Ok(CaptureShader {
         wgsl,
+        depth_range: fragment_window::has_depth_range(module),
         input_stride_words: capture.input_stride_words,
         inputs: capture
             .inputs

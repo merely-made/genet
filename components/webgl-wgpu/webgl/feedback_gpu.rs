@@ -48,6 +48,7 @@ impl CapturePipeline {
         device: &wgpu::Device,
         shader: &CaptureShader,
         resources: wgpu::BindGroupLayout,
+        depth_range: Option<[u32; 2]>,
     ) -> Self {
         let records = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("WebGL transform feedback records"),
@@ -58,14 +59,19 @@ impl CapturePipeline {
             bind_group_layouts: &[Some(&resources), Some(&records)],
             immediate_size: 0,
         });
+        let depth_constants = depth_range
+            .map(|range| webgl_essl::DepthRangeOverrides::constants(range.map(f32::from_bits)));
         Self {
             capture: compute_pipeline(
                 device,
                 &shader.wgsl,
                 "webgl_capture",
                 Some(&pipeline_layout),
+                depth_constants
+                    .as_ref()
+                    .map_or(&[], |constants| constants.as_slice()),
             ),
-            scatter: compute_pipeline(device, SCATTER, "scatter", None),
+            scatter: compute_pipeline(device, SCATTER, "scatter", None, &[]),
             resources,
             records,
         }
@@ -154,6 +160,7 @@ fn compute_pipeline(
     wgsl: &str,
     entry: &str,
     layout: Option<&wgpu::PipelineLayout>,
+    constants: &[(&str, f64)],
 ) -> wgpu::ComputePipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(entry),
@@ -164,7 +171,10 @@ fn compute_pipeline(
         layout,
         module: &module,
         entry_point: Some(entry),
-        compilation_options: wgpu::PipelineCompilationOptions::default(),
+        compilation_options: wgpu::PipelineCompilationOptions {
+            constants,
+            ..Default::default()
+        },
         cache: None,
     })
 }

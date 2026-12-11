@@ -27,6 +27,7 @@ pub(crate) fn translate_canonical_essl_pair(
         fragment_wgsl: linked.fragment_wgsl,
         fragment_without_depth_wgsl: linked.fragment_without_depth_wgsl,
         fragment_window: linked.fragment_window,
+        depth_range: linked.depth_range,
         reflection,
     })
 }
@@ -43,6 +44,7 @@ pub(crate) fn translate_compiled_essl_pair(
         fragment_wgsl: linked.fragment_wgsl,
         fragment_without_depth_wgsl: linked.fragment_without_depth_wgsl,
         fragment_window: linked.fragment_window,
+        depth_range: linked.depth_range,
         reflection,
     })
 }

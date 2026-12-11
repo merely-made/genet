@@ -765,3 +765,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   distinguish `16,777,217` from its rounded float representation. Two
   unchanged WebGL 1 float-pointer and raster controls also pass. Matching
   protocol 21 workers verify both integer pointer and generic values.
+- 2026-12-11: `gl_FrontFacing` uses native face state under the selected
+  framebuffer's row convention. `gl_DepthRange` uses the current clamped
+  draw range in raster and transform-feedback shaders; active fields are
+  queryable without writable uniform locations. Both engines pass all
+  12 runs of the three unchanged OGLES pages and seven independent GPU
+  controls per engine.

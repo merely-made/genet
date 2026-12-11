@@ -28,7 +28,13 @@ pub(super) struct ProgramFeedback {
     requested_mode: u32,
     pub(super) linked_mode: u32,
     pub(super) shader: Option<CaptureShader>,
-    pub(super) pipeline: Option<(Vec<bool>, CapturePipeline)>,
+    pub(super) pipeline: Option<(CapturePipelineKey, CapturePipeline)>,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct CapturePipelineKey {
+    pub(super) filterable_samplers: Vec<bool>,
+    pub(super) depth_range: Option<[u32; 2]>,
 }
 
 impl Default for ProgramFeedback {

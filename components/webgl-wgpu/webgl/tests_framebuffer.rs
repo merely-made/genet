@@ -8,6 +8,68 @@ use crate::{CANONICAL_TRIANGLE_FRAGMENT_SHADER, CANONICAL_TRIANGLE_VERTEX_SHADER
 use webgl_api::ReadDestination;
 
 #[test]
+fn depth_range_state_and_facing_reach_both_raster_targets() {
+    use webgl_api::Command;
+
+    let mut context = make_context(8, 8);
+    let program = context
+        .create_program_from_essl(
+            "attribute vec2 p;
+             varying float n;
+             void main() { gl_Position = vec4(p, -.5, 1.); n = gl_DepthRange.near; }",
+            "precision highp float;
+             varying float n;
+             void main() {
+                 float r = gl_FrontFacing ? 1. : 0.;
+                 gl_FragColor = vec4(r, n, gl_FragCoord.z, 1.);
+             }",
+        )
+        .unwrap();
+    let vertices = context.create_buffer();
+    context.bind_buffer(BufferTarget::ArrayBuffer, Some(vertices));
+    context.buffer_data_f32(
+        BufferTarget::ArrayBuffer,
+        &[-1., -1., 3., -1., -1., 3.],
+        BufferUsage::StaticDraw,
+    );
+    context.use_program(Some(program));
+    context.enable_vertex_attrib_array(0);
+    context.vertex_attrib_pointer_f32(0, 2, false, 0, 0);
+    let texture = context.create_texture();
+    let framebuffer = context.create_framebuffer();
+    context.bind_texture_2d(Some(texture));
+    context.tex_image_2d_rgba8(8, 8, &[0; 8 * 8 * 4]);
+    context.bind_framebuffer(Some(framebuffer));
+    context.framebuffer_texture_2d(Some(texture));
+    assert!(
+        context
+            .get_uniform_location(program, "gl_DepthRange.near")
+            .is_none()
+    );
+
+    for target in [None, Some(framebuffer)] {
+        context.bind_framebuffer(target);
+        for (range, facing, expected) in [
+            ([0.125, 0.625], 0x0901, [255, 32, 64, 255]),
+            ([0.375, 0.375], 0x0900, [0, 96, 96, 255]),
+        ] {
+            context.dispatch(Command::DepthRange(range));
+            context.dispatch(Command::FrontFace(facing));
+            context.draw_arrays(PrimitiveMode::Triangles, 0, 3);
+            let pixel = context.read_pixels(3, 4, 1, 1).unwrap();
+            assert_eq!(&pixel[..4], &expected, "framebuffer={target:?}");
+            assert!(
+                context.programs[&program]
+                    .pipelines
+                    .keys()
+                    .all(|key| key.depth_range == Some(range.map(f32::to_bits)))
+            );
+        }
+    }
+    assert_eq!(context.get_error(), WebGlError::NoError);
+}
+
+#[test]
 fn framebuffer_rows_follow_gl_without_reversing_the_screen() {
     use super::readback::read_texture_bytes;
     use webgl_api::{Command, Reply};

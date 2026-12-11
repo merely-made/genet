@@ -4,34 +4,80 @@
 use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{Decoration, Word};
 
-use crate::ast::{Expr, FRAG_COORD, TranslationUnit, TypeKind};
+use crate::ast::{Expr, TranslationUnit, TypeKind};
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 use crate::{FragmentWindow, Span};
 
 use super::{Ctx, LoweringError, lower_expr, spv_type_for_kind};
 
-pub(super) fn uses_position(tu: &TranslationUnit) -> bool {
-    struct Use(bool);
+pub(super) fn uses_input(tu: &TranslationUnit, name: &str) -> bool {
+    struct Use<'name> {
+        name: &'name str,
+        found: bool,
+    }
 
-    impl<'tree> Visitor<'tree> for Use {
+    impl<'tree> Visitor<'tree> for Use<'_> {
         fn visit_expr(&mut self, expr: &'tree Expr, visit: Visit) -> Walk {
-            if visit == Visit::Pre && matches!(expr, Expr::Ident { name, .. } if name == FRAG_COORD)
+            if visit == Visit::Pre && matches!(expr, Expr::Ident { name, .. } if name == self.name)
             {
-                self.0 = true;
+                self.found = true;
             }
-            if self.0 { Walk::Skip } else { Walk::Continue }
+            if self.found {
+                Walk::Skip
+            } else {
+                Walk::Continue
+            }
         }
     }
 
-    let mut usage = Use(false);
+    let mut usage = Use { name, found: false };
     walk_translation_unit(&mut usage, tu);
-    usage.0
+    usage.found
 }
 
 #[derive(Default)]
 pub(super) struct WindowConstants {
     y_scale: Option<Word>,
     y_bias: Option<Word>,
+    depth_near: Option<Word>,
+    depth_far: Option<Word>,
+}
+
+pub(super) fn depth_range(ctx: &mut Ctx) -> Result<Word, LoweringError> {
+    use crate::DepthRangeOverrides;
+    let [near, far] = [
+        window_constant(
+            &mut ctx.b,
+            ctx.type_float,
+            &mut ctx.fragment_window.depth_near,
+            DepthRangeOverrides::NEAR_ID,
+            "webgl_depth_near",
+            0.0,
+        ),
+        window_constant(
+            &mut ctx.b,
+            ctx.type_float,
+            &mut ctx.fragment_window.depth_far,
+            DepthRangeOverrides::FAR_ID,
+            "webgl_depth_far",
+            1.0,
+        ),
+    ];
+    let index = ctx.struct_name_to_idx[crate::ast::DEPTH_RANGE_TYPE];
+    let structure = ctx.struct_types[index as usize].type_id;
+    (|| {
+        let diff = ctx.b.f_sub(ctx.type_float, None, far, near)?;
+        ctx.b
+            .composite_construct(structure, None, [near, far, diff])
+    })()
+    .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))
+}
+
+pub(super) fn has_depth_range(module: &naga::Module) -> bool {
+    module
+        .overrides
+        .iter()
+        .any(|(_, constant)| constant.id == Some(crate::DepthRangeOverrides::NEAR_ID))
 }
 
 fn window_constant(

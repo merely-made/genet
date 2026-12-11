@@ -135,6 +135,7 @@ pub enum UniformStorage {
     Sampler {
         sampler_index: u32,
     },
+    Builtin, // Linked state with no application-writable uniform location.
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -146,7 +147,7 @@ pub struct LinkedProgramReflection {
     pub varyings: Vec<LinkedVarying>,
     pub samplers: Vec<SamplerBinding>,
     pub fragment_float_precision: Option<PrecisionQualifier>,
-    /// Statically reachable declarations, referencing the physical layout above.
+    /// Statically reachable declarations, including linked built-in state.
     pub active_attributes: Vec<ActiveAttribute>,
     pub active_uniforms: Vec<ActiveUniform>,
     /// Written user-defined fragment outputs and their emitted locations.

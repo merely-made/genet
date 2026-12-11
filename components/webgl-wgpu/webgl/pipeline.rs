@@ -44,6 +44,22 @@ pub(super) fn vertex_stride(kind: VertexAttributeKind) -> u64 {
     vertex_format(kind).size()
 }
 
+impl ProgramObject {
+    pub(super) fn cache_render_pipeline(
+        &mut self,
+        key: &VertexPipelineKey,
+        pipeline: PipelineObject,
+    ) {
+        // A page may change depth range every draw. Retain only the current
+        // specialization, while sharing its ordinary format/state variants.
+        if key.depth_range.is_some() {
+            self.pipelines
+                .retain(|old, _| old.depth_range == key.depth_range);
+        }
+        self.pipelines.insert(key.clone(), pipeline);
+    }
+}
+
 pub(super) fn build_render_pipeline(
     device: &wgpu::Device,
     translated: &TranslatedProgram,
@@ -141,6 +157,19 @@ pub(super) fn build_render_pipeline(
         let y_bias = f64::from(pipeline_key.fragment_window_height.unwrap_or(0));
         fragment_constants.push((webgl_essl::FragmentWindow::Y_BIAS_KEY, y_bias));
     }
+    let depth_constants = pipeline_key
+        .depth_range
+        .map(|range| webgl_essl::DepthRangeOverrides::constants(range.map(f32::from_bits)));
+    if translated.depth_range.fragment {
+        fragment_constants.extend(depth_constants.expect("fragment depth range specialization"));
+    }
+    let vertex_constants: &[(&str, f64)] = if translated.depth_range.vertex {
+        depth_constants
+            .as_ref()
+            .expect("vertex depth range specialization")
+    } else {
+        &[]
+    };
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("webgl-wgpu render pipeline"),
         layout: Some(&pipeline_layout),
@@ -148,7 +177,10 @@ pub(super) fn build_render_pipeline(
             module: &vertex_shader,
             entry_point: Some("main"),
             buffers: &vertex_buffer_layouts,
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: vertex_constants,
+                ..Default::default()
+            },
         },
         fragment: Some(wgpu::FragmentState {
             module: &fragment_shader,

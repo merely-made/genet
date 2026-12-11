@@ -5,7 +5,10 @@
 use std::collections::HashSet;
 
 use crate::PreparedShader;
-use crate::ast::{Expr, ExternalDecl, LEGACY_FRAG_DATA_ZERO, StorageQualifier};
+use crate::ast::{
+    DEPTH_RANGE, DEPTH_RANGE_DECL, DEPTH_RANGE_FIELDS, Expr, ExternalDecl, LEGACY_FRAG_DATA_ZERO,
+    StorageQualifier, TypeKind,
+};
 use crate::lower::EmittedUniformMember;
 use crate::validate::modified_name;
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
@@ -114,6 +117,24 @@ impl LinkedProgramReflection {
                 storage,
             });
         }
+        let depth_paths = [vertex, fragment]
+            .into_iter()
+            .filter_map(|shader| shader.reachable_struct_fields.get(&DEPTH_RANGE_DECL))
+            .flatten();
+        active_layout.extend(DEPTH_RANGE_FIELDS.into_iter().enumerate().filter_map(
+            |(index, field)| {
+                let used = depth_paths
+                    .clone()
+                    .any(|path| path.first().is_none_or(|&member| member == index as u32));
+                used.then(|| ActiveUniform {
+                    name: format!("{DEPTH_RANGE}.{field}"),
+                    kind: TypeKind::Float,
+                    size: 1,
+                    array_length: None,
+                    storage: UniformStorage::Builtin,
+                })
+            },
+        ));
         self.active_uniforms = active_layout;
 
         let active_outputs =

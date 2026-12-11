@@ -301,14 +301,16 @@ fn lower_linked(
     fragment: &PreparedShader,
     plan: &reflect::LinkedProgramPlan,
 ) -> Result<LinkedCompileResult, LinkedCompileError> {
-    let (vertex_wgsl, image_vertex_wgsl) =
+    let (vertex_module, image_vertex_wgsl) =
         lower::lower_linked_vertex(vertex, plan).map_err(LinkedCompileError::Lower)?;
-    let (fragment_wgsl, fragment_without_depth_wgsl, fragment_window) =
+    let (fragment_module, fragment_without_depth_wgsl) =
         lower::lower_linked_fragment(fragment, plan).map_err(LinkedCompileError::Lower)?;
     let (vertex_layout, vertex_block_size) =
-        lower::reflect_emitted_uniform_layout(&vertex_wgsl).map_err(LinkedCompileError::Lower)?;
+        lower::reflect_emitted_uniform_layout(&vertex_module.wgsl)
+            .map_err(LinkedCompileError::Lower)?;
     let (fragment_layout, fragment_block_size) =
-        lower::reflect_emitted_uniform_layout(&fragment_wgsl).map_err(LinkedCompileError::Lower)?;
+        lower::reflect_emitted_uniform_layout(&fragment_module.wgsl)
+            .map_err(LinkedCompileError::Lower)?;
     if vertex_layout != fragment_layout || vertex_block_size != fragment_block_size {
         return Err(LinkedCompileError::Link(
             "linked stages emitted different uniform layouts".into(),
@@ -353,11 +355,15 @@ fn lower_linked(
         .named_blocks
         .reflect(reflection.active_uniforms.len() as u32);
     Ok(LinkedCompileResult {
-        vertex_wgsl,
+        vertex_wgsl: vertex_module.wgsl,
         image_vertex_wgsl,
-        fragment_wgsl,
+        fragment_wgsl: fragment_module.wgsl,
         fragment_without_depth_wgsl,
-        fragment_window,
+        fragment_window: fragment_module.fragment_window,
+        depth_range: DepthRangeOverrides {
+            vertex: vertex_module.depth_range,
+            fragment: fragment_module.depth_range,
+        },
         reflection,
     })
 }
@@ -372,7 +378,25 @@ pub struct LinkedCompileResult {
     /// still sees the depth value it wrote; this form does not export it.
     pub fragment_without_depth_wgsl: Option<String>,
     pub fragment_window: FragmentWindow,
+    pub depth_range: DepthRangeOverrides,
     pub reflection: reflect::LinkedProgramReflection,
+}
+
+/// Viewport depth state needed by each linked stage. These values are
+/// implementation state, independent of user-visible uniform reflection.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct DepthRangeOverrides {
+    pub vertex: bool,
+    pub fragment: bool,
+}
+
+impl DepthRangeOverrides {
+    pub(crate) const NEAR_ID: u16 = 2;
+    pub(crate) const FAR_ID: u16 = 3;
+
+    pub fn constants([near, far]: [f32; 2]) -> [(&'static str, f64); 2] {
+        [("2", f64::from(near)), ("3", f64::from(far))]
+    }
 }
 
 /// Pipeline constants visible to the fragment executable, independent of

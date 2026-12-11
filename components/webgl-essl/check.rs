@@ -585,9 +585,7 @@ impl TypeChecker {
         result
     }
 
-    /// Seed the global scope with the special variables every WebGL 1
-    /// shader sees. Spec-faithful staging is a Step 4b refinement;
-    /// today this just prevents spurious `UnknownIdentifier` noise.
+    /// Seed the global scope with built-in variables before authored code.
     fn seed_global_builtins(&mut self) {
         let zero = Span::new(0, 0);
         let seed = |this: &mut Self, name: &str, ty: TypeKind, writable: bool| {
@@ -615,9 +613,18 @@ impl TypeChecker {
         }
         if fragment {
             seed(self, crate::ast::FRAG_COORD, TypeKind::Vec4, false);
+            seed(self, crate::ast::FRONT_FACING, TypeKind::Bool, false);
         }
         seed(self, "gl_PointCoord", TypeKind::Vec2, false);
-        seed(self, "gl_FrontFacing", TypeKind::Bool, false);
+        if let Some(&index) = self.struct_name_to_idx.get(crate::ast::DEPTH_RANGE_TYPE) {
+            let mut entry = ScopeEntry::var(
+                TypeKind::Struct(index),
+                crate::ast::DEPTH_RANGE_DECL,
+                SymbolKind::Builtin,
+            );
+            entry.writable = false;
+            self.define_in_current(crate::ast::DEPTH_RANGE, entry);
+        }
     }
 
     /// Pre-pass: build the typechecker's struct registry from
@@ -765,12 +772,12 @@ impl<'tree> Visitor<'tree> for TypeChecker {
         match visit {
             Visit::Pre => {
                 self.push_scope();
-                self.seed_global_builtins();
                 // Pre-pass: build the struct registry by walking
                 // `ExternalDecl::Struct` in source order — the
                 // index matches the parser's `TypeKind::Struct(i)`
                 // assignment.
                 self.collect_structs(tu);
+                self.seed_global_builtins();
                 let (overloads, param_lengths) = functions::collect(
                     tu,
                     self.stage,
@@ -954,7 +961,9 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                             if let Some(array) = array {
                                 self.arrays.insert(*span, array);
                             }
-                            if matches!(kind, SymbolKind::Global | SymbolKind::BlockUniform) {
+                            if matches!(kind, SymbolKind::Global | SymbolKind::BlockUniform)
+                                || (kind == SymbolKind::Builtin && name == crate::ast::DEPTH_RANGE)
+                            {
                                 self.uses.reference(
                                     declaration,
                                     *span,

@@ -31,6 +31,7 @@ pub(crate) struct TranslatedProgram {
     pub(crate) fragment_wgsl: String,
     pub(crate) fragment_without_depth_wgsl: Option<String>,
     pub(crate) fragment_window: webgl_essl::FragmentWindow,
+    pub(crate) depth_range: webgl_essl::DepthRangeOverrides,
     pub(crate) reflection: ProgramReflection,
 }
 

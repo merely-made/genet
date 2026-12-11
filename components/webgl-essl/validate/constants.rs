@@ -11,7 +11,7 @@ use crate::span::Span;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BindingKind {
     Runtime,
-    ReadOnlyParameter,
+    ReadOnly,
     Constant,
 }
 
@@ -33,6 +33,10 @@ impl<'tree> ConstantBindings<'tree> {
                 crate::shader_constants::NAMES
                     .into_iter()
                     .map(|name| (name, BindingKind::Constant))
+                    .chain(
+                        [crate::ast::DEPTH_RANGE, crate::ast::FRONT_FACING]
+                            .map(|name| (name, BindingKind::ReadOnly)),
+                    )
                     .collect(),
             ],
             struct_names: struct_names.collect(),
@@ -58,7 +62,7 @@ impl<'tree> ConstantBindings<'tree> {
 
     pub(super) fn bind_parameter(&mut self, name: &'tree str, is_const: bool) {
         let kind = if is_const {
-            BindingKind::ReadOnlyParameter
+            BindingKind::ReadOnly
         } else {
             BindingKind::Runtime
         };
@@ -86,7 +90,7 @@ impl<'tree> ConstantBindings<'tree> {
     pub(super) fn is_read_only(&self, name: &str) -> bool {
         matches!(
             self.lookup(name),
-            Some(BindingKind::Constant | BindingKind::ReadOnlyParameter)
+            Some(BindingKind::Constant | BindingKind::ReadOnly)
         )
     }
 

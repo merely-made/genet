@@ -155,15 +155,12 @@ fn source<E: ScriptEngine>(
     let bytes = match code {
         10 => {
             let id = number::<E>(cx, at)? as u32;
-            let image = cx.host_data().and_then(|data| {
+            let straight = number::<E>(cx, at + 4)? as u32 & 4 != 0;
+            let pixels = cx.host_data().and_then(|data| {
                 let host = data.downcast_ref::<RefCell<HostState>>()?;
-                host.borrow().canvas.image(id)
+                host.borrow().canvas.image_rgba8(id, straight)
             });
-            if let Some(image) = image {
-                let mut bytes = image.data_as_u8_slice().to_vec();
-                if number::<E>(cx, at + 4)? as u32 & 4 != 0 {
-                    genet_canvas2d::context::pixels::unpremultiply(&mut bytes);
-                }
+            if let Some(bytes) = pixels {
                 bytes
             } else {
                 kind = PixelArrayKind::UnavailableDom;

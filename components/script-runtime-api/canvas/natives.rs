@@ -27,7 +27,7 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<ParseColor>("__canvas2dColor", 2)?;
     engine.set_function::<ParseFont>("__canvas2dFont", 1)?;
     engine.set_function::<ReleaseImage>("__canvas2dReleaseImage", 1)?;
-    engine.set_function::<super::images::ImageOp>("__canvas2dImage", 10)?;
+    engine.set_function::<super::images::ImageOp>("__canvas2dImage", 11)?;
     Ok(())
 }
 

@@ -92,6 +92,8 @@ fn run_in_top<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) {
 
 #[path = "webgl_binding/blend.rs"]
 mod blend;
+#[path = "webgl_binding/bitmap_sources.rs"]
+mod bitmap_sources;
 #[path = "webgl_binding/framebuffer_blit.rs"]
 mod framebuffer_blit;
 #[path = "webgl_binding/depth_state.rs"]

@@ -18,7 +18,7 @@ use std::sync::Arc;
 pub(crate) enum Attachment {
     /// Premultiplied RGBA8 pixels, as the canvas image registry keeps them.
     Image(Arc<SurfacePixmap>),
-    /// Bytes the record interprets itself (an `ImageData`'s straight pixels).
+    /// Bytes the record interprets itself, such as straight-alpha image pixels.
     Bytes(Arc<[u8]>),
 }
 

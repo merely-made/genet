@@ -327,13 +327,17 @@
   }
   // A source for createImageBitmap: { id, width, height, temp } or a
   // promise of one (Blob), or null for a source with no pixels yet.
-  function bitmapSource(image) {
+  function bitmapSource(image, options) {
     if (image !== null && typeof image === 'object') {
       var data = get(c2d.imageData, image);
       if (data) {
         if (!data.width || !data.height || data.data.length !== data.width * data.height * 4)
           throw domError('InvalidStateError', 'The ImageData has been detached.');
-        var id = imageOp(IMG.FROM_DATA, data.data, data.width, data.height);
+        // Resample the original representation before choosing the output's
+        // alpha mode. An unscaled, premultiplied copy needs no straight data.
+        var straight = options.premultiply === 'none' ||
+          options.width !== undefined || options.height !== undefined;
+        var id = imageOp(IMG.FROM_DATA, data.data, data.width, data.height, straight ? 2 : 0);
         return id === null ? null : { id: +id, width: data.width, height: data.height, temp: true };
       }
       if (FormOps && FormOps.isBlob(image)) {
@@ -364,10 +368,12 @@
     else if (w === undefined) w = ceil(sw * h / sh);
     else if (h === undefined) h = ceil(sh * w / sw);
     var quality = options.quality === 'pixelated' ? -1 : QUALITIES.indexOf(options.quality) - 1;
-    var id = imageOp(IMG.CROP, source.id, sx, sy, sw, sh, w, h, quality, options.orientation === 'flipY' ? 1 : 0);
+    var keepStraight = options.premultiply === 'none';
+    var id = imageOp(IMG.CROP, source.id, sx, sy, sw, sh, w, h, quality,
+      options.orientation === 'flipY' ? 1 : 0, +keepStraight);
     if (source.temp) c2d.releaseImage(source.id);
     if (id === null) throw domError('InvalidStateError', 'The ImageBitmap could not be allocated.');
-    return makeBitmap(+id, w, h, source.clean, options.premultiply !== 'none');
+    return makeBitmap(+id, w, h, source.clean, !keepStraight);
   }
   function createImageBitmap(image) {
     var args = arguments;
@@ -383,7 +389,7 @@
       } else {
         options = bitmapOptions(args[1]);
       }
-      var source = bitmapSource(image);
+      var source = bitmapSource(image, options);
       if (source === null) throw domError('InvalidStateError', 'The image source has no pixels.');
       if (source instanceof NativePromise) {
         resolve(source.then(function(s) { return cropped(s, rect, options); }));

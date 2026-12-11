@@ -26,37 +26,114 @@ pub(crate) fn to_straight(image: &SurfacePixmap) -> Vec<u8> {
     data
 }
 
+/// Canvas composites from premultiplied pixels. A straight-alpha bitmap
+/// additionally owns its actual bytes, including RGB under zero alpha.
+#[derive(Clone)]
+pub(super) struct ImagePixels {
+    pub(super) canvas: Arc<SurfacePixmap>,
+    pub(super) straight: Option<Arc<[u8]>>,
+}
+
+impl ImagePixels {
+    fn from_straight(bytes: Vec<u8>, size: (u32, u32), keep_straight: bool) -> Option<Self> {
+        let straight = keep_straight.then(|| Arc::from(bytes.as_slice()));
+        let canvas = from_straight(bytes, size)?;
+        Some(Self { canvas, straight })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Crop {
+    rect: [f64; 4],
+    size: (u32, u32),
+    quality: Option<SmoothingQuality>,
+    flip_y: bool,
+}
+
 impl CanvasRegistry {
     pub(crate) fn image(&self, id: u32) -> Option<Arc<SurfacePixmap>> {
-        self.images.0.get(&id).cloned()
+        self.images.0.get(&id).map(|image| Arc::clone(&image.canvas))
     }
 
-    /// `src` of image `id` drawn into a new `size` image, flipped vertically
-    /// when asked; `None` quality turns smoothing off.
-    pub(crate) fn crop(
-        &mut self,
-        id: u32,
-        src: [f64; 4],
-        (width, height): (u32, u32),
-        quality: Option<SmoothingQuality>,
-        flip_y: bool,
-    ) -> Option<u32> {
-        let image = self.image(id)?;
+    pub(crate) fn image_rgba8(&self, id: u32, straight: bool) -> Option<Vec<u8>> {
+        if straight {
+            self.straight_rgba8(id).map(|bytes| bytes.to_vec())
+        } else {
+            self.image(id).map(|image| image.data_as_u8_slice().to_vec())
+        }
+    }
+
+    pub(super) fn straight_rgba8(&self, id: u32) -> Option<Arc<[u8]>> {
+        let image = self.images.0.get(&id)?;
+        Some(
+            image.straight.clone()
+                .unwrap_or_else(|| Arc::from(to_straight(&image.canvas))),
+        )
+    }
+
+    fn crop(&mut self, id: u32, crop: Crop, keep_straight: bool) -> Option<u32> {
+        let image = self.images.0.get(&id)?.clone();
+        let (width, height) = crop.size;
         if width == 0 || height == 0 || !admissible(width, height) {
             return None;
         }
+        let output = if let Some(straight) = &image.straight {
+            let size = (u32::from(image.canvas.width()), u32::from(image.canvas.height()));
+            let bytes = if crop.rect[2..] == [f64::from(width), f64::from(height)] {
+                crop_straight_rows(straight, size, crop)
+            } else {
+                self.resize_straight(&image, straight, crop)?
+            };
+            ImagePixels::from_straight(bytes, crop.size, keep_straight)?
+        } else {
+            let canvas = self.crop_pixmap(&image.canvas, crop)?;
+            let straight = keep_straight.then(|| Arc::from(to_straight(&canvas)));
+            ImagePixels { canvas, straight }
+        };
+        Some(self.add_bitmap(output))
+    }
+
+    fn resize_straight(
+        &mut self,
+        image: &ImagePixels,
+        pixels: &[u8],
+        crop: Crop,
+    ) -> Option<Vec<u8>> {
+        // Reuse the Canvas resampler with an opaque projection for RGB so
+        // filtering cannot discard unassociated color; resample alpha from
+        // the original image using precisely the same transform.
+        let mut opaque = pixels.to_vec();
+        for pixel in opaque.chunks_exact_mut(4) {
+            pixel[3] = 255;
+        }
+        let opaque = Arc::new(
+            premultiplied_pixmap(opaque, image.canvas.width(), image.canvas.height()).ok()?,
+        );
+        let color = self.crop_pixmap(&opaque, crop)?;
+        let alpha = self.crop_pixmap(&image.canvas, crop)?;
+        let mut pixels = color.data_as_u8_slice().to_vec();
+        for (pixel, mask) in pixels
+            .chunks_exact_mut(4)
+            .zip(alpha.data_as_u8_slice().chunks_exact(4))
+        {
+            pixel[3] = mask[3];
+        }
+        Some(pixels)
+    }
+
+    fn crop_pixmap(&mut self, image: &Arc<SurfacePixmap>, crop: Crop) -> Option<Arc<SurfacePixmap>> {
+        let (width, height) = crop.size;
         let surface = make_surface(CanvasBackendPolicy::ForceCpu, None, width, height)?;
         let fonts = self.fonts.get_or_insert_with(genet_fonts::FontSet::new).clone();
         let mut context = Context2d::new(Some(surface), fonts, false);
         let state = &mut context.states.current;
-        state.image_smoothing = quality.is_some();
-        state.smoothing_quality = quality.unwrap_or(SmoothingQuality::Low);
-        if flip_y {
+        state.image_smoothing = crop.quality.is_some();
+        state.smoothing_quality = crop.quality.unwrap_or(SmoothingQuality::Low);
+        if crop.flip_y {
             context.set_transform([1.0, 0.0, 0.0, -1.0, 0.0, f64::from(height)]);
         }
-        context.draw_image(&image, Some(src), [0.0, 0.0, f64::from(width), f64::from(height)]);
-        let snapshot = context.snapshot()?;
-        Some(self.add_image(snapshot))
+        context.draw_image(image, Some(crop.rect), [0.0, 0.0, f64::from(width), f64::from(height)]);
+        context.snapshot()
     }
 
     /// Clear a context's bitmap, keeping its state (`transferToImageBitmap`).
@@ -65,6 +142,30 @@ impl CanvasRegistry {
             entry.context.clear_bitmap();
         }
     }
+}
+
+fn crop_straight_rows(bytes: &[u8], size: (u32, u32), crop: Crop) -> Vec<u8> {
+    let (width, height) = (i64::from(crop.size.0), i64::from(crop.size.1));
+    let (source_width, source_height) = (i64::from(size.0), i64::from(size.1));
+    let (x, y) = (crop.rect[0] as i64, crop.rect[1] as i64);
+    let mut out = vec![0; (width * height * 4) as usize];
+    let left = x.clamp(0, source_width);
+    let right = x.saturating_add(width).clamp(0, source_width);
+    if left == right {
+        return out;
+    }
+    let row_bytes = ((right - left) * 4) as usize;
+    for dest_row in 0..height {
+        let row = if crop.flip_y { height - 1 - dest_row } else { dest_row };
+        let source_row = y.saturating_add(row);
+        if (0..source_height).contains(&source_row) {
+            let source_start = ((source_row * source_width + left) * 4) as usize;
+            let dest_start = ((dest_row * width + left - x) * 4) as usize;
+            out[dest_start..dest_start + row_bytes]
+                .copy_from_slice(&bytes[source_start..source_start + row_bytes]);
+        }
+    }
+    out
 }
 
 /// Encode an image as `mime` (PNG unless JPEG or WebP is asked for and
@@ -167,16 +268,18 @@ impl<E: ScriptEngine> NativeFn<E> for ImageOp {
                 if Some(bytes.len() as u64) != u64::from(size.0).checked_mul(u64::from(size.1) * 4) {
                     return Ok(cx.make_null());
                 }
-                // A fifth argument of 1: the bytes are already premultiplied.
-                let image = if number(cx, 4)? == 1.0 {
+                // Mode 1 imports premultiplied bytes, mode 2 also retains the
+                // exact straight pixels needed by ImageBitmap.
+                let mode = number(cx, 4)?;
+                let image = if mode == 1.0 {
                     let (w, h) = (u16::try_from(size.0).ok(), u16::try_from(size.1).ok());
                     w.zip(h)
                         .and_then(|(w, h)| premultiplied_pixmap(bytes, w, h).ok())
-                        .map(Arc::new)
+                        .map(|canvas| ImagePixels { canvas: Arc::new(canvas), straight: None })
                 } else {
-                    from_straight(bytes, size)
+                    ImagePixels::from_straight(bytes, size, mode == 2.0)
                 };
-                let id = image.map(|image| host.borrow_mut().canvas.add_image(image));
+                let id = image.map(|image| host.borrow_mut().canvas.add_bitmap(image));
                 id_value(cx, id)
             },
             image_op::CROP => {
@@ -193,7 +296,14 @@ impl<E: ScriptEngine> NativeFn<E> for ImageOp {
                     _ => None,
                 };
                 let flip_y = number(cx, 9)? != 0.0;
-                let id = host.borrow_mut().canvas.crop(id, src, size, quality, flip_y);
+                let keep_straight = number(cx, 10)? == 1.0;
+                let crop = Crop {
+                    rect: src,
+                    size,
+                    quality,
+                    flip_y,
+                };
+                let id = host.borrow_mut().canvas.crop(id, crop, keep_straight);
                 id_value(cx, id)
             },
             image_op::ENCODE => {
@@ -236,13 +346,21 @@ impl<E: ScriptEngine> NativeFn<E> for ImageOp {
                 id_value(cx, Some(id))
             },
             image_op::READ => {
-                // Premultiplied pixels, for moving an image to another realm.
+                // Pixel data for moving an image to another realm.
                 let id = dimension(number(cx, 1)?);
-                let Some(image) = host.borrow().canvas.image(id) else {
-                    return Ok(cx.make_null());
-                };
+                let straight = number(cx, 3)? == 2.0;
                 let target = cx.arg(2);
-                cx.write_byte_array(&target, image.data_as_u8_slice())?;
+                if straight {
+                    let Some(bytes) = host.borrow().canvas.straight_rgba8(id) else {
+                        return Ok(cx.make_null());
+                    };
+                    cx.write_byte_array(&target, &bytes)?;
+                } else {
+                    let Some(image) = host.borrow().canvas.image(id) else {
+                        return Ok(cx.make_null());
+                    };
+                    cx.write_byte_array(&target, image.data_as_u8_slice())?;
+                }
                 Ok(cx.undefined())
             },
             image_op::PLACEHOLDER => {

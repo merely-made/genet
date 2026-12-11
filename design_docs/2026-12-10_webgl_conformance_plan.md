@@ -653,3 +653,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   the enabled extension path and all seven on the WebGL 2 core page.
   Physical controls verify depth-dependent pixels, depthless targets, and
   recompilation without reusing an incompatible cached shader.
+- 2026-12-11: ImageBitmaps requested without premultiplication retain
+  straight RGBA through crops, flips and structured cloning, while Canvas2D
+  keeps its premultiplied view. Both engines finish all 68 ImageData-to-bitmap
+  and all 68 bitmap-to-bitmap texture pages, with 13,668 checks per family.
+  A separate WebGL canvas source page still passes all 706 checks. The worker
+  protocol distinguishes straight byte attachments from older unmarked
+  premultiplied records, which the runtime continues to decode.

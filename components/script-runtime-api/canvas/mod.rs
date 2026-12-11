@@ -66,11 +66,11 @@ pub(crate) struct CanvasRegistry {
 }
 
 #[derive(Default)]
-struct Images(HashMap<u32, Arc<SurfacePixmap>>);
+struct Images(HashMap<u32, images::ImagePixels>);
 
 impl ImageSource for Images {
     fn image(&self, id: u32) -> Option<Arc<SurfacePixmap>> {
-        self.0.get(&id).cloned()
+        self.0.get(&id).map(|image| Arc::clone(&image.canvas))
     }
 }
 
@@ -166,6 +166,10 @@ impl CanvasRegistry {
     }
 
     pub(crate) fn add_image(&mut self, image: Arc<SurfacePixmap>) -> u32 {
+        self.add_bitmap(images::ImagePixels { canvas: image, straight: None })
+    }
+
+    fn add_bitmap(&mut self, image: images::ImagePixels) -> u32 {
         let id = self.next_image;
         self.next_image = self.next_image.wrapping_add(1);
         self.images.0.insert(id, image);

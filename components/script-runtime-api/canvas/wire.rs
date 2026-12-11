@@ -40,13 +40,19 @@ pub(super) fn call<C: CallCx + ?Sized>(
             host.borrow_mut().attachments.begin();
             Ok(cx.undefined())
         },
-        // (op, imageId) -> attachment index
+        // (op, imageId, optional straight RGBA mode) -> attachment index
         STAGE_IMAGE => {
             let id = index(cx, 1)?;
+            let straight = index(cx, 2)? == Some(2);
             let mut h = host.borrow_mut();
-            let staged = id
-                .and_then(|id| h.canvas.image(id))
-                .and_then(|image| h.attachments.stage(Attachment::Image(image)));
+            let attachment = id.and_then(|id| {
+                if straight {
+                    h.canvas.straight_rgba8(id).map(Attachment::Bytes)
+                } else {
+                    h.canvas.image(id).map(Attachment::Image)
+                }
+            });
+            let staged = attachment.and_then(|attachment| h.attachments.stage(attachment));
             drop(h);
             answer(cx, staged)
         },

@@ -32,8 +32,8 @@
   // (`a`); same-agent records carry them inline as base64 (`b`).
   globalThis.__sc_onWireBegin(function() { c2d.imageOp(IMG.BEGIN); });
   delete globalThis.__sc_onWireBegin;
-  function stage(op, value) {
-    var at = c2d.imageOp(op, value);
+  function stage(op, value, mode) {
+    var at = c2d.imageOp(op, value, mode);
     if (at === null) throw dataClone('An attachment');
     return +at;
   }
@@ -70,17 +70,27 @@
   }
   function bitmapRecord(slot, wire) {
     if (slot.id < 0) return { w: slot.width, h: slot.height, p: slot.premultiplied, b: null };
-    if (wire) return { w: slot.width, h: slot.height, p: slot.premultiplied, a: stage(IMG.STAGE_IMAGE, slot.id) };
+    var straight = !slot.premultiplied;
+    // Unmarked records retain the old premultiplied image/byte representation.
+    if (wire) return { w: slot.width, h: slot.height, p: !straight, s: straight,
+      a: stage(IMG.STAGE_IMAGE, slot.id, straight ? 2 : 0) };
     var bytes = new U8(slot.width * slot.height * 4);
-    c2d.imageOp(IMG.READ, slot.id, bytes);
-    return { w: slot.width, h: slot.height, p: slot.premultiplied, b: b64(bytes) };
+    c2d.imageOp(IMG.READ, slot.id, bytes, straight ? 2 : 1);
+    return { w: slot.width, h: slot.height, p: slot.premultiplied, s: straight, b: b64(bytes) };
   }
   function bitmapFromRecord(r, token) {
     if (r.b === null) return images.makeBitmap(-1, r.w, r.h, true, r.p);
-    var id = r.a !== undefined
-      ? (token === null ? null : c2d.imageOp(IMG.TAKE_IMAGE, token, r.a))
-      : c2d.imageOp(IMG.FROM_DATA, unb64(r.b, U8), r.w, r.h, 1);
-    if (id === null) throw dataClone('An ImageBitmap');
+    var id;
+    if (r.a === undefined) {
+      id = c2d.imageOp(IMG.FROM_DATA, unb64(r.b, U8), r.w, r.h, r.s === true ? 2 : 1);
+    } else if (token !== null && r.s === true) {
+      var bytes = new U8(r.w * r.h * 4);
+      if (c2d.imageOp(IMG.TAKE_BYTES, token, r.a, bytes) !== null)
+        id = c2d.imageOp(IMG.FROM_DATA, bytes, r.w, r.h, 2);
+    } else if (token !== null) {
+      id = c2d.imageOp(IMG.TAKE_IMAGE, token, r.a);
+    }
+    if (id == null) throw dataClone('An ImageBitmap');
     return images.makeBitmap(+id, r.w, r.h, true, r.p);
   }
   register({

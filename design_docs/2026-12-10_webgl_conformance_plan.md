@@ -182,8 +182,10 @@ denominators come from `00_test_list.txt` version rules.
   (`rendering/preservedrawingbuffer-leak`).
 - A program whose shaders use no uniforms or samplers still needs a valid
   bind group (`rendering/texture-switch-performance`).
-- Deleted objects stay alive while bound or attached; `isBuffer` and friends
-  answer false after deletion regardless.
+- Deletion clears bindings and attachments where GL requires it; surviving
+  references retain the underlying storage. Deleted buffer and image names
+  become invalid immediately. Attached shaders and current programs remain
+  valid until their deferred deletion completes.
 - `gl.canvas` must refer to the originating canvas, attached or detached,
   for each profile. Keep identity checks independent of the `ogles`
   shader-loading failures below.
@@ -570,3 +572,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   unchanged fragment-depth page finishes 7/7 on both engines. Four physical
   controls per engine distinguish attached, missing, disabled and stencil-only
   depth cases, including indexed drawing. The WebGL 1 extension is not enabled.
+- 2026-12-10: Active-unit and texture-binding queries return native
+  state and the original JS object. Deletion detaches textures from bound
+  framebuffers and clears their texture-unit slots without disturbing
+  unbound framebuffer storage. Core WebGL 1 also clears deleted buffer
+  bindings, and linked shaders/current programs remain queryable until
+  their existing deferred lifetime ends. Both unchanged object-deletion
+  pages finish 45/45 and 295/295 on both engines in both profiles.

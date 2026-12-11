@@ -38,14 +38,14 @@ impl FramebufferObject {
             .flatten()
     }
 
-    fn detach(&mut self, attachment: FramebufferAttachment) {
+    fn detach_matching(&mut self, matches: &impl Fn(FramebufferAttachment) -> bool) {
         for slot in [
             &mut self.color,
             &mut self.depth,
             &mut self.stencil,
             &mut self.combined,
         ] {
-            if *slot == Some(attachment) {
+            if slot.is_some_and(matches) {
                 *slot = None;
             }
         }
@@ -440,12 +440,36 @@ impl WebGlContext {
         if self.bound_renderbuffer == Some(renderbuffer) {
             self.bound_renderbuffer = None;
         }
+        self.detach_bound_images(|image| image == FramebufferAttachment::Renderbuffer(renderbuffer));
+    }
+
+    pub(super) fn detach_deleted_texture(&mut self, id: WebGlTextureId) {
+        for binding in [
+            &mut self.bound_texture_2d_units,
+            &mut self.bound_texture_cube_units,
+            &mut self.bound_texture_3d_units,
+            &mut self.bound_texture_array_units,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if *binding == Some(id) {
+                *binding = None;
+            }
+        }
+        self.detach_bound_images(
+            |image| matches!(image, FramebufferAttachment::Texture(texture) if texture.id == id),
+        );
+    }
+
+    fn detach_bound_images(&mut self, matches: impl Fn(FramebufferAttachment) -> bool) {
+        // Other framebuffers still hold their images until detached or destroyed.
         for id in [self.bound_framebuffer, self.read_framebuffer]
             .into_iter()
             .flatten()
         {
             if let Some(fbo) = self.framebuffers.get_mut(&id) {
-                fbo.detach(FramebufferAttachment::Renderbuffer(renderbuffer));
+                fbo.detach_matching(&matches);
             }
         }
     }

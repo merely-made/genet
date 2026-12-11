@@ -128,7 +128,8 @@
     TEXTURE_CUBE_MAP_POSITIVE_Z: 0x8519, TEXTURE_CUBE_MAP_NEGATIVE_Z: 0x851A,
     DEPTH_COMPONENT: 0x1902, ALPHA: 0x1906, LUMINANCE: 0x1909, LUMINANCE_ALPHA: 0x190A,
     UNSIGNED_SHORT_4_4_4_4: 0x8033, UNSIGNED_SHORT_5_5_5_1: 0x8034, UNSIGNED_SHORT_5_6_5: 0x8363,
-    TEXTURE0: 0x84C0, TEXTURE1: 0x84C1, TEXTURE2: 0x84C2,
+    TEXTURE0: 0x84C0, TEXTURE1: 0x84C1, TEXTURE2: 0x84C2, ACTIVE_TEXTURE: 0x84E0,
+    TEXTURE_BINDING_2D: 0x8069, TEXTURE_BINDING_CUBE_MAP: 0x8514,
     TEXTURE_MIN_FILTER: 0x2801, TEXTURE_MAG_FILTER: 0x2800,
     PACK_ALIGNMENT: 0x0D05, UNPACK_ALIGNMENT: 0x0CF5,
     VENDOR: 0x1F00, RENDERER: 0x1F01, VERSION: 0x1F02, SHADING_LANGUAGE_VERSION: 0x8B8C,
@@ -182,7 +183,8 @@
     var value = create(constructor.prototype);
     set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id });
     if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'vertexArrayOES' || kind === 'framebuffer' ||
-        kind === 'texture' || kind === 'transformFeedback' || kind === 'query' || kind === 'program' || kind === 'shader')) {
+        kind === 'texture' || kind === 'renderbuffer' || kind === 'transformFeedback' || kind === 'query' ||
+        kind === 'program' || kind === 'shader')) {
       var cache = ctx.queryWrappers;
       var entry = cache[id] = Weak ? new Weak(value) : value;
       if (registry) apply(register, registry, [value, { cache: cache, id: id, entry: entry }]);
@@ -506,7 +508,8 @@
     else if (name === K.FRAMEBUFFER_BINDING || name === core2.READ_FRAMEBUFFER_BINDING) kind = 'framebuffer';
     else if (name === renderbufferEnums.RENDERBUFFER_BINDING) kind = 'renderbuffer';
     else if (feedbackConstants && name === feedbackConstants.TRANSFORM_FEEDBACK_BINDING) kind = 'transformFeedback';
-    else if (name === core2.TEXTURE_BINDING_3D || name === core2.TEXTURE_BINDING_2D_ARRAY) kind = 'texture';
+    else if (name === K.TEXTURE_BINDING_2D || name === K.TEXTURE_BINDING_CUBE_MAP ||
+      name === core2.TEXTURE_BINDING_3D || name === core2.TEXTURE_BINDING_2D_ARRAY) kind = 'texture';
     return decodeQuery(ctx, send(ctx, 'getParameter', name), kind);
   };
   P.bindAttribLocation = function(program, index, name) {

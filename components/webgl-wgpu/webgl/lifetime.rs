@@ -12,6 +12,17 @@ impl WebGlContext {
             ObjectKind::Renderbuffer => self.is_renderbuffer(object),
             ObjectKind::TransformFeedback => self.is_feedback(object),
             ObjectKind::Query => self.queries.is_query(object),
+            _ => self.object_name_exists(object, kind),
+        }
+    }
+
+    fn object_name_exists(&self, object: ObjectId, kind: ObjectKind) -> bool {
+        // GL defers deletion of shaders still attached and programs still in use.
+        // Other object kinds can hold storage through a surviving attachment without
+        // keeping their public object name valid.
+        match kind {
+            ObjectKind::Shader => self.shaders.contains_key(&WebGlShaderId(object.0)),
+            ObjectKind::Program => self.programs.contains_key(&WebGlProgramId(object.0)),
             _ => self.objects.get(&object) == Some(&kind),
         }
     }
@@ -29,7 +40,7 @@ impl WebGlContext {
         }
         match kind {
             ObjectKind::TransformFeedback => self.feedback.prepare_delete(object)?,
-            ObjectKind::Buffer if self.has_vertex_arrays() => {
+            ObjectKind::Buffer => {
                 let id = WebGlBufferId(object.0);
                 if self.feedback.output_bound(id) {
                     return Err(WebGlError::InvalidOperation);
@@ -41,6 +52,7 @@ impl WebGlContext {
             ObjectKind::Framebuffer => {
                 self.unbind_deleted_framebuffer(WebGlFramebufferId(object.0))
             },
+            ObjectKind::Texture => self.detach_deleted_texture(WebGlTextureId(object.0)),
             ObjectKind::Renderbuffer => {
                 self.detach_deleted_renderbuffer(WebGlRenderbufferId(object.0))
             },
@@ -64,7 +76,7 @@ impl WebGlContext {
         object: ObjectId,
         kind: ObjectKind,
     ) -> Result<u64, WebGlError> {
-        if self.objects.get(&object) == Some(&kind) {
+        if self.object_name_exists(object, kind) {
             Ok(object.0)
         } else {
             Err(WebGlError::InvalidOperation)

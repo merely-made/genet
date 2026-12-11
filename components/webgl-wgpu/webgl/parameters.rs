@@ -167,11 +167,14 @@ impl WebGlContext {
             0x88ff if self.profile == Profile::WebGl2 => Reply::Int(i64::from(
                 self.canvas.device.limits().max_texture_array_layers,
             )),
-            0x806a | 0x8c1d if self.profile == Profile::WebGl2 => {
-                let kind = if name == 0x806a {
-                    TextureKind::Texture3D
-                } else {
-                    TextureKind::Texture2DArray
+            0x84e0 => Reply::Int(0x84c0 + i64::from(self.active_texture_unit)),
+            0x8069 | 0x8514 | 0x806a | 0x8c1d => {
+                let kind = match name {
+                    0x8069 => TextureKind::Texture2D,
+                    0x8514 => TextureKind::TextureCube,
+                    0x806a if self.profile == Profile::WebGl2 => TextureKind::Texture3D,
+                    0x8c1d if self.profile == Profile::WebGl2 => TextureKind::Texture2DArray,
+                    _ => return Err(WebGlError::InvalidEnum),
                 };
                 self.texture_units(kind)[self.active_texture_unit as usize]
                     .map_or(Reply::Null, |id| Reply::Object(ObjectId(id.0)))

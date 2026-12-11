@@ -96,6 +96,7 @@ impl WebGlContext {
             fragment_window_height: (translated.fragment_window.y_bias
                 && self.bound_framebuffer.is_none())
             .then_some(self.canvas.output.size.1),
+            filterable_float: self.has_legacy_depth_textures(),
             topology: mode.topology(),
             strip_index_format: None,
             attribute_layouts: attribute_layouts.clone(),
@@ -326,6 +327,7 @@ impl WebGlContext {
             fragment_window_height: (translated.fragment_window.y_bias
                 && self.bound_framebuffer.is_none())
             .then_some(self.canvas.output.size.1),
+            filterable_float: self.has_legacy_depth_textures(),
             topology,
             strip_index_format: matches!(
                 mode,

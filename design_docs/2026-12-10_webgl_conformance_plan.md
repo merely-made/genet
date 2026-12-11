@@ -669,3 +669,11 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   depth, reciprocal W, derivative sign and resize without extra bindings.
   Protocol 19 workers verify independent WebGL 1 and 2 hint state. The
   separate dEQP derivative groups still hit the watchdog.
+- 2026-12-11: `WEBGL_depth_texture` uses the existing native depth images
+  with WebGL 1 format admission and per-context enablement. Both engines
+  finish all 414 checks on the enabled extension page, instead of its
+  six-check absence path. The unchanged WebGL 2 attachment and feedback
+  pages still finish 243 and 10 each. Physical controls exercise min/mag
+  filtering, NPOT completeness, packed stencil and asymmetric rows. The
+  extension is withheld without enabled full-precision float filtering or
+  the required native depth attachment formats.

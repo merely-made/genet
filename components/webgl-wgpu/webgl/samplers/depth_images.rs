@@ -9,6 +9,7 @@ impl TextureSampling {
         self,
         shadow: bool,
         complete: bool,
+        filterable_float: bool,
     ) -> wgpu::SamplerDescriptor<'static> {
         let compare = shadow.then(|| {
             if complete {
@@ -27,7 +28,7 @@ impl TextureSampling {
             }
         });
         let filter = |linear| {
-            if shadow && linear {
+            if (shadow || filterable_float) && linear {
                 wgpu::FilterMode::Linear
             } else {
                 wgpu::FilterMode::Nearest
@@ -38,7 +39,11 @@ impl TextureSampling {
             0x8370 => wgpu::AddressMode::MirrorRepeat,
             _ => wgpu::AddressMode::ClampToEdge,
         };
-        let [min, max] = if self.uses_mipmaps() {
+        // Legacy images have no additional mip levels. Leave native LOD
+        // unclamped so the hardware still distinguishes min from mag.
+        let [min, max] = if filterable_float {
+            [0.0, 32.0]
+        } else if self.uses_mipmaps() {
             let min = self.lod[0].max(0.0).min(32.0);
             [min, self.lod[1].max(min).min(32.0)]
         } else {
@@ -49,7 +54,9 @@ impl TextureSampling {
             compare,
             mag_filter: filter(self.magnification == LINEAR),
             min_filter: filter(matches!(self.minification, LINEAR | 0x2701 | 0x2703)),
-            mipmap_filter: if shadow && matches!(self.minification, 0x2702 | 0x2703) {
+            mipmap_filter: if (shadow || filterable_float)
+                && matches!(self.minification, 0x2702 | 0x2703)
+            {
                 wgpu::MipmapFilterMode::Linear
             } else {
                 wgpu::MipmapFilterMode::Nearest
@@ -111,7 +118,12 @@ impl WebGlContext {
         };
         let shadow = sampler.class == SamplerClass::Depth;
         let comparing = sampling.compare_mode != 0;
-        if !comparing && !sampling.integer_filters_complete() {
+        if self.has_legacy_depth_textures() {
+            let power_of_two = images.size.0.is_power_of_two() && images.size.1.is_power_of_two();
+            if !power_of_two && (sampling.uses_mipmaps() || sampling.wrap[..2] != [0x812f; 2]) {
+                return Ok(None);
+            }
+        } else if !comparing && !sampling.integer_filters_complete() {
             return Ok(None);
         }
         let highest = images.base + images.levels.len() as u32 - 1;

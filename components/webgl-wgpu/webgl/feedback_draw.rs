@@ -108,6 +108,7 @@ impl WebGlContext {
                 &self.canvas.device,
                 reflection,
                 wgpu::ShaderStages::COMPUTE,
+                false,
             );
             let pipeline = CapturePipeline::new(&self.canvas.device, shader, resources);
             self.programs

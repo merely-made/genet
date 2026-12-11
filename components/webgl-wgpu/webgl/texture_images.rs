@@ -226,6 +226,16 @@ impl WebGlContext {
         if border != 0 {
             return Err(WebGlError::InvalidValue);
         }
+        let legacy_depth = if self.has_legacy_depth_textures() {
+            formats::legacy_depth_format(tuple)?
+        } else {
+            None
+        };
+        if legacy_depth.is_some()
+            && (kind != TextureKind::Texture2D || level != 0 || pixels.is_some())
+        {
+            return Err(WebGlError::InvalidOperation);
+        }
         let size = self.image_size(level, size)?;
         if kind == TextureKind::TextureCube && size[0] != size[1] {
             return Err(WebGlError::InvalidValue);
@@ -234,8 +244,9 @@ impl WebGlContext {
         if self.extensions.block_format(internal_format).is_some() {
             return Err(WebGlError::InvalidOperation);
         }
-        let row =
-            formats::upload_format(self.profile, internal_format, format, ty).ok_or_else(|| {
+        let row = legacy_depth
+            .or_else(|| formats::upload_format(self.profile, internal_format, format, ty))
+            .ok_or_else(|| {
                 formats::upload_format_error(self.profile, internal_format, format, ty)
             })?;
         self.validate_unpacked_null(pixels)?;
@@ -348,11 +359,17 @@ impl WebGlContext {
     ) -> Result<(), WebGlError> {
         let (kind, layer) = image_target(target)?;
         let id = self.bound_image_texture(kind)?;
+        let [external, ty] = format_type;
+        if self.has_legacy_depth_textures() && formats::is_legacy_depth_format(external) {
+            return Err(WebGlError::InvalidOperation);
+        }
         let image = self.image_at_level(id, kind, level, layer)?;
+        if self.profile == Profile::WebGl1 && image.object.row.is_depth() {
+            return Err(WebGlError::InvalidOperation);
+        }
         if !region.fits(image.size) {
             return Err(WebGlError::InvalidValue);
         }
-        let [external, ty] = format_type;
         if self.profile == Profile::WebGl1 && ty != image.object.row.source_type() {
             return Err(WebGlError::InvalidOperation);
         }

@@ -117,6 +117,7 @@ pub(super) fn build_render_pipeline(
             device,
             reflection,
             wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+            pipeline_key.filterable_float,
         )
     });
     let bind_group_layouts: Vec<Option<&wgpu::BindGroupLayout>> = group_zero_layout
@@ -177,6 +178,7 @@ pub(super) fn program_binding_layout(
     device: &wgpu::Device,
     reflection: &ProgramReflection,
     visibility: wgpu::ShaderStages,
+    filterable_float: bool,
 ) -> wgpu::BindGroupLayout {
     // Group zero is part of the linked ESSL interface and is shared by both
     // raster stages and the separate vertex-capture compute entry point.
@@ -198,7 +200,7 @@ pub(super) fn program_binding_layout(
             binding: sampler.image_binding,
             visibility,
             ty: wgpu::BindingType::Texture {
-                sample_type: sample_type(sampler.kind.class),
+                sample_type: sample_type(sampler.kind.class, filterable_float),
                 view_dimension: view_dimension(sampler.kind),
                 multisampled: false,
             },
@@ -216,6 +218,8 @@ pub(super) fn program_binding_layout(
             } else {
                 wgpu::BindingType::Sampler(if sampler.kind.class == SamplerClass::Depth {
                     wgpu::SamplerBindingType::Comparison
+                } else if filterable_float {
+                    wgpu::SamplerBindingType::Filtering
                 } else {
                     wgpu::SamplerBindingType::NonFiltering
                 })

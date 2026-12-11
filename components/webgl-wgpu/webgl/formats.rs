@@ -306,9 +306,14 @@ fn rows() -> impl Iterator<Item = FormatRow> {
         .iter()
         .chain(float_formats::ROWS)
         .chain(integer_formats::ROWS)
-        .chain(depth_formats::ROWS)
+        .chain(depth_formats::SIZED)
+        .chain(depth_formats::LEGACY)
         .copied()
 }
+
+pub(super) use depth_formats::{
+    is_legacy_depth_format, legacy_depth_format, legacy_depth_supported,
+};
 
 pub(super) fn upload_format(
     profile: Profile,

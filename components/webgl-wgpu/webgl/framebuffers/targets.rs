@@ -88,6 +88,12 @@ impl WebGlContext {
                     {
                         return IncompleteAttachment;
                     }
+                    if self.profile == Profile::WebGl1
+                        && ((depth && format.has_stencil_aspect() != stencil)
+                            || (stencil && format.has_depth_aspect() != depth))
+                    {
+                        return IncompleteAttachment;
+                    }
                     let volume_extent = match texture.kind {
                         TextureKind::Texture3D => Some((
                             &mut volume_depth,

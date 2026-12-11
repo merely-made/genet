@@ -14,6 +14,7 @@ pub(super) const OES_VERTEX_ARRAY: &str = "OES_vertex_array_object";
 pub(super) const BLEND_MINMAX: &str = "EXT_blend_minmax";
 pub(super) const FRAG_DEPTH: &str = "EXT_frag_depth";
 pub(super) const STANDARD_DERIVATIVES: &str = "OES_standard_derivatives";
+pub(super) const DEPTH_TEXTURE: &str = "WEBGL_depth_texture";
 const DEBUG_RENDERER: &str = "WEBGL_debug_renderer_info";
 
 #[derive(Clone, Copy)]
@@ -114,6 +115,7 @@ enum Semantics {
     Missing,
     IndexUint,
     DebugRenderer,
+    DepthTexture,
     Constants(&'static [(&'static str, u32)]),
     Compressed(&'static [BlockFormat]),
 }
@@ -276,7 +278,14 @@ const CATALOG: &[Entry] = &[
         semantics: Semantics::DebugRenderer,
     },
     Entry::missing("WEBGL_debug_shaders", Both, Core),
-    Entry::missing("WEBGL_depth_texture", One, Core),
+    Entry {
+        name: DEPTH_TEXTURE,
+        profile: One,
+        // Ordinary samplers read the current native depth through an R32Float
+        // view, which must support both NEAREST and LINEAR on the live device.
+        requires: Features(F::FLOAT32_FILTERABLE),
+        semantics: Semantics::DepthTexture,
+    },
     Entry::missing("WEBGL_draw_buffers", One, DrawBuffers),
     Entry::missing("WEBGL_draw_instanced_base_vertex_base_instance", Two, Core),
     Entry::missing("WEBGL_lose_context", Both, Core),
@@ -344,6 +353,7 @@ impl ExtensionState {
                                         | wgpu::TextureUsages::COPY_DST,
                                 )
                         }),
+                        Semantics::DepthTexture => super::formats::legacy_depth_supported(device),
                         _ => true,
                     }
             },
@@ -422,6 +432,10 @@ impl WebGlContext {
         )
     }
 
+    pub(super) fn has_legacy_depth_textures(&self) -> bool {
+        self.profile == Profile::WebGl1 && self.extensions.has(DEPTH_TEXTURE)
+    }
+
     pub(super) fn enable_extension(&mut self, name: &str) -> Reply {
         let Some(entry) = CATALOG.iter().find(|entry| {
             name.eq_ignore_ascii_case(entry.name)
@@ -442,6 +456,7 @@ impl WebGlContext {
                 ("UNMASKED_RENDERER_WEBGL".to_owned(), 0x9246),
             ],
             Semantics::IndexUint => Vec::new(),
+            Semantics::DepthTexture => vec![("UNSIGNED_INT_24_8_WEBGL".to_owned(), 0x84fa)],
             Semantics::Constants(constants) => constants.iter().map(|&(name, value)| (name.to_owned(), value)).collect(),
             Semantics::Missing => unreachable!(),
         };
@@ -458,4 +473,18 @@ impl WebGlContext {
     pub(super) fn has_instancing(&self) -> bool {
         self.profile == Profile::WebGl2 || self.extensions.has(ANGLE_INSTANCING)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_depth_textures_require_filtering_on_the_enabled_device() {
+    let mut context = super::test_support::make_context(4, 4);
+    assert!(extension_device_features().contains(F::FLOAT32_FILTERABLE));
+    assert!(!context.canvas.device.features().contains(F::FLOAT32_FILTERABLE));
+    let Reply::Extensions(offered) = context.supported_extensions() else {
+        panic!("missing extension list");
+    };
+    assert!(!offered.iter().any(|name| name == DEPTH_TEXTURE));
+    assert_eq!(context.enable_extension(DEPTH_TEXTURE), Reply::Null);
+    assert!(!context.has_legacy_depth_textures());
 }

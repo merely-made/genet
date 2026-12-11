@@ -148,9 +148,9 @@ pub(super) fn view_dimension(kind: SamplerType) -> wgpu::TextureViewDimension {
     }
 }
 
-pub(super) fn sample_type(class: SamplerClass) -> wgpu::TextureSampleType {
+pub(super) fn sample_type(class: SamplerClass, filterable: bool) -> wgpu::TextureSampleType {
     match class {
-        SamplerClass::Float => wgpu::TextureSampleType::Float { filterable: false },
+        SamplerClass::Float => wgpu::TextureSampleType::Float { filterable },
         SamplerClass::Sint => wgpu::TextureSampleType::Sint,
         SamplerClass::Uint => wgpu::TextureSampleType::Uint,
         SamplerClass::Depth => wgpu::TextureSampleType::Depth,
@@ -299,7 +299,7 @@ impl WebGlContext {
             });
             let shadow = sampler.kind.class == SamplerClass::Depth;
             let native_sampler = if depth {
-                sampling.depth_sampler(shadow, complete)
+                sampling.depth_sampler(shadow, complete, self.has_legacy_depth_textures())
             } else {
                 wgpu::SamplerDescriptor {
                     label: Some("WebGL native sampler"),

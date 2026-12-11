@@ -8,6 +8,10 @@
 //! parse tree, not a desugared IR.
 
 use crate::span::Span;
+
+/// The supported legacy draw-buffer element after parsing its subscript.
+/// Its distinct name preserves which built-in the source actually wrote.
+pub(crate) const LEGACY_FRAG_DATA_ZERO: &str = "gl_FragData[0]";
 use crate::token::Keyword;
 
 mod sampler;

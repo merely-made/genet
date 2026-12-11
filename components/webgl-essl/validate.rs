@@ -217,6 +217,10 @@ pub enum WebGlDiagnosticKind {
     ForLoopAppendixA {
         what: &'static str,
     },
+    UnsupportedEssl100Loop {
+        syntax: &'static str,
+    },
+    MixedLegacyFragmentOutputs,
     /// User declaration of an identifier reserved for the
     /// implementation. Names beginning with `gl_`, `webgl_`,
     /// `_webgl_`, or containing `__` are reserved (ESSL 1.00 §3.7).
@@ -347,6 +351,12 @@ impl WebGlDiagnosticKind {
             WebGlDiagnosticKind::ForLoopAppendixA { what } => {
                 format!("`for` loop does not match Appendix A restricted form: {what}")
             },
+            WebGlDiagnosticKind::UnsupportedEssl100Loop { syntax } => {
+                format!("`{syntax}` loops are disallowed for WebGL ESSL 1.00 (Appendix A)")
+            },
+            WebGlDiagnosticKind::MixedLegacyFragmentOutputs => {
+                "a fragment shader may not write to both gl_FragColor and gl_FragData".into()
+            },
             WebGlDiagnosticKind::ReservedIdentifier { name, reason } => {
                 format!("identifier `{name}` is reserved ({reason})")
             },
@@ -463,6 +473,9 @@ struct ValidatorVisitor<'tree> {
     /// at most one entry; the description is the first thing it failed
     /// to match, to match ANGLE's halt-on-first-issue diagnostic style.
     for_loop_violations: Vec<(Span, &'static str)>,
+    unsupported_loop_sites: Vec<(Span, &'static str)>,
+    legacy_color_write: Option<Span>,
+    legacy_data_write: Option<Span>,
     /// (span where declared, name, reason it is reserved).
     reserved_identifiers: Vec<(Span, String, &'static str)>,
     /// Recursion depth inside `visit_expr`. When this is 0 on Pre, we
@@ -599,6 +612,9 @@ impl<'tree> ValidatorVisitor<'tree> {
             discard_sites: Vec::new(),
             main_info: None,
             for_loop_violations: Vec::new(),
+            unsupported_loop_sites: Vec::new(),
+            legacy_color_write: None,
+            legacy_data_write: None,
             reserved_identifiers: Vec::new(),
             expr_depth: 0,
             expr_too_complex: Vec::new(),
@@ -755,6 +771,24 @@ impl<'tree> ValidatorVisitor<'tree> {
                 severity: Severity::Error,
                 kind: WebGlDiagnosticKind::ForLoopAppendixA { what },
                 span: Some(span),
+            });
+        }
+        for (span, syntax) in self.unsupported_loop_sites {
+            result.errors.push(WebGlDiagnostic {
+                severity: Severity::Error,
+                kind: WebGlDiagnosticKind::UnsupportedEssl100Loop { syntax },
+                span: Some(span),
+            });
+        }
+        if let (Some(color), Some(data)) = (self.legacy_color_write, self.legacy_data_write) {
+            result.errors.push(WebGlDiagnostic {
+                severity: Severity::Error,
+                kind: WebGlDiagnosticKind::MixedLegacyFragmentOutputs,
+                span: Some(if color.start > data.start {
+                    color
+                } else {
+                    data
+                }),
             });
         }
 
@@ -1050,7 +1084,6 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
         match visit {
             Visit::Pre => {
                 self.current_function = Some(fd.name.as_str());
-                self.constant_bindings.push();
                 if fd.name == "main" {
                     self.main_info = Some(MainInfo {
                         return_ty: fd.return_ty.kind,
@@ -1089,7 +1122,6 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 }
             },
             Visit::Post => {
-                self.constant_bindings.pop();
                 self.current_function = None;
                 self.current_return_ty = None;
             },
@@ -1098,13 +1130,12 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
         Walk::Continue
     }
 
-    fn visit_block(&mut self, _: &'tree crate::ast::Block, visit: Visit) -> Walk {
+    fn visit_scope(&mut self, visit: Visit) {
         match visit {
             Visit::Pre => self.constant_bindings.push(),
             Visit::Post => self.constant_bindings.pop(),
             Visit::In => {},
         }
-        Walk::Continue
     }
 
     fn visit_global_decl(&mut self, g: &'tree GlobalDecl, visit: Visit) -> Walk {
@@ -1216,10 +1247,19 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                         }
                     }
                 }
-                if let Some(name) = modified_name(e)
-                    && self.constant_bindings.contains(name)
-                {
-                    self.const_assignment_sites.push((e.span(), name.into()));
+                if let Some(name) = modified_name(e) {
+                    if self.constant_bindings.contains(name) {
+                        self.const_assignment_sites.push((e.span(), name.into()));
+                    }
+                    match name {
+                        "gl_FragColor" => {
+                            self.legacy_color_write.get_or_insert(e.span());
+                        },
+                        crate::ast::LEGACY_FRAG_DATA_ZERO => {
+                            self.legacy_data_write.get_or_insert(e.span());
+                        },
+                        _ => {},
+                    }
                 }
                 if let Expr::Index { base, index, .. } = e
                     && let Expr::Ident { name, .. } = base.as_ref()
@@ -1270,8 +1310,9 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                     }
                 },
                 Stmt::For { span, init, .. } => {
-                    self.constant_bindings.push();
-                    if let Some(what) = check_for_appendix_a(s) {
+                    if self.is_essl_100()
+                        && let Some(what) = check_for_appendix_a(s)
+                    {
                         self.for_loop_violations.push((*span, what));
                     }
                     // R12 prelude: push the loop induction variable
@@ -1286,6 +1327,12 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                         // keeps push/pop balanced for Post.
                         self.loop_var_stack.push(String::new());
                     }
+                },
+                Stmt::While { span, .. } if self.is_essl_100() => {
+                    self.unsupported_loop_sites.push((*span, "while"));
+                },
+                Stmt::Do { span, .. } if self.is_essl_100() => {
+                    self.unsupported_loop_sites.push((*span, "do-while"));
                 },
                 Stmt::Switch {
                     discriminant, span, ..
@@ -1327,7 +1374,6 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 }
                 if matches!(s, Stmt::For { .. }) {
                     self.loop_var_stack.pop();
-                    self.constant_bindings.pop();
                 }
             },
             Visit::In => {},

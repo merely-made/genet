@@ -15,8 +15,9 @@ use webgl_essl::validate::ShaderStage;
 
 #[test]
 fn do_while_with_int_counter_lowers() {
-    let src = r#"
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform vec4 u_color;
 void main() {
     vec4 acc = vec4(0.0);
@@ -25,7 +26,7 @@ void main() {
         acc = acc + u_color;
         ++i;
     } while (i < 4);
-    gl_FragColor = acc;
+    color = acc;
 }
 "#;
     let r = compile(src, ShaderStage::Fragment).expect("compile");
@@ -34,15 +35,16 @@ void main() {
 
 #[test]
 fn do_while_runs_body_once_even_on_false_cond_lowers() {
-    let src = r#"
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform vec4 u_color;
 void main() {
     vec4 acc = vec4(0.0);
     do {
         acc = u_color;
     } while (false);
-    gl_FragColor = acc;
+    color = acc;
 }
 "#;
     let r = compile(src, ShaderStage::Fragment).expect("compile");
@@ -51,8 +53,9 @@ void main() {
 
 #[test]
 fn break_inside_do_while_lowers() {
-    let src = r#"
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform vec4 u_color;
 uniform int n;
 void main() {
@@ -63,7 +66,7 @@ void main() {
         if (i > 2) break;
         ++i;
     } while (i < n);
-    gl_FragColor = acc;
+    color = acc;
 }
 "#;
     let r = compile(src, ShaderStage::Fragment).expect("compile");

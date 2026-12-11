@@ -59,6 +59,9 @@ pub trait Visitor<'tree> {
     fn visit_block(&mut self, _node: &'tree Block, _visit: Visit) -> Walk {
         Walk::Continue
     }
+    /// Enter or leave a lexical scope. A brace block can share a scope
+    /// already opened for function parameters or a loop header.
+    fn visit_scope(&mut self, _visit: Visit) {}
     fn visit_stmt(&mut self, _node: &'tree Stmt, _visit: Visit) -> Walk {
         Walk::Continue
     }
@@ -114,14 +117,25 @@ pub fn walk_external_decl<'tree, V: Visitor<'tree>>(v: &mut V, decl: &'tree Exte
 }
 
 pub fn walk_function_def<'tree, V: Visitor<'tree>>(v: &mut V, f: &'tree FunctionDef) {
-    if matches!(v.visit_function_def(f, Visit::Pre), Walk::Skip) {
-        return;
-    }
-    walk_block(v, &f.body);
-    v.visit_function_def(f, Visit::Post);
+    in_scope(v, |v| {
+        if matches!(v.visit_function_def(f, Visit::Pre), Walk::Continue) {
+            walk_block_contents(v, &f.body);
+            v.visit_function_def(f, Visit::Post);
+        }
+    });
 }
 
 pub fn walk_block<'tree, V: Visitor<'tree>>(v: &mut V, block: &'tree Block) {
+    in_scope(v, |v| walk_block_contents(v, block));
+}
+
+fn in_scope<'tree, V: Visitor<'tree>>(v: &mut V, f: impl FnOnce(&mut V)) {
+    v.visit_scope(Visit::Pre);
+    f(v);
+    v.visit_scope(Visit::Post);
+}
+
+fn walk_block_contents<'tree, V: Visitor<'tree>>(v: &mut V, block: &'tree Block) {
     if matches!(v.visit_block(block, Visit::Pre), Walk::Skip) {
         return;
     }
@@ -136,6 +150,14 @@ pub fn walk_block<'tree, V: Visitor<'tree>>(v: &mut V, block: &'tree Block) {
 }
 
 pub fn walk_stmt<'tree, V: Visitor<'tree>>(v: &mut V, stmt: &'tree Stmt) {
+    walk_stmt_inner(v, stmt, true);
+}
+
+fn walk_stmt_inner<'tree, V: Visitor<'tree>>(
+    v: &mut V,
+    stmt: &'tree Stmt,
+    block_opens_scope: bool,
+) {
     if matches!(v.visit_stmt(stmt, Visit::Pre), Walk::Skip) {
         return;
     }
@@ -144,25 +166,26 @@ pub fn walk_stmt<'tree, V: Visitor<'tree>>(v: &mut V, stmt: &'tree Stmt) {
         Stmt::Return { value: Some(e), .. } => walk_expr(v, e),
         Stmt::Return { value: None, .. } => {},
         Stmt::Decl(d) => walk_local_decl(v, d),
-        Stmt::Block(b) => walk_block(v, b),
+        Stmt::Block(b) if block_opens_scope => walk_block(v, b),
+        Stmt::Block(b) => walk_block_contents(v, b),
         Stmt::If {
             cond, then, else_, ..
         } => {
             walk_expr(v, cond);
             v.visit_stmt(stmt, Visit::In);
-            walk_stmt(v, then);
+            in_scope(v, |v| walk_stmt_inner(v, then, false));
             if let Some(e) = else_ {
                 v.visit_stmt(stmt, Visit::In);
-                walk_stmt(v, e);
+                in_scope(v, |v| walk_stmt_inner(v, e, false));
             }
         },
-        Stmt::While { cond, body, .. } => {
+        Stmt::While { cond, body, .. } => in_scope(v, |v| {
             walk_expr(v, cond);
             v.visit_stmt(stmt, Visit::In);
-            walk_stmt(v, body);
-        },
+            walk_stmt_inner(v, body, false);
+        }),
         Stmt::Do { body, cond, .. } => {
-            walk_stmt(v, body);
+            in_scope(v, |v| walk_stmt_inner(v, body, false));
             v.visit_stmt(stmt, Visit::In);
             walk_expr(v, cond);
         },
@@ -172,7 +195,7 @@ pub fn walk_stmt<'tree, V: Visitor<'tree>>(v: &mut V, stmt: &'tree Stmt) {
             step,
             body,
             ..
-        } => {
+        } => in_scope(v, |v| {
             match init {
                 ForInit::Empty => {},
                 ForInit::Decl(d) => walk_local_decl(v, d),
@@ -184,8 +207,8 @@ pub fn walk_stmt<'tree, V: Visitor<'tree>>(v: &mut V, stmt: &'tree Stmt) {
             if let Some(s) = step {
                 walk_expr(v, s);
             }
-            walk_stmt(v, body);
-        },
+            walk_stmt_inner(v, body, false);
+        }),
         Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Discard { .. } => {},
         Stmt::Switch {
             discriminant, body, ..

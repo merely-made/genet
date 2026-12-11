@@ -87,6 +87,9 @@ pub enum TypeDiagnosticKind {
     UnknownIdentifier {
         name: String,
     },
+    RedeclaredLocal {
+        name: String,
+    },
     /// Binary operator does not accept the operand pair under ESSL
     /// rules (e.g., `bool + bool` or `mat3 * mat4`).
     BinaryOpMismatch {
@@ -164,6 +167,12 @@ impl fmt::Display for DiagnosticDisplay<'_> {
         match &self.diag.kind {
             TypeDiagnosticKind::UnknownIdentifier { name } => {
                 write!(f, "{line}:{col}: unknown identifier `{name}`")
+            },
+            TypeDiagnosticKind::RedeclaredLocal { name } => {
+                write!(
+                    f,
+                    "{line}:{col}: `{name}` is already declared in this scope"
+                )
             },
             TypeDiagnosticKind::BinaryOpMismatch { op, lhs, rhs } => {
                 write!(
@@ -276,8 +285,6 @@ struct Scope {
 
 impl Scope {
     fn define(&mut self, name: &str, entry: ScopeEntry) {
-        // First-pass policy: overwrite on redeclaration. ESSL forbids
-        // same-scope redeclaration; that's a Step 4b diagnostic.
         self.entries.insert(name.to_string(), entry);
     }
 
@@ -345,7 +352,18 @@ impl TypeChecker {
 
     fn define_in_current(&mut self, name: &str, entry: ScopeEntry) {
         if let Some(top) = self.scopes.last_mut() {
-            top.define(name, entry);
+            if matches!(entry.kind, SymbolKind::Var | SymbolKind::Param)
+                && top.lookup(name).is_some()
+            {
+                self.diagnostics.push(TypeDiagnostic {
+                    kind: TypeDiagnosticKind::RedeclaredLocal {
+                        name: name.to_owned(),
+                    },
+                    span: entry.decl_span,
+                });
+            } else {
+                top.define(name, entry);
+            }
         }
     }
 
@@ -367,7 +385,10 @@ impl TypeChecker {
         seed(self, "gl_VertexID", TypeKind::Int);
         seed(self, "gl_InstanceID", TypeKind::Int);
         // Fragment-only outputs / inputs.
-        seed(self, "gl_FragColor", TypeKind::Vec4);
+        if self.version == 100 {
+            seed(self, "gl_FragColor", TypeKind::Vec4);
+            seed(self, LEGACY_FRAG_DATA_ZERO, TypeKind::Vec4);
+        }
         seed(self, "gl_FragCoord", TypeKind::Vec4);
         seed(self, "gl_PointCoord", TypeKind::Vec2);
         seed(self, "gl_FrontFacing", TypeKind::Bool);
@@ -501,9 +522,8 @@ impl<'tree> Visitor<'tree> for TypeChecker {
             Visit::Pre => {
                 self.uses.enter(fd);
                 // Function name is already in the global scope from the
-                // pre-pass in visit_translation_unit; just push the body
-                // scope and seed params.
-                self.push_scope();
+                // pre-pass in visit_translation_unit; seed the parameters
+                // in the scope they share with the body.
                 for p in &fd.params {
                     self.define_in_current(
                         &p.name,
@@ -513,31 +533,18 @@ impl<'tree> Visitor<'tree> for TypeChecker {
             },
             Visit::Post => {
                 self.uses.leave();
-                self.pop_scope();
             },
             Visit::In => {},
         }
         Walk::Continue
     }
 
-    fn visit_block(&mut self, _: &'tree Block, visit: Visit) -> Walk {
+    fn visit_scope(&mut self, visit: Visit) {
         match visit {
             Visit::Pre => self.push_scope(),
             Visit::Post => self.pop_scope(),
             Visit::In => {},
         }
-        Walk::Continue
-    }
-
-    fn visit_stmt(&mut self, statement: &'tree Stmt, visit: Visit) -> Walk {
-        if matches!(statement, Stmt::For { .. }) {
-            match visit {
-                Visit::Pre => self.push_scope(),
-                Visit::Post => self.pop_scope(),
-                Visit::In => {},
-            }
-        }
-        Walk::Continue
     }
 
     fn visit_local_decl(&mut self, d: &'tree LocalDecl, visit: Visit) -> Walk {

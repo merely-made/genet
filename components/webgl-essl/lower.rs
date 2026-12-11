@@ -34,7 +34,7 @@ use rspirv::spirv::{
 };
 
 use crate::ast::{
-    AssignOp, BinOp, Expr, ExternalDecl, ForInit, FunctionDef, Stmt, StorageQualifier,
+    AssignOp, BinOp, Expr, ExternalDecl, ForInit, FunctionDef, LocalDecl, Stmt, StorageQualifier,
     TranslationUnit, TypeKind, UnaryOp,
 };
 use crate::constructors::{matrix_product, numeric_constructor};
@@ -688,15 +688,16 @@ fn build_spirv(
             ShaderStage::Vertex => "gl_Position",
             ShaderStage::Fragment => "gl_FragColor",
         };
-        outputs.insert(
-            name.into(),
-            OutputBinding {
-                vars: vec![var],
-                array: None,
-                kind: TypeKind::Vec4,
-                storage: StorageClass::Output,
-            },
-        );
+        let binding = OutputBinding {
+            vars: vec![var],
+            array: None,
+            kind: TypeKind::Vec4,
+            storage: StorageClass::Output,
+        };
+        if stage == ShaderStage::Fragment && tu.effective_version() == 100 {
+            outputs.insert(crate::ast::LEGACY_FRAG_DATA_ZERO.into(), binding.clone());
+        }
+        outputs.insert(name.into(), binding);
     }
 
     let mut ctx = Ctx {
@@ -831,6 +832,7 @@ fn build_spirv(
         interface.push(s.sampler_var);
     }
     interface.sort_unstable();
+    interface.dedup();
     ctx.b
         .entry_point(execution_model, main_fn, "main", interface);
     if stage == ShaderStage::Fragment {
@@ -1016,37 +1018,48 @@ fn lookup_local(ctx: &Ctx, name: &str) -> Option<LocalBinding> {
     None
 }
 
+fn lower_local_decl(ctx: &mut Ctx, decl: &LocalDecl) -> Result<(), LoweringError> {
+    let binding = *ctx
+        .locals
+        .get(&decl.span)
+        .ok_or_else(|| LoweringError::UnsupportedShape {
+            what: format!("local `{}` was not pre-allocated", decl.name),
+        })?;
+    // The name becomes visible after its initializer, which can still
+    // refer to an enclosing declaration of the same name.
+    if let Some(init) = &decl.init {
+        let value = lower_expr(ctx, init)?;
+        ctx.b
+            .store(binding.var, value, None, [])
+            .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
+    }
+    ctx.scope_stack
+        .last_mut()
+        .ok_or_else(|| LoweringError::UnsupportedShape {
+            what: format!("local `{}` declared outside any lexical scope", decl.name),
+        })?
+        .insert(decl.name.clone(), decl.span);
+    Ok(())
+}
+
+fn lower_scoped_stmt(
+    ctx: &mut Ctx,
+    stmt: &Stmt,
+    main_ctx: Option<&MainCtx>,
+) -> Result<(), LoweringError> {
+    ctx.scope_stack.push(HashMap::new());
+    let result = lower_stmt(ctx, stmt, main_ctx);
+    ctx.scope_stack.pop();
+    result
+}
+
 /// Lower a single statement. `main_ctx` is `Some` when lowering the
 /// entry-point body, providing the special-case routing for
 /// `gl_Position` / `gl_FragColor` writes. `None` when lowering a
 /// user function body.
 fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<(), LoweringError> {
     match stmt {
-        Stmt::Decl(d) => {
-            // Pre-pass allocated the OpVariable; register the
-            // name -> decl-span mapping in the current lexical
-            // scope so subsequent Ident lookups in this scope
-            // resolve here, then emit the initializer OpStore.
-            let binding =
-                *ctx.locals
-                    .get(&d.span)
-                    .ok_or_else(|| LoweringError::UnsupportedShape {
-                        what: format!("local `{}` was not pre-allocated", d.name),
-                    })?;
-            ctx.scope_stack
-                .last_mut()
-                .ok_or_else(|| LoweringError::UnsupportedShape {
-                    what: format!("local `{}` declared outside any lexical scope", d.name),
-                })?
-                .insert(d.name.clone(), d.span);
-            if let Some(init) = &d.init {
-                let value = lower_expr(ctx, init)?;
-                ctx.b
-                    .store(binding.var, value, None, [])
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-            }
-            Ok(())
-        },
+        Stmt::Decl(d) => lower_local_decl(ctx, d),
         Stmt::Expr(Expr::Assign { op, lhs, rhs, span }) => {
             // LHS matrix indexing: `m[i] op= vec_n`. Plain
             // assign stores directly to the column variable;
@@ -1280,7 +1293,7 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
             ctx.b
                 .begin_block(Some(then_label))
                 .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-            lower_stmt(ctx, then, main_ctx)?;
+            lower_scoped_stmt(ctx, then, main_ctx)?;
             if !then_terminates {
                 ctx.b
                     .branch(merge_label)
@@ -1292,7 +1305,7 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
                 ctx.b
                     .begin_block(Some(else_label))
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-                lower_stmt(ctx, else_stmt, main_ctx)?;
+                lower_scoped_stmt(ctx, else_stmt, main_ctx)?;
                 if !else_terminates {
                     ctx.b
                         .branch(merge_label)
@@ -1319,23 +1332,7 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
             ctx.scope_stack.push(HashMap::new());
             let result = (|| -> Result<(), LoweringError> {
                 match init {
-                    ForInit::Decl(d) => {
-                        let binding = *ctx.locals.get(&d.span).ok_or_else(|| {
-                            LoweringError::UnsupportedShape {
-                                what: format!("for-init local `{}` not pre-allocated", d.name),
-                            }
-                        })?;
-                        ctx.scope_stack
-                            .last_mut()
-                            .expect("for-init scope was just pushed")
-                            .insert(d.name.clone(), d.span);
-                        if let Some(init_expr) = &d.init {
-                            let value = lower_expr(ctx, init_expr)?;
-                            ctx.b
-                                .store(binding.var, value, None, [])
-                                .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-                        }
-                    },
+                    ForInit::Decl(d) => lower_local_decl(ctx, d)?,
                     ForInit::Expr(e) => {
                         let _ = lower_expr(ctx, e)?;
                     },
@@ -1514,7 +1511,7 @@ fn emit_do_while_cfg(
     ctx.b
         .begin_block(Some(body_label))
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-    let body_result = lower_stmt(ctx, body, main_ctx);
+    let body_result = lower_scoped_stmt(ctx, body, main_ctx);
     ctx.break_targets.pop();
     ctx.continue_targets.pop();
     body_result?;
@@ -1597,7 +1594,7 @@ fn emit_loop_cfg(
     ctx.b
         .begin_block(Some(body_label))
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-    let body_result = lower_stmt(ctx, body, main_ctx);
+    let body_result = lower_scoped_stmt(ctx, body, main_ctx);
     ctx.break_targets.pop();
     ctx.continue_targets.pop();
     body_result?;
@@ -2826,18 +2823,15 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
         },
         Expr::UintLit { value, .. } => Ok(ctx.b.constant_bit32(ctx.uint_types[0], *value)),
         Expr::Ident { name, .. } => {
-            // Function-parameter SSA values shadow everything else
-            // while lowering a user function body.
-            if let Some(p) = ctx.fn_params.get(name) {
-                return Ok(p.value_id);
-            }
-            // Function-scope locals are next. `OpLoad` the value
-            // out of the local's variable.
+            // Inner lexical scopes can shadow a function parameter.
             if let Some(local) = lookup_local(ctx, name) {
                 return ctx
                     .b
                     .load(local.pointee_type, None, local.var, None, [])
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
+            }
+            if let Some(p) = ctx.fn_params.get(name) {
+                return Ok(p.value_id);
             }
             if let Some(&constant) = ctx.global_constants.get(name) {
                 return Ok(constant);

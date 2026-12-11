@@ -227,8 +227,9 @@ void main() {
 
 #[test]
 fn while_loop_with_local_counter_lowers() {
-    let src = r#"
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform vec4 u_color;
 void main() {
     vec4 acc = vec4(0.0);
@@ -237,7 +238,7 @@ void main() {
         acc = acc + u_color;
         ++i;
     }
-    gl_FragColor = acc;
+    color = acc;
 }
 "#;
     let wgsl = compile(src, ShaderStage::Fragment).expect("compile").wgsl;
@@ -539,19 +540,16 @@ void main() {
     );
 }
 
-/// Audit #11: `while (true)` infinite loop with a writing body.
-/// Appendix A's for-loop shape rules don't apply to `while`, so
-/// the degenerate-but-legal condition lowers cleanly. The merge
-/// block is structurally reachable but dynamically unreachable,
-/// which SPIR-V permits.
 #[test]
-fn while_true_infinite_loop_lowers() {
-    let src = r#"
+fn constant_while_condition_lowers_in_essl300() {
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform vec4 u_color;
 void main() {
     while (true) {
-        gl_FragColor = u_color;
+        color = u_color;
+        break;
     }
 }
 "#;

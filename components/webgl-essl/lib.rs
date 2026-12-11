@@ -372,7 +372,7 @@ fn parse_source_with_fragment_output_alias(
     let language = version.unwrap_or(100);
     let mut tokens = lex::lex_version(&active_source, language)?;
     preprocess::expand_predefined(&mut tokens, language);
-    let mut tu = if fragment_output_alias {
+    let mut tu = if fragment_output_alias && language == 100 {
         parse::parse_fragment(tokens, active_source.len())?
     } else {
         parse::parse(tokens, active_source.len())?

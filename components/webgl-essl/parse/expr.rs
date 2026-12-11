@@ -137,7 +137,7 @@ impl Parser {
                     let span = base_span.merge(rbr);
                     return if matches!(index, Expr::IntLit { value: 0, .. }) {
                         Ok(Expr::Ident {
-                            name: "gl_FragColor".into(),
+                            name: crate::ast::LEGACY_FRAG_DATA_ZERO.into(),
                             span,
                         })
                     } else {

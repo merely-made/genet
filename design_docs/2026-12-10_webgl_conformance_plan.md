@@ -443,5 +443,14 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   the cube size query fix the reported WebGL 1 `texture-size.html`
   regression (205/205 on both engines on this device). Native controls
   verify averaged texels, immutable storage and independent cube faces.
-  The WebGL 2 occurrence passes on Bole; Vano hit a VM panic after the
-  WebGL 1 occurrence in the same run. This does not qualify volume mipmaps.
+  The WebGL 2 occurrence passes on Bole; Vano's object-shape allocator
+  panics even in an isolated run. This does not qualify volume mipmaps.
+- 2026-12-10: The five reported shader regressions now reject invalid
+  WebGL 1 loops, redeclarations and mixed writes to `gl_FragColor`
+  and `gl_FragData`. Both engines pass all five unchanged pages, and
+  the legal conditional scope remains accepted. The compiler separately
+  handles capability conditionals such as `#ifdef GL_ES` and writable
+  vector subscripts. All 14 unchanged shaders used by the OGLES `abs`
+  page compile in the exact-source probe. The earlier page exception
+  came from attaching a null shader after compilation failed, rather
+  than a failure of foreign-resource GL error handling.

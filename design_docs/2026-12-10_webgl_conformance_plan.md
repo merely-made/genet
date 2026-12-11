@@ -254,6 +254,18 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   Vano each counted four million callbacks in the boundedness control.
   An authored WPT exception or timeout still fails the page after Khronos
   reports success.
+- 2026-12-11: A sampler, a framebuffer attachment and an explicit size
+  query need different views of the same storage. The sampler can read
+  only its accessible levels. A non-base mutable WebGL 2 attachment needs
+  a complete chain even with nearest minification, while immutable levels
+  remain independently attachable. The query reads dimension metadata
+  without widening the sampling view. See
+  [GLES 3.0 section 4.4.4.1](https://registry.khronos.org/OpenGL/specs/es/3.0/es_spec_3.0.pdf).
+- 2026-12-11: In the later D4 sweep, all 68 SVG image pages on each engine
+  stopped before texture upload. The Canvas registry decoded only raster
+  sources. Fetched image elements and Blob-backed bitmaps share that
+  decoder; the response or Blob MIME type belongs there, before WebGL
+  sees the pixels.
 
 ## Progress
 
@@ -812,3 +824,28 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   mip on native pixels. The unchanged mip-level page gains the immutable
   nonzero-base size check on both engines and still has six separate
   mip-generation or partial-level failures. The broad D4 journals stay frozen.
+- 2026-12-11: Mip generation filters volume depth and preserves independent
+  array layers. An AMD Vulkan readback of slices 0, 64, 128 and 192 yields
+  32 and 160, then 96; the same array keeps four distinct values. Mutable
+  chains now honor the effective base, bounds, missing levels, cube-face
+  updates and WebGL 1 power-of-two rules. WebGL 1 exposes
+  [OES_fbo_render_mipmap](https://registry.khronos.org/webgl/extensions/OES_fbo_render_mipmap/)
+  through the catalog and validates enablement before accepting nonzero
+  attachments. WebGL 2 has this behavior in core.
+- 2026-12-11: The private size table previously reduced the downlevel
+  stage block count from 11 to 10 even without a query. Both engines
+  again draw with 11 user blocks and a default block. With the default
+  block and a size table, ten user blocks link and eleven exceed the
+  device budget. This is still a resource limit, not full WebGL 2 support.
+- 2026-12-11: The shared Canvas decoder handles static UTF-8 SVG via
+  `resvg` for SVG MIME responses and Blobs. It retains origin checks,
+  caps output dimensions before allocation, uses premultiplied pixels
+  directly and disables nested image resolution. Both engines now finish
+  the [68 D4 SVG and 16 shared runs](2026-12-10_webgl_conformance_census.md#focused-mip-and-svg-follow-up-2026-12-11)
+  with matching Chromium counts. This does not qualify SVG animation,
+  text, embedded images or video sources.
+- 2026-12-11: Both engines now finish all 38 reached assertions on the
+  mip-level page and all 3,265 on immutable feedback. The focused
+  23-entry check has 19 passes at or above Chromium's counts and four
+  shorter passes on each engine. The earlier Vano WebGL 2 texture-size
+  stop remains recorded separately. D4 remains open.

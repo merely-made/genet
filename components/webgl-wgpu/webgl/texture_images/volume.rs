@@ -356,7 +356,7 @@ impl WebGlContext {
         Ok(())
     }
 
-    fn allocate_volume(
+    pub(super) fn allocate_volume(
         &self,
         row: FormatRow,
         kind: TextureKind,
@@ -460,7 +460,11 @@ impl WebGlContext {
     }
 }
 
-fn volume_mip_size(kind: TextureKind, [width, height, depth]: [u32; 3], level: u32) -> [u32; 3] {
+pub(super) fn volume_mip_size(
+    kind: TextureKind,
+    [width, height, depth]: [u32; 3],
+    level: u32,
+) -> [u32; 3] {
     let layers = if kind == TextureKind::Texture3D {
         (depth >> level).max(1)
     } else {

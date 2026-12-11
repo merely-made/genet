@@ -78,6 +78,10 @@ impl WebGlContext {
             };
             let (size, sample_count) = match attachment {
                 FramebufferAttachment::Texture(texture) => {
+                    if !self.attachment_mip_complete(texture.id, texture.kind, texture.level as u32)
+                    {
+                        return IncompleteAttachment;
+                    }
                     let Some(image) = self.texture_attachment(texture) else {
                         return IncompleteAttachment;
                     };

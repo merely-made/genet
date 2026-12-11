@@ -6,6 +6,8 @@ use super::*;
 fn bitmap_sources<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    #[cfg(feature = "canvas-codecs")]
+    run_in_top(&mut rt, "var testSvgBitmap = true;");
     run_in_top(
         &mut rt,
         r#"
@@ -67,6 +69,17 @@ fn bitmap_sources<E: ScriptEngine>() {
           if (String(c2d.getImageData(0,1,1,1).data)!=='0,0,0,0' ||
               String(c2d.getImageData(0,0,1,1).data)!=='19,98,250,255')
             throw new Error('Canvas2D still composites from the premultiplied projection');
+          if (typeof testSvgBitmap !== 'undefined') {
+            const svg = new Blob([
+              '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2">',
+              '<rect width="2" height="1" fill="red" opacity="0.5"/>',
+              '<rect y="1" width="2" height="1" fill="blue"/></svg>'
+            ],{type:'image/svg+xml;charset=utf-8'});
+            const vector=await createImageBitmap(svg,{premultiplyAlpha:'none'});
+            inspect(vector,[255,0,0,128,255,0,0,128, 0,0,255,255,0,0,255,255],
+              'static SVG bitmap orientation and alpha');
+            vector.close();
+          }
           result='passed';
         })().catch(e => { result=String(e); });
         "#,

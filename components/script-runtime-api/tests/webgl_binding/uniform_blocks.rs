@@ -192,7 +192,7 @@ fn default_uniforms_coexist_with_advertised_block_limit<E: ScriptEngine>() {
             return s;
         }
         const vertex = shader(gl.VERTEX_SHADER, 'in vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }');
-        function link(blocks) {
+        function link(blocks, querySize) {
             const decls = [];
             const exprs = [];
             for (let i = 0; i < blocks; ++i) {
@@ -200,8 +200,10 @@ fn default_uniforms_coexist_with_advertised_block_limit<E: ScriptEngine>() {
                 exprs.push('c' + i);
             }
             const fragment = shader(gl.FRAGMENT_SHADER, 'precision highp float; uniform float gain;' +
+                (querySize ? 'uniform sampler2D tex;' : '') +
                 decls.join('\n') + 'out vec4 result; void main() { result = gain * (' +
-                exprs.join(' + ') + '); }');
+                exprs.join(' + ') + ');' +
+                (querySize ? 'result.x += float(textureSize(tex, 0).x);' : '') + '}');
             const program = gl.createProgram();
             gl.attachShader(program, vertex);
             gl.attachShader(program, fragment);
@@ -216,6 +218,12 @@ fn default_uniforms_coexist_with_advertised_block_limit<E: ScriptEngine>() {
         const over = link(limit + 1);
         check(!gl.getProgramParameter(over, gl.LINK_STATUS), 'over advertised limit links');
         check(gl.getProgramInfoLog(over).includes('uniform blocks exceed device limits'), 'link fails at device limit');
+        const withTable = link(limit - 1, true);
+        check(gl.getProgramParameter(withTable, gl.LINK_STATUS), gl.getProgramInfoLog(withTable));
+        const excess = link(limit, true);
+        check(!gl.getProgramParameter(excess, gl.LINK_STATUS) &&
+              gl.getProgramInfoLog(excess).includes('uniform blocks exceed device limits'),
+              'private mip table must fit alongside default and named blocks');
         check(gl.getError() === gl.NO_ERROR, 'link failure is not an API error');
 
         gl.useProgram(program);

@@ -20,6 +20,16 @@ impl FetchHandler for Images {
             (false, _) if cors_ok => "cors",
             _ => return FetchOutcome::network_error(),
         };
+        if req.url.ends_with("/vector") {
+            let body = br#"<svg xmlns="http://www.w3.org/2000/svg" width="3" height="2">
+                <rect width="3" height="2" fill="blue"/>
+            </svg>"#;
+            let mut response = ok(kind, &req.url, body.to_vec());
+            response
+                .headers
+                .push(("Content-Type".into(), "image/svg+xml; charset=UTF-8".into()));
+            return response;
+        }
         if !req.url.contains("red.png") {
             return FetchOutcome {
                 status: 404,
@@ -83,6 +93,23 @@ fn load_delay_and_drawing<E: ScriptEngine>() {
     check(
         &mut rt,
         "i.width === 2 && i.currentSrc === 'https://a.test/red.png'",
+    );
+}
+
+fn static_svg_sources<E: ScriptEngine>() {
+    let mut rt = page::<E>("<img id=local src=/vector><img id=remote src=https://b.test/vector>");
+    check(
+        &mut rt,
+        "var image = document.getElementById('local');
+         var ctx = document.createElement('canvas').getContext('2d');
+         ctx.drawImage(image, 0, 0);
+         image.naturalWidth === 3 && image.naturalHeight === 2 &&
+           Array.from(ctx.getImageData(2, 1, 1, 1).data).join() === '0,0,255,255'",
+    );
+    check(
+        &mut rt,
+        "ctx.drawImage(document.getElementById('remote'), 0, 0);
+         try { ctx.getImageData(0, 0, 1, 1); false } catch (e) { e.name === 'SecurityError' }",
     );
 }
 
@@ -200,6 +227,7 @@ macro_rules! both { ($($f:ident => ($b:ident,$n:ident)),*) => { $(
 )* }; }
 both! {
     load_delay_and_drawing => (load_delay_and_drawing_boa, load_delay_and_drawing_nova),
+    static_svg_sources => (static_svg_sources_boa, static_svg_sources_nova),
     errors_decode_and_taint => (errors_decode_and_taint_boa, errors_decode_and_taint_nova),
     review_fixes => (review_fixes_boa, review_fixes_nova)
 }

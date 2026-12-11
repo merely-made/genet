@@ -299,77 +299,15 @@ impl WebGlContext {
             if active && texture.is_some_and(|texture| texture.kind != kind) {
                 return Err(WebGlError::InvalidOperation);
             }
-            let gpu = texture
-                .and_then(|texture| texture.gpu.as_ref())
-                .filter(|_| active);
             let integer = integer_class(sampler.kind.class);
             let depth = active && id.is_some_and(|id| self.depth_sampling_base(id, kind, sampling));
-            let color_float = id
-                .filter(|_| active && sampler.kind.class == SamplerClass::Float)
-                .and_then(|id| {
-                    let image = texture
-                        .filter(|texture| sampling.base_level == 0 || texture.immutable_levels != 0)
-                        .or_else(|| {
-                            self.mutable_level_images(id, kind, sampling.base_level)
-                                .map(|images| images[0])
-                        })?;
-                    let precision = FloatPrecision::for_storage(image.row.storage)?;
-                    let linear = self.has_float_filtering(precision);
-                    Some((id, [image.size.0, image.size.1], linear))
-                });
-            let mutable_float_mips = sampler.kind.class == SamplerClass::Float
-                && matches!(kind, TextureKind::Texture2D | TextureKind::TextureCube)
-                && sampling.uses_mipmaps()
-                && texture.is_some_and(|texture| texture.row.storage.block_dimensions() == (1, 1))
-                && id.and_then(|id| self.texture_levels.get(&id))
-                    .is_some_and(|images| images.keys().any(|address| address.level > sampling.base_level));
-            let view = if depth {
-                self.depth_sampler_view(id.expect("active depth texture"), kind, sampler.kind, sampling)?
-            } else if let Some((id, size, linear)) = color_float {
-                let complete = (linear || sampling.integer_filters_complete())
-                    && (self.profile == Profile::WebGl2 || sampling.webgl1_npot_complete(size));
-                if complete {
-                    self.mip_sampler_view(id, kind, sampler.kind, sampling)?
-                } else {
-                    None
-                }
-            } else if active && (integer || mutable_float_mips) {
-                match id {
-                    Some(id) => self.mip_sampler_view(id, kind, sampler.kind, sampling)?,
-                    None => None,
-                }
-            } else if let Some(gpu) = gpu {
-                if texture_class(gpu.texture.format(), self.canvas.device.features())
-                    != Some(sampler.kind.class)
-                {
-                    return Err(WebGlError::InvalidOperation);
-                }
-                if sampler.kind.class == SamplerClass::Depth {
-                    Some(gpu.texture.create_view(&wgpu::TextureViewDescriptor {
-                        aspect: wgpu::TextureAspect::DepthOnly,
-                        dimension: Some(view_dimension(sampler.kind)),
-                        ..Default::default()
-                    }))
-                } else {
-                    let last = gpu.texture.mip_level_count() - 1;
-                    let base = sampling.base_level.min(last);
-                    let max = if sampling.uses_mipmaps() { sampling.max_level.clamp(base, last) } else { base };
-                    if self.framebuffer_samples_image(id.expect("bound texture"), base..=max) {
-                        return Err(WebGlError::InvalidOperation);
-                    }
-                    Some(if base == 0 && max == last {
-                        gpu.view.clone()
-                    } else {
-                        gpu.texture.create_view(&wgpu::TextureViewDescriptor {
-                            dimension: Some(view_dimension(sampler.kind)),
-                            base_mip_level: base,
-                            mip_level_count: Some(max - base + 1),
-                            ..Default::default()
-                        })
-                    })
-                }
-            } else {
-                None
+            let (view, linear) = match id.filter(|_| active) {
+                Some(id) if depth => (
+                    self.depth_sampler_view(id, kind, sampler.kind, sampling)?,
+                    false,
+                ),
+                Some(id) => self.color_sampler_view(id, kind, sampler.kind, sampling)?,
+                None => (None, false),
             };
             let complete = view.is_some();
             let view = view.unwrap_or_else(|| {
@@ -383,7 +321,7 @@ impl WebGlContext {
             let shadow = sampler.kind.class == SamplerClass::Depth;
             let native_sampler = if depth {
                 sampling.depth_sampler(shadow, complete, self.has_legacy_depth_textures())
-            } else if let Some((_, _, linear)) = color_float.filter(|_| complete) {
+            } else if complete && !integer {
                 sampling.configured_sampler(None, linear, sampling.clamped_lod())
             } else {
                 wgpu::SamplerDescriptor {

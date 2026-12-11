@@ -456,3 +456,69 @@ fn volume_commands_and_unpack_state_are_webgl2_only() {
         WebGlError::InvalidValue,
     );
 }
+
+#[test]
+fn generated_mips_reduce_depth_but_keep_array_layers_independent() {
+    let mut context = webgl2();
+    for (target, kind) in [
+        (TEXTURE_3D, TextureKind::Texture3D),
+        (TEXTURE_2D_ARRAY, TextureKind::Texture2DArray),
+    ] {
+        for immutable in [false, true] {
+            let id = bind(&mut context, target);
+            // Only depth can extend the 3D chain beyond level one. An array
+            // with the same shape must not gain a third level.
+            let volume = kind == TextureKind::Texture3D;
+            let pixels = PixelSource {
+                kind: PixelArrayKind::Byte,
+                bytes: [0, 64, 128, 192]
+                    .into_iter()
+                    .flat_map(|r| [r, 0, 0, 255].repeat(2))
+                    .collect(),
+                src_offset: 0,
+            };
+            if immutable {
+                good(
+                    &mut context,
+                    storage(target, if volume { 3 } else { 2 }, [2, 1, 4]),
+                );
+                good(
+                    &mut context,
+                    Command::TexSubImage3D {
+                        target,
+                        level: 0,
+                        x_offset: 0,
+                        y_offset: 0,
+                        z_offset: 0,
+                        width: 2,
+                        height: 1,
+                        depth: 4,
+                        format: RGBA,
+                        ty: UBYTE,
+                        pixels: Some(pixels),
+                    },
+                );
+            } else {
+                good(&mut context, image(target, 0, [2, 1, 4], Some(pixels)));
+            }
+            good(&mut context, Command::GenerateMipmap(target));
+            assert_eq!(
+                read_layer(&context, id, kind, 0, 2),
+                [128, 0, 0, 255].repeat(2)
+            );
+            if volume {
+                assert_eq!(read_layer(&context, id, kind, 1, 0), [32, 0, 0, 255]);
+                assert_eq!(read_layer(&context, id, kind, 1, 1), [160, 0, 0, 255]);
+                assert_eq!(read_layer(&context, id, kind, 2, 0), [96, 0, 0, 255]);
+            } else {
+                for layer in 0..4 {
+                    assert_eq!(
+                        read_layer(&context, id, kind, 1, layer),
+                        [layer as u8 * 64, 0, 0, 255]
+                    );
+                }
+                assert!(context.volume_at_level(id, kind, 2).is_err());
+            }
+        }
+    }
+}

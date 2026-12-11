@@ -51,6 +51,8 @@ fn texture_pixels<E: ScriptEngine>() {
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
         var bytes = new Uint8Array([42, 255,0,0,255, 0,255,0,255]);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,2,1,0,gl.RGBA,gl.UNSIGNED_BYTE,bytes,1);
+        sample(0.25, '0,0,0,255'); // Default minification needs the missing 1x1 level.
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         sample(0.25, '255,0,0,255');
         sample(0.75, '0,255,0,255');
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,2,1,0,gl.RGBA,gl.UNSIGNED_BYTE,bytes,42);
@@ -203,6 +205,8 @@ fn volume_texture_pixels<E: ScriptEngine>() {
         if (gl.getParameter(gl.TEXTURE_BINDING_3D) !== volume) throw new Error('3D binding lost wrapper identity');
         var typed = new Uint8Array([42, 255,0,0,255, 0,255,0,255]);
         gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA8,1,1,2,0,gl.RGBA,gl.UNSIGNED_BYTE,typed,1);
+        draw('sampler3D','0.75','0,0,0,255');
+        gl.generateMipmap(gl.TEXTURE_3D);
         draw('sampler3D','0.75','0,255,0,255');
         var array = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D_ARRAY,array);

@@ -29,6 +29,7 @@
   var EventCtor = globalThis.Event, dispatch = EventTarget.prototype.dispatchEvent;
   var setTimer = globalThis.setTimeout, microtask = globalThis.queueMicrotask;
   var getAttr = Element.prototype.getAttribute, hasAttr = Element.prototype.hasAttribute;
+  var lowerCase = String.prototype.toLowerCase;
   var DECODE = 3;
   var scratch = new F64(2), scratchBytes = new U8(scratch.buffer);
 
@@ -87,7 +88,12 @@
     if (!o || (cors !== null && o.type === 'opaque')) return null;
     var body = o.body || '', bytes = new U8(body.length);
     for (var i = 0; i < body.length; i++) bytes[i] = apply(charCodeAt, body, [i]) & 0xff;
-    var id = imageOp(DECODE, bytes, scratchBytes);
+    var mime = '';
+    for (var j = 0; j < o.headers.length; j++) {
+      var pair = o.headers[j];
+      if (apply(lowerCase, pair[0], []) === 'content-type') mime = pair[1];
+    }
+    var id = imageOp(DECODE, bytes, scratchBytes, mime);
     if (id === null) return null;
     return { id: +id, width: scratch[0], height: scratch[1], clean: o.type !== 'opaque' };
   }

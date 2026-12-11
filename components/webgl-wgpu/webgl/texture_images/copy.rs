@@ -25,9 +25,7 @@ impl WebGlContext {
             return Err(WebGlError::InvalidOperation);
         }
         let size = self.image_size(level, size)?;
-        if kind == TextureKind::TextureCube && size[0] != size[1] {
-            return Err(WebGlError::InvalidValue);
-        }
+        self.validate_image_definition(kind, level as u32, size)?;
         let row = formats::copy_format(self.profile, internal).ok_or(WebGlError::InvalidEnum)?;
         let destination = TextureAttachment {
             id,

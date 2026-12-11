@@ -216,7 +216,15 @@ pub(crate) fn encode(_: &SurfacePixmap, _: &str, _: Option<f64>) -> Option<(&'st
 
 /// Decode an encoded image to a premultiplied pixmap.
 #[cfg(feature = "canvas-codecs")]
-pub(crate) fn decode(bytes: &[u8]) -> Option<Arc<SurfacePixmap>> {
+fn decode(bytes: &[u8], mime: &str) -> Option<Arc<SurfacePixmap>> {
+    if mime
+        .split(';')
+        .next()?
+        .trim()
+        .eq_ignore_ascii_case("image/svg+xml")
+    {
+        return svg::decode(bytes);
+    }
     let decoded = image::load_from_memory(bytes).ok()?.into_rgba8();
     let size = decoded.dimensions();
     if !admissible(size.0, size.1) {
@@ -226,9 +234,12 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Arc<SurfacePixmap>> {
 }
 
 #[cfg(not(feature = "canvas-codecs"))]
-pub(crate) fn decode(_: &[u8]) -> Option<Arc<SurfacePixmap>> {
+fn decode(_: &[u8], _: &str) -> Option<Arc<SurfacePixmap>> {
     None
 }
+
+#[cfg(feature = "canvas-codecs")]
+mod svg;
 
 mod image_op {
     pub const FROM_DATA: u32 = 0;
@@ -333,7 +344,9 @@ impl<E: ScriptEngine> NativeFn<E> for ImageOp {
                     let value = cx.arg(1);
                     cx.copy_byte_array(&value)?
                 };
-                let Some(image) = decode(&bytes) else {
+                let mime = cx.arg(3);
+                let mime = cx.value_to_string(&mime)?;
+                let Some(image) = decode(&bytes, &mime) else {
                     return Ok(cx.make_null());
                 };
                 let size: Vec<u8> = [image.width(), image.height()]

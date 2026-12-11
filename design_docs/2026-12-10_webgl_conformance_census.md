@@ -322,6 +322,46 @@ The paired ledger and per-family audit are `d4-paired-cases.jsonl` and
 This is a separate coverage measurement, not a revision of frozen W8 or
 a passing D4 release gate.
 
+## Focused mip and SVG follow-up (2026-12-11)
+
+Separate optimized production-host checks on the RTX 4060 Laptop GPU
+(Vulkan), with Netrender 0.3.1, Bole `bc65d59c`, Vano `e9d80a8a` and
+wgpu 30.0.2. The server returned the unchanged pinned HTML for every
+entry. These counts do not replace the frozen W8 or 924-case D4 results.
+The journals, lists and score comparison are under
+`Code/testing/genet/webgl-mip-2026-12-11/`.
+
+| SVG source | Previous raw passes per engine | Bole | Vano | Checks per engine | Both references pass |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| D4 generated 2D and 3D | 0/68 | 68/68 | 68/68 | 2,312 | 66/68 |
+| Eight shared URLs at each profile | 0/16 | 16/16 | 16/16 | 928 | 16/16 |
+
+The D4 comparison uses the later texture sweep and the shared URLs use
+the matched dispatch run. All 84 entries on both engines match Chromium's
+assertion counts, with one finish each, zero skips and zero failures.
+The two RGB10_A2 cases disagree between Chromium and Firefox. All eight
+authored integer SVG cases pass on each engine. The `svg` and `sharedsvg`
+journals measure static images, not video or ImageBitmap-from-video.
+
+The earlier `final` mip list recorded 23/23 raw passes on Bole and 22/23
+on Vano. Eighteen passes on each reached at least Chromium's count; five
+on Bole and four on Vano were shorter. Vano stopped in Nova's element-array
+heap on the WebGL 2 run of the shared `texture-size` page. That result
+remains a failure. WebGL 1 finished 205 checks on both engines (213 in
+Chromium). The later `verified` list omits that WebGL 2 run on both sides
+and adds the original uniform-buffers page to check block accounting.
+
+On that second list both engines finished all 23 entries with 4,638
+passing assertions each. Nineteen reached at least the Chromium count,
+including all 25 checks for enabled `OES_fbo_render_mipmap` and 49 for
+uniform buffers. The four shorter paths were `tex-mipmap-levels` (38 vs
+40), WebGL 1 `texture-size` (205 vs 213), float (32 vs 119) and half-float
+(74 vs 135). These are raw passes, not equivalent coverage. The mip page
+previously had six failing assertions after the size-query fix; its
+optional float branches still depend on extensions. The immutable
+feedback page moved from 2,389 passes and 876 failures in the later D4
+sweep to 3,265 passes on each engine.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

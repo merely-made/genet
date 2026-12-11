@@ -306,6 +306,17 @@ fn bc1_through_bc5_sample_native_immutable_tail_mips_and_mutable_cube_array_laye
             );
         }
     }
+    // Two levels of a 4x4 image are incomplete until MAX_LEVEL
+    // explicitly excludes the missing 1x1 tail.
+    expect_pixel(&mut context, [0, 0, 0, 255]);
+    work(
+        &mut context,
+        Command::SetTexParameter {
+            target: TEXTURE_CUBE_MAP,
+            pname: 0x813d,
+            value: 1.0,
+        },
+    );
     expect_pixel(&mut context, [0, 255, 0, 255]);
 
     let array_target = 0x8c1a;
@@ -330,5 +341,14 @@ fn bc1_through_bc5_sample_native_immutable_tail_mips_and_mutable_cube_array_laye
             }),
         );
     }
+    expect_pixel(&mut context, [0, 0, 0, 255]);
+    work(
+        &mut context,
+        Command::SetTexParameter {
+            target: array_target,
+            pname: 0x813d,
+            value: 1.0,
+        },
+    );
     expect_pixel(&mut context, [0, 255, 0, 255]);
 }

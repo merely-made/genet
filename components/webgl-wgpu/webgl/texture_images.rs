@@ -211,6 +211,23 @@ impl WebGlContext {
         Ok(size.map(|value| value as u32))
     }
 
+    // Applies to image definitions, not subimage rectangles or lookups.
+    fn validate_image_definition(
+        &self,
+        kind: TextureKind,
+        level: u32,
+        [width, height]: [u32; 2],
+    ) -> Result<(), WebGlError> {
+        if (kind == TextureKind::TextureCube && width != height)
+            || (self.profile == Profile::WebGl1
+                && level != 0
+                && [width, height].iter().any(|&n| n != 0 && !n.is_power_of_two()))
+        {
+            return Err(WebGlError::InvalidValue);
+        }
+        Ok(())
+    }
+
     fn tex_image_2d_checked(
         &mut self,
         target: u32,
@@ -237,9 +254,7 @@ impl WebGlContext {
             return Err(WebGlError::InvalidOperation);
         }
         let size = self.image_size(level, size)?;
-        if kind == TextureKind::TextureCube && size[0] != size[1] {
-            return Err(WebGlError::InvalidValue);
-        }
+        self.validate_image_definition(kind, level as u32, size)?;
         let [internal_format, format, ty] = tuple;
         if self.extensions.block_format(internal_format).is_some() {
             return Err(WebGlError::InvalidOperation);
@@ -556,7 +571,7 @@ impl WebGlContext {
         };
         Ok(TextureObject {
             renderable: gpu.is_some()
-                && (kind == TextureKind::Texture2D || row.is_depth())
+                && (kind == TextureKind::Texture2D || immutable_levels != 0 || row.is_depth())
                 && usage.contains(wgpu::TextureUsages::RENDER_ATTACHMENT),
             row,
             gpu,

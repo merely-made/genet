@@ -44,16 +44,12 @@ impl WebGlContext {
             return result;
         };
         let image = base_images[0];
-        let largest = match kind {
-            TextureKind::Texture3D => image.size.0.max(image.size.1).max(image.depth_or_layers),
-            _ => image.size.0.max(image.size.1),
-        };
-        if largest == 0 {
+        if image.gpu.is_none() {
             return result;
         }
         // A mutable level is independently defined; its dimensions need not
         // match a canonical mip chain when the minification filter uses only base.
-        let max = sampling.max_level.min(base + largest.ilog2());
+        let max = sampling.last_level(image, kind);
         for (index, level) in (base..=max).enumerate() {
             let Some(images) = self.mutable_level_images(id, kind, level) else {
                 continue;

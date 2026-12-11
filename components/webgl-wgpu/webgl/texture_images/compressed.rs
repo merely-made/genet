@@ -38,19 +38,15 @@ impl WebGlContext {
                 let (image, extent) =
                     self.compressed_image(target, level, format, size, layered)?;
                 self.require_mutable_texture(image.id)?;
-                if border != 0 || (image.kind == TextureKind::TextureCube && extent[0] != extent[1])
-                {
+                if border != 0 {
                     return Err(WebGlError::InvalidValue);
                 }
+                self.validate_image_definition(
+                    image.kind,
+                    image.address.level,
+                    [extent[0], extent[1]],
+                )?;
                 validate_compressed_mip_size(extent, image.address.level)?;
-                if self.profile == Profile::WebGl1
-                    && image.address.level != 0
-                    && extent[..2]
-                        .iter()
-                        .any(|side| *side != 0 && !side.is_power_of_two())
-                {
-                    return Err(WebGlError::InvalidValue);
-                }
                 let data = self.unpack_blocks(&source, image.format, extent)?;
                 let face = image.address.face.is_some();
                 let kind = if face {

@@ -124,6 +124,39 @@ fn verify_texture_mip_sizes<E: ScriptEngine>() {
         gl.drawArrays(gl.TRIANGLES,0,3);
         error(gl.INVALID_OPERATION,'real base-level feedback still rejected');
         pixel('255,0,0,255','rejected draw left the attached image unchanged');
+
+        // A mutable attachment above the base needs a complete chain even
+        // when the sampler itself uses only the base.
+        const partial=gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D,partial);
+        nearest(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_BASE_LEVEL,2);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAX_LEVEL,4);
+        function define(level, size) {
+          gl.texImage2D(gl.TEXTURE_2D,level,gl.RGBA8,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,
+                        level===2 ? redTexels(size*size) : null);
+        }
+        function status(level, expected, label) {
+          gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,partial,level);
+          check(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===expected,label);
+          error(gl.NO_ERROR,label);
+        }
+        define(2,4);
+        define(3,2);
+        status(3,gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT,'missing tail');
+        gl.drawArrays(gl.TRIANGLES,0,3);
+        error(gl.INVALID_FRAMEBUFFER_OPERATION,'incomplete attachment takes precedence');
+        define(4,2);
+        status(3,gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT,'wrong tail dimensions');
+        define(4,1);
+        status(3,gl.FRAMEBUFFER_COMPLETE,'complete nonzero-base chain');
+        draw(p2d,0,[4,4],red,'nonzero base samples without level zero');
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST_MIPMAP_NEAREST);
+        gl.drawArrays(gl.TRIANGLES,0,3);
+        error(gl.INVALID_OPERATION,'mip filter introduces real feedback');
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAX_LEVEL,2);
+        status(3,gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT,'attached outside mutable range');
+        status(2,gl.FRAMEBUFFER_COMPLETE,'base does not require other levels');
         "#,
     );
 }
@@ -136,4 +169,92 @@ fn texture_mip_sizes_bole() {
 #[test]
 fn texture_mip_sizes_vano() {
     verify_texture_mip_sizes::<NovaEngine>();
+}
+
+fn mip_attachments<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    run_in_top(
+        &mut rt,
+        r#"
+        const ext = 'OES_fbo_render_mipmap';
+        for (const profile of ['webgl','webgl2']) {
+            const gl = document.createElement('canvas').getContext(profile);
+            const one = profile === 'webgl';
+            const cube = gl.TEXTURE_CUBE_MAP;
+            const first = gl.TEXTURE_CUBE_MAP_POSITIVE_X;
+            const fb = gl.FRAMEBUFFER;
+            const tex = gl.createTexture();
+            function check(ok, label) {
+                if (!ok) throw new Error(profile+': '+label);
+            }
+            function attach(level, expected) {
+                gl.framebufferTexture2D(fb, gl.COLOR_ATTACHMENT0, first, tex, level);
+                check(gl.getError() === expected, 'attach level '+level);
+            }
+            gl.bindTexture(cube,tex);
+            const fbo = gl.createFramebuffer();
+            gl.bindFramebuffer(fb,fbo);
+            check(gl.getSupportedExtensions().includes(ext) === one, 'profile gate');
+            if (one) {
+                attach(1, gl.INVALID_VALUE);
+                const handle = gl.getExtension(ext);
+                check(handle && gl.getExtension(ext.toLowerCase()) === handle, 'enable and reuse');
+                for (let face=0; face<6; face++) {
+                    gl.texImage2D(first+face,0,gl.RGBA,2,2,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+                }
+                gl.generateMipmap(cube);
+            } else {
+                check(gl.getExtension(ext) === null, 'promoted extension');
+                gl.texStorage2D(cube,2,gl.RGBA8,2,2);
+            }
+            attach(-1,gl.INVALID_VALUE);
+            for (const level of [0,1]) {
+                attach(level,gl.NO_ERROR);
+                check(gl.checkFramebufferStatus(fb) === gl.FRAMEBUFFER_COMPLETE, 'complete cube');
+                gl.clearColor(1-level,level,0,1);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+            }
+            gl.bindFramebuffer(fb,null);
+            gl.texParameteri(cube, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            const p=gl.createProgram();
+            function stage(type, source) {
+                const shader = gl.createShader(type);
+                gl.shaderSource(shader,source);
+                gl.compileShader(shader);
+                check(gl.getShaderParameter(shader,gl.COMPILE_STATUS),gl.getShaderInfoLog(shader));
+                gl.attachShader(p,shader);
+            }
+            stage(gl.VERTEX_SHADER,'attribute vec2 pos; void main(){gl_Position=vec4(pos,0.,1.);}');
+            stage(gl.FRAGMENT_SHADER,'precision mediump float; uniform samplerCube t;'+
+                  'void main(){gl_FragColor=textureCube(t,vec3(1.,0.,0.));}');
+            gl.bindAttribLocation(p,0,'pos');
+            gl.linkProgram(p);
+            check(gl.getProgramParameter(p,gl.LINK_STATUS),gl.getProgramInfoLog(p));
+            gl.useProgram(p);
+            gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+            gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(0);
+            gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+            gl.drawArrays(gl.TRIANGLES,0,3);
+            const pixel = new Uint8Array(4);
+            gl.readPixels(1,1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+            check(String(pixel)==='255,0,0,255','sample rendered base: '+pixel);
+            gl.bindFramebuffer(fb,fbo);
+            attach(1,gl.NO_ERROR);
+            gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+            check(String(pixel)==='0,255,0,255' && !gl.getError(),'independent level one: '+pixel);
+        }
+    "#,
+    );
+}
+
+#[test]
+fn mip_attachments_bole() {
+    mip_attachments::<BoaEngine>();
+}
+
+#[test]
+fn mip_attachments_vano() {
+    mip_attachments::<NovaEngine>();
 }

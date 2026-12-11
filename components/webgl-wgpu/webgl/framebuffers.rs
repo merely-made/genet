@@ -189,7 +189,7 @@ impl WebGlContext {
                 let target = self.framebuffer_target(target)?;
                 let (kind, layer) = texture_images::image_target(texture_target)?;
                 // With no image being attached, WebGL 2 does not use the
-                // mip-level selector. Keep WebGL 1's level-zero restriction.
+                // mip-level selector. WebGL 1 validates it even on detach.
                 if texture != ObjectId::NULL || self.profile == Profile::WebGl1 {
                     self.validate_attachment_level(kind, level)?;
                 }
@@ -360,7 +360,9 @@ impl WebGlContext {
         };
         if level < 0
             || level as u32 > max_side.ilog2()
-            || (self.profile == Profile::WebGl1 && level != 0)
+            || (self.profile == Profile::WebGl1
+                && level != 0
+                && !self.extensions.has(extensions::FBO_RENDER_MIPMAP))
         {
             return Err(WebGlError::InvalidValue);
         }

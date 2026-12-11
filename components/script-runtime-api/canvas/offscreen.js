@@ -341,10 +341,10 @@
         return id === null ? null : { id: +id, width: data.width, height: data.height, temp: true };
       }
       if (FormOps && FormOps.isBlob(image)) {
-        var bytes = FormOps.blob(image).bytes;
+        var blob = FormOps.blob(image), bytes = blob.bytes, mime = blob.type;
         return new NativePromise(function(resolve, reject) {
           setTimer(function() {
-            var decoded = imageOp(IMG.DECODE, bytes, scratchBytes);
+            var decoded = imageOp(IMG.DECODE, bytes, scratchBytes, mime);
             if (decoded === null) reject(domError('InvalidStateError', 'The image could not be decoded.'));
             else resolve({ id: +decoded, width: scratch[0], height: scratch[1], temp: true });
           }, 0);

@@ -9,6 +9,7 @@ use webgl_api::Reply;
 use wgpu::Features as F;
 use wgpu::TextureFormat as Tf;
 
+pub(super) const FBO_RENDER_MIPMAP: &str = "OES_fbo_render_mipmap";
 pub(super) const INDEX_UINT: &str = "OES_element_index_uint";
 pub(super) const ANGLE_INSTANCING: &str = "ANGLE_instanced_arrays";
 pub(super) const OES_VERTEX_ARRAY: &str = "OES_vertex_array_object";
@@ -228,7 +229,7 @@ const CATALOG: &[Entry] = &[
         requires: Core,
         semantics: Semantics::IndexUint,
     },
-    Entry::missing("OES_fbo_render_mipmap", One, Core),
+    Entry::webgl1_core(FBO_RENDER_MIPMAP, &[]),
     Entry::missing("OES_sample_variables", Two, Core),
     Entry::missing("OES_shader_multisample_interpolation", Two, Core),
     Entry::webgl1_core(

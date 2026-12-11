@@ -55,6 +55,15 @@ pub(super) fn decode<E: ScriptEngine>(
                 size: number::<E>(cx, 4)? as u64,
             });
         },
+        "copyBufferSubData" => {
+            return Ok(Command::CopyBufferSubData {
+                read_target: number::<E>(cx, 2)? as u32,
+                write_target: number::<E>(cx, 3)? as u32,
+                read_offset: number::<E>(cx, 4)? as i64,
+                write_offset: number::<E>(cx, 5)? as i64,
+                size: number::<E>(cx, 6)? as i64,
+            });
+        },
         "drawArraysInstanced" => {
             return Ok(Command::DrawArraysInstanced {
                 mode: number::<E>(cx, 2)? as u32,

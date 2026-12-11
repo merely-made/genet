@@ -111,6 +111,8 @@ mod uniform_blocks;
 
 #[path = "webgl_binding/integer_sampling.rs"]
 mod integer_sampling;
+#[path = "webgl_binding/pixel_pack.rs"]
+mod pixel_pack;
 
 #[path = "webgl_binding/sync.rs"]
 mod sync;

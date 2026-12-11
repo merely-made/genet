@@ -37,6 +37,7 @@ impl WebGlContext {
             BufferTarget::ArrayBuffer => self.bound_array_buffer = buffer,
             BufferTarget::ElementArrayBuffer => self.vertex_array_mut().element_buffer = buffer,
             BufferTarget::PixelUnpackBuffer => self.bound_pixel_unpack_buffer = buffer,
+            BufferTarget::PixelPackBuffer => self.bound_pixel_pack_buffer = buffer,
             BufferTarget::TransformFeedbackBuffer => self.feedback.buffer = buffer,
             BufferTarget::UniformBuffer => self.uniform_buffers.generic = buffer,
             BufferTarget::CopyReadBuffer => self.feedback.copy_read = buffer,

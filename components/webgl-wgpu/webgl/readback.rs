@@ -4,9 +4,11 @@
 
 use std::sync::mpsc;
 
-use super::framebuffers::physical_y;
 use super::*;
 use webgl_api::Reply;
+
+mod pack;
+pub(super) use pack::PackLayout;
 
 pub(super) struct DrawingBufferRead {
     origin: [u32; 2],
@@ -89,42 +91,19 @@ impl WebGlContext {
         Ok(pixels)
     }
 
-    pub(super) fn read_webgl_rgba8(
+    fn read_webgl_rgba8(
         &mut self,
-        x: i32,
-        y: i32,
-        width: i32,
-        height: i32,
-        destination_stride: u64,
-    ) -> Result<Reply, WebGlError> {
-        if width < 0 || height < 0 {
-            return Err(WebGlError::InvalidValue);
-        }
-        if self.read_framebuffer_status() != WebGlFramebufferStatus::Complete {
-            return Err(WebGlError::InvalidFramebufferOperation);
-        }
+        origin: [u32; 2],
+        size: [u32; 2],
+    ) -> Result<Vec<u8>, WebGlError> {
         let color = self
             .color_attachment(self.read_framebuffer)
             .ok_or(WebGlError::InvalidOperation)?;
-        let (x, y) = (i64::from(x), i64::from(y));
-        let (target_width, target_height) = (i64::from(color.size.0), i64::from(color.size.1));
-        let left = x.clamp(0, target_width);
-        let right = (x + i64::from(width)).clamp(0, target_width);
-        let bottom = y.clamp(0, target_height);
-        let top = (y + i64::from(height)).clamp(0, target_height);
-        if left == right || bottom == top {
-            return Ok(Reply::None);
-        }
-        let width = (right - left) as u32;
-        let rows = (top - bottom) as u32;
         let image_rows = self.read_framebuffer.is_some();
-        let source_y = physical_y(image_rows, target_height, bottom, top) as u32;
-        let row_bytes = width * 4;
-        let origin = [left as u32, source_y];
-        let size = [width, rows];
+        let row_bytes = size[0] * 4;
         // Only cache a small rectangle from the drawing buffer we own.
         // Attachment textures have independent mutation and lifetime paths.
-        let cacheable = !image_rows && u64::from(row_bytes) * u64::from(rows) <= 4096;
+        let cacheable = !image_rows && u64::from(row_bytes) * u64::from(size[1]) <= 4096;
         let cached = self
             .readback
             .as_ref()
@@ -144,6 +123,11 @@ impl WebGlContext {
             if !image_rows {
                 flip_rows(&mut bytes, row_bytes as usize);
             }
+            if color.implicit_alpha {
+                for pixel in bytes.chunks_exact_mut(4) {
+                    pixel[3] = 255;
+                }
+            }
             if cacheable {
                 self.readback = Some(DrawingBufferRead {
                     origin,
@@ -153,13 +137,7 @@ impl WebGlContext {
             }
             bytes
         };
-        Ok(Reply::PixelRows {
-            x: (left - x) as u32,
-            y: (bottom - y) as u32,
-            row_bytes,
-            destination_stride,
-            bytes,
-        })
+        Ok(bytes)
     }
 }
 

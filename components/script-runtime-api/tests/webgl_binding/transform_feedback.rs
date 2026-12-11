@@ -15,7 +15,7 @@ fn verify_feedback<E: ScriptEngine>() {
         function error(expected, operation) {
           operation();
           var got = gl.getError();
-          check(got === expected, 'GL error ' + got + ' expected ' + expected);
+          check(got === expected, 'GL error ' + got + ' expected ' + expected + ' in ' + operation);
         }
         function shader(stage, code) {
           var object = gl.createShader(stage);
@@ -154,6 +154,19 @@ fn verify_feedback<E: ScriptEngine>() {
         gl.drawArrays(gl.POINTS, 0, 1);
         gl.endTransformFeedback();
         read(merged, Uint32Array, 1, String(0xfedcba98));
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, merged);
+        error(gl.INVALID_OPERATION, () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0));
+        error(gl.INVALID_OPERATION, () => gl.bufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER, 0, new Uint8Array([0])));
+        gl.bindBuffer(gl.COPY_READ_BUFFER, merged);
+        gl.bindBuffer(gl.COPY_WRITE_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.COPY_WRITE_BUFFER, 8, gl.STATIC_READ);
+        error(gl.INVALID_OPERATION, () => gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, 4));
+        gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        error(gl.NO_ERROR, () => gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, 4));
+        var copied = new Uint32Array(2);
+        gl.getBufferSubData(gl.COPY_WRITE_BUFFER, 0, copied);
+        check(copied[0] === 0xfedcba98 && copied[1] === 0, 'copied real GPU capture after alias rejection');
         check(gl.getError() === gl.NO_ERROR, 'capture left an error');
         var pixels = new Uint8Array(4);
         gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);

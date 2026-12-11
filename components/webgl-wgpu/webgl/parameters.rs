@@ -144,6 +144,7 @@ impl WebGlContext {
                 .into(),
             ),
             0x0d05 => Reply::Int(i64::from(self.pack_alignment)),
+            0x0d02..=0x0d04 if self.profile == Profile::WebGl2 => self.pack_layout.parameter(name),
             0x0cf5 => Reply::Int(i64::from(self.unpack_alignment)),
             0x0cf2 if self.profile == Profile::WebGl2 => {
                 Reply::Int(i64::from(self.unpack_row_length))
@@ -205,6 +206,9 @@ impl WebGlContext {
             0x8895 => vertex_arrays::buffer_binding(self.vertex_array().element_buffer),
             0x88ef if self.profile == Profile::WebGl2 => {
                 vertex_arrays::buffer_binding(self.bound_pixel_unpack_buffer)
+            },
+            0x88ed if self.profile == Profile::WebGl2 => {
+                vertex_arrays::buffer_binding(self.bound_pixel_pack_buffer)
             },
             0x8ca6 => self
                 .bound_framebuffer

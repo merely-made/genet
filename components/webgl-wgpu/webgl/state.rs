@@ -162,6 +162,7 @@ impl WebGlContext {
         self.reset_vertex_arrays();
         self.bound_array_buffer = None;
         self.bound_pixel_unpack_buffer = None;
+        self.bound_pixel_pack_buffer = None;
         self.uniform_buffers = uniform_buffers::UniformBuffers::default();
         self.bound_texture_2d_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.bound_texture_cube_units = [None; MAX_TEXTURE_IMAGE_UNITS];
@@ -175,6 +176,7 @@ impl WebGlContext {
         self.unpack_image_height = 0;
         self.unpack_skip_images = 0;
         self.pack_alignment = 4;
+        self.pack_layout = readback::PackLayout::default();
         self.unpack_flip_y = false;
         self.unpack_premultiply_alpha = false;
         self.unpack_color_conversion = 0x9244;
@@ -205,6 +207,7 @@ impl WebGlContext {
             BufferTarget::ArrayBuffer => self.bound_array_buffer,
             BufferTarget::ElementArrayBuffer => self.vertex_array().element_buffer,
             BufferTarget::PixelUnpackBuffer => self.bound_pixel_unpack_buffer,
+            BufferTarget::PixelPackBuffer => self.bound_pixel_pack_buffer,
             BufferTarget::TransformFeedbackBuffer => self.feedback.buffer,
             BufferTarget::UniformBuffer => self.uniform_buffers.generic,
             BufferTarget::CopyReadBuffer => self.feedback.copy_read,

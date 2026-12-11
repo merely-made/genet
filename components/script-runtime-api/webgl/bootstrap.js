@@ -126,7 +126,7 @@
     TEXTURE_CUBE_MAP_POSITIVE_X: 0x8515, TEXTURE_CUBE_MAP_NEGATIVE_X: 0x8516,
     TEXTURE_CUBE_MAP_POSITIVE_Y: 0x8517, TEXTURE_CUBE_MAP_NEGATIVE_Y: 0x8518,
     TEXTURE_CUBE_MAP_POSITIVE_Z: 0x8519, TEXTURE_CUBE_MAP_NEGATIVE_Z: 0x851A,
-    ALPHA: 0x1906, LUMINANCE: 0x1909, LUMINANCE_ALPHA: 0x190A,
+    DEPTH_COMPONENT: 0x1902, ALPHA: 0x1906, LUMINANCE: 0x1909, LUMINANCE_ALPHA: 0x190A,
     UNSIGNED_SHORT_4_4_4_4: 0x8033, UNSIGNED_SHORT_5_5_5_1: 0x8034, UNSIGNED_SHORT_5_6_5: 0x8363,
     TEXTURE0: 0x84C0, TEXTURE1: 0x84C1, TEXTURE2: 0x84C2,
     TEXTURE_MIN_FILTER: 0x2801, TEXTURE_MAG_FILTER: 0x2800,
@@ -235,6 +235,9 @@
   var core2 = { DRAW_FRAMEBUFFER: 0x8CA9, READ_FRAMEBUFFER: 0x8CA8,
     DRAW_FRAMEBUFFER_BINDING: 0x8CA6, READ_FRAMEBUFFER_BINDING: 0x8CAA,
     PIXEL_UNPACK_BUFFER: 0x88EC, PIXEL_UNPACK_BUFFER_BINDING: 0x88EF,
+    PIXEL_PACK_BUFFER: 0x88EB, PIXEL_PACK_BUFFER_BINDING: 0x88ED,
+    UNSIGNED_INT_24_8: 0x84FA,
+    PACK_ROW_LENGTH: 0x0D02, PACK_SKIP_ROWS: 0x0D03, PACK_SKIP_PIXELS: 0x0D04,
     UNSIGNED_INT_VEC2: 0x8DC6, UNSIGNED_INT_VEC3: 0x8DC7, UNSIGNED_INT_VEC4: 0x8DC8,
     FLOAT_MAT2x3: 0x8B65, FLOAT_MAT2x4: 0x8B66, FLOAT_MAT3x2: 0x8B67,
     FLOAT_MAT3x4: 0x8B68, FLOAT_MAT4x2: 0x8B69, FLOAT_MAT4x3: 0x8B6A,
@@ -305,18 +308,28 @@
   };
   P.readPixels = function(x, y, w, h, format, type, dst) {
     var ctx = contextState(this), width = i32(w), height = i32(h);
-    if (dst != null && !isView(dst)) throw new TypeError('WebGL ArrayBufferView required');
+    if (dst != null && !isView(dst)) {
+      if (ctx.profile !== 2 || arguments.length > 7) throw new TypeError('WebGL ArrayBufferView required');
+      send(ctx, 'readPixels', i32(x), i32(y), width, height, u32(format), u32(type), number(dst), 3);
+      return;
+    }
     var viewName = dst == null ? null : apply(typedArrayName, dst, []);
     var kind = dst == null ? 0 : viewName === 'Uint8Array' || viewName === 'Uint8ClampedArray' ? 1 : 2;
+    var length = kind === 1 ? apply(typedByteLength, dst, []) : 0;
+    var dstOffset = ctx.profile === 2 && arguments.length > 7 ? Math.trunc(number(arguments[7])) || 0 : 0;
+    if (kind === 1 && (dstOffset < 0 || dstOffset > length)) {
+      send(ctx, 'readPixels', i32(x), i32(y), width, height, u32(format), u32(type), 0, 2);
+      return;
+    }
     var reply = send(ctx, 'readPixels', i32(x), i32(y), width, height, u32(format), u32(type),
-      kind === 1 ? apply(typedByteLength, dst, []) : 0, kind, dst);
+      length - dstOffset, kind);
     if (!reply) return;
     var start = reply.indexOf(';') + 1;
     var fields = reply.slice(0, start - 1).split(',');
     var left = N(fields[0]), bottom = N(fields[1]), rowBytes = N(fields[2]), stride = N(fields[3]);
     var rows = (reply.length - start) / rowBytes;
     for (var row = 0; row < rows; row++) {
-      var offset = (bottom + row) * stride + left * 4;
+      var offset = dstOffset + (bottom + row) * stride + left * 4;
       for (var i = 0; i < rowBytes; i++) dst[offset + i] = apply(charCode, reply, [start++]);
     }
   };

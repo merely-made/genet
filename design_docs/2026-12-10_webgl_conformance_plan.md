@@ -497,3 +497,14 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   reserves one slot for default uniforms and reports 11 named blocks
   per stage; this is below the WebGL 2 minimum. Worker protocol 11 carries
   the indexed state and reflection commands.
+- 2026-12-10: WebGL 2 pixel-pack transfers and buffer copies use native
+  GPU copies when the offset and layout allow them. Converted and unaligned
+  transfers preserve row padding and untouched bytes; texture FBOs keep GL
+  row order. Active transform-feedback aliases and overlapping self-copies
+  return GL errors. Both engines complete the five unchanged pack, copy and
+  simultaneous-binding pages, 1,731 assertions per engine. In particular,
+  `simultaneous_binding.html` now finishes 131/131 instead of stopping at
+  pixel-pack setup. Worker protocol 12 carries the packed read destination
+  and copy command. The matching helper packs a green FBO pixel, copies it
+  and returns its exact bytes on Bole and Vano. This does not extend the
+  set of readable pixel formats.

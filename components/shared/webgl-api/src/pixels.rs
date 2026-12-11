@@ -6,6 +6,7 @@ pub enum ReadDestination {
     Null,
     Bytes(u64),
     OtherView,
+    PackBuffer(i64),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

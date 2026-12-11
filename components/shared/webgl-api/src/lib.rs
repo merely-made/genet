@@ -73,6 +73,13 @@ pub enum Command {
         offset: i64,
         source: ClientBytes,
     },
+    CopyBufferSubData {
+        read_target: u32,
+        write_target: u32,
+        read_offset: i64,
+        write_offset: i64,
+        size: i64,
+    },
     GetError,
     IsContextLost,
     Flush,

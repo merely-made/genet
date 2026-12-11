@@ -188,6 +188,9 @@ impl WebGlContext {
         if self.bound_pixel_unpack_buffer == Some(buffer) {
             self.bound_pixel_unpack_buffer = None;
         }
+        if self.bound_pixel_pack_buffer == Some(buffer) {
+            self.bound_pixel_pack_buffer = None;
+        }
         let vao = self.vertex_array_mut();
         if vao.element_buffer == Some(buffer) {
             vao.element_buffer = None;

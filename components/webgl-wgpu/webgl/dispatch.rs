@@ -4,10 +4,8 @@
 use super::buffer_read::buffer_target;
 use super::state::blend_component;
 use super::*;
-use webgl_api::{Command, ContextRequest, ReadDestination, Reply};
+use webgl_api::{Command, ContextRequest, Reply};
 
-const RGBA: u32 = 0x1908;
-const UNSIGNED_BYTE: u32 = 0x1401;
 const DEPTH_TEST: u32 = 0x0b71;
 const DITHER: u32 = 0x0bd0;
 const SCISSOR_TEST: u32 = 0x0c11;
@@ -126,6 +124,7 @@ impl WebGlContext {
                 command,
                 TransformFeedback(_)
                     | GetBufferSubData { .. }
+                    | CopyBufferSubData { .. }
                     | FenceSync { .. }
                     | ClientWaitSync { .. }
                     | WaitSync { .. }
@@ -318,6 +317,10 @@ impl WebGlContext {
                 let target = buffer_target(self.profile, target)?;
                 Reply::Bytes(self.get_buffer_sub_data(target, offset, size)?)
             },
+            CopyBufferSubData { read_target, write_target, read_offset, write_offset, size } => {
+                self.copy_buffer_sub_data(read_target, write_target, read_offset, write_offset, size)?;
+                Reply::None
+            },
             command @ (CreateShader(_)
             | ShaderSource { .. }
             | CompileShader(_)
@@ -475,6 +478,9 @@ impl WebGlContext {
                             _ => self.unpack_skip_pixels = value,
                         }
                     },
+                    0x0d02..=0x0d04 if self.profile == Profile::WebGl2 => {
+                        self.pack_layout.set(pname, value)?;
+                    },
                     0x806d | 0x806e if self.profile == Profile::WebGl2 => {
                         let value = u32::try_from(value).map_err(|_| WebGlError::InvalidValue)?;
                         if pname == 0x806d {
@@ -519,28 +525,7 @@ impl WebGlContext {
                 format,
                 ty,
                 destination,
-            } => {
-                if format != RGBA || ty != UNSIGNED_BYTE {
-                    return Err(WebGlError::InvalidEnum);
-                }
-                if width < 0 || height < 0 || destination == ReadDestination::Null {
-                    return Err(WebGlError::InvalidValue);
-                }
-                let ReadDestination::Bytes(destination_bytes) = destination else {
-                    return Err(WebGlError::InvalidOperation);
-                };
-                let row_bytes = width as u64 * 4;
-                let stride = row_bytes.next_multiple_of(u64::from(self.pack_alignment));
-                let required = if height == 0 {
-                    0
-                } else {
-                    (height as u64 - 1) * stride + row_bytes
-                };
-                if required > destination_bytes {
-                    return Err(WebGlError::InvalidOperation);
-                }
-                self.read_webgl_rgba8(x, y, width, height, stride)?
-            },
+            } => self.read_pixels_command([x, y], [width, height], format, ty, destination)?,
         };
         Ok(result)
     }

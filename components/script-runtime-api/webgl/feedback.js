@@ -95,6 +95,10 @@
     if (data !== null)
       for (var i = 0; i < data.length; i++) output[start + i] = apply(charCode, data, [i]);
   };
+  feedbackMethods.copyBufferSubData = function(readTarget, writeTarget, readOffset, writeOffset, size) {
+    send(feedbackContext(this, arguments.length, 5), 'copyBufferSubData', u32(readTarget), u32(writeTarget),
+      number(readOffset), number(writeOffset), number(size));
+  };
 
   feedbackMethods.drawArraysInstanced = function(mode, first, count, instances) {
     send(feedbackContext(this, arguments.length, 4), 'drawArraysInstanced',

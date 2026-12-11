@@ -31,6 +31,7 @@ pub(super) fn buffer_target(profile: Profile, value: u32) -> Result<BufferTarget
         0x8892 => Ok(BufferTarget::ArrayBuffer),
         0x8893 => Ok(BufferTarget::ElementArrayBuffer),
         0x88ec if profile == Profile::WebGl2 => Ok(BufferTarget::PixelUnpackBuffer),
+        0x88eb if profile == Profile::WebGl2 => Ok(BufferTarget::PixelPackBuffer),
         uniform_buffers::TARGET if profile == Profile::WebGl2 => Ok(BufferTarget::UniformBuffer),
         feedback::BUFFER_TARGET if profile == Profile::WebGl2 => {
             Ok(BufferTarget::TransformFeedbackBuffer)
@@ -98,37 +99,24 @@ impl BufferObject {
         staging.unmap();
         Ok(Some(Cow::Owned(result)))
     }
-}
 
-impl WebGlContext {
-    pub(super) fn buffer_sub_data(
+    pub(super) fn mark_gpu_modified(&mut self) {
+        self.gpu_written = true;
+        self.bytes = None;
+    }
+
+    pub(super) fn write_bytes(
         &mut self,
-        target: u32,
-        offset: i64,
-        source: &ClientBytes,
-    ) -> Result<Reply, WebGlError> {
-        let target = buffer_target(self.profile, target)?;
-        let id = self
-            .bound_buffer_for_target(target)
-            .ok_or(WebGlError::InvalidOperation)?;
-        if (target == BufferTarget::TransformFeedbackBuffer
-            && self.feedback.bound().active.is_some())
-            || (target != BufferTarget::TransformFeedbackBuffer && self.feedback.bound_output(id))
-        {
-            return Err(WebGlError::InvalidOperation);
-        }
-        let data = client_byte_range(source)?;
-        let start = u64::try_from(offset).map_err(|_| WebGlError::InvalidValue)?;
-        let buffer = self
-            .buffers
-            .get_mut(&id)
-            .ok_or(WebGlError::InvalidOperation)?;
+        canvas: &WebGlCanvas,
+        start: u64,
+        data: &[u8],
+    ) -> Result<(), WebGlError> {
         let end = start
             .checked_add(data.len() as u64)
-            .filter(|end| *end <= buffer.byte_len)
+            .filter(|end| *end <= self.byte_len)
             .ok_or(WebGlError::InvalidValue)?;
         if data.is_empty() {
-            return Ok(Reply::None);
+            return Ok(());
         }
         let align = wgpu::COPY_BUFFER_ALIGNMENT;
         let aligned_start = start & !(align - 1);
@@ -139,9 +127,9 @@ impl WebGlContext {
         let bytes = if aligned_start == start && aligned_end == end {
             data
         } else {
-            let range = aligned_start..aligned_end.min(buffer.byte_len);
-            let mut existing = buffer
-                .cpu_bytes(&self.canvas, range)?
+            let range = aligned_start..aligned_end.min(self.byte_len);
+            let mut existing = self
+                .cpu_bytes(canvas, range)?
                 .map(Cow::into_owned)
                 .unwrap_or_default();
             existing.resize((aligned_end - aligned_start) as usize, 0);
@@ -150,21 +138,102 @@ impl WebGlContext {
             padded = existing;
             &padded
         };
-        self.canvas
+        canvas
             .queue
-            .write_buffer(&buffer.buffer, aligned_start, bytes);
-        self.canvas.queue.submit([]);
-        buffer.gpu_written = true;
-        buffer.bytes = None;
+            .write_buffer(&self.buffer, aligned_start, bytes);
+        canvas.queue.submit([]);
+        self.mark_gpu_modified();
+        Ok(())
+    }
+}
+
+impl WebGlContext {
+    pub(super) fn buffer_sub_data(
+        &mut self,
+        target: u32,
+        offset: i64,
+        source: &ClientBytes,
+    ) -> Result<Reply, WebGlError> {
+        let target = buffer_target(self.profile, target)?;
+        let id = self.transfer_buffer_binding(target)?;
+        let data = client_byte_range(source)?;
+        let start = u64::try_from(offset).map_err(|_| WebGlError::InvalidValue)?;
+        self.buffers
+            .get_mut(&id)
+            .ok_or(WebGlError::InvalidOperation)?
+            .write_bytes(&self.canvas, start, data)?;
         Ok(Reply::None)
     }
 
-    pub(super) fn get_buffer_sub_data(
-        &self,
-        target: BufferTarget,
-        offset: i64,
-        size: u64,
-    ) -> Result<Vec<u8>, WebGlError> {
+    pub(super) fn copy_buffer_sub_data(
+        &mut self,
+        read_target: u32,
+        write_target: u32,
+        read_offset: i64,
+        write_offset: i64,
+        size: i64,
+    ) -> Result<(), WebGlError> {
+        let read_target = buffer_target(self.profile, read_target)?;
+        let write_target = buffer_target(self.profile, write_target)?;
+        let read = self.transfer_buffer_binding(read_target)?;
+        let write = self.transfer_buffer_binding(write_target)?;
+        if self.buffer_types.get(&read) != self.buffer_types.get(&write) {
+            return Err(WebGlError::InvalidOperation);
+        }
+        let invalid = WebGlError::InvalidValue;
+        let size = u64::try_from(size).map_err(|_| invalid)?;
+        let read_offset = u64::try_from(read_offset).map_err(|_| invalid)?;
+        let write_offset = u64::try_from(write_offset).map_err(|_| invalid)?;
+        let source = self.buffers.get(&read);
+        let destination = self.buffers.get(&write);
+        let read_end = read_offset
+            .checked_add(size)
+            .filter(|end| *end <= source.map_or(0, |buffer| buffer.byte_len))
+            .ok_or(invalid)?;
+        let write_end = write_offset
+            .checked_add(size)
+            .filter(|end| *end <= destination.map_or(0, |buffer| buffer.byte_len))
+            .ok_or(invalid)?;
+        if size == 0 {
+            return Ok(());
+        }
+        if read == write && read_offset < write_end && write_offset < read_end {
+            return Err(invalid);
+        }
+        let (Some(source), Some(destination)) = (source, destination) else {
+            return Err(invalid);
+        };
+
+        let align = wgpu::COPY_BUFFER_ALIGNMENT;
+        if read != write && (read_offset | write_offset | size).is_multiple_of(align) {
+            let mut encoder =
+                self.canvas
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("WebGL buffer copy"),
+                    });
+            encoder.copy_buffer_to_buffer(
+                &source.buffer,
+                read_offset,
+                &destination.buffer,
+                write_offset,
+                Some(size),
+            );
+            self.canvas.queue.submit([encoder.finish()]);
+            self.buffers.get_mut(&write).unwrap().mark_gpu_modified();
+        } else {
+            let data = source
+                .cpu_bytes(&self.canvas, read_offset..read_end)?
+                .map_or_else(|| vec![0; size as usize], Cow::into_owned);
+            self.buffers
+                .get_mut(&write)
+                .unwrap()
+                .write_bytes(&self.canvas, write_offset, &data)?;
+        }
+        Ok(())
+    }
+
+    fn transfer_buffer_binding(&self, target: BufferTarget) -> Result<WebGlBufferId, WebGlError> {
         let id = self
             .bound_buffer_for_target(target)
             .ok_or(WebGlError::InvalidOperation)?;
@@ -176,6 +245,16 @@ impl WebGlContext {
         {
             return Err(WebGlError::InvalidOperation);
         }
+        Ok(id)
+    }
+
+    pub(super) fn get_buffer_sub_data(
+        &self,
+        target: BufferTarget,
+        offset: i64,
+        size: u64,
+    ) -> Result<Vec<u8>, WebGlError> {
+        let id = self.transfer_buffer_binding(target)?;
         let offset = u64::try_from(offset).map_err(|_| WebGlError::InvalidValue)?;
         let end = offset
             .checked_add(size)

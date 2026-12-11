@@ -206,6 +206,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         | "pauseTransformFeedback"
         | "resumeTransformFeedback"
         | "getBufferSubData"
+        | "copyBufferSubData"
         | "drawArraysInstanced" => {
             return feedback::decode::<E>(cx, &name);
         },
@@ -478,6 +479,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             destination: match n!(9, u32) {
                 0 => ReadDestination::Null,
                 1 => ReadDestination::Bytes(n!(8, u64)),
+                3 => ReadDestination::PackBuffer(n!(8, i64)),
                 _ => ReadDestination::OtherView,
             },
         },

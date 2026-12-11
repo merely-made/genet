@@ -254,6 +254,7 @@ impl WebGlContext {
             || [
                 self.bound_array_buffer,
                 self.bound_pixel_unpack_buffer,
+                self.bound_pixel_pack_buffer,
                 self.feedback.copy_read,
                 self.feedback.copy_write,
             ]

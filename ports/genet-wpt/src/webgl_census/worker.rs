@@ -53,6 +53,20 @@ onmessage = function(e) {
   check(gl2.checkFramebufferStatus(gl2.FRAMEBUFFER) === gl2.FRAMEBUFFER_COMPLETE, 'renderbuffer schema');
   clear(gl2, 0, 1, 0);
   check(pixel(gl2) === '0,255,0,255', 'worker renderbuffer pixels');
+  const pack = gl2.createBuffer(), copy = gl2.createBuffer();
+  gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, pack);
+  gl2.bufferData(gl2.PIXEL_PACK_BUFFER, 4, gl2.STATIC_READ);
+  gl2.readPixels(0, 0, 1, 1, gl2.RGBA, gl2.UNSIGNED_BYTE, 0);
+  gl2.bindBuffer(gl2.PIXEL_PACK_BUFFER, null);
+  gl2.bindBuffer(gl2.COPY_READ_BUFFER, pack);
+  gl2.bindBuffer(gl2.COPY_WRITE_BUFFER, copy);
+  gl2.bufferData(gl2.COPY_WRITE_BUFFER, 4, gl2.STATIC_READ);
+  gl2.copyBufferSubData(gl2.COPY_READ_BUFFER, gl2.COPY_WRITE_BUFFER, 0, 0, 4);
+  const copiedPixel = new Uint8Array(4);
+  gl2.getBufferSubData(gl2.COPY_WRITE_BUFFER, 0, copiedPixel);
+  check(gl2.getError() === gl2.NO_ERROR && copiedPixel.join(',') === '0,255,0,255', 'worker packed pixel copy');
+  gl2.bindBuffer(gl2.COPY_READ_BUFFER, null);
+  gl2.bindBuffer(gl2.COPY_WRITE_BUFFER, null);
   gl2.bindFramebuffer(gl2.FRAMEBUFFER, null);
 
   const shader = gl2.createShader(gl2.VERTEX_SHADER), program = gl2.createProgram();

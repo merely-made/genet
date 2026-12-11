@@ -84,3 +84,79 @@ fn fragment_depth_is_a_scalar_core_fragment_builtin_only_in_essl300() {
         assert!(compile(&source, Fragment).is_err(), "{source}");
     }
 }
+
+#[test]
+fn extension_depth_uses_the_native_and_depthless_variants() {
+    let vertex = compile_artifact("void main() { gl_Position = vec4(0.0); }", Vertex).unwrap();
+    for directive in ["enable", "require", "warn"] {
+        let source = format!(
+            "#extension GL_EXT_frag_depth : {directive}\n\
+             precision mediump float;\n\
+             #define DEPTH gl_FragDepthEXT\n\
+             void main() {{ DEPTH = 0.25; gl_FragColor = vec4(DEPTH); }}"
+        );
+        assert!(compile_artifact(&source, Fragment).is_err());
+        let fragment = compile_with_frag_depth_ext(&source, Fragment).unwrap();
+        assert_eq!(
+            fragment.info_log().contains("WARNING:"),
+            directive == "warn"
+        );
+        let linked = link_compiled(&vertex, &fragment).unwrap();
+        let raster = naga::front::wgsl::parse_str(&linked.fragment_wgsl).unwrap();
+        assert!(raster.entry_points[0].early_depth_test.is_none());
+        assert!(linked.fragment_wgsl.contains("@builtin(frag_depth)"));
+        let depthless = linked.fragment_without_depth_wgsl.unwrap();
+        assert!(!depthless.contains("@builtin(frag_depth)"));
+        assert!(depthless.contains("gl_FragDepthEXT"));
+    }
+}
+
+#[test]
+fn extension_macro_is_context_scoped_but_naming_depth_needs_the_directive() {
+    let source = "#if !defined(GL_EXT_frag_depth) || GL_EXT_frag_depth != 1\n\
+        #error missing fragment depth macro\n\
+        #endif\n\
+        void main() { gl_Position = vec4(0.0); }";
+    assert!(compile_artifact(source, Vertex).is_err());
+    compile_with_frag_depth_ext(source, Vertex).unwrap();
+    assert!(compile_with_frag_depth_ext(&format!("#version 300 es\n{source}"), Vertex).is_err());
+
+    let use_depth = "precision mediump float; void main() { gl_FragDepthEXT = 0.25; }";
+    for prefix in [
+        "",
+        "#extension GL_EXT_frag_depth : enable\n#extension all : disable\n",
+        "#extension GL_EXT_frag_depth : disable\n",
+        "#version 300 es\n#extension GL_EXT_frag_depth : enable\n",
+        "precision mediump float;\n#extension GL_EXT_frag_depth : enable\n",
+    ] {
+        assert!(compile_with_frag_depth_ext(&format!("{prefix}{use_depth}"), Fragment).is_err());
+    }
+    assert!(
+        compile_with_frag_depth_ext(
+            "#extension GL_EXT_frag_depth : require\nvoid main() { gl_FragDepthEXT = 0.25; }",
+            Vertex,
+        )
+        .is_err()
+    );
+    let unsupported_enable = compile_artifact(
+        "#extension GL_EXT_frag_depth : enable\nvoid main() { gl_Position = vec4(0.0); }",
+        Vertex,
+    )
+    .unwrap();
+    assert!(unsupported_enable.info_log().contains("WARNING:"));
+}
+
+fn compile_with_frag_depth_ext(
+    source: &str,
+    stage: webgl_essl::validate::ShaderStage,
+) -> Result<webgl_essl::CompiledShader, webgl_essl::CompileError> {
+    webgl_essl::compile_artifact_with_extensions(
+        source,
+        stage,
+        Default::default(),
+        None,
+        webgl_essl::ShaderExtensions {
+            ext_frag_depth: true,
+        },
+    )
+}

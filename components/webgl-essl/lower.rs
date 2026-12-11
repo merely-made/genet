@@ -696,10 +696,12 @@ fn build_spirv(
         );
     }
     let mut private_globals = HashMap::new();
-    if let Some(binding) = depth.allocate(&mut b, type_float) {
+    if let Some(name) = tu.fragment_depth_name()
+        && let Some(binding) = depth.allocate(&mut b, type_float, name)
+    {
         if depth == FragmentDepth::Export {
             outputs.insert(
-                fragment_depth::NAME.into(),
+                name.into(),
                 OutputBinding {
                     vars: vec![binding.var],
                     array: None,
@@ -708,7 +710,7 @@ fn build_spirv(
                 },
             );
         } else {
-            private_globals.insert(fragment_depth::NAME.into(), binding);
+            private_globals.insert(name.into(), binding);
         }
     }
 

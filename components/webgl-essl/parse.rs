@@ -68,6 +68,8 @@ fn parse_with_fragment_output_alias(
         // parser itself does not see that directive.
         version: None,
         source_map: Default::default(),
+        ext_frag_depth_builtin: false,
+        preprocessor_info: String::new(),
     })
 }
 

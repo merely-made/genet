@@ -7,11 +7,24 @@ mod expression;
 mod macros;
 mod source;
 
-use crate::{Error, ErrorKind, Span, lex, token::Token};
+use std::fmt::Write as _;
+
+use crate::ast::FRAG_DEPTH_EXT;
+use crate::{Error, ErrorKind, ShaderExtensions, Span, lex, token::Token};
 
 use macros::{Macros, one_name};
 pub(crate) use source::SourceMap;
-use source::{Input, Lexeme, LineControl, compiler_tokens, identifier, is_space};
+use source::{Input, Lexeme, LineControl, Origin, compiler_tokens, identifier, is_space};
+
+const DEPTH_MACRO: &str = "GL_EXT_frag_depth";
+
+#[derive(Default, PartialEq)]
+enum DepthDirective {
+    #[default]
+    Disable,
+    Enable,
+    Warn,
+}
 
 struct Branch {
     parent_active: bool,
@@ -25,9 +38,11 @@ pub(crate) struct Prepared {
     pub(crate) tokens: Vec<Token>,
     pub(crate) length: usize,
     pub(crate) source_map: SourceMap,
+    pub(crate) ext_frag_depth_builtin: bool,
+    pub(crate) info_log: String,
 }
 
-pub(crate) fn prepare(source: &str) -> Result<Prepared, Error> {
+pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prepared, Error> {
     if !source.contains(['#', '\\', '\r', '\x0b', '\x0c'])
         && !source.contains("/*")
         && !source.contains("__")
@@ -38,6 +53,8 @@ pub(crate) fn prepare(source: &str) -> Result<Prepared, Error> {
             tokens: lex::lex_version(source, 100)?,
             length: source.len(),
             source_map: SourceMap::default(),
+            ext_frag_depth_builtin: false,
+            info_log: String::new(),
         });
     }
     let input = Input::new(source)?;
@@ -52,7 +69,9 @@ pub(crate) fn prepare(source: &str) -> Result<Prepared, Error> {
         seen: false,
         seen_code: false,
         branches: Vec::new(),
-        macros: Macros::default(),
+        macros: Macros::new(extensions),
+        depth: DepthDirective::Disable,
+        info_log: String::new(),
         code: Vec::new(),
         expanded: Vec::new(),
     };
@@ -73,6 +92,8 @@ pub(crate) fn prepare(source: &str) -> Result<Prepared, Error> {
         tokens,
         length,
         source_map,
+        ext_frag_depth_builtin: pp.depth != DepthDirective::Disable,
+        info_log: pp.info_log,
     })
 }
 
@@ -84,6 +105,8 @@ struct Preprocessor<'a> {
     seen_code: bool,
     branches: Vec<Branch>,
     macros: Macros,
+    depth: DepthDirective,
+    info_log: String,
     code: Vec<Lexeme>,
     expanded: Vec<Lexeme>,
 }
@@ -106,10 +129,8 @@ impl Preprocessor<'_> {
         };
 
         self.flush()?;
-        let span = self
-            .input
-            .origin(start, start + line.len(), self.lines)
-            .span;
+        let origin = self.input.origin(start, start + line.len(), self.lines);
+        let span = origin.span;
         let directive_start = start + line.len() - directive.len();
         let tokens = self.input.tokenize(directive_start, directive, self.lines);
         let Some((name, args)) = tokens.split_first() else {
@@ -122,8 +143,8 @@ impl Preprocessor<'_> {
                 let matched = active
                     && match name.text.as_ref() {
                         "if" => self.condition(args, language, span)?,
-                        "ifdef" => self.macros.defined(one_name(args, span)?),
-                        _ => !self.macros.defined(one_name(args, span)?),
+                        "ifdef" => self.macros.defined(one_name(args, span)?, language),
+                        _ => !self.macros.defined(one_name(args, span)?, language),
                     };
                 self.branches.push(Branch {
                     parent_active: active,
@@ -177,7 +198,7 @@ impl Preprocessor<'_> {
                     file: file.unwrap_or(self.lines.file),
                 };
             },
-            "extension" => self.extension(args, span)?,
+            "extension" => self.extension(args, origin, language)?,
             "error" => return Err(invalid(span, trimmed)),
             "pragma" => {},
             _ => return Err(invalid(span, trimmed)),
@@ -191,7 +212,8 @@ impl Preprocessor<'_> {
         expression::evaluate(&expanded, language, span)
     }
 
-    fn extension(&self, tokens: &[Lexeme], span: Span) -> Result<(), Error> {
+    fn extension(&mut self, tokens: &[Lexeme], origin: Origin, language: u32) -> Result<(), Error> {
+        let span = origin.span;
         let [name, colon, behavior] = tokens else {
             return Err(invalid(span, "invalid #extension directive"));
         };
@@ -201,21 +223,69 @@ impl Preprocessor<'_> {
         if self.seen_code && (self.version == Some(300) || behavior.text.as_ref() == "disable") {
             return Err(invalid(span, "#extension must precede shader code"));
         }
-        // The compiler is not given a set of enabled WebGL extensions.
-        // Do not predefine any extension name or accept a required one.
-        match behavior.text.as_ref() {
+        let name = name.text.as_ref();
+        let behavior = behavior.text.as_ref();
+        let available = self.macros.frag_depth_available(language);
+        if name == DEPTH_MACRO {
+            if self.seen_code {
+                return Err(invalid(span, "#extension must precede shader code"));
+            }
+            if available {
+                self.depth = match behavior {
+                    "enable" | "require" => DepthDirective::Enable,
+                    "warn" => DepthDirective::Warn,
+                    "disable" => DepthDirective::Disable,
+                    _ => return Err(invalid(span, "unsupported #extension behavior")),
+                };
+                return Ok(());
+            }
+            if behavior == "require" {
+                return Err(invalid(
+                    span,
+                    "GL_EXT_frag_depth is not enabled on this context",
+                ));
+            }
+            if matches!(behavior, "enable" | "warn" | "disable") {
+                self.warn(origin, "GL_EXT_frag_depth is not enabled on this context");
+            }
+        } else if name == "all" && available && matches!(behavior, "warn" | "disable") {
+            if self.seen_code {
+                return Err(invalid(span, "#extension must precede shader code"));
+            }
+            self.depth = if behavior == "warn" {
+                DepthDirective::Warn
+            } else {
+                DepthDirective::Disable
+            };
+        }
+        match behavior {
             "warn" | "disable" => Ok(()),
-            "enable" if name.text.as_ref() != "all" => Ok(()),
+            "enable" if name != "all" => Ok(()),
             _ => Err(invalid(span, "unsupported #extension behavior")),
         }
     }
 
+    fn warn(&mut self, origin: Origin, message: &str) {
+        let _ = writeln!(
+            self.info_log,
+            "WARNING: {}:{}: {message}",
+            origin.file, origin.line
+        );
+    }
+
     fn flush(&mut self) -> Result<(), Error> {
         let code = std::mem::take(&mut self.code);
-        self.expanded.extend(
-            self.macros
-                .expand(code, self.version.unwrap_or(100), false)?,
-        );
+        let expanded = self
+            .macros
+            .expand(code, self.version.unwrap_or(100), false)?;
+        if self.depth == DepthDirective::Warn {
+            for token in &expanded {
+                if token.text.as_ref() == FRAG_DEPTH_EXT {
+                    self.warn(token.origin, "gl_FragDepthEXT uses GL_EXT_frag_depth");
+                }
+            }
+        }
+        self.expanded.extend(expanded);
         Ok(())
     }
 }

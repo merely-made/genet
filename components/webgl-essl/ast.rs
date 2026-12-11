@@ -13,6 +13,7 @@ use crate::token::Keyword;
 /// The supported legacy draw-buffer element after parsing its subscript.
 /// Its distinct name preserves which built-in the source actually wrote.
 pub(crate) const LEGACY_FRAG_DATA_ZERO: &str = "gl_FragData[0]";
+pub(crate) const FRAG_DEPTH_EXT: &str = "gl_FragDepthEXT";
 
 mod expressions;
 mod sampler;
@@ -36,11 +37,21 @@ pub struct TranslationUnit {
     /// applies).
     pub version: Option<u32>,
     pub(crate) source_map: crate::preprocess::SourceMap,
+    pub(crate) ext_frag_depth_builtin: bool,
+    pub(crate) preprocessor_info: String,
 }
 
 impl TranslationUnit {
     pub(crate) fn effective_version(&self) -> u32 {
         self.version.unwrap_or(100)
+    }
+
+    pub(crate) fn fragment_depth_name(&self) -> Option<&'static str> {
+        match self.effective_version() {
+            300 => Some("gl_FragDepth"),
+            100 if self.ext_frag_depth_builtin => Some(FRAG_DEPTH_EXT),
+            _ => None,
+        }
     }
 
     /// Last parsed default float precision, matching ESSL declaration order.

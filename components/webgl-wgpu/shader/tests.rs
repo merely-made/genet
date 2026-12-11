@@ -309,21 +309,23 @@ void main() {
 }
 
 #[test]
-fn cache_key_normalizes_on_source_text() {
-    // The cache key is now source-derived (whitespace counts).
-    // Equal sources produce equal keys; differently-formatted
-    // sources do not. This stays correct — webgl-essl re-parses
-    // each unique key, so a normalization layer is optional
-    // future work, not a correctness requirement.
-    let same = canonical_essl_cache_key(
-        CANONICAL_TRIANGLE_VERTEX_SHADER,
-        CANONICAL_TRIANGLE_FRAGMENT_SHADER,
+fn cache_key_keeps_source_and_compile_time_extensions() {
+    let key = |vertex, extensions| {
+        canonical_essl_cache_key(vertex, CANONICAL_TRIANGLE_FRAGMENT_SHADER, extensions)
+    };
+    let same = key(CANONICAL_TRIANGLE_VERTEX_SHADER, Default::default());
+    assert_eq!(
+        same,
+        key(CANONICAL_TRIANGLE_VERTEX_SHADER, Default::default())
     );
-    let again = canonical_essl_cache_key(
-        CANONICAL_TRIANGLE_VERTEX_SHADER,
-        CANONICAL_TRIANGLE_FRAGMENT_SHADER,
-    );
-    assert_eq!(same, again);
+    let spaced = format!("{CANONICAL_TRIANGLE_VERTEX_SHADER} ");
+    assert_ne!(same, key(&spaced, Default::default()));
+    let enabled = webgl_essl::ShaderExtensions {
+        ext_frag_depth: true,
+    };
+    for extensions in [[enabled, Default::default()], [Default::default(), enabled]] {
+        assert_ne!(same, key(CANONICAL_TRIANGLE_VERTEX_SHADER, extensions));
+    }
 }
 
 #[test]

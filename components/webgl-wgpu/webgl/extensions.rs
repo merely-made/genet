@@ -12,6 +12,7 @@ pub(super) const INDEX_UINT: &str = "OES_element_index_uint";
 pub(super) const ANGLE_INSTANCING: &str = "ANGLE_instanced_arrays";
 pub(super) const OES_VERTEX_ARRAY: &str = "OES_vertex_array_object";
 pub(super) const BLEND_MINMAX: &str = "EXT_blend_minmax";
+pub(super) const FRAG_DEPTH: &str = "EXT_frag_depth";
 const DEBUG_RENDERER: &str = "WEBGL_debug_renderer_info";
 
 #[derive(Clone, Copy)]
@@ -177,7 +178,8 @@ const CATALOG: &[Entry] = &[
         Features(F::TIMESTAMP_QUERY),
     ),
     Entry::missing("EXT_float_blend", Both, Features(F::FLOAT32_BLENDABLE)),
-    Entry::missing("EXT_frag_depth", One, Core),
+    // WGSL fragment depth is native on the same device as WebGL 2 core.
+    Entry::webgl1_core(FRAG_DEPTH, &[]),
     Entry::missing(
         "EXT_polygon_offset_clamp",
         Both,

@@ -4,10 +4,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-use crate::{Error, Span};
+use crate::{Error, ShaderExtensions, Span};
 
-use super::invalid;
 use super::source::{Lexeme, Origin, identifier};
+use super::{DEPTH_MACRO, invalid};
 
 const MAX_EXPANSION_TOKENS: usize = 262_144;
 const MAX_ARGUMENT_DEPTH: usize = 64;
@@ -31,21 +31,33 @@ pub(super) struct Macros {
     definitions: HashMap<Arc<str>, Arc<Macro>>,
     next_id: u32,
     tokens_left: usize,
+    extensions: ShaderExtensions,
 }
 
-impl Default for Macros {
-    fn default() -> Self {
+impl Macros {
+    pub(super) fn new(extensions: ShaderExtensions) -> Self {
         Self {
             definitions: HashMap::new(),
             next_id: 0,
             tokens_left: MAX_EXPANSION_TOKENS,
+            extensions,
         }
     }
-}
 
-impl Macros {
-    pub(super) fn defined(&self, name: &str) -> bool {
-        predefined(name, 100, 0, 0).is_some() || self.definitions.contains_key(name)
+    pub(super) fn frag_depth_available(&self, language: u32) -> bool {
+        self.extensions.ext_frag_depth && language == 100
+    }
+
+    fn builtin(&self, name: &str, language: u32, line: u32, file: u32) -> Option<i64> {
+        if name == DEPTH_MACRO && self.frag_depth_available(language) {
+            Some(1)
+        } else {
+            predefined(name, language, line, file)
+        }
+    }
+
+    pub(super) fn defined(&self, name: &str, language: u32) -> bool {
+        self.builtin(name, language, 0, 0).is_some() || self.definitions.contains_key(name)
     }
 
     pub(super) fn define(&mut self, tokens: &[Lexeme], span: Span) -> Result<(), Error> {
@@ -118,7 +130,7 @@ impl Macros {
 
     pub(super) fn undefine(&mut self, tokens: &[Lexeme], span: Span) -> Result<(), Error> {
         let name = one_name(tokens, span)?;
-        if predefined(name, 100, 0, 0).is_some() {
+        if name == DEPTH_MACRO || predefined(name, 100, 0, 0).is_some() {
             return Err(invalid(span, "cannot undefine a predefined macro"));
         }
         self.definitions.remove(name);
@@ -152,11 +164,11 @@ impl Macros {
                         "macro expansion produced defined",
                     ));
                 }
-                output.push(self.consume_defined(&mut pending, token.origin)?);
+                output.push(self.consume_defined(&mut pending, token.origin, language)?);
                 continue;
             }
             if let Some(value) =
-                predefined(&token.text, language, token.origin.line, token.origin.file)
+                self.builtin(&token.text, language, token.origin.line, token.origin.file)
             {
                 output.push(Lexeme::integer(value, token.origin));
                 continue;
@@ -239,6 +251,7 @@ impl Macros {
         &self,
         pending: &mut VecDeque<Lexeme>,
         origin: Origin,
+        language: u32,
     ) -> Result<Lexeme, Error> {
         let grouped = take(pending, "(");
         let name = pending
@@ -248,7 +261,10 @@ impl Macros {
         if grouped && !take(pending, ")") {
             return Err(invalid(origin.span, "missing ')' after defined operand"));
         }
-        Ok(Lexeme::integer(i64::from(self.defined(&name.text)), origin))
+        Ok(Lexeme::integer(
+            i64::from(self.defined(&name.text, language)),
+            origin,
+        ))
     }
 
     fn charge(&mut self, count: usize, span: Span) -> Result<(), Error> {
@@ -375,7 +391,7 @@ mod tests {
             file: 0,
         };
         let tokens = source.tokenize(0, &source.text, lines);
-        let mut macros = Macros::default();
+        let mut macros = Macros::new(ShaderExtensions::default());
         macros.define(&tokens, Span::new(0, 8)).unwrap();
         macros.tokens_left = 1;
         assert!(macros.expand(tokens[..1].to_vec(), 100, false).is_err());

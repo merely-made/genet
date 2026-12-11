@@ -646,3 +646,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   alpha-to-coverage requires a blendable attachment with alpha at slot zero.
   Both protocol 17 workers verify the typed sample query, real 4x allocation,
   and a resolve whose color changes with sample coverage.
+- 2026-12-11: WebGL 1 exposes `EXT_frag_depth` through its native depth
+  pipeline. Shader admission requires both context enablement and a GLSL
+  extension directive; the linked shader cache distinguishes context
+  extension state at compile time. Both engines finish all 27 checks on
+  the enabled extension path and all seven on the WebGL 2 core page.
+  Physical controls verify depth-dependent pixels, depthless targets, and
+  recompilation without reusing an incompatible cached shader.

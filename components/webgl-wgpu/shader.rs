@@ -37,6 +37,7 @@ pub(crate) struct TranslatedProgram {
 pub(crate) struct ProgramCacheKey {
     vertex: String,
     fragment: String,
+    extensions: [webgl_essl::ShaderExtensions; 2],
 }
 
 #[derive(Debug, Clone, PartialEq)]

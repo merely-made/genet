@@ -57,7 +57,7 @@ pub(crate) fn check_in_stage(tu: &TranslationUnit, stage: ShaderStage) -> CheckR
 }
 
 fn check_with_stage(tu: &TranslationUnit, stage: Option<ShaderStage>) -> CheckResult {
-    let mut tc = TypeChecker::new(tu.effective_version(), stage);
+    let mut tc = TypeChecker::new(tu.effective_version(), stage, tu.fragment_depth_name());
     walk_translation_unit(&mut tc, tu);
     let uses = tc.uses.reachable_globals();
     for diagnostic in &mut tc.diagnostics {
@@ -323,6 +323,7 @@ impl Scope {
 // ---------- the typechecker visitor -----------------------------------
 
 struct TypeChecker {
+    fragment_depth_name: Option<&'static str>,
     version: u32,
     stage: Option<ShaderStage>,
     scopes: Vec<Scope>,
@@ -399,8 +400,13 @@ impl ArrayExtent {
 }
 
 impl TypeChecker {
-    fn new(version: u32, stage: Option<ShaderStage>) -> Self {
+    fn new(
+        version: u32,
+        stage: Option<ShaderStage>,
+        fragment_depth_name: Option<&'static str>,
+    ) -> Self {
         Self {
+            fragment_depth_name,
             version,
             stage,
             scopes: Vec::new(),
@@ -489,8 +495,10 @@ impl TypeChecker {
             seed(self, "gl_FragColor", TypeKind::Vec4);
             seed(self, LEGACY_FRAG_DATA_ZERO, TypeKind::Vec4);
         }
-        if self.version == 300 && self.stage != Some(ShaderStage::Vertex) {
-            seed(self, "gl_FragDepth", TypeKind::Float);
+        if let Some(name) = self.fragment_depth_name
+            && self.stage != Some(ShaderStage::Vertex)
+        {
+            seed(self, name, TypeKind::Float);
         }
         seed(self, "gl_FragCoord", TypeKind::Vec4);
         seed(self, "gl_PointCoord", TypeKind::Vec2);

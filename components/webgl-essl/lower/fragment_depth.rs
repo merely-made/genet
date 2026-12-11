@@ -11,8 +11,6 @@ use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
 use super::VariableBinding;
 
-pub(super) const NAME: &str = "gl_FragDepth";
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum FragmentDepth {
     Unused,
@@ -22,14 +20,26 @@ pub(super) enum FragmentDepth {
 
 impl FragmentDepth {
     pub(super) fn for_shader(tu: &TranslationUnit, stage: ShaderStage) -> Self {
-        let mut depth = Self::Unused;
-        if stage == ShaderStage::Fragment && tu.effective_version() == 300 {
-            walk_translation_unit(&mut depth, tu);
+        if stage != ShaderStage::Fragment {
+            return Self::Unused;
         }
-        depth
+        let Some(name) = tu.fragment_depth_name() else {
+            return Self::Unused;
+        };
+        let mut usage = DepthUsage {
+            name,
+            mode: Self::Unused,
+        };
+        walk_translation_unit(&mut usage, tu);
+        usage.mode
     }
 
-    pub(super) fn allocate(self, b: &mut Builder, float: Word) -> Option<VariableBinding> {
+    pub(super) fn allocate(
+        self,
+        b: &mut Builder,
+        float: Word,
+        name: &str,
+    ) -> Option<VariableBinding> {
         let storage = match self {
             Self::Unused => return None,
             Self::Private => StorageClass::Private,
@@ -37,7 +47,7 @@ impl FragmentDepth {
         };
         let pointer = b.type_pointer(None, storage, float);
         let var = b.variable(pointer, None, storage, None);
-        b.name(var, NAME);
+        b.name(var, name);
         if self == Self::Export {
             b.decorate(
                 var,
@@ -55,18 +65,23 @@ impl FragmentDepth {
     }
 }
 
-impl<'tree> Visitor<'tree> for FragmentDepth {
+struct DepthUsage {
+    name: &'static str,
+    mode: FragmentDepth,
+}
+
+impl<'tree> Visitor<'tree> for DepthUsage {
     fn visit_expr(&mut self, expr: &'tree Expr, visit: Visit) -> Walk {
-        if *self == Self::Export {
+        if self.mode == FragmentDepth::Export {
             return Walk::Skip;
         }
         if visit == Visit::Pre {
-            if modified_name(expr) == Some(NAME) {
-                *self = Self::Export;
+            if modified_name(expr) == Some(self.name) {
+                self.mode = FragmentDepth::Export;
                 return Walk::Skip;
             }
-            if matches!(expr, Expr::Ident { name, .. } if name == NAME) {
-                *self = Self::Private;
+            if matches!(expr, Expr::Ident { name, .. } if name == self.name) {
+                self.mode = FragmentDepth::Private;
             }
         }
         Walk::Continue

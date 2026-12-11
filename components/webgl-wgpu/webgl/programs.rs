@@ -78,15 +78,25 @@ impl WebGlContext {
             fragment_outputs,
         };
         let uniform_limits = uniform_buffers::default_uniform_limits(&device_limits);
-        match compile_canonical_source(&shader.source, stage, location_limits, uniform_limits) {
+        let extensions = webgl_essl::ShaderExtensions {
+            ext_frag_depth: self.profile == Profile::WebGl1
+                && self.extensions.has(super::extensions::FRAG_DEPTH),
+        };
+        match compile_canonical_source(
+            &shader.source,
+            stage,
+            location_limits,
+            uniform_limits,
+            extensions,
+        ) {
             Ok(compiled) if self.profile == Profile::WebGl1 && compiled.version() != 100 => {
                 shader.info_log = "WebGL 1 requires GLSL ES 1.00".into();
             },
             Ok(compiled) => {
+                shader.info_log = compiled.info_log().to_owned();
                 shader.compiled = Some(compiled);
                 shader.compiled_revision = Some(shader.source_revision);
                 shader.compile_status = true;
-                shader.info_log.clear();
             },
             Err(error) => {
                 shader.compile_status = false;
@@ -238,8 +248,11 @@ impl WebGlContext {
         };
         debug_assert_eq!(vertex_compiled.source(), vertex_shader.source);
         debug_assert_eq!(fragment_compiled.source(), fragment_shader.source);
-        let cache_key =
-            canonical_essl_cache_key(vertex_compiled.source(), fragment_compiled.source());
+        let cache_key = canonical_essl_cache_key(
+            vertex_compiled.source(),
+            fragment_compiled.source(),
+            [vertex_compiled.extensions(), fragment_compiled.extensions()],
+        );
         let cached = self.translated_programs.get(&cache_key).cloned();
         let translation = match cached {
             Some(translated) => Ok(translated),

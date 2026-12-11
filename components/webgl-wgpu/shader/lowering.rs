@@ -50,9 +50,16 @@ pub(crate) fn compile_canonical_source(
     stage: EsslStage,
     locations: webgl_essl::validate::StageLocationLimits,
     uniforms: webgl_essl::validate::UniformVectorLimits,
+    extensions: webgl_essl::ShaderExtensions,
 ) -> Result<webgl_essl::CompiledShader, ShaderTranslationError> {
-    webgl_essl::compile_artifact_with_limits(source, stage, locations, Some(uniforms))
-        .map_err(Into::into)
+    webgl_essl::compile_artifact_with_extensions(
+        source,
+        stage,
+        locations,
+        Some(uniforms),
+        extensions,
+    )
+    .map_err(Into::into)
 }
 
 pub(crate) fn validate_canonical_vertex_source(
@@ -74,10 +81,12 @@ pub(crate) fn validate_canonical_fragment_source(
 pub(crate) fn canonical_essl_cache_key(
     vertex_source: &str,
     fragment_source: &str,
+    extensions: [webgl_essl::ShaderExtensions; 2],
 ) -> ProgramCacheKey {
     ProgramCacheKey {
         vertex: vertex_source.to_string(),
         fragment: fragment_source.to_string(),
+        extensions,
     }
 }
 

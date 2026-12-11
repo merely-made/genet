@@ -58,6 +58,12 @@ use ast::TypeKind;
 
 use shader_constants::ShaderConstants;
 
+/// GLSL extensions activated by the owning WebGL context at compile time.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ShaderExtensions {
+    pub ext_frag_depth: bool,
+}
+
 /// One successful shader compilation, tied to its exact source and stage.
 /// The parsed tree and resolved types are retained for pair-dependent linking.
 pub struct CompiledShader {
@@ -70,6 +76,7 @@ struct PreparedShader {
     source: String,
     stage: validate::ShaderStage,
     tu: TranslationUnit,
+    extensions: ShaderExtensions,
     constants: ShaderConstants,
     types: HashMap<Span, TypeKind>,
     reachable_globals: HashSet<Span>,
@@ -84,6 +91,14 @@ impl CompiledShader {
 
     pub fn stage(&self) -> validate::ShaderStage {
         self.prepared.stage
+    }
+
+    pub fn extensions(&self) -> ShaderExtensions {
+        self.prepared.extensions
+    }
+
+    pub fn info_log(&self) -> &str {
+        &self.info_log
     }
 
     /// The declared ESSL version, or 100 when the directive is omitted.
@@ -117,7 +132,26 @@ pub fn compile_artifact_with_limits(
     locations: validate::StageLocationLimits,
     uniforms: Option<validate::UniformVectorLimits>,
 ) -> Result<CompiledShader, CompileError> {
-    let tu = parse_source_for_stage(source, stage).map_err(CompileError::Parse)?;
+    compile_artifact_with_extensions(
+        source,
+        stage,
+        locations,
+        uniforms,
+        ShaderExtensions::default(),
+    )
+}
+
+/// Compile with the limits and GLSL extensions active in the owning context.
+pub fn compile_artifact_with_extensions(
+    source: &str,
+    stage: validate::ShaderStage,
+    locations: validate::StageLocationLimits,
+    uniforms: Option<validate::UniformVectorLimits>,
+    extensions: ShaderExtensions,
+) -> Result<CompiledShader, CompileError> {
+    let tu =
+        parse_source_with_options(source, stage == validate::ShaderStage::Fragment, extensions)
+            .map_err(CompileError::Parse)?;
     let version = tu.effective_version();
     let uniforms = uniforms.unwrap_or_else(|| validate::UniformVectorLimits::portable(version));
     let checked = check::check_in_stage(&tu, stage);
@@ -132,11 +166,13 @@ pub fn compile_artifact_with_limits(
     let constants = ShaderConstants::new(version, locations, uniforms);
     let wgsl = lower::lower_to_wgsl_with_types(&tu, stage, &checked.types, None, constants)
         .map_err(CompileError::Lower)?;
+    let info_log = tu.preprocessor_info.clone() + &validation.info_log;
     Ok(CompiledShader {
         prepared: PreparedShader {
             source: source.to_owned(),
             stage,
             tu,
+            extensions,
             constants,
             types: checked.types,
             reachable_globals: checked.reachable_globals,
@@ -144,7 +180,7 @@ pub fn compile_artifact_with_limits(
             reachable_struct_fields: checked.reachable_struct_fields,
         },
         wgsl,
-        info_log: validation.info_log,
+        info_log,
     })
 }
 
@@ -196,6 +232,7 @@ pub fn compile_linked(
         stage: validate::ShaderStage::Vertex,
         constants: constants(&vertex),
         tu: vertex,
+        extensions: ShaderExtensions::default(),
         types: vertex_checked.types,
         reachable_globals: vertex_checked.reachable_globals,
         reachable_array_sizes: vertex_checked.reachable_array_sizes,
@@ -206,6 +243,7 @@ pub fn compile_linked(
         stage: validate::ShaderStage::Fragment,
         constants: constants(&fragment),
         tu: fragment,
+        extensions: ShaderExtensions::default(),
         types: fragment_checked.types,
         reachable_globals: fragment_checked.reachable_globals,
         reachable_array_sizes: fragment_checked.reachable_array_sizes,
@@ -389,21 +427,26 @@ impl std::fmt::Display for CompileError {
 /// before parsing. The tree retains the language version and maps rewritten
 /// compiler spans back to their authored source for diagnostics.
 pub fn parse_source(source: &str) -> Result<TranslationUnit, Error> {
-    parse_source_with_fragment_output_alias(source, false)
+    parse_source_with_options(source, false, ShaderExtensions::default())
 }
 
 fn parse_source_for_stage(
     source: &str,
     stage: validate::ShaderStage,
 ) -> Result<TranslationUnit, Error> {
-    parse_source_with_fragment_output_alias(source, stage == validate::ShaderStage::Fragment)
+    parse_source_with_options(
+        source,
+        stage == validate::ShaderStage::Fragment,
+        ShaderExtensions::default(),
+    )
 }
 
-fn parse_source_with_fragment_output_alias(
+fn parse_source_with_options(
     source: &str,
     fragment_output_alias: bool,
+    extensions: ShaderExtensions,
 ) -> Result<TranslationUnit, Error> {
-    let prepared = preprocess::prepare(source)?;
+    let prepared = preprocess::prepare(source, extensions)?;
     let language = prepared.version.unwrap_or(100);
     let mut tu = if fragment_output_alias && language == 100 {
         parse::parse_fragment(prepared.tokens, prepared.length)
@@ -416,5 +459,7 @@ fn parse_source_with_fragment_output_alias(
     })?;
     tu.version = prepared.version;
     tu.source_map = prepared.source_map;
+    tu.ext_frag_depth_builtin = prepared.ext_frag_depth_builtin;
+    tu.preprocessor_info = prepared.info_log;
     Ok(tu)
 }

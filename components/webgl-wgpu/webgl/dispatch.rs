@@ -212,6 +212,7 @@ impl WebGlContext {
             command @ (ClearDepth(_) | DepthFunc(_) | DepthMask(_) | DepthRange(_)) => {
                 self.depth_command(command)?
             },
+            ColorBuffers(command) => self.color_buffer_command(command)?,
             Clear(mask) => {
                 self.clear_buffers(mask)?;
                 Reply::None

@@ -114,15 +114,12 @@ impl WebGlContext {
         if self.read_framebuffer_status() != WebGlFramebufferStatus::Complete {
             return Err(WebGlError::InvalidFramebufferOperation);
         }
-        let attached = self
-            .read_framebuffer
-            .and_then(|id| self.framebuffers.get(&id))
-            .and_then(|framebuffer| framebuffer.color);
+        let attached = self.read_attachment_object();
         if matches!(attached, Some(FramebufferAttachment::Texture(image)) if image == destination) {
             return Err(WebGlError::InvalidOperation);
         }
         let color = self
-            .color_attachment(self.read_framebuffer)
+            .read_color_attachment()
             .ok_or(WebGlError::InvalidOperation)?;
         let source_row = color.row.unwrap_or_else(formats::rgba8_format);
         let texture = color.texture;

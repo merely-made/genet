@@ -5,6 +5,7 @@
 pub enum ReadDestination {
     Null,
     Bytes(u64),
+    TypedArray { kind: PixelArrayKind, size: u64 },
     OtherView,
     PackBuffer(i64),
 }

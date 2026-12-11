@@ -6,16 +6,9 @@ use super::pipeline::{GroupZeroResources, build_group_zero_bind_group, build_ren
 use super::*;
 
 mod commands;
+mod colors;
 
 impl WebGlContext {
-    fn draw_color_mask(&self, color: Option<&framebuffers::ColorTarget>) -> u8 {
-        let mut mask = self.color_mask;
-        if color.is_some_and(|target| target.implicit_alpha) {
-            mask[3] = false;
-        }
-        color_mask_bits(mask)
-    }
-
     pub fn draw_arrays(&mut self, mode: PrimitiveMode, first: u32, count: u32) {
         self.draw_array_instances(mode, first, count, 1);
     }
@@ -89,42 +82,21 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        let color = self.current_color_target_view();
-        let Some(extent) = color
-            .as_ref()
-            .map(|target| target.size)
-            .or_else(|| depth_stencil.as_ref().map(|target| target.size))
-        else {
-            self.record_error(WebGlError::InvalidFramebufferOperation);
-            return;
-        };
-        let target_format = color.as_ref().map(|target| target.format);
-        let integer_color = match target_format.map_or(Ok(false), |format| {
-            compatible_fragment_output(&reflection, format)
-        }) {
-            Ok(integer) => integer,
-            Err(error) => {
-                self.record_error(error);
-                return;
-            },
-        };
-        let blend = match self.draw_blend(target_format, integer_color) {
-            Ok(blend) => blend,
+        let colors = match self.prepare_draw_colors(&reflection, depth_stencil.is_some()) {
+            Ok(colors) => colors,
             Err(error) => {
                 self.record_error(error);
                 return;
             },
         };
         let pipeline_key = VertexPipelineKey {
-            target_format,
+            color_targets: colors.states.clone(),
             image_rows: self.bound_framebuffer.is_some(),
             topology: mode.topology(),
             strip_index_format: None,
             attribute_layouts: attribute_layouts.clone(),
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             fragment_depth_attached: depth_stencil.as_ref().is_some_and(|target| target.depth),
-            color_write_mask: self.draw_color_mask(color.as_ref()),
-            blend: blend.map(|blend| blend.state),
             front_face: self.raster_front_face(),
             cull_face: if self.cull_enabled {
                 self.cull_face
@@ -206,14 +178,14 @@ impl WebGlContext {
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("webgl-wgpu draw pass"),
-                color_attachments: &[color.as_ref().map(framebuffers::ColorTarget::load)],
+                color_attachments: &colors.attachments(),
                 depth_stencil_attachment,
                 timestamp_writes: None,
                 occlusion_query_set: query.as_ref().map(queries::OcclusionDraw::query_set),
                 multiview_mask: None,
             });
             pass.set_pipeline(&pipeline.pipeline);
-            if let Some(constant) = blend.and_then(|blend| blend.constant) {
+            if let Some(constant) = colors.blend_constant {
                 pass.set_blend_constant(constant);
             }
             if let Some(target) = depth_stencil.as_ref() {
@@ -223,7 +195,7 @@ impl WebGlContext {
                 pass.set_bind_group(0, &group.bind_group, &[]);
             }
             if (self.cull_enabled && self.cull_face.is_none())
-                || !self.apply_draw_state(&mut pass, extent)
+                || !self.apply_draw_state(&mut pass, colors.extent)
             {
                 return;
             }
@@ -336,34 +308,15 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        let color = self.current_color_target_view();
-        let Some(extent) = color
-            .as_ref()
-            .map(|target| target.size)
-            .or_else(|| depth_stencil.as_ref().map(|target| target.size))
-        else {
-            self.record_error(WebGlError::InvalidFramebufferOperation);
-            return;
-        };
-        let target_format = color.as_ref().map(|target| target.format);
-        let integer_color = match target_format.map_or(Ok(false), |format| {
-            compatible_fragment_output(&reflection, format)
-        }) {
-            Ok(integer) => integer,
-            Err(error) => {
-                self.record_error(error);
-                return;
-            },
-        };
-        let blend = match self.draw_blend(target_format, integer_color) {
-            Ok(blend) => blend,
+        let colors = match self.prepare_draw_colors(&reflection, depth_stencil.is_some()) {
+            Ok(colors) => colors,
             Err(error) => {
                 self.record_error(error);
                 return;
             },
         };
         let pipeline_key = VertexPipelineKey {
-            target_format,
+            color_targets: colors.states.clone(),
             image_rows: self.bound_framebuffer.is_some(),
             topology,
             strip_index_format: matches!(
@@ -374,8 +327,6 @@ impl WebGlContext {
             attribute_layouts: attribute_layouts.clone(),
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             fragment_depth_attached: depth_stencil.as_ref().is_some_and(|target| target.depth),
-            color_write_mask: self.draw_color_mask(color.as_ref()),
-            blend: blend.map(|blend| blend.state),
             front_face: self.raster_front_face(),
             cull_face: if self.cull_enabled {
                 self.cull_face
@@ -443,14 +394,14 @@ impl WebGlContext {
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("webgl-wgpu indexed draw pass"),
-                color_attachments: &[color.as_ref().map(framebuffers::ColorTarget::load)],
+                color_attachments: &colors.attachments(),
                 depth_stencil_attachment,
                 timestamp_writes: None,
                 occlusion_query_set: query.as_ref().map(queries::OcclusionDraw::query_set),
                 multiview_mask: None,
             });
             pass.set_pipeline(&pipeline.pipeline);
-            if let Some(constant) = blend.and_then(|blend| blend.constant) {
+            if let Some(constant) = colors.blend_constant {
                 pass.set_blend_constant(constant);
             }
             if let Some(target) = depth_stencil.as_ref() {
@@ -460,7 +411,7 @@ impl WebGlContext {
                 pass.set_bind_group(0, &group.bind_group, &[]);
             }
             if (self.cull_enabled && self.cull_face.is_none())
-                || !self.apply_draw_state(&mut pass, extent)
+                || !self.apply_draw_state(&mut pass, colors.extent)
             {
                 return;
             }
@@ -480,26 +431,6 @@ impl WebGlContext {
         }
         self.canvas.queue.submit([encoder.finish()]);
         self.mark_canvas_drawn();
-    }
-}
-
-fn compatible_fragment_output(
-    reflection: &ProgramReflection,
-    format: wgpu::TextureFormat,
-) -> Result<bool, WebGlError> {
-    use webgl_essl::ast::TypeKind as T;
-    let output = reflection
-        .fragment_outputs
-        .iter()
-        .find(|output| output.location == 0)
-        .map(|output| output.kind);
-    let signed = matches!(output, Some(T::Int | T::Ivec2 | T::Ivec3 | T::Ivec4));
-    let unsigned = matches!(output, Some(T::Uint | T::Uvec2 | T::Uvec3 | T::Uvec4));
-    match format.sample_type(None, None) {
-        Some(wgpu::TextureSampleType::Sint) if signed => Ok(true),
-        Some(wgpu::TextureSampleType::Uint) if unsigned => Ok(true),
-        Some(wgpu::TextureSampleType::Float { .. }) if !signed && !unsigned => Ok(false),
-        _ => Err(WebGlError::InvalidOperation),
     }
 }
 

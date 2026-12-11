@@ -55,6 +55,8 @@ use std::collections::{HashMap, HashSet};
 
 use ast::TypeKind;
 
+const MAX_DRAW_BUFFERS_NAME: &str = "gl_MaxDrawBuffers";
+
 /// One successful shader compilation, tied to its exact source and stage.
 /// The parsed tree and resolved types are retained for pair-dependent linking.
 pub struct CompiledShader {
@@ -67,6 +69,7 @@ struct PreparedShader {
     source: String,
     stage: validate::ShaderStage,
     tu: TranslationUnit,
+    max_draw_buffers: i32,
     types: HashMap<Span, TypeKind>,
     reachable_globals: HashSet<Span>,
     reachable_array_sizes: HashMap<Span, u32>,
@@ -112,13 +115,15 @@ pub fn compile_artifact_with_location_limits(
     if validation.num_errors() > 0 {
         return Err(CompileError::Validate(validation));
     }
-    let wgsl = lower::lower_to_wgsl_with_types(&tu, stage, &checked.types, None)
+    let max_draw_buffers = limits.max_draw_buffers(tu.effective_version());
+    let wgsl = lower::lower_to_wgsl_with_types(&tu, stage, &checked.types, None, max_draw_buffers)
         .map_err(CompileError::Lower)?;
     Ok(CompiledShader {
         prepared: PreparedShader {
             source: source.to_owned(),
             stage,
             tu,
+            max_draw_buffers,
             types: checked.types,
             reachable_globals: checked.reachable_globals,
             reachable_array_sizes: checked.reachable_array_sizes,
@@ -163,9 +168,11 @@ pub fn compile_linked(
             vv.info_log, fv.info_log
         )));
     }
+    let limits = validate::StageLocationLimits::default();
     let vertex = PreparedShader {
         source: vertex_source.to_owned(),
         stage: validate::ShaderStage::Vertex,
+        max_draw_buffers: limits.max_draw_buffers(vertex.effective_version()),
         tu: vertex,
         types: vertex_checked.types,
         reachable_globals: vertex_checked.reachable_globals,
@@ -175,6 +182,7 @@ pub fn compile_linked(
     let fragment = PreparedShader {
         source: fragment_source.to_owned(),
         stage: validate::ShaderStage::Fragment,
+        max_draw_buffers: limits.max_draw_buffers(fragment.effective_version()),
         tu: fragment,
         types: fragment_checked.types,
         reachable_globals: fragment_checked.reachable_globals,
@@ -212,8 +220,13 @@ fn plan_link(
         )));
     }
     let blocks = |shader: &PreparedShader| {
-        reflect::std140::blocks(&shader.tu, shader.stage, &shader.types)
-            .map_err(LinkedCompileError::Lower)
+        reflect::std140::blocks(
+            &shader.tu,
+            shader.stage,
+            &shader.types,
+            shader.max_draw_buffers,
+        )
+        .map_err(LinkedCompileError::Lower)
     };
     reflect::LinkedProgramPlan::build(vertex, fragment, blocks(vertex)?, blocks(fragment)?)
         .map_err(|_| LinkedCompileError::Link("stage interface or uniform type conflict".into()))
@@ -225,11 +238,9 @@ fn lower_linked(
     plan: &reflect::LinkedProgramPlan,
 ) -> Result<LinkedCompileResult, LinkedCompileError> {
     let (vertex_wgsl, image_vertex_wgsl) =
-        lower::lower_linked_vertex(&vertex.tu, &vertex.types, plan)
-            .map_err(LinkedCompileError::Lower)?;
+        lower::lower_linked_vertex(vertex, plan).map_err(LinkedCompileError::Lower)?;
     let (fragment_wgsl, fragment_without_depth_wgsl) =
-        lower::lower_linked_fragment(&fragment.tu, &fragment.types, plan)
-            .map_err(LinkedCompileError::Lower)?;
+        lower::lower_linked_fragment(fragment, plan).map_err(LinkedCompileError::Lower)?;
     let (vertex_layout, vertex_block_size) =
         lower::reflect_emitted_uniform_layout(&vertex_wgsl).map_err(LinkedCompileError::Lower)?;
     let (fragment_layout, fragment_block_size) =

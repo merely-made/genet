@@ -63,6 +63,7 @@ pub(crate) struct ProgramReflection {
     pub(crate) uniform_blocks: Vec<webgl_essl::reflect::UniformBlockBinding>,
     pub(crate) block_uniforms: Vec<webgl_essl::reflect::ActiveBlockUniform>,
     pub(crate) fragment_outputs: Vec<webgl_essl::reflect::OutputBinding>,
+    pub(crate) legacy_color_output: bool,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]

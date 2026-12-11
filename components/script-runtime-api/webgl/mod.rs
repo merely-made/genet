@@ -49,6 +49,7 @@ impl ContextSlot {
             command,
             Command::Clear(_) | Command::DrawArrays { .. } | Command::DrawArraysInstanced { .. }
                 | Command::DrawElements { .. } | Command::DrawElementsInstanced { .. } | Command::Resize { .. }
+                | Command::ColorBuffers(webgl_api::ColorBufferCommand::ClearBuffer { .. })
         );
         let reply = self.handler.dispatch(command);
         if let Some(frame) = &mut self.offscreen {
@@ -149,6 +150,8 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
         include_str!("depth.js"),
         include_str!("blend.js"),
         include_str!("raster-state.js"),
+        include_str!("color-buffers.js"),
+        include_str!("read-pixels.js"),
         include_str!("uniforms.js"),
         include_str!("stencil.js"),
         include_str!("textures.js"),

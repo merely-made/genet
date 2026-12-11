@@ -256,7 +256,7 @@ struct AttributeBufferLayout {
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 struct VertexPipelineKey {
-    target_format: Option<wgpu::TextureFormat>,
+    color_targets: Vec<Option<wgpu::ColorTargetState>>,
     image_rows: bool,
     topology: wgpu::PrimitiveTopology,
     strip_index_format: Option<wgpu::IndexFormat>,
@@ -268,11 +268,6 @@ struct VertexPipelineKey {
     attribute_layouts: Vec<AttributeBufferLayout>,
     depth_stencil: Option<wgpu::DepthStencilState>,
     fragment_depth_attached: bool,
-    /// `gl.colorMask` packed into 4 bits at draw time (see
-    /// [`color_mask_bits`]). Part of the cache key so changing
-    /// the mask rebakes the pipeline with a new `write_mask`.
-    color_write_mask: u8,
-    blend: Option<wgpu::BlendState>,
     front_face: wgpu::FrontFace,
     cull_face: Option<wgpu::Face>,
 }
@@ -322,6 +317,7 @@ pub struct WebGlContext {
     texture_levels: HashMap<WebGlTextureId, HashMap<texture_images::ImageAddress, TextureObject>>,
     incomplete_textures: HashMap<webgl_essl::ast::SamplerType, wgpu::TextureView>,
     framebuffers: HashMap<WebGlFramebufferId, FramebufferObject>,
+    default_framebuffer_buffers: framebuffers::BufferSelection,
     renderbuffers: HashMap<WebGlRenderbufferId, RenderbufferObject>,
     shaders: HashMap<WebGlShaderId, ShaderObject>,
     programs: HashMap<WebGlProgramId, ProgramObject>,
@@ -399,17 +395,6 @@ pub(super) fn color_writes_from_mask(mask: [bool; 4]) -> wgpu::ColorWrites {
         writes |= wgpu::ColorWrites::ALPHA;
     }
     writes
-}
-
-/// Pack a `gl.colorMask` into 4 bits (R=1, G=2, B=4, A=8) for use as a
-/// pipeline-cache key component.
-pub(super) fn color_mask_bits(mask: [bool; 4]) -> u8 {
-    (mask[0] as u8) | (mask[1] as u8) << 1 | (mask[2] as u8) << 2 | (mask[3] as u8) << 3
-}
-
-/// Inverse of [`color_mask_bits`]: unpack 4 mask bits into (R, G, B, A).
-pub(super) fn unpack_color_mask(bits: u8) -> [bool; 4] {
-    [bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0]
 }
 
 mod buffer_read;
@@ -498,6 +483,7 @@ impl WebGlContext {
             texture_levels: HashMap::new(),
             incomplete_textures: HashMap::new(),
             framebuffers: HashMap::new(),
+            default_framebuffer_buffers: framebuffers::BufferSelection::default(),
             renderbuffers: HashMap::new(),
             shaders: HashMap::new(),
             programs: HashMap::new(),

@@ -18,6 +18,13 @@ impl WebGlContext {
         if framebuffer.attachments().next().is_none() {
             return IncompleteMissingAttachment;
         }
+        for (index, color) in framebuffer.colors.iter().enumerate() {
+            if let Some(color) = color
+                && framebuffer.colors[..index].contains(&Some(*color))
+            {
+                return Unsupported;
+            }
+        }
         match self.profile {
             Profile::WebGl1
                 if [framebuffer.depth, framebuffer.stencil, framebuffer.combined]
@@ -39,12 +46,14 @@ impl WebGlContext {
             _ => {},
         }
         let mut first_size = None;
-        for (attachment, depth, stencil) in [
-            (framebuffer.color, false, false),
-            (framebuffer.depth, true, false),
-            (framebuffer.stencil, false, true),
+        let mut volume_depth = None;
+        let mut array_layers = None;
+        let colors = framebuffer.colors.iter().copied().map(|color| (color, false, false));
+        let depth_stencil = [
+            (framebuffer.depth, true, false), (framebuffer.stencil, false, true),
             (framebuffer.combined, true, true),
-        ] {
+        ];
+        for (attachment, depth, stencil) in colors.chain(depth_stencil) {
             let Some(attachment) = attachment else {
                 continue;
             };
@@ -59,6 +68,21 @@ impl WebGlContext {
                         || (!depth && !stencil && format.is_depth_stencil_format())
                     {
                         return IncompleteAttachment;
+                    }
+                    let volume_extent = match texture.kind {
+                        TextureKind::Texture3D => Some((
+                            &mut volume_depth,
+                            (image.texture.depth_or_array_layers() >> image.level).max(1),
+                        )),
+                        TextureKind::Texture2DArray => {
+                            Some((&mut array_layers, image.texture.depth_or_array_layers()))
+                        },
+                        _ => None,
+                    };
+                    if let Some((first, layers)) = volume_extent
+                        && first.replace(layers).is_some_and(|old| old != layers)
+                    {
+                        return IncompleteDimensions;
                     }
                     image.size
                 },
@@ -88,6 +112,22 @@ impl WebGlContext {
                 return IncompleteDimensions;
             }
         }
+        let selected = framebuffer.buffers.draw.iter().enumerate()
+            .filter(|&(_, enabled)| *enabled)
+            .filter_map(|(index, _)| self.color_attachment(Some(id), index));
+        let mut bytes_per_sample = 0_u32;
+        for color in selected {
+            let format = color.texture.format();
+            let (Some(cost), Some(alignment)) =
+                (format.target_pixel_byte_cost(), format.target_component_alignment())
+            else {
+                return Unsupported;
+            };
+            bytes_per_sample = bytes_per_sample.next_multiple_of(alignment) + cost;
+        }
+        if bytes_per_sample > self.canvas.device.limits().max_color_attachment_bytes_per_sample {
+            return Unsupported;
+        }
         Complete
     }
 
@@ -102,18 +142,19 @@ impl WebGlContext {
     pub(in crate::webgl) fn color_attachment(
         &self,
         id: Option<WebGlFramebufferId>,
+        index: usize,
     ) -> Option<ColorAttachment<'_>> {
         let Some(framebuffer) = id else {
-            return Some(ColorAttachment {
+            return (index == 0).then_some(ColorAttachment {
                 texture: &self.canvas.output.texture,
                 size: self.canvas.output.size,
                 level: 0,
                 layer: 0,
                 row: None,
-                implicit_alpha: false,
+                implicit_alpha: !self.context_options.alpha,
             });
         };
-        match self.framebuffers.get(&framebuffer)?.color? {
+        match self.framebuffers.get(&framebuffer)?.color(index)? {
             FramebufferAttachment::Texture(attachment) => self
                 .texture_attachment(attachment)
                 .filter(|image| !image.texture.format().is_depth_stencil_format()),
@@ -132,9 +173,14 @@ impl WebGlContext {
         }
     }
 
-    pub(in crate::webgl) fn current_color_target_view(&self) -> Option<ColorTarget> {
-        self.color_attachment(self.bound_framebuffer)
-            .map(|color| color.view())
+    pub(in crate::webgl) fn framebuffer_extent(&self) -> Option<(u32, u32)> {
+        let Some(id) = self.bound_framebuffer else {
+            return Some(self.canvas.output.size);
+        };
+        match self.framebuffers.get(&id)?.attachments().next()? {
+            FramebufferAttachment::Texture(attachment) => Some(self.texture_attachment(attachment)?.size),
+            FramebufferAttachment::Renderbuffer(id) => Some(self.renderbuffer_image(id)?.size),
+        }
     }
 
     pub(in crate::webgl) fn current_depth_stencil_target(&self) -> Option<DepthStencilTarget> {

@@ -60,6 +60,13 @@ impl RenderbufferFormat {
             (0x8d48, _) => (Stencil8, [0, 0, 0, 0, 0, 8]),
             (0x84f9, _) | (0x88f0, Profile::WebGl2) => (Depth24PlusStencil8, [0, 0, 0, 0, 24, 8]),
             (0x8cad, Profile::WebGl2) => (Depth32FloatStencil8, [0, 0, 0, 0, 32, 8]),
+            (format, Profile::WebGl2) => {
+                let row = formats::sized_format(format)
+                    .filter(|row| row.renderable && matches!(row.storage.sample_type(None, None),
+                        Some(wgpu::TextureSampleType::Sint | wgpu::TextureSampleType::Uint)))
+                    .ok_or(WebGlError::InvalidEnum)?;
+                (row.storage, framebuffers::color_bits(row.storage))
+            },
             _ => return Err(WebGlError::InvalidEnum),
         };
         if !features.contains(storage.required_features()) {

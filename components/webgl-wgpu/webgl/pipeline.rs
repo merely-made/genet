@@ -141,15 +141,7 @@ pub(super) fn build_render_pipeline(
             module: &fragment_shader,
             entry_point: Some("main"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[pipeline_key
-                .target_format
-                .map(|format| wgpu::ColorTargetState {
-                    format,
-                    blend: pipeline_key.blend,
-                    write_mask: color_writes_from_mask(unpack_color_mask(
-                        pipeline_key.color_write_mask,
-                    )),
-                })],
+            targets: &pipeline_key.color_targets,
         }),
         primitive: wgpu::PrimitiveState {
             topology: pipeline_key.topology,

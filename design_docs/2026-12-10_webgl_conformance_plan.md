@@ -600,3 +600,15 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   passes respectively under the original deadlines. A Vano RGB9_E5 watchdog
   stop is retained alongside its successful isolated retry. The matching
   protocol 14 worker still passes canvas transfer and readback checks.
+- 2026-12-10: WebGL 2 uses native multiple color attachments with independent
+  draw and read selections, typed clears/readback and a per-target blend
+  decision. The compiler and context query use the same effective slot
+  limit. Each engine finishes 479 assertions across seven stock
+  cases, including all 133 checks on the draw-buffers page. Its selected
+  device allows four RGBA8 slots under the 32-byte WebGPU sample budget;
+  headed Chromium and Firefox each completed 229 checks with eight slots.
+  Those 96 additional checks are a wider device path, not failing Genet
+  assertions. Physical cases verify signed and unsigned targets, selected
+  copies, distinct layers and packed offsets without altering untouched
+  bytes. Protocol 15 carries color-buffer selection and typed destinations.
+  The WebGL 1 draw-buffers extension remains withheld.

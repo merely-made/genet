@@ -120,6 +120,17 @@ impl Default for StageLocationLimits {
     }
 }
 
+impl StageLocationLimits {
+    pub(crate) fn max_draw_buffers(self, version: u32) -> i32 {
+        if version == 100 {
+            // The legacy language only exposes gl_FragData[0].
+            1
+        } else {
+            i32::try_from(self.fragment_outputs).unwrap_or(i32::MAX)
+        }
+    }
+}
+
 /// Run the validator over a parsed translation unit, producing the
 /// diagnostic shape WebGL implementations return through
 /// `getShaderInfoLog`.

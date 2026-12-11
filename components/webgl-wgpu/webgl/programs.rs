@@ -56,6 +56,7 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
+        let fragment_outputs = self.color_slot_limit() as u32;
         let Some(shader) = self.shaders.get_mut(&shader) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
@@ -74,7 +75,7 @@ impl WebGlContext {
             vertex_attributes: device_limits
                 .max_vertex_attributes
                 .min(MAX_VERTEX_ATTRIBS as u32),
-            fragment_outputs: device_limits.max_color_attachments,
+            fragment_outputs,
         };
         match compile_canonical_source(&shader.source, stage, location_limits) {
             Ok(compiled) if self.profile == Profile::WebGl1 && compiled.version() != 100 => {

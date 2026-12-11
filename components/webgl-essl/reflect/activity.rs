@@ -5,8 +5,10 @@
 use std::collections::HashSet;
 
 use crate::PreparedShader;
-use crate::ast::{ExternalDecl, StorageQualifier};
+use crate::ast::{Expr, ExternalDecl, LEGACY_FRAG_DATA_ZERO, StorageQualifier};
 use crate::lower::EmittedUniformMember;
+use crate::validate::modified_name;
+use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
 use super::{
     ActiveAttribute, ActiveUniform, LinkedProgramPlan, LinkedProgramReflection, UniformShape,
@@ -123,7 +125,25 @@ impl LinkedProgramReflection {
             .into_iter()
             .filter(|output| active_outputs.contains(output.name.as_str()))
             .collect();
+        if fragment.tu.effective_version() == 100 {
+            let mut legacy = LegacyColorOutput(false);
+            walk_translation_unit(&mut legacy, &fragment.tu);
+            self.legacy_color_output = legacy.0;
+        }
         Ok(())
+    }
+}
+
+struct LegacyColorOutput(bool);
+
+impl<'tree> Visitor<'tree> for LegacyColorOutput {
+    fn visit_expr(&mut self, expr: &'tree Expr, visit: Visit) -> Walk {
+        if visit == Visit::Pre
+            && matches!(modified_name(expr), Some("gl_FragColor" | LEGACY_FRAG_DATA_ZERO))
+        {
+            self.0 = true;
+        }
+        if self.0 { Walk::Skip } else { Walk::Continue }
     }
 }
 

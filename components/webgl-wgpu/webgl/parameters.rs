@@ -117,6 +117,9 @@ impl WebGlContext {
         if let Some(parameter) = self.blend.parameter(name) {
             return Ok(parameter);
         }
+        if let Some(parameter) = self.color_buffer_parameter(name) {
+            return Ok(parameter);
+        }
         if self.profile == Profile::WebGl2
             && let Some(parameter) = self.uniform_buffer_parameter(name)
         {
@@ -190,7 +193,7 @@ impl WebGlContext {
             0x0d33 | 0x84e8 | 0x851c => Reply::Int(i64::from(
                 self.canvas.device.limits().max_texture_dimension_2d,
             )),
-            0x8cdf | 0x8824 if self.profile == Profile::WebGl2 => Reply::Int(1),
+            0x8dfd => Reply::Int(16), // The current ESSL validator's fragment uniform-vector limit.
             0x8869 => Reply::Int(MAX_VERTEX_ATTRIBS as i64),
             0x0b21 => Reply::Float(self.line_width),
             // Native line primitives rasterize at one pixel, independently of the saved request.

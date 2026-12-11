@@ -5,6 +5,7 @@
 use super::test_support::make_context;
 use super::*;
 use crate::{CANONICAL_TRIANGLE_FRAGMENT_SHADER, CANONICAL_TRIANGLE_VERTEX_SHADER};
+use webgl_api::ReadDestination;
 
 #[test]
 fn framebuffer_rows_follow_gl_without_reversing_the_screen() {
@@ -24,7 +25,9 @@ fn framebuffer_rows_follow_gl_without_reversing_the_screen() {
     context.bind_framebuffer(Some(framebuffer));
     context.framebuffer_texture_2d(Some(texture));
     let gl_rows = |context: &mut WebGlContext| {
-        let Reply::PixelRows { bytes, .. } = context.read_webgl_rgba8(0, 0, 4, 4, 16).unwrap()
+        let Reply::PixelRows { bytes, .. } = context
+            .read_pixels_command([0, 0], [4, 4], 0x1908, 0x1401, ReadDestination::Bytes(64))
+            .unwrap()
         else {
             panic!("expected framebuffer pixel rows");
         };
@@ -142,7 +145,9 @@ fn framebuffer_renders_to_selected_mip_and_slice() {
     context.dispatch(Command::Enable(0x0c11)); // SCISSOR_TEST
     context.clear(wgpu::Color::RED);
     let pixels = |context: &mut WebGlContext| {
-        let Reply::PixelRows { bytes, .. } = context.read_webgl_rgba8(0, 0, 2, 2, 8).unwrap()
+        let Reply::PixelRows { bytes, .. } = context
+            .read_pixels_command([0, 0], [2, 2], 0x1908, 0x1401, ReadDestination::Bytes(16))
+            .unwrap()
         else {
             panic!("expected slice pixel rows");
         };

@@ -5,8 +5,11 @@ use super::formats::FormatRow;
 use super::*;
 use webgl_api::{Command, RenderbufferCommand, Reply};
 
+mod buffers;
 mod parameters;
 mod targets;
+pub(super) use buffers::BufferSelection;
+pub(super) use parameters::color_bits;
 
 const FRAMEBUFFER: u32 = 0x8d40;
 const DRAW_FRAMEBUFFER: u32 = 0x8ca9;
@@ -24,7 +27,8 @@ pub(super) enum FramebufferAttachment {
 
 #[derive(Default)]
 pub(super) struct FramebufferObject {
-    pub(super) color: Option<FramebufferAttachment>,
+    colors: Vec<Option<FramebufferAttachment>>,
+    buffers: BufferSelection,
     depth: Option<FramebufferAttachment>,
     stencil: Option<FramebufferAttachment>,
     combined: Option<FramebufferAttachment>,
@@ -33,18 +37,17 @@ pub(super) struct FramebufferObject {
 
 impl FramebufferObject {
     pub(super) fn attachments(&self) -> impl Iterator<Item = FramebufferAttachment> {
-        [self.color, self.depth, self.stencil, self.combined]
-            .into_iter()
+        self.colors.iter().copied()
+            .chain([self.depth, self.stencil, self.combined])
             .flatten()
     }
 
+    fn color(&self, index: usize) -> Option<FramebufferAttachment> {
+        self.colors.get(index).copied().flatten()
+    }
+
     fn detach_matching(&mut self, matches: &impl Fn(FramebufferAttachment) -> bool) {
-        for slot in [
-            &mut self.color,
-            &mut self.depth,
-            &mut self.stencil,
-            &mut self.combined,
-        ] {
+        for slot in self.colors.iter_mut().chain([&mut self.depth, &mut self.stencil, &mut self.combined]) {
             if slot.is_some_and(matches) {
                 *slot = None;
             }
@@ -372,6 +375,7 @@ impl WebGlContext {
         attachment: u32,
         image: Option<FramebufferAttachment>,
     ) -> Result<(), WebGlError> {
+        let color = self.color_attachment_index(attachment);
         let id = self
             .framebuffer_binding(target)
             .ok_or(WebGlError::InvalidOperation)?;
@@ -380,7 +384,12 @@ impl WebGlContext {
             .get_mut(&id)
             .ok_or(WebGlError::InvalidOperation)?;
         match attachment {
-            COLOR_ATTACHMENT0 => fbo.color = image,
+            _ if let Some(index) = color => {
+                if index >= fbo.colors.len() {
+                    fbo.colors.resize(index + 1, None);
+                }
+                fbo.colors[index] = image;
+            },
             DEPTH_ATTACHMENT => fbo.depth = image,
             STENCIL_ATTACHMENT => fbo.stencil = image,
             DEPTH_STENCIL_ATTACHMENT if self.profile == Profile::WebGl1 => fbo.combined = image,

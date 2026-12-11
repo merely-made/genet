@@ -67,6 +67,17 @@ onmessage = function(e) {
   check(gl2.getError() === gl2.NO_ERROR && copiedPixel.join(',') === '0,255,0,255', 'worker packed pixel copy');
   gl2.bindBuffer(gl2.COPY_READ_BUFFER, null);
   gl2.bindBuffer(gl2.COPY_WRITE_BUFFER, null);
+  const integerImage = gl2.createTexture();
+  gl2.bindTexture(gl2.TEXTURE_2D, integerImage);
+  gl2.texStorage2D(gl2.TEXTURE_2D, 1, gl2.RGBA8UI, 2, 2);
+  gl2.framebufferTexture2D(gl2.FRAMEBUFFER, gl2.COLOR_ATTACHMENT1, gl2.TEXTURE_2D, integerImage, 0);
+  gl2.drawBuffers([gl2.NONE, gl2.COLOR_ATTACHMENT1]);
+  gl2.clearBufferuiv(gl2.COLOR, 1, new Uint32Array([7, 9, 11, 13]));
+  gl2.readBuffer(gl2.COLOR_ATTACHMENT1);
+  const integerPixel = new Uint32Array(4);
+  gl2.readPixels(0, 0, 1, 1, gl2.RGBA_INTEGER, gl2.UNSIGNED_INT, integerPixel);
+  check(gl2.getError() === gl2.NO_ERROR && integerPixel.join(',') === '7,9,11,13',
+        'worker selected integer color attachment');
   gl2.bindFramebuffer(gl2.FRAMEBUFFER, null);
 
   const shader = gl2.createShader(gl2.VERTEX_SHADER), program = gl2.createProgram();

@@ -64,6 +64,10 @@ impl WebGlContext {
 
     /// `gl.clear(DEPTH_BUFFER_BIT)` equivalent for the bound draw target.
     pub fn clear_depth_buffer(&mut self) {
+        self.clear_depth_to(self.depth.clear);
+    }
+
+    pub(super) fn clear_depth_to(&mut self, value: f32) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
@@ -83,9 +87,9 @@ impl WebGlContext {
             return;
         }
         if self.scissor_test_enabled {
-            self.clear_scissored_depth(target, self.depth.clear);
+            self.clear_scissored_depth(target, value);
         } else {
-            self.clear_entire_depth_stencil(&target.view, Some(self.depth.clear), None);
+            self.clear_entire_depth_stencil(&target.view, Some(value), None);
         }
         self.finished = false;
     }
@@ -145,6 +149,7 @@ impl WebGlContext {
         self.texture_targets.clear();
         self.texture_levels.clear();
         self.framebuffers.clear();
+        self.default_framebuffer_buffers = framebuffers::BufferSelection::default();
         self.renderbuffers.clear();
         self.shaders.clear();
         self.programs.clear();

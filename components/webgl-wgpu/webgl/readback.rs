@@ -8,6 +8,7 @@ use super::*;
 use webgl_api::Reply;
 
 mod pack;
+mod integer;
 pub(super) use pack::PackLayout;
 
 pub(super) struct DrawingBufferRead {
@@ -64,7 +65,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return Ok(Vec::new());
         }
-        let Some(color) = self.color_attachment(self.read_framebuffer) else {
+        let Some(color) = self.read_color_attachment() else {
             self.record_error(WebGlError::InvalidOperation);
             return Ok(Vec::new());
         };
@@ -97,7 +98,7 @@ impl WebGlContext {
         size: [u32; 2],
     ) -> Result<Vec<u8>, WebGlError> {
         let color = self
-            .color_attachment(self.read_framebuffer)
+            .read_color_attachment()
             .ok_or(WebGlError::InvalidOperation)?;
         let image_rows = self.read_framebuffer.is_some();
         let row_bytes = size[0] * 4;
@@ -209,7 +210,9 @@ pub(super) fn read_texture_bytes(
     [x, y]: [u32; 2],
     [width, height]: [u32; 2],
 ) -> Option<Vec<u8>> {
-    if texture.format().block_dimensions() != (1, 1) {
+    if texture.format().block_dimensions() != (1, 1)
+        || !texture.usage().contains(wgpu::TextureUsages::COPY_SRC)
+    {
         return None;
     }
     let bytes_per_pixel = texture.format().block_copy_size(None)?;

@@ -3,7 +3,7 @@
 
 use super::test_support::make_context;
 use super::*;
-use webgl_api::{Command, RenderbufferCommand, Reply};
+use webgl_api::{Command, ReadDestination, RenderbufferCommand, Reply};
 
 const FBO: u32 = 0x8d40;
 const RBO: u32 = 0x8d41;
@@ -158,7 +158,7 @@ fn renderbuffer_depth_stencil_initialization_and_scissor_target_physical_rows() 
     // Losing the only color attachment leaves a valid depth/stencil FBO.
     attach(&mut context, COLOR, ObjectId::NULL);
     assert_eq!(
-        context.read_webgl_rgba8(0, 0, 1, 1, 4),
+        context.read_pixels_command([0, 0], [1, 1], 0x1908, 0x1401, ReadDestination::Bytes(4)),
         Err(WebGlError::InvalidOperation),
     );
     context.dispatch(Command::Clear(0x4000 | 0x0100));

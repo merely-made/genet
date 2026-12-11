@@ -26,7 +26,7 @@ impl WebGlContext {
             .get(&framebuffer)
             .ok_or(WebGlError::InvalidOperation)?;
         let image = match attachment {
-            COLOR_ATTACHMENT0 => fbo.color,
+            _ if let Some(index) = self.color_attachment_index(attachment) => fbo.color(index),
             DEPTH_ATTACHMENT => fbo.depth,
             STENCIL_ATTACHMENT => fbo.stencil,
             DEPTH_STENCIL_ATTACHMENT if self.profile == Profile::WebGl1 => fbo.combined,
@@ -130,11 +130,32 @@ impl WebGlContext {
         }
     }
 
-    pub(in crate::webgl) fn current_color_bits(&self, channel: usize) -> u8 {
+    pub(in crate::webgl) fn current_color_bits(&mut self, channel: usize) -> u8 {
         let Some(id) = self.bound_framebuffer else {
             return if channel == 3 && !self.context_options.alpha { 0 } else { 8 };
         };
-        match self.framebuffers.get(&id).and_then(|fbo| fbo.color) {
+        if self.profile == Profile::WebGl2 {
+            let result = {
+                let mut active = (0..self.color_slot_limit())
+                    .filter_map(|index| self.draw_color_attachment(index));
+                let Some(first) = active.next() else {
+                    return 0;
+                };
+                let bits = first.color_bits();
+                if active.any(|attachment| attachment.texture.format() != first.texture.format()
+                    || attachment.color_bits() != bits)
+                {
+                    None
+                } else {
+                    Some(bits[channel])
+                }
+            };
+            return result.unwrap_or_else(|| {
+                self.record_error(WebGlError::InvalidOperation);
+                0
+            });
+        }
+        match self.framebuffers.get(&id).and_then(|fbo| fbo.color(0)) {
             Some(FramebufferAttachment::Renderbuffer(id)) => self.renderbuffer_image(id)
                 .map_or(0, |image| image.format.bits[channel]),
             Some(FramebufferAttachment::Texture(texture)) => self.texture_attachment(texture)
@@ -222,7 +243,7 @@ fn attachment_scalar(
     Ok(Reply::Int(i64::from(value)))
 }
 
-fn color_bits(format: wgpu::TextureFormat) -> [u8; 6] {
+pub(in crate::webgl) fn color_bits(format: wgpu::TextureFormat) -> [u8; 6] {
     use wgpu::TextureFormat::*;
     let bits = match format {
         R8Unorm | Rg8Unorm | Rgba8Unorm | Rgba8UnormSrgb | R8Sint | Rg8Sint | Rgba8Sint

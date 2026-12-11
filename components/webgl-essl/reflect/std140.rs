@@ -159,6 +159,7 @@ pub(crate) fn blocks(
     tu: &TranslationUnit,
     stage: ShaderStage,
     types: &HashMap<Span, TypeKind>,
+    max_draw_buffers: i32,
 ) -> Result<Vec<BlockLayout>, LoweringError> {
     if !tu
         .decls
@@ -167,7 +168,7 @@ pub(crate) fn blocks(
     {
         return Ok(Vec::new());
     }
-    let dimensions = fold_interface_dimensions(tu, types)?;
+    let dimensions = fold_interface_dimensions(tu, types, max_draw_buffers)?;
     let mut resolver = Resolver {
         dimensions: &dimensions,
         structs: Vec::new(),
@@ -222,10 +223,11 @@ pub(crate) fn standalone(
     stage: ShaderStage,
     types: &HashMap<Span, TypeKind>,
     first_binding: u32,
+    max_draw_buffers: i32,
 ) -> Result<Vec<StageBlockBinding>, LoweringError> {
     let mut next = first_binding;
     let mut result = Vec::new();
-    for layout in blocks(tu, stage, types)? {
+    for layout in blocks(tu, stage, types, max_draw_buffers)? {
         let first_binding = next;
         next = next
             .checked_add(layout.array_length.unwrap_or(1))

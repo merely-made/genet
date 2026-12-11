@@ -4,10 +4,11 @@
 use super::*;
 use webgl_api::{
     ContextAttributes, ObjectId, ObjectKind, PowerPreference, Profile, QueryCommand,
-    ReadDestination, UniformList,
+    UniformList,
 };
 
 mod blend;
+mod color_buffers;
 mod compressed;
 mod feedback;
 mod queries;
@@ -120,13 +121,22 @@ fn uniform_words<E: ScriptEngine, T>(
     cx: &mut E::CallCx<'_>,
     from_word: fn([u8; 4]) -> T,
 ) -> Result<UniformList<T>, E::Error> {
-    let view = cx.arg(3);
+    let values = typed_words::<E, T>(cx, 3, from_word)?;
+    uniform_list::<E, T>(cx, values, 4)
+}
+
+fn typed_words<E: ScriptEngine, T>(
+    cx: &mut E::CallCx<'_>,
+    index: usize,
+    from_word: fn([u8; 4]) -> T,
+) -> Result<Vec<T>, E::Error> {
+    let view = cx.arg(index);
     let bytes = cx.copy_uint8_array(&view)?;
     let (words, remainder) = bytes.as_chunks::<4>();
     if !remainder.is_empty() {
         return Err(cx.error("invalid WebGL integer list storage"));
     }
-    uniform_list::<E, T>(cx, words.iter().copied().map(from_word).collect(), 4)
+    Ok(words.iter().copied().map(from_word).collect())
 }
 
 fn uniform_list<E: ScriptEngine, T>(
@@ -454,19 +464,9 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             offset: n!(5, i64),
             instances: n!(6, i32),
         },
-        "readPixels" => ReadPixels {
-            x: n!(2, i32),
-            y: n!(3, i32),
-            width: n!(4, i32),
-            height: n!(5, i32),
-            format: n!(6, u32),
-            ty: n!(7, u32),
-            destination: match n!(9, u32) {
-                0 => ReadDestination::Null,
-                1 => ReadDestination::Bytes(n!(8, u64)),
-                3 => ReadDestination::PackBuffer(n!(8, i64)),
-                _ => ReadDestination::OtherView,
-            },
+        "readPixels" | "drawBuffers" | "readBuffer"
+        | "clearBufferfv" | "clearBufferiv" | "clearBufferuiv" | "clearBufferfi" => {
+            return color_buffers::decode::<E>(cx, &name);
         },
         "delete" | "isObject" => {
             let kind = match string::<E>(cx, 2)?.as_str() {

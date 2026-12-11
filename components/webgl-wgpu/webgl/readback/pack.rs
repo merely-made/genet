@@ -4,7 +4,49 @@
 use super::*;
 use crate::webgl::framebuffers::{ColorAttachment, physical_y};
 use std::borrow::Cow;
-use webgl_api::ReadDestination;
+use webgl_api::{PixelArrayKind, ReadDestination};
+
+#[derive(Clone, Copy)]
+enum ReadKind {
+    Rgba8,
+    RgbaSigned,
+    RgbaUnsigned,
+}
+
+impl ReadKind {
+    fn bytes(self) -> u32 {
+        match self {
+            Self::Rgba8 => 4,
+            Self::RgbaSigned | Self::RgbaUnsigned => 16,
+        }
+    }
+
+    fn valid_format(self, format: wgpu::TextureFormat) -> bool {
+        use wgpu::TextureSampleType as S;
+        matches!((self, format.sample_type(None, None)),
+            (Self::Rgba8, Some(S::Float { .. }))
+            | (Self::RgbaSigned, Some(S::Sint))
+            | (Self::RgbaUnsigned, Some(S::Uint)))
+    }
+
+    fn native_copy(self, format: wgpu::TextureFormat) -> bool {
+        use wgpu::TextureFormat as F;
+        matches!((self, format),
+            (Self::Rgba8, F::Rgba8Unorm | F::Rgba8UnormSrgb)
+            | (Self::RgbaSigned, F::Rgba32Sint)
+            | (Self::RgbaUnsigned, F::Rgba32Uint))
+    }
+
+    fn valid_array(self, destination: &ReadDestination) -> bool {
+        match (self, destination) {
+            (Self::Rgba8, ReadDestination::Bytes(_)) => true,
+            (Self::RgbaSigned, ReadDestination::TypedArray { kind: PixelArrayKind::SignedInt, .. })
+            | (Self::RgbaUnsigned, ReadDestination::TypedArray { kind: PixelArrayKind::UnsignedInt, .. }) => true,
+            (_, ReadDestination::Null | ReadDestination::PackBuffer(_)) => true,
+            _ => false,
+        }
+    }
+}
 
 #[derive(Default)]
 pub(in crate::webgl) struct PackLayout {
@@ -32,7 +74,7 @@ impl PackLayout {
         Ok(())
     }
 
-    fn storage(&self, [width, height]: [u32; 2], alignment: u32) -> Result<(u64, u64), WebGlError> {
+    fn storage(&self, [width, height]: [u32; 2], alignment: u32, pixel_bytes: u32) -> Result<(u64, u64), WebGlError> {
         let store_width = if self.row_length == 0 {
             width
         } else {
@@ -42,13 +84,14 @@ impl PackLayout {
         if columns > u64::from(store_width) {
             return Err(WebGlError::InvalidOperation);
         }
-        let stride = (u64::from(store_width) * 4).next_multiple_of(u64::from(alignment));
+        let pixel_bytes = u64::from(pixel_bytes);
+        let stride = (u64::from(store_width) * pixel_bytes).next_multiple_of(u64::from(alignment));
         if width == 0 || height == 0 {
             return Ok((stride, 0));
         }
         let required = (u64::from(height) + u64::from(self.skip_rows) - 1)
             .checked_mul(stride)
-            .and_then(|n| n.checked_add(columns * 4))
+            .and_then(|n| n.checked_add(columns * pixel_bytes))
             .ok_or(WebGlError::InvalidOperation)?;
         Ok((stride, required))
     }
@@ -96,12 +139,16 @@ impl WebGlContext {
         ty: u32,
         destination: ReadDestination,
     ) -> Result<Reply, WebGlError> {
-        self.validate_read_format(format, ty)?;
+        let kind = self.read_kind(format, ty)?;
+        if !kind.valid_array(&destination) {
+            return Err(WebGlError::InvalidOperation);
+        }
+        let pixel_bytes = kind.bytes();
         let width = u32::try_from(width).map_err(|_| WebGlError::InvalidValue)?;
         let height = u32::try_from(height).map_err(|_| WebGlError::InvalidValue)?;
         let (buffer_offset, capacity) = self.pack_destination(destination)?;
         let size = [width, height];
-        let (stride, required) = self.pack_layout.storage(size, self.pack_alignment)?;
+        let (stride, required) = self.pack_layout.storage(size, self.pack_alignment, pixel_bytes)?;
         if required > capacity {
             return Err(WebGlError::InvalidOperation);
         }
@@ -109,23 +156,33 @@ impl WebGlContext {
             return Err(WebGlError::InvalidFramebufferOperation);
         }
         let color = self
-            .color_attachment(self.read_framebuffer)
+            .read_color_attachment()
             .ok_or(WebGlError::InvalidOperation)?;
+        if !kind.valid_format(color.texture.format()) {
+            return Err(WebGlError::InvalidOperation);
+        }
         let image_rows = self.read_framebuffer.is_some();
         let Some(region) = ReadRegion::clipped(origin, size, color.size, image_rows) else {
             return Ok(Reply::None);
         };
         let x = region.destination[0] + self.pack_layout.skip_pixels;
         let y = region.destination[1] + self.pack_layout.skip_rows;
+        let row_bytes = region.size[0] * pixel_bytes;
         if let Some((id, offset)) = buffer_offset {
-            let start = offset + u64::from(x) * 4 + u64::from(y) * stride;
+            if pixel_bytes == 16 && !offset.is_multiple_of(4) {
+                return Err(WebGlError::InvalidOperation);
+            }
+            let start = offset + u64::from(x) * u64::from(pixel_bytes) + u64::from(y) * stride;
+            // GL aligns the destination offset to a component; the native
+            // copy also needs a whole texel's alignment. Use staging when
+            // an integer read is GL-aligned but not native-copy-aligned.
+            let copy_alignment = u64::from(pixel_bytes).max(wgpu::COPY_BUFFER_ALIGNMENT);
             if !color.implicit_alpha
                 && color.texture.sample_count() == 1
-                && matches!(
-                    color.texture.format(),
-                    wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb
-                )
-                && start.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT)
+                && color.texture.usage().contains(wgpu::TextureUsages::COPY_SRC)
+                && kind.native_copy(color.texture.format())
+                && stride.is_multiple_of(copy_alignment)
+                && start.is_multiple_of(copy_alignment)
             {
                 copy_color_rows(
                     &self.canvas,
@@ -138,12 +195,12 @@ impl WebGlContext {
                 );
                 self.buffers.get_mut(&id).unwrap().mark_gpu_modified();
             } else {
-                let bytes = self.read_webgl_rgba8(region.origin, region.size)?;
+                let bytes = self.read_region(kind, &region)?;
                 self.buffers.get_mut(&id).unwrap().write_pixel_rows(
                     &self.canvas,
                     start,
                     stride,
-                    region.size[0],
+                    row_bytes,
                     &bytes,
                 )?;
             }
@@ -153,15 +210,35 @@ impl WebGlContext {
         Ok(Reply::PixelRows {
             x,
             y,
-            row_bytes: region.size[0] * 4,
+            row_bytes,
             destination_stride: stride,
-            bytes: self.read_webgl_rgba8(region.origin, region.size)?,
+            bytes: self.read_region(kind, &region)?,
         })
     }
 
-    fn validate_read_format(&self, format: u32, ty: u32) -> Result<(), WebGlError> {
+    fn read_region(&mut self, kind: ReadKind, region: &ReadRegion) -> Result<Vec<u8>, WebGlError> {
+        match kind {
+            ReadKind::Rgba8 => self.read_webgl_rgba8(region.origin, region.size),
+            ReadKind::RgbaSigned | ReadKind::RgbaUnsigned => integer::read_rgba_integer(
+                &self.canvas,
+                &self.read_color_attachment().ok_or(WebGlError::InvalidOperation)?,
+                region.origin,
+                region.size,
+                matches!(kind, ReadKind::RgbaSigned),
+            ),
+        }
+    }
+
+    fn read_kind(&self, format: u32, ty: u32) -> Result<ReadKind, WebGlError> {
         if format == 0x1908 && ty == 0x1401 {
-            return Ok(());
+            return Ok(ReadKind::Rgba8);
+        }
+        if self.profile == Profile::WebGl2 && format == 0x8d99 {
+            match ty {
+                0x1404 => return Ok(ReadKind::RgbaSigned),
+                0x1405 => return Ok(ReadKind::RgbaUnsigned),
+                _ => (),
+            }
         }
         if self.profile == Profile::WebGl2
             && matches!(
@@ -203,7 +280,7 @@ impl WebGlContext {
             _ if self.bound_pixel_pack_buffer.is_some() => Err(WebGlError::InvalidOperation),
             ReadDestination::Null => Err(WebGlError::InvalidValue),
             ReadDestination::OtherView => Err(WebGlError::InvalidOperation),
-            ReadDestination::Bytes(size) => Ok((None, size)),
+            ReadDestination::Bytes(size) | ReadDestination::TypedArray { size, .. } => Ok((None, size)),
         }
     }
 }
@@ -265,10 +342,10 @@ impl BufferObject {
         canvas: &WebGlCanvas,
         start: u64,
         stride: u64,
-        width: u32,
+        row_bytes: u32,
         bytes: &[u8],
     ) -> Result<(), WebGlError> {
-        let row_bytes = width as usize * 4;
+        let row_bytes = row_bytes as usize;
         let rows = bytes.len() / row_bytes;
         if rows == 1 || stride == row_bytes as u64 {
             return self.write_bytes(canvas, start, bytes);

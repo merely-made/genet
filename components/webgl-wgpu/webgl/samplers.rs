@@ -268,7 +268,22 @@ impl WebGlContext {
                         ..Default::default()
                     }))
                 } else {
-                    Some(gpu.view.clone())
+                    let last = gpu.texture.mip_level_count() - 1;
+                    let base = sampling.base_level.min(last);
+                    let max = if sampling.uses_mipmaps() { sampling.max_level.clamp(base, last) } else { base };
+                    if self.framebuffer_samples_image(id.expect("bound texture"), base..=max) {
+                        return Err(WebGlError::InvalidOperation);
+                    }
+                    Some(if base == 0 && max == last {
+                        gpu.view.clone()
+                    } else {
+                        gpu.texture.create_view(&wgpu::TextureViewDescriptor {
+                            dimension: Some(view_dimension(sampler.kind)),
+                            base_mip_level: base,
+                            mip_level_count: Some(max - base + 1),
+                            ..Default::default()
+                        })
+                    })
                 }
             } else {
                 None

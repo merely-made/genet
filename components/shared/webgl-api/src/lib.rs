@@ -5,6 +5,7 @@
 //! renderer API: enumerants are raw and validation belongs to the context.
 
 mod blend;
+mod color_buffers;
 mod compressed;
 mod context;
 mod feedback;
@@ -15,6 +16,7 @@ mod renderbuffer;
 mod reply;
 mod uniform_blocks;
 pub use blend::BlendCommand;
+pub use color_buffers::{ClearBufferValue, ColorBufferCommand};
 pub use compressed::{BlockSource, ClientBytes, CompressedTextureCommand};
 pub use context::{ContextAttributes, ContextRequest, PowerPreference, Profile};
 pub use feedback::TransformFeedbackCommand;
@@ -30,6 +32,7 @@ pub use uniform_blocks::UniformBlockCommand;
 pub const WIRE_DECLARATIONS: &[&str] = &[
     include_str!("lib.rs"),
     include_str!("blend.rs"),
+    include_str!("color_buffers.rs"),
     include_str!("compressed.rs"),
     include_str!("context.rs"),
     include_str!("feedback.rs"),
@@ -124,6 +127,7 @@ pub enum Command {
     DepthMask(bool),
     DepthRange([f32; 2]),
     Clear(u32),
+    ColorBuffers(ColorBufferCommand),
     ClearStencil(i32),
     StencilMask(u32),
     StencilMaskSeparate {

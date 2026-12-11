@@ -11,6 +11,7 @@ use naga::proc::{ConstantEvaluator, ExpressionKindTracker, Layouter};
 use naga::{BinaryOperator, Expression, Handle, Literal, Module, Span as NagaSpan, UnaryOperator};
 use rspirv::spirv::{StorageClass, Word};
 
+use crate::MAX_DRAW_BUFFERS_NAME;
 use crate::ast::{
     BinOp, Expr, ExternalDecl, FunctionDef, GlobalDecl, LocalDecl, StorageQualifier, StructDecl,
     TranslationUnit, TypeKind, UnaryOp,
@@ -34,10 +35,11 @@ struct Folder<'tree> {
     structs: Vec<&'tree StructDecl>,
     types: &'tree HashMap<Span, TypeKind>,
     version: u32,
+    max_draw_buffers: i32,
 }
 
 pub(super) fn lower_globals(ctx: &mut Ctx, tu: &TranslationUnit) -> Result<(), LoweringError> {
-    let mut folder = Folder::new(tu, ctx.types);
+    let mut folder = Folder::new(tu, ctx.types, ctx.max_draw_buffers);
     for decl in &tu.decls {
         let ExternalDecl::Global(decl) = decl else {
             continue;
@@ -132,6 +134,7 @@ fn lower_private_variable(
 pub(crate) fn fold_interface_dimensions(
     tu: &TranslationUnit,
     types: &HashMap<Span, TypeKind>,
+    max_draw_buffers: i32,
 ) -> Result<HashMap<Span, u32>, LoweringError> {
     let has_dimensions = tu.decls.iter().any(|declaration| match declaration {
         ExternalDecl::Struct(declaration) => declaration
@@ -153,7 +156,7 @@ pub(crate) fn fold_interface_dimensions(
     if !has_dimensions {
         return Ok(HashMap::new());
     }
-    let mut folder = Folder::new(tu, types);
+    let mut folder = Folder::new(tu, types, max_draw_buffers);
     let mut dimensions = HashMap::new();
     for declaration in &tu.decls {
         match declaration {
@@ -186,14 +189,19 @@ pub(crate) fn fold_interface_dimensions(
 pub(super) fn interface_indices(
     tu: &TranslationUnit,
     types: &HashMap<Span, TypeKind>,
+    max_draw_buffers: i32,
 ) -> HashMap<Span, i64> {
-    let mut visitor = ScopedConstants::new(tu, types, false);
+    let mut visitor = ScopedConstants::new(tu, types, max_draw_buffers, false);
     walk_translation_unit(&mut visitor, tu);
     visitor.indices
 }
 
-pub(super) fn local_arrays(tu: &TranslationUnit, types: &HashMap<Span, TypeKind>) -> LocalArrays {
-    let mut visitor = ScopedConstants::new(tu, types, true);
+pub(super) fn local_arrays(
+    tu: &TranslationUnit,
+    types: &HashMap<Span, TypeKind>,
+    max_draw_buffers: i32,
+) -> LocalArrays {
+    let mut visitor = ScopedConstants::new(tu, types, max_draw_buffers, true);
     walk_translation_unit(&mut visitor, tu);
     LocalArrays {
         lengths: visitor.array_lengths,
@@ -218,10 +226,11 @@ impl<'tree> ScopedConstants<'tree> {
     fn new(
         tu: &'tree TranslationUnit,
         types: &'tree HashMap<Span, TypeKind>,
+        max_draw_buffers: i32,
         record_lengths: bool,
     ) -> Self {
         Self {
-            folder: Folder::new(tu, types),
+            folder: Folder::new(tu, types, max_draw_buffers),
             scopes: Vec::new(),
             record_lengths,
             indices: HashMap::new(),
@@ -300,7 +309,11 @@ impl<'tree> Visitor<'tree> for ScopedConstants<'tree> {
 }
 
 impl<'tree> Folder<'tree> {
-    fn new(tu: &'tree TranslationUnit, types: &'tree HashMap<Span, TypeKind>) -> Self {
+    fn new(
+        tu: &'tree TranslationUnit,
+        types: &'tree HashMap<Span, TypeKind>,
+        max_draw_buffers: i32,
+    ) -> Self {
         Self {
             module: Module::default(),
             tracker: ExpressionKindTracker::new(),
@@ -316,6 +329,7 @@ impl<'tree> Folder<'tree> {
                 .collect(),
             types,
             version: tu.effective_version(),
+            max_draw_buffers,
         }
     }
 
@@ -387,6 +401,9 @@ impl<'tree> Folder<'tree> {
                 self.append(Expression::Literal(Literal::F32(*value as f32)))
             },
             Expr::BoolLit { value, .. } => self.append(Expression::Literal(Literal::Bool(*value))),
+            Expr::Ident { name, .. } if name == MAX_DRAW_BUFFERS_NAME => {
+                self.append(Expression::Literal(Literal::I32(self.max_draw_buffers)))
+            },
             Expr::Ident { name, .. } => self
                 .bindings
                 .get(name.as_str())

@@ -150,6 +150,8 @@ pub struct LinkedProgramReflection {
     pub active_uniforms: Vec<ActiveUniform>,
     /// Written user-defined fragment outputs and their emitted locations.
     pub fragment_outputs: Vec<OutputBinding>,
+    /// ESSL 1.00 writes the implicit color output at location zero.
+    pub legacy_color_output: bool,
     /// Active named buffer bindings in WebGL's uniform block index order.
     pub uniform_blocks: Vec<UniformBlockBinding>,
     /// Named-block leaves following the default uniforms in active-uniform

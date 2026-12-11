@@ -22,7 +22,7 @@ impl<'tree> ConstantBindings<'tree> {
         });
         Self {
             version: tu.effective_version(),
-            scopes: vec![HashMap::new()],
+            scopes: vec![HashMap::from([(crate::MAX_DRAW_BUFFERS_NAME, true)])],
             struct_names: struct_names.collect(),
         }
     }

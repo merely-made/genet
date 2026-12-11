@@ -135,7 +135,7 @@
     PACK_ALIGNMENT: 0x0D05, UNPACK_ALIGNMENT: 0x0CF5,
     VENDOR: 0x1F00, RENDERER: 0x1F01, VERSION: 0x1F02, SHADING_LANGUAGE_VERSION: 0x8B8C,
     MAX_TEXTURE_SIZE: 0x0D33, MAX_CUBE_MAP_TEXTURE_SIZE: 0x851C,
-    MAX_VERTEX_ATTRIBS: 0x8869, MAX_TEXTURE_IMAGE_UNITS: 0x8872,
+    MAX_VERTEX_ATTRIBS: 0x8869, MAX_TEXTURE_IMAGE_UNITS: 0x8872, MAX_FRAGMENT_UNIFORM_VECTORS: 0x8DFD,
     MAX_COMBINED_TEXTURE_IMAGE_UNITS: 0x8B4D, IMPLEMENTATION_COLOR_READ_TYPE: 0x8B9A,
     IMPLEMENTATION_COLOR_READ_FORMAT: 0x8B9B,
     UNPACK_FLIP_Y_WEBGL: 0x9240, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241,
@@ -308,33 +308,7 @@
     ctx.pendingError = K.NO_ERROR;
     return error || (ctx.lost ? K.NO_ERROR : parseInteger(send(ctx, 'getError'), 10) | 0);
   };
-  P.readPixels = function(x, y, w, h, format, type, dst) {
-    var ctx = contextState(this), width = i32(w), height = i32(h);
-    if (dst != null && !isView(dst)) {
-      if (ctx.profile !== 2 || arguments.length > 7) throw new TypeError('WebGL ArrayBufferView required');
-      send(ctx, 'readPixels', i32(x), i32(y), width, height, u32(format), u32(type), number(dst), 3);
-      return;
-    }
-    var viewName = dst == null ? null : apply(typedArrayName, dst, []);
-    var kind = dst == null ? 0 : viewName === 'Uint8Array' || viewName === 'Uint8ClampedArray' ? 1 : 2;
-    var length = kind === 1 ? apply(typedByteLength, dst, []) : 0;
-    var dstOffset = ctx.profile === 2 && arguments.length > 7 ? Math.trunc(number(arguments[7])) || 0 : 0;
-    if (kind === 1 && (dstOffset < 0 || dstOffset > length)) {
-      send(ctx, 'readPixels', i32(x), i32(y), width, height, u32(format), u32(type), 0, 2);
-      return;
-    }
-    var reply = send(ctx, 'readPixels', i32(x), i32(y), width, height, u32(format), u32(type),
-      length - dstOffset, kind, kind === 1 && dstOffset === 0 ? dst : null);
-    if (!reply) return;
-    var start = reply.indexOf(';') + 1;
-    var fields = reply.slice(0, start - 1).split(',');
-    var left = N(fields[0]), bottom = N(fields[1]), rowBytes = N(fields[2]), stride = N(fields[3]);
-    var rows = (reply.length - start) / rowBytes;
-    for (var row = 0; row < rows; row++) {
-      var offset = dstOffset + (bottom + row) * stride + left * 4;
-      for (var i = 0; i < rowBytes; i++) dst[offset + i] = apply(charCode, reply, [start++]);
-    }
-  };
+  installReadPixels(P);
   P.scissor = function(x, y, w, h) { send(contextState(this), 'scissor', i32(x), i32(y), i32(w), i32(h)); };
   P.getContextAttributes = function() {
     var reply = send(contextState(this), 'getContextAttributes');

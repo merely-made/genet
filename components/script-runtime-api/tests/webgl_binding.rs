@@ -100,6 +100,8 @@ mod depth_textures;
 mod framebuffers;
 #[path = "webgl_binding/line_width.rs"]
 mod line_width;
+#[path = "webgl_binding/multiple_color.rs"]
+mod multiple_color;
 #[path = "webgl_binding/queries.rs"]
 mod queries;
 #[path = "webgl_binding/realms.rs"]

@@ -21,7 +21,6 @@ pub(super) struct Stencil {
 pub(super) struct DepthStencilDraw {
     pub(super) state: wgpu::DepthStencilState,
     pub(super) reference: u32,
-    pub(super) size: (u32, u32),
     view: wgpu::TextureView,
     pub(super) depth: bool,
     stencil: bool,
@@ -50,7 +49,7 @@ impl WebGlContext {
         };
         let depth = self.depth.enabled && target.depth;
         let stencil_enabled = self.stencil.enabled && target.stencil;
-        let depth_stencil_only = self.color_attachment(self.bound_framebuffer).is_none();
+        let depth_stencil_only = !self.has_draw_color();
         if !depth && !stencil_enabled && !depth_stencil_only {
             return Ok(None);
         }
@@ -73,7 +72,6 @@ impl WebGlContext {
                 bias: wgpu::DepthBiasState::default(),
             },
             reference,
-            size: target.size,
             view: target.view,
             depth: depth || (depth_stencil_only && target.depth),
             stencil: stencil_enabled || (depth_stencil_only && target.stencil),
@@ -81,6 +79,10 @@ impl WebGlContext {
     }
 
     pub(super) fn clear_stencil_buffer(&mut self) -> Result<(), WebGlError> {
+        self.clear_stencil_to(self.stencil.clear)
+    }
+
+    pub(super) fn clear_stencil_to(&mut self, value: i32) -> Result<(), WebGlError> {
         if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
             return Err(WebGlError::InvalidFramebufferOperation);
         }
@@ -90,7 +92,8 @@ impl WebGlContext {
         else {
             return Ok(());
         };
-        let (value, mask) = self.stencil.clear_value();
+        let value = value as u32 & MASK;
+        let mask = self.stencil.faces[0].write_mask & MASK;
         let scissor = self.draw_scissor(target.size);
         if mask == 0 || scissor[2] == 0 || scissor[3] == 0 {
             return Ok(());
@@ -345,10 +348,6 @@ impl Stencil {
             },
             reference,
         ))
-    }
-
-    pub(super) fn clear_value(&self) -> (u32, u32) {
-        (self.clear as u32 & MASK, self.faces[0].write_mask & MASK)
     }
 
     pub(super) fn parameter(&self, name: u32, has_stencil: bool) -> Option<Reply> {

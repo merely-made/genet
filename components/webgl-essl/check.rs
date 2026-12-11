@@ -457,6 +457,7 @@ impl TypeChecker {
         let seed = |this: &mut Self, name: &str, ty: TypeKind| {
             this.define_in_current(name, ScopeEntry::var(ty, zero, SymbolKind::Builtin));
         };
+        seed(self, crate::MAX_DRAW_BUFFERS_NAME, TypeKind::Int);
         // Vertex-only outputs (real spec gates these by stage; we don't yet).
         seed(self, "gl_Position", TypeKind::Vec4);
         seed(self, "gl_PointSize", TypeKind::Float);

@@ -3,18 +3,19 @@
 
 // Installed inside the bootstrap closure so locations retain the private
 // resource brand and dispatch through the receiver context's native sink.
+var webglListIterator = Symbol.iterator;
+function typedInput(value, arrayType, typeName) {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
+    throw new TypeError('WebGL numeric list required');
+  // Snapshot typed inputs, including shared backing buffers, into the
+  // ordinary typed arrays the native bridge can copy on both engines.
+  if (apply(typedArrayName, value, []) === typeName) return new arrayType(value);
+  var iter = value[webglListIterator];
+  if (typeof iter !== 'function') throw new TypeError('WebGL numeric list required');
+  return new arrayType({ [webglListIterator]: function() { return apply(iter, value, []); } });
+}
 function installUniforms(P, P2) {
-  var I32 = Int32Array, U32 = Uint32Array, iterator = Symbol.iterator;
-  function typedInput(value, arrayType, typeName) {
-    if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
-      throw new TypeError('WebGL uniform list required');
-    // Snapshot typed inputs, including shared backing buffers, into the
-    // ordinary typed arrays the native bridge can copy on both engines.
-    if (apply(typedArrayName, value, []) === typeName) return new arrayType(value);
-    var iter = value[iterator];
-    if (typeof iter !== 'function') throw new TypeError('WebGL uniform list required');
-    return new arrayType({ [iterator]: function() { return apply(iter, value, []); } });
-  }
+  var I32 = Int32Array, U32 = Uint32Array;
   function sourceRange(ctx, offset, length) {
     return ctx.profile === 2 ? [number(offset), u32(length)] : [0, 0];
   }

@@ -29,6 +29,9 @@ impl WebGlContext {
             let last = texture.immutable_levels - 1;
             let base = sampling.base_level.min(last);
             let max = sampling.max_level.max(base).min(last);
+            if self.framebuffer_samples_image(id, base..=max) {
+                return Err(WebGlError::InvalidOperation);
+            }
             return Ok(Some(gpu.texture.create_view(
                 &wgpu::TextureViewDescriptor {
                     dimension: Some(dimension),
@@ -84,6 +87,9 @@ impl WebGlContext {
             levels.push(images);
         }
         if levels.len() == 1 {
+            if self.framebuffer_samples_image(id, base..=base) {
+                return Err(WebGlError::InvalidOperation);
+            }
             if kind != TextureKind::TextureCube {
                 return Ok(Some(gpu.view.clone()));
             }
@@ -98,6 +104,9 @@ impl WebGlContext {
                     },
                 )));
             }
+        }
+        if self.framebuffer_samples_image(id, base..=base + levels.len() as u32 - 1) {
+            return Err(WebGlError::InvalidOperation);
         }
 
         // Mutable GL images can be defined separately, whereas a WebGPU view

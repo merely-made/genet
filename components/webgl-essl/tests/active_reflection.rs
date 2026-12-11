@@ -148,12 +148,17 @@ fn reading_an_unmatched_fragment_input_is_a_link_error() {
 
 #[test]
 fn builtin_fragment_output_is_not_a_user_binding() {
-    let result = compile_linked(
-        "void main() { gl_Position = vec4(0.0); }",
-        "precision mediump float; void main() { gl_FragColor = vec4(1.0); }",
-    )
-    .expect("ESSL 100 program");
-    assert!(result.reflection.fragment_outputs.is_empty());
+    let vertex = "void main() { gl_Position = vec4(0.0); }";
+    for (body, written) in [
+        ("gl_FragColor.rgb = vec3(1.0);", true),
+        ("gl_FragData[0] = vec4(1.0);", true),
+        ("discard;", false),
+    ] {
+        let fragment = format!("precision mediump float; void main() {{ {body} }}");
+        let reflection = compile_linked(vertex, &fragment).expect("ESSL 100 program").reflection;
+        assert!(reflection.fragment_outputs.is_empty());
+        assert_eq!(reflection.legacy_color_output, written);
+    }
 }
 
 #[test]

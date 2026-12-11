@@ -193,8 +193,25 @@ impl WebGlContext {
             0x0d33 | 0x84e8 | 0x851c => Reply::Int(i64::from(
                 self.canvas.device.limits().max_texture_dimension_2d,
             )),
-            0x8dfd => Reply::Int(16), // The current ESSL validator's fragment uniform-vector limit.
             0x8869 => Reply::Int(MAX_VERTEX_ATTRIBS as i64),
+            0x8dfb | 0x8dfd => {
+                let limits = uniform_buffers::default_uniform_limits(&self.canvas.device.limits());
+                Reply::Int(i64::from(if name == 0x8dfb {
+                    limits.vertex
+                } else {
+                    limits.fragment
+                }))
+            },
+            0x8b49 | 0x8b4a if self.profile == Profile::WebGl2 => {
+                let limits = uniform_buffers::default_uniform_limits(&self.canvas.device.limits());
+                Reply::Int(
+                    4 * i64::from(if name == 0x8b4a {
+                        limits.vertex
+                    } else {
+                        limits.fragment
+                    }),
+                )
+            },
             0x0b21 => Reply::Float(self.line_width),
             // Native line primitives rasterize at one pixel, independently of the saved request.
             0x846e => Reply::Float2([1.0, 1.0]),

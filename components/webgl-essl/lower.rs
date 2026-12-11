@@ -33,14 +33,15 @@ use rspirv::spirv::{
     FunctionControl, LoopControl, MemoryModel, SelectionControl, StorageClass, Word,
 };
 
+use crate::PreparedShader;
 use crate::ast::{
     BinOp, Expr, ExternalDecl, ForInit, FunctionDef, LocalDecl, Stmt, TranslationUnit, TypeKind,
     UnaryOp,
 };
 use crate::constructors::{matrix_product, numeric_constructor};
+use crate::shader_constants::ShaderConstants;
 use crate::span::Span;
-use crate::validate::{ShaderStage, StageLocationLimits};
-use crate::{MAX_DRAW_BUFFERS_NAME, PreparedShader};
+use crate::validate::{ShaderStage, StageLocationLimits, UniformVectorLimits};
 
 mod capture;
 mod capture_compute;
@@ -125,8 +126,13 @@ pub(crate) fn lower_to_wgsl_with_plan(
     // diagnostics are not surfaced here; the caller is expected to
     // have run [`crate::check::check`] separately if they care.
     let types = crate::check::check_in_stage(tu, stage).types;
-    let max_draw_buffers = StageLocationLimits::default().max_draw_buffers(tu.effective_version());
-    lower_to_wgsl_with_types(tu, stage, &types, plan, max_draw_buffers)
+    let version = tu.effective_version();
+    let constants = ShaderConstants::new(
+        version,
+        StageLocationLimits::default(),
+        UniformVectorLimits::portable(version),
+    );
+    lower_to_wgsl_with_types(tu, stage, &types, plan, constants)
 }
 
 /// Lower with the compiler's checked types, without repeating the type pass.
@@ -135,11 +141,11 @@ pub(crate) fn lower_to_wgsl_with_types(
     stage: ShaderStage,
     types: &HashMap<Span, TypeKind>,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
-    max_draw_buffers: i32,
+    builtin_constants: ShaderConstants,
 ) -> Result<String, LoweringError> {
     let depth = FragmentDepth::for_shader(tu, stage);
     naga_pipeline(
-        serialize_spirv(tu, stage, types, plan, depth, max_draw_buffers)?,
+        serialize_spirv(tu, stage, types, plan, depth, builtin_constants)?,
         false,
     )
 }
@@ -154,7 +160,7 @@ pub(crate) fn lower_linked_vertex(
         &shader.types,
         Some(plan),
         FragmentDepth::Unused,
-        shader.max_draw_buffers,
+        shader.constants,
     )?;
     let screen = naga_pipeline(bytes.clone(), false)?;
     let image = naga_pipeline(bytes, true)?;
@@ -174,7 +180,7 @@ pub(crate) fn lower_linked_fragment(
                 &shader.types,
                 Some(plan),
                 mode,
-                shader.max_draw_buffers,
+                shader.constants,
             )?,
             false,
         )
@@ -194,9 +200,9 @@ fn serialize_spirv(
     types: &HashMap<Span, TypeKind>,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
     depth: FragmentDepth,
-    max_draw_buffers: i32,
+    builtin_constants: ShaderConstants,
 ) -> Result<Vec<u8>, LoweringError> {
-    let spirv = build_spirv(tu, stage, types, plan, None, depth, max_draw_buffers)?;
+    let spirv = build_spirv(tu, stage, types, plan, None, depth, builtin_constants)?;
     if std::env::var("WEBGL_ESSL_DUMP_SPIRV").is_ok() {
         use rspirv::binary::Disassemble;
         eprintln!("--- SPIR-V ---\n{}\n", spirv.disassemble());
@@ -418,7 +424,7 @@ struct Ctx<'a> {
     b: Builder,
     stage: ShaderStage,
     version: u32,
-    max_draw_buffers: i32,
+    builtin_constants: ShaderConstants,
     type_void: Word,
     type_float: Word,
     type_int: Word,
@@ -628,7 +634,7 @@ fn build_spirv(
     plan: Option<&crate::reflect::LinkedProgramPlan>,
     capture: Option<CaptureLocations>,
     depth: FragmentDepth,
-    max_draw_buffers: i32,
+    builtin_constants: ShaderConstants,
 ) -> Result<Module, LoweringError> {
     let main = find_main(tu)?;
 
@@ -731,7 +737,7 @@ fn build_spirv(
             stage,
             types,
             1 + 2 * samplers.len() as u32,
-            max_draw_buffers,
+            builtin_constants,
         )?;
         &standalone_blocks
     };
@@ -739,7 +745,7 @@ fn build_spirv(
     let interface_indices = if named_blocks.is_empty() {
         HashMap::new()
     } else {
-        constants::interface_indices(tu, types, max_draw_buffers)
+        constants::interface_indices(tu, types, builtin_constants)
     };
 
     // ESSL 300 has no implicit color output, even when the shader only
@@ -793,7 +799,7 @@ fn build_spirv(
         b,
         stage,
         version: tu.effective_version(),
-        max_draw_buffers,
+        builtin_constants,
         type_void,
         type_float,
         type_int,
@@ -840,7 +846,7 @@ fn build_spirv(
     // order so the registry index matches the parser's
     // `TypeKind::Struct(i)` assignment. Fields fall back to
     // their member types via `spv_type_for_kind`.
-    let dimensions = fold_interface_dimensions(tu, types, max_draw_buffers)?;
+    let dimensions = fold_interface_dimensions(tu, types, builtin_constants)?;
     for d in &tu.decls {
         let ExternalDecl::Struct(s) = d else { continue };
         let mut field_types: Vec<Word> = Vec::with_capacity(s.fields.len());
@@ -1168,7 +1174,7 @@ fn lookup_writable_variable(ctx: &Ctx, name: &str) -> Option<VariableBinding> {
 
 fn known_array_constants<'ctx>(ctx: &'ctx mut Ctx<'_>) -> &'ctx constants::LocalArrays {
     ctx.local_arrays.get_or_insert_with(|| {
-        constants::local_arrays(ctx.translation, ctx.types, ctx.max_draw_buffers)
+        constants::local_arrays(ctx.translation, ctx.types, ctx.builtin_constants)
     })
 }
 
@@ -2618,9 +2624,8 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             if let Some(p) = ctx.fn_params.get(name) {
                 return Ok(p.value_id);
             }
-            if name == MAX_DRAW_BUFFERS_NAME {
-                let limit = ctx.max_draw_buffers;
-                return Ok(int_constant(ctx, limit));
+            if let Some(value) = ctx.builtin_constants.get(name) {
+                return Ok(int_constant(ctx, value));
             }
             if let Some(&constant) = ctx.global_constants.get(name) {
                 return Ok(constant);

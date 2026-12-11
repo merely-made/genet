@@ -12,6 +12,7 @@ use crate::ast::{
     TypeKind,
 };
 use crate::lower::{LoweringError, fold_interface_dimensions};
+use crate::shader_constants::ShaderConstants;
 use crate::span::Span;
 use crate::validate::ShaderStage;
 
@@ -159,7 +160,7 @@ pub(crate) fn blocks(
     tu: &TranslationUnit,
     stage: ShaderStage,
     types: &HashMap<Span, TypeKind>,
-    max_draw_buffers: i32,
+    builtin_constants: ShaderConstants,
 ) -> Result<Vec<BlockLayout>, LoweringError> {
     if !tu
         .decls
@@ -168,7 +169,7 @@ pub(crate) fn blocks(
     {
         return Ok(Vec::new());
     }
-    let dimensions = fold_interface_dimensions(tu, types, max_draw_buffers)?;
+    let dimensions = fold_interface_dimensions(tu, types, builtin_constants)?;
     let mut resolver = Resolver {
         dimensions: &dimensions,
         structs: Vec::new(),
@@ -223,11 +224,11 @@ pub(crate) fn standalone(
     stage: ShaderStage,
     types: &HashMap<Span, TypeKind>,
     first_binding: u32,
-    max_draw_buffers: i32,
+    builtin_constants: ShaderConstants,
 ) -> Result<Vec<StageBlockBinding>, LoweringError> {
     let mut next = first_binding;
     let mut result = Vec::new();
-    for layout in blocks(tu, stage, types, max_draw_buffers)? {
+    for layout in blocks(tu, stage, types, builtin_constants)? {
         let first_binding = next;
         next = next
             .checked_add(layout.array_length.unwrap_or(1))

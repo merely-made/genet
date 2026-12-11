@@ -116,6 +116,8 @@ mod stencil;
 mod textures;
 #[path = "webgl_binding/uniform_blocks.rs"]
 mod uniform_blocks;
+#[path = "webgl_binding/uniform_limits.rs"]
+mod uniform_limits;
 
 #[path = "webgl_binding/integer_sampling.rs"]
 mod integer_sampling;

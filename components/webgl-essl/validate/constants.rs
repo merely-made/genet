@@ -22,7 +22,12 @@ impl<'tree> ConstantBindings<'tree> {
         });
         Self {
             version: tu.effective_version(),
-            scopes: vec![HashMap::from([(crate::MAX_DRAW_BUFFERS_NAME, true)])],
+            scopes: vec![
+                crate::shader_constants::NAMES
+                    .into_iter()
+                    .map(|name| (name, true))
+                    .collect(),
+            ],
             struct_names: struct_names.collect(),
         }
     }

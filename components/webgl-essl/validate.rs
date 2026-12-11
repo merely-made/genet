@@ -29,6 +29,7 @@ use std::fmt;
 
 mod constants;
 mod stage_locations;
+mod uniform_packing;
 
 use constants::ConstantBindings;
 pub(crate) use constants::modified_name;
@@ -43,8 +44,6 @@ use crate::ast::{
 /// must respect to be portable.
 const MAX_VERTEX_ATTRIBS: u32 = 8;
 const MAX_VARYING_VECTORS: u32 = 8;
-const MAX_VERTEX_UNIFORM_VECTORS: u32 = 128;
-const MAX_FRAGMENT_UNIFORM_VECTORS: u32 = 16;
 
 /// Slot count for a single declaration of the given type, with no
 /// inter-decl packing. Conservative: scalars and vec_n cost one vec4
@@ -68,30 +67,6 @@ fn slot_count_for(ty: TypeKind) -> u32 {
     }
 }
 
-/// The number of components is a lower bound independent of how the
-/// members are packed. Compute it once per named type in source order.
-fn struct_components(tu: &TranslationUnit) -> Vec<u32> {
-    let mut counts: Vec<u32> = Vec::new();
-    for declaration in &tu.decls {
-        let ExternalDecl::Struct(decl) = declaration else {
-            continue;
-        };
-        let words = decl.fields.iter().fold(0u32, |total, field| {
-            let count = match field.ty.kind {
-                TypeKind::Struct(index) => counts.get(index as usize).copied().unwrap_or(0),
-                TypeKind::Vec2 | TypeKind::Ivec2 | TypeKind::Bvec2 | TypeKind::Uvec2 => 2,
-                TypeKind::Vec3 | TypeKind::Ivec3 | TypeKind::Bvec3 | TypeKind::Uvec3 => 3,
-                TypeKind::Vec4 | TypeKind::Ivec4 | TypeKind::Bvec4 | TypeKind::Uvec4 => 4,
-                other => other
-                    .matrix_dimensions()
-                    .map_or_else(|| slot_count_for(other), |(columns, rows)| columns * rows),
-            };
-            total.saturating_add(count)
-        });
-        counts.push(words);
-    }
-    counts
-}
 use crate::span::{Span, line_column};
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
@@ -131,6 +106,36 @@ impl StageLocationLimits {
     }
 }
 
+/// Effective per-stage capacity for uniforms outside named blocks.
+#[derive(Debug, Clone, Copy)]
+pub struct UniformVectorLimits {
+    pub vertex: u32,
+    pub fragment: u32,
+}
+
+impl UniformVectorLimits {
+    pub fn portable(version: u32) -> Self {
+        if version == 100 {
+            Self {
+                vertex: 128,
+                fragment: 16,
+            }
+        } else {
+            Self {
+                vertex: 256,
+                fragment: 224,
+            }
+        }
+    }
+
+    fn for_stage(self, stage: ShaderStage) -> u32 {
+        match stage {
+            ShaderStage::Vertex => self.vertex,
+            ShaderStage::Fragment => self.fragment,
+        }
+    }
+}
+
 /// Run the validator over a parsed translation unit, producing the
 /// diagnostic shape WebGL implementations return through
 /// `getShaderInfoLog`.
@@ -156,19 +161,27 @@ pub(crate) fn validate_with_types(
     stage: ShaderStage,
     types: &std::collections::HashMap<Span, TypeKind>,
 ) -> ValidationResult {
-    validate_with_location_limits(tu, source, stage, types, StageLocationLimits::default())
+    validate_with_limits(
+        tu,
+        source,
+        stage,
+        types,
+        StageLocationLimits::default(),
+        UniformVectorLimits::portable(tu.effective_version()),
+    )
 }
 
-pub(crate) fn validate_with_location_limits(
+pub(crate) fn validate_with_limits(
     tu: &TranslationUnit,
     source: &str,
     stage: ShaderStage,
     types: &std::collections::HashMap<Span, TypeKind>,
-    limits: StageLocationLimits,
+    locations: StageLocationLimits,
+    uniforms: UniformVectorLimits,
 ) -> ValidationResult {
     let mut v = ValidatorVisitor::new(stage, types.clone(), tu);
     walk_translation_unit(&mut v, tu);
-    v.finalize(tu, source, limits)
+    v.finalize(tu, source, locations, uniforms)
 }
 
 #[derive(Debug, Default)]
@@ -324,17 +337,7 @@ pub enum WebGlDiagnosticKind {
     StageLocation {
         message: String,
     },
-    /// A storage class exceeds its WebGL 1 minimum-guaranteed slot
-    /// count. WebGL 1 spec §6.4 fixes:
-    /// - attribute: 8 (MAX_VERTEX_ATTRIBS)
-    /// - varying: 8 (MAX_VARYING_VECTORS)
-    /// - vertex uniform: 128 (MAX_VERTEX_UNIFORM_VECTORS)
-    /// - fragment uniform: 16 (MAX_FRAGMENT_UNIFORM_VECTORS)
-    /// The slot-count rule is one slot per declaration for
-    /// scalars/vec_n, n slots for mat_n; samplers do not count.
-    /// Conservative — does not yet implement Appendix A's
-    /// inter-declaration packing scheme, so it rejects some shaders
-    /// real implementations could pack.
+    /// Attribute, varying, or default uniform storage exceeds its limit.
     PackingLimitExceeded {
         class: &'static str,
         used: u32,
@@ -429,7 +432,7 @@ impl WebGlDiagnosticKind {
             },
             WebGlDiagnosticKind::StageLocation { message } => message.clone(),
             WebGlDiagnosticKind::PackingLimitExceeded { class, used, limit } => {
-                format!("too many {class} slots: {used} declared, WebGL minimum is {limit}")
+                format!("too many {class} slots: need at least {used}, limit is {limit}")
             },
         }
     }
@@ -715,6 +718,7 @@ impl<'tree> ValidatorVisitor<'tree> {
         src: &TranslationUnit,
         source_text: &str,
         location_limits: StageLocationLimits,
+        uniform_limits: UniformVectorLimits,
     ) -> ValidationResult {
         let mut result = ValidationResult::default();
         stage_locations::check(src, self.stage, location_limits, &mut result.errors);
@@ -978,18 +982,12 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R13: WebGL packing limits. Walk the global decls and sum
-        // slot counts per storage class, comparing against the
-        // stage's minimum-guaranteed limit. Conservative — uses one
-        // slot per scalar/vec_n decl, n slots per mat_n decl, no
-        // inter-declaration packing.
+        // R13: retain the separate attribute and varying slot checks.
+        // Default uniforms use the effective per-stage packing capacity.
         let mut attr_slots: u32 = 0;
         let mut varying_slots: u32 = 0;
-        let mut uniform_slots: u32 = 0;
         let mut first_attr: Option<Span> = None;
         let mut first_varying: Option<Span> = None;
-        let mut first_uniform: Option<Span> = None;
-        let structure_sizes = struct_components(src);
         for d in &src.decls {
             let ExternalDecl::Global(g) = d else { continue };
             let slots = slot_count_for(g.ty.kind);
@@ -1016,20 +1014,6 @@ impl<'tree> ValidatorVisitor<'tree> {
                 crate::ast::StorageQualifier::Out if self.stage == ShaderStage::Vertex => {
                     varying_slots += slots;
                     first_varying.get_or_insert(g.span);
-                },
-                crate::ast::StorageQualifier::Uniform => {
-                    let slots = match g.ty.kind {
-                        TypeKind::Struct(index) => structure_sizes
-                            .get(index as usize)
-                            .copied()
-                            .unwrap_or(0)
-                            .div_ceil(4)
-                            .max(1),
-                        _ => slots,
-                    };
-                    uniform_slots = uniform_slots
-                        .saturating_add(slots.saturating_mul(g.array_length.unwrap_or(1)));
-                    first_uniform.get_or_insert(g.span);
                 },
                 _ => {},
             }
@@ -1059,24 +1043,11 @@ impl<'tree> ValidatorVisitor<'tree> {
                 span: first_varying,
             });
         }
-        let uniform_limit = match self.stage {
-            ShaderStage::Vertex => MAX_VERTEX_UNIFORM_VECTORS,
-            ShaderStage::Fragment => MAX_FRAGMENT_UNIFORM_VECTORS,
-        };
-        if uniform_slots > uniform_limit {
-            result.errors.push(WebGlDiagnostic {
-                severity: Severity::Error,
-                kind: WebGlDiagnosticKind::PackingLimitExceeded {
-                    class: match self.stage {
-                        ShaderStage::Vertex => "vertex uniform",
-                        ShaderStage::Fragment => "fragment uniform",
-                    },
-                    used: uniform_slots,
-                    limit: uniform_limit,
-                },
-                span: first_uniform,
-            });
-        }
+        result.errors.extend(uniform_packing::check(
+            src,
+            self.stage,
+            uniform_limits.for_stage(self.stage),
+        ));
 
         // Render info_log. ANGLE / Chrome shape: one line per
         // error / warning, errors first, then warnings. Source text

@@ -612,3 +612,11 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   copies, distinct layers and packed offsets without altering untouched
   bytes. Protocol 15 carries color-buffer selection and typed destinations.
   The WebGL 1 draw-buffers extension remains withheld.
+- 2026-12-11: Default-uniform queries and shader limits now use the real
+  shared binding budget. The 64 KiB production device supports 512 vectors
+  per stage even when both shaders fill the shared block with disjoint
+  padded scalar arrays. Both engines render at that boundary and reject
+  one vector over it; a 16 KiB test device stays at 128 vectors per stage.
+  The unchanged too-many-uniforms page finishes 5/5 on both engines. The
+  separate packing page finishes at 172 passes and 18 failures: required
+  constructor-heavy expressions still encounter the compiler node limit.

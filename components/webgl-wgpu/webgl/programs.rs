@@ -77,7 +77,8 @@ impl WebGlContext {
                 .min(MAX_VERTEX_ATTRIBS as u32),
             fragment_outputs,
         };
-        match compile_canonical_source(&shader.source, stage, location_limits) {
+        let uniform_limits = uniform_buffers::default_uniform_limits(&device_limits);
+        match compile_canonical_source(&shader.source, stage, location_limits, uniform_limits) {
             Ok(compiled) if self.profile == Profile::WebGl1 && compiled.version() != 100 => {
                 shader.info_log = "WebGL 1 requires GLSL ES 1.00".into();
             },

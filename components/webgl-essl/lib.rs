@@ -42,6 +42,7 @@ pub mod lower;
 pub mod parse;
 mod preprocess;
 pub mod reflect;
+mod shader_constants;
 pub mod span;
 pub mod token;
 pub mod validate;
@@ -55,7 +56,7 @@ use std::collections::{HashMap, HashSet};
 
 use ast::TypeKind;
 
-const MAX_DRAW_BUFFERS_NAME: &str = "gl_MaxDrawBuffers";
+use shader_constants::ShaderConstants;
 
 /// One successful shader compilation, tied to its exact source and stage.
 /// The parsed tree and resolved types are retained for pair-dependent linking.
@@ -69,7 +70,7 @@ struct PreparedShader {
     source: String,
     stage: validate::ShaderStage,
     tu: TranslationUnit,
-    max_draw_buffers: i32,
+    constants: ShaderConstants,
     types: HashMap<Span, TypeKind>,
     reachable_globals: HashSet<Span>,
     reachable_array_sizes: HashMap<Span, u32>,
@@ -105,25 +106,38 @@ pub fn compile_artifact_with_location_limits(
     stage: validate::ShaderStage,
     limits: validate::StageLocationLimits,
 ) -> Result<CompiledShader, CompileError> {
+    compile_artifact_with_limits(source, stage, limits, None)
+}
+
+/// Compile with the context's effective locations and default-uniform capacities.
+/// Without a device's uniform limits, use the declared language's portable limits.
+pub fn compile_artifact_with_limits(
+    source: &str,
+    stage: validate::ShaderStage,
+    locations: validate::StageLocationLimits,
+    uniforms: Option<validate::UniformVectorLimits>,
+) -> Result<CompiledShader, CompileError> {
     let tu = parse_source_for_stage(source, stage).map_err(CompileError::Parse)?;
+    let version = tu.effective_version();
+    let uniforms = uniforms.unwrap_or_else(|| validate::UniformVectorLimits::portable(version));
     let checked = check::check_in_stage(&tu, stage);
     if !checked.diagnostics.is_empty() {
         return Err(CompileError::Check(checked.diagnostics));
     }
     let validation =
-        validate::validate_with_location_limits(&tu, source, stage, &checked.types, limits);
+        validate::validate_with_limits(&tu, source, stage, &checked.types, locations, uniforms);
     if validation.num_errors() > 0 {
         return Err(CompileError::Validate(validation));
     }
-    let max_draw_buffers = limits.max_draw_buffers(tu.effective_version());
-    let wgsl = lower::lower_to_wgsl_with_types(&tu, stage, &checked.types, None, max_draw_buffers)
+    let constants = ShaderConstants::new(version, locations, uniforms);
+    let wgsl = lower::lower_to_wgsl_with_types(&tu, stage, &checked.types, None, constants)
         .map_err(CompileError::Lower)?;
     Ok(CompiledShader {
         prepared: PreparedShader {
             source: source.to_owned(),
             stage,
             tu,
-            max_draw_buffers,
+            constants,
             types: checked.types,
             reachable_globals: checked.reachable_globals,
             reachable_array_sizes: checked.reachable_array_sizes,
@@ -169,10 +183,18 @@ pub fn compile_linked(
         )));
     }
     let limits = validate::StageLocationLimits::default();
+    let constants = |tu: &TranslationUnit| {
+        let version = tu.effective_version();
+        ShaderConstants::new(
+            version,
+            limits,
+            validate::UniformVectorLimits::portable(version),
+        )
+    };
     let vertex = PreparedShader {
         source: vertex_source.to_owned(),
         stage: validate::ShaderStage::Vertex,
-        max_draw_buffers: limits.max_draw_buffers(vertex.effective_version()),
+        constants: constants(&vertex),
         tu: vertex,
         types: vertex_checked.types,
         reachable_globals: vertex_checked.reachable_globals,
@@ -182,7 +204,7 @@ pub fn compile_linked(
     let fragment = PreparedShader {
         source: fragment_source.to_owned(),
         stage: validate::ShaderStage::Fragment,
-        max_draw_buffers: limits.max_draw_buffers(fragment.effective_version()),
+        constants: constants(&fragment),
         tu: fragment,
         types: fragment_checked.types,
         reachable_globals: fragment_checked.reachable_globals,
@@ -220,13 +242,8 @@ fn plan_link(
         )));
     }
     let blocks = |shader: &PreparedShader| {
-        reflect::std140::blocks(
-            &shader.tu,
-            shader.stage,
-            &shader.types,
-            shader.max_draw_buffers,
-        )
-        .map_err(LinkedCompileError::Lower)
+        reflect::std140::blocks(&shader.tu, shader.stage, &shader.types, shader.constants)
+            .map_err(LinkedCompileError::Lower)
     };
     reflect::LinkedProgramPlan::build(vertex, fragment, blocks(vertex)?, blocks(fragment)?)
         .map_err(|_| LinkedCompileError::Link("stage interface or uniform type conflict".into()))

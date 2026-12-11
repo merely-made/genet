@@ -11,11 +11,11 @@ use naga::proc::{ConstantEvaluator, ExpressionKindTracker, Layouter};
 use naga::{BinaryOperator, Expression, Handle, Literal, Module, Span as NagaSpan, UnaryOperator};
 use rspirv::spirv::{StorageClass, Word};
 
-use crate::MAX_DRAW_BUFFERS_NAME;
 use crate::ast::{
     BinOp, Expr, ExternalDecl, FunctionDef, GlobalDecl, LocalDecl, StorageQualifier, StructDecl,
     TranslationUnit, TypeKind, UnaryOp,
 };
+use crate::shader_constants::ShaderConstants;
 use crate::span::Span;
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
@@ -35,11 +35,11 @@ struct Folder<'tree> {
     structs: Vec<&'tree StructDecl>,
     types: &'tree HashMap<Span, TypeKind>,
     version: u32,
-    max_draw_buffers: i32,
+    builtin_constants: ShaderConstants,
 }
 
 pub(super) fn lower_globals(ctx: &mut Ctx, tu: &TranslationUnit) -> Result<(), LoweringError> {
-    let mut folder = Folder::new(tu, ctx.types, ctx.max_draw_buffers);
+    let mut folder = Folder::new(tu, ctx.types, ctx.builtin_constants);
     for decl in &tu.decls {
         let ExternalDecl::Global(decl) = decl else {
             continue;
@@ -134,7 +134,7 @@ fn lower_private_variable(
 pub(crate) fn fold_interface_dimensions(
     tu: &TranslationUnit,
     types: &HashMap<Span, TypeKind>,
-    max_draw_buffers: i32,
+    builtin_constants: ShaderConstants,
 ) -> Result<HashMap<Span, u32>, LoweringError> {
     let has_dimensions = tu.decls.iter().any(|declaration| match declaration {
         ExternalDecl::Struct(declaration) => declaration
@@ -156,7 +156,7 @@ pub(crate) fn fold_interface_dimensions(
     if !has_dimensions {
         return Ok(HashMap::new());
     }
-    let mut folder = Folder::new(tu, types, max_draw_buffers);
+    let mut folder = Folder::new(tu, types, builtin_constants);
     let mut dimensions = HashMap::new();
     for declaration in &tu.decls {
         match declaration {
@@ -189,9 +189,9 @@ pub(crate) fn fold_interface_dimensions(
 pub(super) fn interface_indices(
     tu: &TranslationUnit,
     types: &HashMap<Span, TypeKind>,
-    max_draw_buffers: i32,
+    builtin_constants: ShaderConstants,
 ) -> HashMap<Span, i64> {
-    let mut visitor = ScopedConstants::new(tu, types, max_draw_buffers, false);
+    let mut visitor = ScopedConstants::new(tu, types, builtin_constants, false);
     walk_translation_unit(&mut visitor, tu);
     visitor.indices
 }
@@ -199,9 +199,9 @@ pub(super) fn interface_indices(
 pub(super) fn local_arrays(
     tu: &TranslationUnit,
     types: &HashMap<Span, TypeKind>,
-    max_draw_buffers: i32,
+    builtin_constants: ShaderConstants,
 ) -> LocalArrays {
-    let mut visitor = ScopedConstants::new(tu, types, max_draw_buffers, true);
+    let mut visitor = ScopedConstants::new(tu, types, builtin_constants, true);
     walk_translation_unit(&mut visitor, tu);
     LocalArrays {
         lengths: visitor.array_lengths,
@@ -226,11 +226,11 @@ impl<'tree> ScopedConstants<'tree> {
     fn new(
         tu: &'tree TranslationUnit,
         types: &'tree HashMap<Span, TypeKind>,
-        max_draw_buffers: i32,
+        builtin_constants: ShaderConstants,
         record_lengths: bool,
     ) -> Self {
         Self {
-            folder: Folder::new(tu, types, max_draw_buffers),
+            folder: Folder::new(tu, types, builtin_constants),
             scopes: Vec::new(),
             record_lengths,
             indices: HashMap::new(),
@@ -312,7 +312,7 @@ impl<'tree> Folder<'tree> {
     fn new(
         tu: &'tree TranslationUnit,
         types: &'tree HashMap<Span, TypeKind>,
-        max_draw_buffers: i32,
+        builtin_constants: ShaderConstants,
     ) -> Self {
         Self {
             module: Module::default(),
@@ -329,7 +329,7 @@ impl<'tree> Folder<'tree> {
                 .collect(),
             types,
             version: tu.effective_version(),
-            max_draw_buffers,
+            builtin_constants,
         }
     }
 
@@ -401,14 +401,15 @@ impl<'tree> Folder<'tree> {
                 self.append(Expression::Literal(Literal::F32(*value as f32)))
             },
             Expr::BoolLit { value, .. } => self.append(Expression::Literal(Literal::Bool(*value))),
-            Expr::Ident { name, .. } if name == MAX_DRAW_BUFFERS_NAME => {
-                self.append(Expression::Literal(Literal::I32(self.max_draw_buffers)))
+            Expr::Ident { name, .. } => {
+                if let Some(value) = self.builtin_constants.get(name) {
+                    return self.append(Expression::Literal(Literal::I32(value)));
+                }
+                self.bindings
+                    .get(name.as_str())
+                    .copied()
+                    .ok_or_else(|| format!("`{name}` is not a previously declared constant"))
             },
-            Expr::Ident { name, .. } => self
-                .bindings
-                .get(name.as_str())
-                .copied()
-                .ok_or_else(|| format!("`{name}` is not a previously declared constant")),
             Expr::Unary { op, expr, .. } => {
                 let value = self.fold(expr)?;
                 let op = match op {

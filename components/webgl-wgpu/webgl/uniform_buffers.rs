@@ -6,6 +6,7 @@ use std::num::NonZeroU64;
 use super::*;
 use webgl_api::{Reply, UniformBlockCommand, UniformValue};
 use webgl_essl::reflect::UniformBlockBinding;
+use webgl_essl::validate::UniformVectorLimits;
 
 pub(super) const TARGET: u32 = 0x8a11;
 pub(super) const BUFFER_BINDING: u32 = 0x8a28;
@@ -55,6 +56,24 @@ impl UniformBuffers {
     }
 }
 
+fn default_block_budget(limits: &wgpu::Limits) -> u64 {
+    limits
+        .max_uniform_buffer_binding_size
+        .min(limits.max_buffer_size)
+        .min(u64::from(u32::MAX))
+}
+
+pub(super) fn default_uniform_limits(limits: &wgpu::Limits) -> UniformVectorLimits {
+    // A logical vector may occupy four independent padded scalar-array
+    // elements (16 bytes each). Both stages can fill their budget without
+    // relying on any names being shared in their single linked block.
+    let vectors_per_stage = (default_block_budget(limits) / (2 * 4 * 16)) as u32;
+    UniformVectorLimits {
+        vertex: vectors_per_stage,
+        fragment: vectors_per_stage,
+    }
+}
+
 fn stage_block_limit(limits: &wgpu::Limits) -> u32 {
     // A program can use its default uniform block alongside all these slots.
     // Integer sampler companions consume further physical slots at link time.
@@ -76,10 +95,13 @@ pub(super) fn validate_uniform_blocks(
     device: &wgpu::Device,
     reflection: &ProgramReflection,
 ) -> Result<(), &'static str> {
+    let limits = device.limits();
+    if u64::from(reflection.uniform_block_size) > default_block_budget(&limits) {
+        return Err("program link failed: default uniform block exceeds the device limit");
+    }
     if reflection.uniform_blocks.is_empty() {
         return Ok(());
     }
-    let limits = device.limits();
     // Group zero already contains the default setter block and a uniform
     // companion for each integer sampler. Those also use physical stage slots.
     let reserved = usize::from(reflection.uniform_block_size != 0)

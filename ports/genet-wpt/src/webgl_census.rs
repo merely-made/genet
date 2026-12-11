@@ -14,7 +14,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, mpsc};
 
-use genet_render_host::{RenderCore, webgl::WebGlHost};
+use genet_render_host::{
+    RenderCore,
+    webgl::{WebGlHost, WebGlImages},
+};
 use netrender::NetrenderOptions;
 use script_runtime_api::WebGlFactory;
 use serde_json::{Value, json};
@@ -38,9 +41,9 @@ fn harness_source() -> String {
     fs::read_to_string(wpt_root().join("tests/resources/testharness.js")).expect("testharness.js")
 }
 
-fn webgl_factory() -> WebGlFactory {
-    static HOST: OnceLock<WebGlHost> = OnceLock::new();
-    let host = HOST.get_or_init(|| {
+fn webgl_gpu() -> &'static (RenderCore, WebGlHost) {
+    static GPU: OnceLock<(RenderCore, WebGlHost)> = OnceLock::new();
+    GPU.get_or_init(|| {
         // Match Ortet's boot policy, independent of any surface or window.
         let core = RenderCore::boot(NetrenderOptions {
             tile_cache_size: Some(64),
@@ -50,9 +53,40 @@ fn webgl_factory() -> WebGlFactory {
         .expect("boot Ortet's render core for the census");
         let adapter = core.renderer().wgpu_device.core.adapter.get_info();
         eprintln!("WebGL production host: {adapter:?}");
-        WebGlHost::new(core.device().clone(), core.queue().clone())
-    });
+        let host = WebGlHost::new(core.device().clone(), core.queue().clone());
+        (core, host)
+    })
+}
+
+fn webgl_factory() -> WebGlFactory {
+    let (_, host) = webgl_gpu();
     Box::new(move |request| host.create_handler(request))
+}
+
+pub(crate) fn stage_canvas_paints(
+    images: &mut WebGlImages,
+    frame: &genet_livery::LiveryPaintList,
+) -> Result<(), &'static str> {
+    use paint_list_api::{PaintCmd, PaintList};
+    let keys: Vec<_> = frame
+        .commands()
+        .iter()
+        .filter_map(|command| match command {
+            PaintCmd::DrawExternalTexture(draw) => Some(draw.texture_key),
+            _ => None,
+        })
+        .collect();
+    if !keys.is_empty() || images.staged_count() != 0 {
+        let (core, host) = webgl_gpu();
+        images.sync(host, core.renderer(), keys)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn retire_canvas_paints(images: &mut WebGlImages) {
+    if images.staged_count() != 0 {
+        images.clear(webgl_gpu().0.renderer());
+    }
 }
 
 fn connect_server(origin: String) -> ServerCtx {

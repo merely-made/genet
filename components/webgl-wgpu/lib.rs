@@ -103,6 +103,7 @@ pub struct WebGlCanvas {
     device: wgpu::Device,
     queue: wgpu::Queue,
     output: WebGlCanvasTexture,
+    presented: Option<WebGlCanvasTexture>,
     /// Optional depth/stencil attachment that mirrors `output` in size.
     depth: Option<CanvasDepthAttachment>,
 }
@@ -154,6 +155,7 @@ impl WebGlCanvas {
             device,
             queue,
             output,
+            presented: None,
             depth,
         })
     }
@@ -193,6 +195,7 @@ impl WebGlCanvas {
             depth: self.has_depth(),
         };
         self.output = create_canvas_texture(&self.device, descriptor, self.output.generation + 1)?;
+        self.presented = None;
         if self.depth.is_some() {
             self.depth = Some(create_canvas_depth(
                 &self.device,

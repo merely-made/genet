@@ -975,6 +975,15 @@ fn prepare_runtime<E: ScriptEngine>(
 /// test-driver consumers without creating a second DOM.
 struct RenderSession {
     cssom: LiveryCssom,
+    #[cfg(all(test, feature = "webgl-tests"))]
+    webgl_images: std::cell::RefCell<genet_render_host::webgl::WebGlImages>,
+}
+
+#[cfg(all(test, feature = "webgl-tests"))]
+impl Drop for RenderSession {
+    fn drop(&mut self) {
+        crate::webgl_census::retire_canvas_paints(self.webgl_images.get_mut());
+    }
 }
 
 impl RenderSession {
@@ -999,7 +1008,11 @@ impl RenderSession {
         // viewport: the wheel/scroll cluster computes its hit point from them
         // (`Math.floor(window.innerWidth / 2)`).
         rt.set_viewport_size(VIEWPORT_W, VIEWPORT_H);
-        Ok(Self { cssom })
+        Ok(Self {
+            cssom,
+            #[cfg(all(test, feature = "webgl-tests"))]
+            webgl_images: Default::default(),
+        })
     }
 
     /// Whether a declared CSS animation/transition is still live on the session
@@ -1028,10 +1041,23 @@ impl RenderSession {
             let host = rt.host().borrow();
             host.dom.pending_mutations().1.len()
         };
-        if pending > 0 {
-            self.cssom
+        #[cfg(not(all(test, feature = "webgl-tests")))]
+        let stage_webgl = false;
+        #[cfg(all(test, feature = "webgl-tests"))]
+        let stage_webgl = rt.host().borrow().has_live_webgl_contexts()
+            || self.webgl_images.borrow().staged_count() != 0;
+        if pending > 0 || stage_webgl {
+            let frame = self.cssom
                 .frame(rt, VIEWPORT_W as u32, VIEWPORT_H as u32)
                 .map_err(|error| format!("retained frame: {error:?}"))?;
+            #[cfg(all(test, feature = "webgl-tests"))]
+            if stage_webgl {
+                // Use the frame's visible paint commands, not the registry of
+                // every canvas the script has ever created.
+                crate::webgl_census::stage_canvas_paints(&mut self.webgl_images.borrow_mut(), &frame)?;
+            }
+            #[cfg(not(all(test, feature = "webgl-tests")))]
+            let _ = frame;
             work += pending;
         }
         // The observers' update step runs after the callbacks and the relayout

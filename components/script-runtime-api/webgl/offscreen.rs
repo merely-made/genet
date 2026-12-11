@@ -62,7 +62,7 @@ impl ContextSlot {
         if area == 0 || area > crate::canvas::MAX_PIXELS {
             return None;
         }
-        let Reply::Bytes(mut pixels) = self.handler.dispatch(Command::SnapshotCanvas) else {
+        let Reply::Bytes(mut pixels) = self.handler.dispatch(Command::PresentCanvas) else {
             return None;
         };
         if pixels.len() as u64 != area * 4 {

@@ -165,9 +165,189 @@ fn placements_retire_their_own_staged_images() {
 }
 
 #[test]
-fn production_handler_draws_a_triangle() {
+fn staged_canvas_retains_top_first_color_and_discards_only_visible_drawing_buffer() {
+    use netrender::{NO_CLIP, Scene, SceneImage, SceneOp};
+
+    let Some((core, host)) = core_and_host() else {
+        return;
+    };
+    let mut transient = host.make_handler(request(4, 4)).unwrap();
+    let mut preserved = host
+        .make_handler(ContextRequest {
+            attributes: ContextAttributes {
+                preserve_drawing_buffer: true,
+                ..ContextAttributes::default()
+            },
+            ..request(4, 4)
+        })
+        .unwrap();
+    let key = transient.external_key;
+    let red = [255, 0, 0, 255];
+    let blue = [0, 0, 255, 255];
+    let blank = [0, 0, 0, 0];
+    let mut images = WebGlImages::default();
+    let mut scene = Scene::new(4, 4);
+    scene.ops.push(SceneOp::Image(SceneImage {
+        x0: 0.0,
+        y0: 0.0,
+        x1: 4.0,
+        y1: 4.0,
+        uv: [0.0, 0.0, 1.0, 1.0],
+        color: [1.0; 4],
+        key: netrender::external_image_key(key),
+        transform_id: 0,
+        clip_rect: NO_CLIP,
+        clip_corner_radii: [0.0; 4],
+        clamp_to_uv: false,
+        nearest: false,
+    }));
+    let snapshot = |handler: &mut NativeWebGl| {
+        let Reply::Bytes(pixels) = handler.dispatch(Command::SnapshotCanvas) else {
+            panic!("canvas snapshot");
+        };
+        pixels
+    };
+    for handler in [&mut transient, &mut preserved] {
+        handler.dispatch(Command::ClearColor([1.0, 0.0, 0.0, 1.0]));
+        handler.dispatch(Command::Clear(0x4000));
+        handler.dispatch(Command::Enable(0x0c11));
+        handler.dispatch(Command::Scissor {
+            x: 0,
+            y: 2,
+            width: 4,
+            height: 2,
+        });
+        handler.dispatch(Command::ClearColor([0.0, 0.0, 1.0, 1.0]));
+        handler.dispatch(Command::Clear(0x4000));
+    }
+
+    images.sync(&host, core.renderer(), []).unwrap();
+    assert_eq!(&snapshot(&mut transient)[..4], &blue);
+    images
+        .sync(&host, core.renderer(), [key, preserved.external_key])
+        .unwrap();
+    assert_eq!(snapshot(&mut transient), blank.repeat(16));
+    assert_eq!(&snapshot(&mut preserved)[..4], &blue);
+    assert_eq!(&snapshot(&mut preserved)[48..52], &red);
+
+    // Rasterize the real staged scene image, after GL already read it as blank.
+    let (texture, _) = core.rasterize(
+        &scene,
+        4,
+        4,
+        netrender::ColorLoad::Clear(wgpu::Color::TRANSPARENT),
+    );
+    let frame = core.read_rgba8_texture(&texture, 4, 4).unwrap();
+    assert_eq!(&frame.rgba[..4], &blue);
+    assert_eq!(&frame.rgba[48..52], &red);
+
+    // Initialization did not consult or mutate scissor state for the next clear.
+    transient.dispatch(Command::ClearColor([1.0, 0.0, 0.0, 1.0]));
+    transient.dispatch(Command::Clear(0x4000));
+    assert_eq!(&snapshot(&mut transient)[..4], &red);
+    assert_eq!(&snapshot(&mut transient)[48..52], &blank);
+}
+
+#[test]
+fn presenting_the_default_framebuffer_does_not_clear_the_bound_texture() {
+    let Some((core, host)) = core_and_host() else {
+        return;
+    };
+    let mut handler = host.make_handler(request(2, 2)).unwrap();
+    handler.dispatch(Command::ClearColor([1.0, 0.0, 0.0, 1.0]));
+    handler.dispatch(Command::Clear(0x4000));
+    let Reply::Object(texture) = handler.dispatch(Command::CreateTexture) else {
+        panic!("texture");
+    };
+    let Reply::Object(framebuffer) = handler.dispatch(Command::CreateFramebuffer) else {
+        panic!("framebuffer");
+    };
+    handler.dispatch(Command::BindTexture {
+        target: 0x0de1,
+        texture,
+    });
+    handler.dispatch(Command::TexImage2D {
+        target: 0x0de1,
+        level: 0,
+        internal_format: 0x1908,
+        width: 2,
+        height: 2,
+        border: 0,
+        format: 0x1908,
+        ty: 0x1401,
+        pixels: None,
+    });
+    handler.dispatch(Command::BindFramebuffer {
+        target: 0x8d40,
+        framebuffer,
+    });
+    handler.dispatch(Command::FramebufferTexture2D {
+        target: 0x8d40,
+        attachment: 0x8ce0,
+        texture_target: 0x0de1,
+        texture,
+        level: 0,
+    });
+    handler.dispatch(Command::ClearColor([0.0, 1.0, 0.0, 1.0]));
+    handler.dispatch(Command::Clear(0x4000));
+    WebGlImages::default()
+        .sync(&host, core.renderer(), [handler.external_key])
+        .unwrap();
+    assert_eq!(
+        handler.dispatch(Command::SnapshotCanvas),
+        Reply::Bytes(vec![0; 16])
+    );
+    assert_eq!(
+        handler.dispatch(Command::ReadPixels {
+            x: 0,
+            y: 0,
+            width: 2,
+            height: 2,
+            format: 0x1908,
+            ty: 0x1401,
+            destination: ReadDestination::Bytes(16),
+        }),
+        Reply::PixelRows {
+            x: 0,
+            y: 0,
+            row_bytes: 8,
+            destination_stride: 8,
+            bytes: [0, 255, 0, 255].repeat(4),
+        }
+    );
+    assert_eq!(handler.dispatch(Command::GetError), Reply::Int(0));
+}
+
+#[test]
+fn placeholder_presentation_snapshots_before_discarding() {
     let Some(host) = host() else { return };
-    let mut gl = host.make_handler(request(32, 32)).expect("draw context");
+    let mut handler = host.make_handler(request(2, 2)).unwrap();
+    handler.dispatch(Command::ClearColor([0.0, 1.0, 0.0, 1.0]));
+    handler.dispatch(Command::Clear(0x4000));
+    assert_eq!(
+        handler.dispatch(Command::PresentCanvas),
+        Reply::Bytes([0, 255, 0, 255].repeat(4))
+    );
+    assert_eq!(
+        handler.dispatch(Command::SnapshotCanvas),
+        Reply::Bytes(vec![0; 16])
+    );
+}
+
+#[test]
+fn production_handler_draws_a_triangle() {
+    let Some((core, host)) = core_and_host() else {
+        return;
+    };
+    let mut gl = host
+        .make_handler(ContextRequest {
+            attributes: ContextAttributes {
+                stencil: true,
+                ..ContextAttributes::default()
+            },
+            ..request(32, 32)
+        })
+        .expect("draw context");
     gl.dispatch(Command::ClearColor([0.0, 0.0, 0.0, 1.0]));
     gl.dispatch(Command::Clear(0x4000));
 
@@ -279,16 +459,34 @@ fn production_handler_draws_a_triangle() {
     gl.dispatch(Command::Disable(0x0b71));
     gl.dispatch(draw());
     assert_eq!(gl.dispatch(Command::GetError), Reply::Int(0));
-    assert_eq!(
-        gl.dispatch(read()),
-        Reply::PixelRows {
-            x: 0,
-            y: 0,
-            row_bytes: 4,
-            destination_stride: 4,
-            bytes: vec![0, 255, 0, 255]
-        }
-    );
+    let green = Reply::PixelRows {
+        x: 0,
+        y: 0,
+        row_bytes: 4,
+        destination_stride: 4,
+        bytes: vec![0, 255, 0, 255],
+    };
+    assert_eq!(gl.dispatch(read()), green);
+
+    // Neither test can pass against the explicitly poisoned attachments.
+    gl.dispatch(Command::Enable(0x0b71));
+    gl.dispatch(Command::Enable(0x0b90));
+    gl.dispatch(Command::StencilFunc {
+        func: 0x0202,
+        reference: 0,
+        mask: 255,
+    });
+    gl.dispatch(Command::ClearDepth(0.0));
+    gl.dispatch(Command::ClearStencil(1));
+    gl.dispatch(Command::Clear(0x4000 | 0x0100 | 0x0400));
+    gl.dispatch(draw());
+    assert_eq!(gl.dispatch(read()), black);
+    WebGlImages::default()
+        .sync(&host, core.renderer(), [gl.external_key])
+        .unwrap();
+    gl.dispatch(draw());
+    assert_eq!(gl.dispatch(read()), green);
+    assert_eq!(gl.dispatch(Command::GetError), Reply::Int(0));
 }
 
 #[test]

@@ -83,19 +83,17 @@ impl WebGlHost {
         // Scene keys can survive device replacement in retained documents.
         // Never allocate a previous device's key to a new drawing buffer.
         let key = crate::next_texture_key();
-        let content_generation = Arc::new(AtomicU64::new(1));
         self.contexts.lock().expect("WebGL registry lock").insert(
             key,
             RegisteredContext {
                 context: context.clone(),
-                content_generation: content_generation.clone(),
+                content_generation: Arc::new(AtomicU64::new(0)),
             },
         );
         Some(NativeWebGl {
             context,
             external_key: key,
             registry: self.contexts.clone(),
-            content_generation,
         })
     }
 
@@ -152,17 +150,27 @@ impl WebGlImages {
                 })
                 .collect()
         };
-        let desired: HashSet<_> = live.iter().map(|(key, _)| *key).collect();
-        for (image_key, registered) in &live {
-            let context = registered.context.lock().expect("WebGL context lock");
-            let drawing_buffer = context.texture();
+        let mut desired = HashSet::new();
+        for (image_key, registered) in live {
+            let mut context = registered.context.lock().expect("WebGL context lock");
+            let Some((drawing_buffer, updated)) = context.present_drawing_buffer() else {
+                continue;
+            };
+            if updated {
+                registered.content_generation.fetch_add(1, Ordering::Relaxed);
+            }
+            let alpha = match drawing_buffer.alpha_mode {
+                webgl_wgpu::CanvasAlphaMode::Straight => netrender::SourceAlpha::Straight,
+                _ => netrender::SourceAlpha::Premultiplied,
+            };
             renderer.stage_external_image(
-                *image_key,
+                image_key,
                 &drawing_buffer.create_view(),
                 [drawing_buffer.size.0, drawing_buffer.size.1],
-                netrender::SourceAlpha::Premultiplied,
+                alpha,
                 registered.content_generation.load(Ordering::Relaxed),
             );
+            desired.insert(image_key);
         }
         for stale in self.staged.difference(&desired) {
             renderer.unregister_external_image(*stale);

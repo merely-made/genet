@@ -22,7 +22,16 @@ impl WebGlContext {
     ) -> Result<Self, WebGlCanvasError> {
         let (width, height) = fit_drawing_buffer(&device, request.width, request.height);
         let attributes = request.attributes;
-        let descriptor = WebGlCanvasDescriptor::new(width, height).with_depth(attributes.depth);
+        let alpha_mode = if !attributes.alpha {
+            crate::CanvasAlphaMode::Opaque
+        } else if attributes.premultiplied_alpha {
+            crate::CanvasAlphaMode::Premultiplied
+        } else {
+            crate::CanvasAlphaMode::Straight
+        };
+        let descriptor = WebGlCanvasDescriptor::new(width, height)
+            .with_depth(attributes.depth)
+            .with_alpha_mode(alpha_mode);
         let canvas =
             WebGlCanvas::with_depth_stencil(device, queue, descriptor, attributes.stencil)?;
         let mut context = Self::from_canvas(canvas);
@@ -32,7 +41,7 @@ impl WebGlContext {
             desynchronized: false,
             ..attributes
         };
-        context.initialize_default_depth();
+        context.initialize_drawing_buffer();
         Ok(context)
     }
 
@@ -71,7 +80,19 @@ impl WebGlContext {
                 | Command::TransformFeedback(_)
         );
         self.note_submission(&command);
+        let default_draw = self.bound_framebuffer.is_none()
+            && matches!(
+                command,
+                Command::Clear(_)
+                    | Command::DrawArrays { .. }
+                    | Command::DrawArraysInstanced { .. }
+                    | Command::DrawElements { .. }
+                    | Command::DrawElementsInstanced { .. }
+            );
         let result = self.execute(command);
+        if default_draw && result.is_ok() {
+            self.note_canvas_damage();
+        }
         if releases_bindings && !self.retired_objects.is_empty() {
             self.collect_retired_objects();
         }
@@ -129,13 +150,13 @@ impl WebGlContext {
         let result = match command {
             DrawingBufferInfo => self.drawing_buffer_info(),
             SnapshotCanvas => self.snapshot_canvas(),
+            PresentCanvas => self.present_canvas_pixels(),
             Resize { width, height } => {
                 let (width, height) = fit_drawing_buffer(&self.canvas.device, width, height);
                 if self.resize(width, height).is_err() {
                     self.lose_context();
                     return Ok(Reply::Null);
                 }
-                self.initialize_default_depth();
                 self.drawing_buffer_info()
             },
             GetContextAttributes => Reply::Attributes(self.context_options),

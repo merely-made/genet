@@ -75,6 +75,8 @@ pub enum Command {
     DrawingBufferInfo,
     /// The default drawing buffer in DOM row order, independent of FBO bindings.
     SnapshotCanvas,
+    /// Host-only: hand the drawing buffer to a transferred canvas placeholder.
+    PresentCanvas,
     Resize {
         width: u32,
         height: u32,

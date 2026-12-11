@@ -19,9 +19,12 @@ impl WebGlContext {
         self.finished = false;
         if self.bound_framebuffer.is_none() {
             self.readback = None;
-            self.canvas.output.damage =
-                Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
+            self.note_canvas_damage();
         }
+    }
+
+    pub(super) fn note_canvas_damage(&mut self) {
+        self.canvas.output.damage = Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
     }
 
     pub(super) fn snapshot_canvas(&self) -> Reply {

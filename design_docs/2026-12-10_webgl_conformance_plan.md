@@ -481,6 +481,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   native VAO and draw paths, and WebGL 2 exposes indexed instancing.
   The unchanged OES pages finish 93/93 and 7/7 on both engines; the
   ANGLE bounds page and core instancing page finish 176/176 and 64/64.
-  The main ANGLE page still reports eight compositor failures involving
-  `preserveDrawingBuffer: false`, so that page is not yet qualified.
-  Worker protocol 9 includes the indexed instanced draw command.
+  The main ANGLE page also finishes 168/168 on both engines once the
+  compositor retains the visible image before discarding the default
+  drawing buffer. Preserve=true and texture-backed FBOs keep their
+  contents; the displayed image stays top-first. Worker protocol 10 also
+  carries the host-only placeholder presentation command. One Vano batch
+  hit the VM allocator panic; the isolated ANGLE retry and eight-page
+  batch retry both finished with zero failures. The failed run is retained.

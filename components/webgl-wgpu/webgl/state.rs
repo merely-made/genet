@@ -194,6 +194,7 @@ impl WebGlContext {
         self.depth = depth::DepthState::default();
         self.stencil = stencil::Stencil::default();
         self.lost = false;
+        self.initialize_drawing_buffer();
         Ok(())
     }
 

@@ -420,6 +420,7 @@ mod objects;
 mod parameters;
 mod pipeline;
 mod programs;
+mod presentation;
 mod queries;
 mod readback;
 mod renderbuffers;
@@ -573,6 +574,7 @@ impl WebGlContext {
             return Ok(());
         }
         self.canvas.resize(width, height)?;
+        self.initialize_drawing_buffer();
         self.readback = None;
         self.finished = false;
         // Drawing-buffer storage changes, but viewport and scissor are GL

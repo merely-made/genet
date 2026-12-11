@@ -693,3 +693,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   authored checks. Independent GPU controls verify copy-in, aliasing and no
   caller writeback. Wrong WebIDL types still throw; a real resource from
   another context still reaches GL validation. `out` and `inout` remain open.
+- 2026-12-11: Parsed HTML body and frameset load handlers now share the
+  owning Window's IDL handler slot and obey the document's scripting and
+  source-list policy. Both engines finish all six previously stopped
+  float and half-float source pages, at 493 checks for Canvas, 123 for
+  Image and 227 for ImageData per precision. The two video pages now reach
+  the media capability check and fail because `canPlayType` is unavailable.

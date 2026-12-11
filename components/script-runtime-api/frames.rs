@@ -238,14 +238,17 @@ impl FrameState {
     }
 
     pub(crate) fn form_submission_allowed(&self, realm: RealmId) -> bool {
-        if self.document_is_detached(realm)
-            || (realm != self.top_realm() && !self.records.contains_key(&realm))
-        {
+        if !self.document_is_active(realm) {
             return false;
         }
         self.contexts.get(&realm)
             .and_then(|id| self.tree.as_ref()?.get(*id))
             .is_none_or(|context| !context.sandbox().contains(SandboxFlags::FORMS))
+    }
+
+    pub(crate) fn document_is_active(&self, realm: RealmId) -> bool {
+        !self.document_is_detached(realm)
+            && (realm == self.top_realm() || self.records.contains_key(&realm))
     }
 
     pub(crate) fn document_is_detached(&self, realm: RealmId) -> bool {
@@ -1448,6 +1451,11 @@ fn open_document_realm<E: ScriptEngine>(
     let parent_secure = container.as_ref().and_then(|(realm, _)| {
         agent.borrow().hosts.get(realm).map(|host| host.borrow().secure_context)
     });
+    let inherited_body_load_policy = matches!(document_url.as_str(), "about:blank" | "about:srcdoc")
+        && container.as_ref().is_some_and(|(realm, _)| {
+            let parent = agent.borrow().hosts.get(realm).cloned();
+            parent.is_some_and(|parent| crate::dom::body_load::policy_blocks_body_load(&parent.borrow()))
+        });
     let secure_context =
         crate::secure_context::for_document(&document_url, parent_secure, seams.secure_context);
     let mut fresh = HostState {
@@ -1470,6 +1478,8 @@ fn open_document_realm<E: ScriptEngine>(
         ..HostState::default()
     };
     let document = fresh.dom.document();
+    fresh.markup.body_load_scripting_disabled = !scripts;
+    fresh.markup.body_load_inline_blocked = inherited_body_load_policy;
     fresh.dom.set_document_encoding(document, encoding);
     fresh.dom.set_html_decode_options(decode_options);
     if initial_blank {

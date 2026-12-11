@@ -188,6 +188,8 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<MakeHtmlDdaProxy>("__domMakeHtmlDdaProxy", 2)?;
     engine.set_function::<MakeNodeListLengthGetter>("__domMakeNodeListLengthGetter", 2)?;
     engine.set_function::<DocumentRoot>("__documentRoot", 0)?;
+    engine.set_function::<body_load::BodyLoadState>("__bodyLoadState", 3)?;
+    engine.set_function::<body_load::TakeParsedBodyLoad>("__takeParsedBodyLoad", 1)?;
     engine.set_function::<form_controls::FormControlOwner>("__formControlOwner", 1)?;
     engine.set_function::<form_controls::FormControlGet>("__formControlGet", 2)?;
     engine.set_function::<form_controls::FormControlSet>("__formControlSet", 3)?;
@@ -1356,6 +1358,7 @@ fn find_by_id(dom: &ScriptedDom, root: NodeId, target: &str) -> Option<NodeId> {
 }
 
 pub(crate) mod adoption;
+pub(crate) mod body_load;
 pub(crate) mod retained;
 mod attributes;
 mod custom_elements;

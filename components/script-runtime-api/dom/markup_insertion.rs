@@ -72,6 +72,9 @@ impl ReadyState {
 /// implied, so nothing changes for those callers.
 #[derive(Default)]
 pub struct MarkupState {
+    pub(crate) body_load_scripting_disabled: bool,
+    pub(crate) body_load_inline_blocked: bool,
+    pub(crate) parsed_body_load: Option<String>,
     /// The document's readiness. Only [`crate::parse`] moves it off the
     /// default.
     pub ready_state: ReadyState,
@@ -144,6 +147,7 @@ pub(crate) fn open_stream_begin(host: &mut HostState) {
     host.dom.set_parsing(true);
     host.markup.open_stream = Some(OpenStream { cell, parser });
     host.markup.ready_state = ReadyState::Loading;
+    host.markup.parsed_body_load = None;
 }
 
 /// Append `source` at the **end** of the stream's input — the document's own
@@ -206,6 +210,7 @@ fn write_pump(host: &mut HostState) -> bool {
 /// Run `f` with the arena parked in the stream's cell, where the tokenizer
 /// needs it.
 fn with_parked<R>(host: &mut HostState, stream: &OpenStream, f: impl FnOnce() -> R) -> R {
+    let old_body_load = super::body_load::parser_value(&host.dom);
     *stream.cell.borrow_mut() = std::mem::replace(&mut host.dom, ScriptedDom::new());
     let out = f();
     host.dom = std::mem::replace(&mut *stream.cell.borrow_mut(), ScriptedDom::new());
@@ -214,7 +219,16 @@ fn with_parked<R>(host: &mut HostState, stream: &OpenStream, f: impl FnOnce() ->
     // adoption can learn which subtrees the parser would be robbed of.
     let (open, anchor, form) = stream.parser.parser_guard();
     host.dom.set_parser_guard(open, anchor, form);
+    record_parser_body_load(host, old_body_load);
     out
+}
+
+fn record_parser_body_load(host: &mut HostState, old: Option<(NodeId, String)>) {
+    super::body_load::capture_policy(host);
+    let new = super::body_load::parser_value(&host.dom).filter(|value| old.as_ref() != Some(value));
+    if let Some((_, source)) = new {
+        host.markup.parsed_body_load = Some(source);
+    }
 }
 
 /// Drive the stream to its next pause for the bootstrap's post-parse
@@ -247,11 +261,13 @@ pub(crate) fn open_stream_close(host: &mut HostState) {
         return;
     };
     let OpenStream { cell, parser } = stream;
+    let old_body_load = super::body_load::parser_value(&host.dom);
     *cell.borrow_mut() = std::mem::replace(&mut host.dom, ScriptedDom::new());
     parser.end();
     host.dom = std::mem::replace(&mut *cell.borrow_mut(), ScriptedDom::new());
     host.dom.set_parsing(false);
     host.markup.current_script = None;
+    record_parser_body_load(host, old_body_load);
 }
 
 /// Abandon a post-parse open stream after its browsing context has been
@@ -550,7 +566,7 @@ impl<E: ScriptEngine> NativeFn<E> for DocWrite {
         let text = cx.value_to_string(&text_v)?;
         let a1 = cx.arg(1);
         let target = stream_target::<E>(cx, &a1)?;
-        let created = with_host::<E, _>(cx, |host| {
+        let progress = with_host::<E, _>(cx, |host| {
             // A write into a document that is not the active one must not touch
             // the active one — which is what this did until 2026-09-08, so
             // `doc.write(...)` on a `createHTMLDocument` result wiped the page.
@@ -560,9 +576,10 @@ impl<E: ScriptEngine> NativeFn<E> for DocWrite {
                     host.dom.set_document_encoding(document, encoding);
                 }
                 detached_write(host, document, &text);
-                return false;
+                return "";
             }
-            if host.markup.open_stream.is_none() {
+            let opened = host.markup.open_stream.is_none();
+            if opened {
                 // The implied `document.open`: the document is replaced, so
                 // whatever is in it now goes.
                 let document = host.dom.document();
@@ -581,9 +598,15 @@ impl<E: ScriptEngine> NativeFn<E> for DocWrite {
                 stream.parser.write_at_insertion_point(&text);
             }
             host.markup.writes_applied += 1;
-            host.markup.parser_active && write_pump(host)
+            if host.markup.parser_active && write_pump(host) {
+                "c"
+            } else if opened {
+                "o"
+            } else {
+                ""
+            }
         });
-        cx.make_string(if created == Some(true) { "c" } else { "" })
+        cx.make_string(progress.unwrap_or_default())
     }
 }
 

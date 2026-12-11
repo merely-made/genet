@@ -32,7 +32,32 @@ pub(super) fn encode_parameter<E: ScriptEngine>(
 pub(super) fn encode<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     reply: Reply,
+    canvas_snapshot: bool,
 ) -> Result<E::Value, E::Error> {
+    if let (true, Reply::Bytes(bytes)) = (canvas_snapshot, &reply) {
+        let target = cx.arg(2);
+        if cx.write_byte_array(&target, bytes).is_ok() {
+            return cx.make_string(&format!("#{}", bytes.len()));
+        }
+    }
+    // Dense rows can go straight into the branded JS byte view. Keep the
+    // row protocol for clipped/strided writes and engines without a native
+    // view operation: unrelated destination bytes must not be rewritten.
+    if let Reply::PixelRows {
+        x: 0,
+        y: 0,
+        row_bytes,
+        destination_stride,
+        bytes,
+    } = &reply
+    {
+        if u64::from(*row_bytes) == *destination_stride {
+            let target = cx.arg(10);
+            if cx.write_byte_array(&target, bytes).is_ok() {
+                return Ok(cx.undefined());
+            }
+        }
+    }
     let text = match reply {
         Reply::None => return Ok(cx.undefined()),
         Reply::Null => return Ok(cx.make_null()),

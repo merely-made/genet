@@ -592,3 +592,11 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   141 authored checks per engine across seven stock profile-page cases, with
   one finish each. The matching worker protocol 14 also verifies the new blend
   and line-width messages on both engines.
+- 2026-12-10: WebGL canvas snapshots and dense `readPixels` use the engine's
+  native byte writes, keeping the compatibility paths for unsupported views
+  and clipped or strided writes. Physical controls verify untouched prefixes,
+  offsets, canvas alpha and GL rows. Both engines finish the unchanged RG8
+  2D, RGB9_E5 3D and RGBA8UI 3D subrectangle pages with 451, 513 and 513
+  passes respectively under the original deadlines. A Vano RGB9_E5 watchdog
+  stop is retained alongside its successful isolated retry. The matching
+  protocol 14 worker still passes canvas transfer and readback checks.

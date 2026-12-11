@@ -324,7 +324,7 @@
       return;
     }
     var reply = send(ctx, 'readPixels', i32(x), i32(y), width, height, u32(format), u32(type),
-      length - dstOffset, kind);
+      length - dstOffset, kind, kind === 1 && dstOffset === 0 ? dst : null);
     if (!reply) return;
     var start = reply.indexOf(';') + 1;
     var fields = reply.slice(0, start - 1).split(',');

@@ -112,6 +112,10 @@ fn check_packed_pixels<E: ScriptEngine>() {
       gl.deleteBuffer(pack);
       check(gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) === null, 'deleting pack binding detaches it');
       error(gl.INVALID_OPERATION, () => read(0, 0, 1, 2, 0));
+      var backing = new Uint8Array(14).fill(0xa5);
+      var view = new Uint8ClampedArray(backing.buffer, 2, 10);
+      error(gl.NO_ERROR, () => read(0, 0, 1, 2, view));
+      equal(backing, [165,165, ...fboRows, 165,165,165,165], 'dense read preserves bytes outside its view and rows');
       var client = new Uint8Array(12).fill(0xa5);
       error(gl.NO_ERROR, () => gl.readPixels(0, 0, 1, 2, gl.RGBA, gl.UNSIGNED_BYTE, client, 2));
       equal(client, [165,165, ...fboRows, 165,165], 'client destination element offset');

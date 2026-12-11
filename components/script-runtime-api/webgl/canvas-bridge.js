@@ -48,14 +48,25 @@
     instances.length = count;
   };
 
+  var splitDrawingBufferInfo = S.prototype.split;
   function canvasPixels(state) {
     if (!state.life.live || state.lost) return null;
-    var snapshot = send(state, 'snapshotCanvas');
-    if (!state.width || !state.height || snapshot === null || snapshot.length !== state.width * state.height * 4)
-      return null;
-    var bytes = new U8(snapshot.length);
-    for (var i = 0; i < bytes.length; i++) bytes[i] = apply(charCode, snapshot, [i]);
-    return { bytes: bytes, width: state.width, height: state.height,
+    // Size the staging view from the backend's actual buffer, not a canvas
+    // dimension that might have been changed or rejected by a resize.
+    var info = send(state, 'drawingBuffer');
+    if (!info) return null;
+    var fields = apply(splitDrawingBufferInfo, info, [',']);
+    var width = N(fields[0]), height = N(fields[1]);
+    if (!width || !height || width !== state.width || height !== state.height) return null;
+    var length = width * height * 4;
+    var bytes = new U8(length);
+    var snapshot = send(state, 'snapshotCanvas', bytes);
+    if (snapshot !== '#' + S(length)) {
+      // Still accept the byte-string reply from engines without native writes.
+      if (typeof snapshot !== 'string' || snapshot.length !== length) return null;
+      for (var i = 0; i < length; i++) bytes[i] = apply(charCode, snapshot, [i]);
+    }
+    return { bytes: bytes, width: width, height: height,
       premultiplied: !!(state.attributes[0] & 16) };
   }
   var resizeCanvasContext = P._resizeDrawingBuffer;

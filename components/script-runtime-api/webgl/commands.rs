@@ -76,6 +76,7 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let index = string::<E>(cx, 0)?.parse().ok();
         let command = decode::<E>(cx)?;
+        let canvas_snapshot = matches!(command, Command::SnapshotCanvas);
         let parameter = matches!(
             command,
             Command::GetParameter(_)
@@ -91,27 +92,10 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
                 )
         );
         let reply = with_webgl_ctx::<E>(cx, index, command);
-        // Copy dense rows directly into the branded JS byte view. Keep the
-        // row protocol for clipped or strided writes and engines without direct view writes.
-        if let Reply::PixelRows {
-            x: 0,
-            y: 0,
-            row_bytes,
-            destination_stride,
-            bytes,
-        } = &reply
-        {
-            if u64::from(*row_bytes) == *destination_stride {
-                let target = cx.arg(10);
-                if cx.write_byte_array(&target, bytes).is_ok() {
-                    return Ok(cx.undefined());
-                }
-            }
-        }
         if parameter {
             return reply::encode_parameter::<E>(cx, reply);
         }
-        reply::encode::<E>(cx, reply)
+        reply::encode::<E>(cx, reply, canvas_snapshot)
     }
 }
 

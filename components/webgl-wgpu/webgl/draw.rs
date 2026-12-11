@@ -41,7 +41,12 @@ impl WebGlContext {
                 let index_type = match ty {
                     0x1401 => IndexType::UnsignedByte,
                     0x1403 => IndexType::UnsignedShort,
-                    0x1405 if self.profile == Profile::WebGl2 => IndexType::UnsignedInt,
+                    0x1405
+                        if self.profile == Profile::WebGl2
+                            || self.extensions.has(extensions::INDEX_UINT) =>
+                    {
+                        IndexType::UnsignedInt
+                    },
                     _ => return Err(WebGlError::InvalidEnum),
                 };
                 if count < 0 || offset < 0 {

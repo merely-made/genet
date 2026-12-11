@@ -440,9 +440,6 @@
     send(ctx, 'drawArrays', u32(mode), i32(first), i32(count));
   };
 
-  // Extensions are not exposed yet.
-  P.getExtension = function(name) { contextState(this); return null; };
-  P.getSupportedExtensions = function() { contextState(this); return []; };
   var queryConstructors = { buffer: WebGLBuffer, vertexArray: WebGLVertexArrayObject, program: WebGLProgram,
     framebuffer: WebGLFramebuffer, texture: WebGLTexture };
   function wrapQueryResult(ctx, kind, id) {
@@ -459,6 +456,7 @@
       case 's': return reply.slice(1);
       case 'o': return ctx.wrapQueryResult(ctx, kind, reply.slice(1));
       case 'f': return new F32(new U32(reply.slice(1).split(',')).buffer);
+      case 'u': return new U32(parseJSON(reply.slice(1)));
       default: return null;
     }
   }

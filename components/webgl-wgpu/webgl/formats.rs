@@ -54,6 +54,10 @@ pub(super) struct FormatRow {
 }
 
 impl FormatRow {
+    pub(super) const fn compressed(internal: u32, storage: wgpu::TextureFormat) -> Self {
+        Self::new(internal, internal, 0, 0, storage, Packing::Copy).sampled_only()
+    }
+
     pub(super) fn view_kind(self) -> PixelArrayKind {
         match self.ty {
             BYTE => PixelArrayKind::SignedByte,

@@ -41,6 +41,7 @@ pub struct WebGlHost {
     device: wgpu::Device,
     queue: wgpu::Queue,
     contexts: Registry,
+    unmasked_renderer: Option<(String, String)>,
 }
 
 impl WebGlHost {
@@ -51,7 +52,14 @@ impl WebGlHost {
             device,
             queue,
             contexts: Arc::new(Mutex::new(HashMap::new())),
+            unmasked_renderer: None,
         }
+    }
+
+    /// Opt into revealing the given renderer identity to page scripts.
+    pub fn with_unmasked_renderer(mut self, vendor: String, renderer: String) -> Self {
+        self.unmasked_renderer = Some((vendor, renderer));
+        self
     }
 
     /// Create a script handler and register its default framebuffer.
@@ -66,9 +74,12 @@ impl WebGlHost {
     }
 
     fn make_handler(&self, request: ContextRequest) -> Option<NativeWebGl> {
-        let context = Arc::new(Mutex::new(
-            WebGlContext::create(self.device.clone(), self.queue.clone(), request).ok()?,
-        ));
+        let mut context =
+            WebGlContext::create(self.device.clone(), self.queue.clone(), request).ok()?;
+        if let Some((vendor, renderer)) = &self.unmasked_renderer {
+            context = context.with_unmasked_renderer(vendor.clone(), renderer.clone());
+        }
+        let context = Arc::new(Mutex::new(context));
         // Scene keys can survive device replacement in retained documents.
         // Never allocate a previous device's key to a new drawing buffer.
         let key = crate::next_texture_key();

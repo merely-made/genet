@@ -12,8 +12,12 @@ const FIRST_CUBE_FACE: u32 = 0x8515;
 
 #[cfg(test)]
 mod catalog_tests;
+mod compressed;
 mod copy;
 mod cube;
+mod image_io;
+pub(super) use image_io::image_target;
+use image_io::write_region;
 #[cfg(test)]
 mod tests;
 mod unpack;
@@ -225,6 +229,9 @@ impl WebGlContext {
             return Err(WebGlError::InvalidValue);
         }
         let [internal_format, format, ty] = tuple;
+        if self.extensions.block_format(internal_format).is_some() {
+            return Err(WebGlError::InvalidOperation);
+        }
         let row =
             formats::upload_format(self.profile, internal_format, format, ty).ok_or_else(|| {
                 formats::upload_format_error(self.profile, internal_format, format, ty)
@@ -282,6 +289,14 @@ impl WebGlContext {
                 .or_default()
                 .insert(address, image);
         }
+        if let Some(kind) = self
+            .textures
+            .get(&id)
+            .filter(|texture| texture.row.storage.block_dimensions() != (1, 1))
+            .map(|texture| texture.kind)
+        {
+            return self.refresh_compressed_chain(id, kind, address);
+        }
         self.refresh_mutable_cube_base(id, address.level, address.face)
     }
 
@@ -302,6 +317,9 @@ impl WebGlContext {
         };
         let id = self.bound_image_texture(kind)?;
         self.require_mutable_texture(id)?;
+        if let Some(format) = self.extensions.block_format(internal_format) {
+            return self.store_compressed(id, kind, levels, format, [size[0], size[1], 1]);
+        }
         let row = formats::sized_format(internal_format).ok_or(WebGlError::InvalidEnum)?;
         let size = self.image_size(0, size)?;
         if levels <= 0
@@ -541,49 +559,4 @@ impl WebGlContext {
             immutable_levels,
         })
     }
-}
-
-pub(super) fn image_target(target: u32) -> Result<(TextureKind, u32), WebGlError> {
-    match target {
-        TEXTURE_2D => Ok((TextureKind::Texture2D, 0)),
-        0x8515..=0x851a => Ok((TextureKind::TextureCube, target - FIRST_CUBE_FACE)),
-        _ => Err(WebGlError::InvalidEnum),
-    }
-}
-
-fn write_region(
-    queue: &wgpu::Queue,
-    texture: &wgpu::Texture,
-    level: u32,
-    layer: u32,
-    region: Region,
-    bytes: &[u8],
-) {
-    let [width, height] = region.size;
-    let [x, y] = region.offset;
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: level,
-            origin: wgpu::Origin3d { x, y, z: layer },
-            aspect: wgpu::TextureAspect::All,
-        },
-        bytes,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(
-                width
-                    * texture
-                        .format()
-                        .block_copy_size(None)
-                        .expect("uncompressed color image"),
-            ),
-            rows_per_image: Some(height),
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
 }

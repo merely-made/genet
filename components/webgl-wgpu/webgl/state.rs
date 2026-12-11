@@ -123,6 +123,7 @@ impl WebGlContext {
 
     pub fn lose_context(&mut self) {
         self.lost = true;
+        self.extensions.reset();
         self.pending_syncs.clear();
         self.queries = queries::QueryState::default();
         self.record_error(WebGlError::ContextLostWebgl);
@@ -142,6 +143,7 @@ impl WebGlContext {
         self.programs.clear();
         self.objects.clear();
         self.retired_objects.clear();
+        self.extensions.reset();
         self.pending_syncs.clear();
         self.pending_uploads = false;
         self.finished = false;

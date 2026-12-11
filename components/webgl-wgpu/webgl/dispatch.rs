@@ -13,9 +13,6 @@ const DITHER: u32 = 0x0bd0;
 const SCISSOR_TEST: u32 = 0x0c11;
 const CULL_FACE: u32 = 0x0b44;
 const BLEND: u32 = 0x0be2;
-const COLOR_BUFFER_BIT: u32 = 0x4000;
-const DEPTH_BUFFER_BIT: u32 = 0x0100;
-const STENCIL_BUFFER_BIT: u32 = 0x0400;
 
 impl WebGlContext {
     pub fn create(
@@ -138,6 +135,18 @@ impl WebGlContext {
             },
             GetContextAttributes => Reply::Attributes(self.context_options),
             GetParameter(name) => self.parameter(name)?,
+            GetSupportedExtensions => self.supported_extensions(),
+            GetExtension(name) => self.enable_extension(&name),
+            CompressedTexture(command) => {
+                self.pending_uploads = true;
+                self.compressed_texture_command(command)?
+            },
+            GenerateMipmap(target) => self.generate_mipmap(target)?,
+            BufferSubData {
+                target,
+                offset,
+                source,
+            } => self.buffer_sub_data(target, offset, &source)?,
             GetError | IsContextLost => unreachable!("handled before execution"),
             Flush => {
                 self.flush_commands();
@@ -180,22 +189,7 @@ impl WebGlContext {
                 Reply::None
             },
             Clear(mask) => {
-                if mask & !(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT | STENCIL_BUFFER_BIT) != 0 {
-                    return Err(WebGlError::InvalidValue);
-                }
-                if mask & COLOR_BUFFER_BIT != 0 {
-                    let [r, g, b, a] = self.clear_color.map(f64::from);
-                    self.clear(wgpu::Color { r, g, b, a });
-                }
-                if mask & DEPTH_BUFFER_BIT != 0
-                    && self.bound_framebuffer.is_none()
-                    && self.canvas.has_depth()
-                {
-                    self.clear_depth_buffer();
-                }
-                if mask & STENCIL_BUFFER_BIT != 0 {
-                    self.clear_stencil_buffer()?;
-                }
+                self.clear_buffers(mask)?;
                 Reply::None
             },
             command @ (ClearStencil(_)

@@ -211,6 +211,9 @@ impl WebGlContext {
         let kind = self.volume_kind(target)?;
         let id = self.bound_image_texture(kind)?;
         self.require_mutable_texture(id)?;
+        if let Some(format) = self.extensions.block_format(internal) {
+            return self.store_compressed(id, kind, levels, format, size);
+        }
         let row = formats::sized_format(internal).ok_or(WebGlError::InvalidEnum)?;
         let size = self.volume_image_size(kind, 0, size)?;
         if levels <= 0 || size.contains(&0) {

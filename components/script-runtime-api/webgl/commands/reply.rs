@@ -15,8 +15,12 @@ pub(super) fn encode<E: ScriptEngine>(
         Reply::Bool(value) => if value { "1" } else { "0" }.to_owned(),
         Reply::Int(value) => value.to_string(),
         Reply::Float(value) => value.to_string(),
-        Reply::Float4(_) => unreachable!("numeric query returns a tagged parameter"),
+        Reply::Float4(_) | Reply::UIntList(_) => {
+            unreachable!("numeric query returns a tagged parameter")
+        },
         Reply::Text(value) => value,
+        Reply::Extensions(names) => serde_json::json!(names).to_string(),
+        Reply::Extension { name, constants } => serde_json::json!([name, constants]).to_string(),
         Reply::Bytes(bytes) => bytes.into_iter().map(char::from).collect(),
         Reply::Object(value) => value.0.to_string(),
         Reply::Uniform(value) => match value {

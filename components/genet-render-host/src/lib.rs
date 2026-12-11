@@ -134,6 +134,17 @@ struct CoreBootRecipe {
     backends: Option<wgpu::Backends>,
     optional_features: wgpu::Features,
 }
+
+fn webgl_optional_features() -> wgpu::Features {
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-webgl"))]
+    {
+        webgl_wgpu::extension_device_features()
+    }
+    #[cfg(not(all(not(target_arch = "wasm32"), feature = "native-webgl")))]
+    {
+        wgpu::Features::empty()
+    }
+}
 impl CoreBootRecipe {
     fn from_options(o: &NetrenderOptions) -> Self {
         Self {
@@ -518,7 +529,7 @@ impl RenderCore {
         // would drop whatever the host decided.
         let needs = netrender::TenantNeeds {
             apply_limit_buckets: options.apply_limit_buckets,
-            optional_features: options.optional_features,
+            optional_features: options.optional_features | webgl_optional_features(),
             ..Default::default()
         };
         let handles = netrender::boot_shared(
@@ -543,7 +554,7 @@ impl RenderCore {
         return Err(CLASSIC_UNAVAILABLE.into());
         let needs = netrender::TenantNeeds {
             apply_limit_buckets: options.apply_limit_buckets,
-            optional_features: options.optional_features,
+            optional_features: options.optional_features | webgl_optional_features(),
             ..Default::default()
         };
         let handles = netrender::boot_async_shared(

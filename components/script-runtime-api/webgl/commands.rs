@@ -7,6 +7,7 @@ use webgl_api::{
     ReadDestination, UniformList,
 };
 
+mod compressed;
 mod feedback;
 mod queries;
 mod reply;
@@ -89,6 +90,7 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
                 Reply::Float(value) => format!("i{value}"),
                 Reply::Bool(value) => if value { "b1" } else { "b0" }.to_owned(),
                 Reply::Text(value) => format!("s{value}"),
+                Reply::UIntList(values) => format!("u{}", serde_json::json!(values)),
                 Reply::Object(id) => format!("o{}", id.0),
                 Reply::Float4(values) => format!(
                     "f{},{},{},{}",
@@ -171,6 +173,12 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         },
         "getContextAttributes" => GetContextAttributes,
         "getParameter" => GetParameter(n!(2, u32)),
+        "getSupportedExtensions" => GetSupportedExtensions,
+        "getExtension" => GetExtension(string::<E>(cx, 2)?),
+        "generateMipmap" => GenerateMipmap(n!(2, u32)),
+        "compressedTextureImage" | "compressedTextureSubImage" | "bufferSubData" => {
+            return compressed::decode::<E>(cx, &name);
+        },
         "getError" => GetError,
         "isContextLost" => IsContextLost,
         "flush" => Flush,

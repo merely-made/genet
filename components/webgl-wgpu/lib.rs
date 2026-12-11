@@ -18,6 +18,7 @@ mod webgl;
 use genet_compositor::rendering_context_core::{RenderingContextCore, WgpuCapability};
 
 pub use shader::{CANONICAL_TRIANGLE_FRAGMENT_SHADER, CANONICAL_TRIANGLE_VERTEX_SHADER};
+pub use webgl::extensions::extension_device_features;
 pub use webgl::{
     BufferTarget, BufferUsage, CubeFace, DepthFunc, IndexType, PrimitiveMode, ShaderStage,
     WebGlBufferId, WebGlContext, WebGlContextAttributes, WebGlError, WebGlFramebufferId,

@@ -142,6 +142,8 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
         include_str!("sync.js"),
         include_str!("feedback.js"),
         include_str!("queries.js"),
+        include_str!("extensions.js"),
+        include_str!("compressed.js"),
         "\n})();"
     ))?;
     Ok(())

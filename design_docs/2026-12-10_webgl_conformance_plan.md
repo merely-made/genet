@@ -387,3 +387,17 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   transform-feedback page reaches 118 authored passes before its harness
   timeout, and simultaneous binding stops at missing uniform-block APIs.
   These controls are separate from the 39-case D5 catalog and full run.
+- 2026-12-10: Stock sync and occlusion stress pages are still timed out
+  or stopped; their observed GPU assertions are not completed tests.
+  The sealed references also leave those cases unscored. By contrast,
+  the dEQP sync startup and worker-context cases are joint reference
+  passes, so their native failures remain gaps.
+- 2026-12-10: The adapter-backed extension table admits native S3TC,
+  S3TC-sRGB, and RGTC when BC is enabled on the device. Native GPU tests
+  cover all 12 formats, tail mips, cube faces and array layers. The pinned
+  WebGL 2 required-extension gate is 4/4 on both engines. The sRGB page
+  passes 476 and 897 assertions per engine in WebGL 1 and 2 respectively.
+  The combined signed-RGTC page still hits Bole's signed typed-array
+  conversion error in its CPU oracle; the standalone RGTC fixture hits
+  Vano's missing Window.name. Other unbacked catalog families stay
+  unadvertised rather than taking credit for the whole W7 gate.

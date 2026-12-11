@@ -334,6 +334,7 @@ pub struct WebGlContext {
     readback: Option<readback::DrawingBufferRead>,
     feedback: feedback::FeedbackState,
     queries: queries::QueryState,
+    extensions: extensions::ExtensionState,
     bound_vertex_array: Option<ObjectId>,
     generic_attribs: [[f32; 4]; MAX_VERTEX_ATTRIBS],
     bound_array_buffer: Option<WebGlBufferId>,
@@ -412,6 +413,7 @@ mod buffer_read;
 mod clear;
 mod dispatch;
 mod draw;
+pub(super) mod extensions;
 mod feedback;
 mod feedback_draw;
 mod feedback_gpu;
@@ -497,6 +499,7 @@ impl WebGlContext {
             readback: None,
             feedback: feedback::FeedbackState::default(),
             queries: queries::QueryState::default(),
+            extensions: extensions::ExtensionState::default(),
             bound_vertex_array: None,
             generic_attribs: [[0.0, 0.0, 0.0, 1.0]; MAX_VERTEX_ATTRIBS],
             bound_array_buffer: None,

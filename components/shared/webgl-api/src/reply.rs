@@ -12,6 +12,12 @@ pub enum Reply {
     Float(f32),
     Float4([f32; 4]),
     Text(String),
+    Extensions(Vec<String>),
+    Extension {
+        name: String,
+        constants: Vec<(String, u32)>,
+    },
+    UIntList(Vec<u32>),
     Bytes(Vec<u8>),
     Object(ObjectId),
     Uniform(UniformValue),

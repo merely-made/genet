@@ -23,7 +23,7 @@ fn framebuffer_rows_follow_gl_without_reversing_the_screen() {
     context.tex_image_2d_rgba8(4, 4, &uploaded);
     context.bind_framebuffer(Some(framebuffer));
     context.framebuffer_texture_2d(Some(texture));
-    let gl_rows = |context: &WebGlContext| {
+    let gl_rows = |context: &mut WebGlContext| {
         let Reply::PixelRows { bytes, .. } = context.read_webgl_rgba8(0, 0, 4, 4, 16).unwrap()
         else {
             panic!("expected framebuffer pixel rows");
@@ -42,7 +42,7 @@ fn framebuffer_rows_follow_gl_without_reversing_the_screen() {
         )
         .unwrap()
     };
-    assert_eq!(gl_rows(&context), uploaded);
+    assert_eq!(gl_rows(&mut context), uploaded);
     assert_eq!(physical_rows(&context, texture), uploaded);
 
     let program = context
@@ -67,7 +67,7 @@ fn framebuffer_rows_follow_gl_without_reversing_the_screen() {
     context.viewport(0, 0, 4, 4);
     context.draw_arrays(PrimitiveMode::Triangles, 0, 6);
     let rendered = [GREEN.repeat(8), BLUE.repeat(8)].concat();
-    assert_eq!(gl_rows(&context), rendered);
+    assert_eq!(gl_rows(&mut context), rendered);
     assert_eq!(physical_rows(&context, texture), rendered);
 
     // The read binding stays on the FBO while raster commands target the screen.
@@ -90,7 +90,7 @@ fn framebuffer_rows_follow_gl_without_reversing_the_screen() {
     assert_eq!(physical_rows(&context, copy), rendered);
     context.clear(wgpu::Color::BLUE);
     context.draw_arrays(PrimitiveMode::Triangles, 0, 6);
-    assert_eq!(gl_rows(&context), rendered);
+    assert_eq!(gl_rows(&mut context), rendered);
     let Reply::Bytes(snapshot) = context.snapshot_canvas() else {
         panic!("expected default canvas snapshot");
     };
@@ -99,7 +99,7 @@ fn framebuffer_rows_follow_gl_without_reversing_the_screen() {
         target: 0x8ca8,
         framebuffer: ObjectId::NULL,
     });
-    assert_eq!(gl_rows(&context), rendered);
+    assert_eq!(gl_rows(&mut context), rendered);
     assert_eq!(context.get_error(), WebGlError::NoError);
 }
 
@@ -141,7 +141,7 @@ fn framebuffer_renders_to_selected_mip_and_slice() {
     context.scissor(0, 0, 2, 1);
     context.dispatch(Command::Enable(0x0c11)); // SCISSOR_TEST
     context.clear(wgpu::Color::RED);
-    let pixels = |context: &WebGlContext| {
+    let pixels = |context: &mut WebGlContext| {
         let Reply::PixelRows { bytes, .. } = context.read_webgl_rgba8(0, 0, 2, 2, 8).unwrap()
         else {
             panic!("expected slice pixel rows");
@@ -149,17 +149,17 @@ fn framebuffer_renders_to_selected_mip_and_slice() {
         bytes
     };
     assert_eq!(
-        pixels(&context),
+        pixels(&mut context),
         [
             255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255
         ]
     );
     context.dispatch(attach(1, 0));
-    assert_eq!(pixels(&context), [0; 16]);
+    assert_eq!(pixels(&mut context), [0; 16]);
     assert_eq!(context.get_error(), WebGlError::NoError);
     context.dispatch(attach(1, i32::MAX));
     assert_eq!(context.get_error(), WebGlError::InvalidValue);
-    assert_eq!(pixels(&context), [0; 16]);
+    assert_eq!(pixels(&mut context), [0; 16]);
 }
 
 #[test]

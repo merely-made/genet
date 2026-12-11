@@ -4,11 +4,13 @@
 //! The WebGL dispatch boundary. These are WebIDL-converted values, not a
 //! renderer API: enumerants are raw and validation belongs to the context.
 
+mod compressed;
 mod context;
 mod feedback;
 mod pixels;
 mod query;
 mod reply;
+pub use compressed::{BlockSource, ClientBytes, CompressedTextureCommand};
 pub use context::{ContextAttributes, ContextRequest, PowerPreference, Profile};
 pub use feedback::TransformFeedbackCommand;
 pub use pixels::{PixelArrayKind, PixelSource, ReadDestination};
@@ -64,6 +66,15 @@ pub enum Command {
     },
     GetContextAttributes,
     GetParameter(u32),
+    GetSupportedExtensions,
+    GetExtension(String),
+    CompressedTexture(CompressedTextureCommand),
+    GenerateMipmap(u32),
+    BufferSubData {
+        target: u32,
+        offset: i64,
+        source: ClientBytes,
+    },
     GetError,
     IsContextLost,
     Flush,

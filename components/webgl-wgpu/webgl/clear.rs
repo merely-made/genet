@@ -3,7 +3,31 @@
 
 use super::*;
 
+const COLOR_BUFFER_BIT: u32 = 0x4000;
+const DEPTH_BUFFER_BIT: u32 = 0x0100;
+const STENCIL_BUFFER_BIT: u32 = 0x0400;
+
 impl WebGlContext {
+    pub(super) fn clear_buffers(&mut self, mask: u32) -> Result<(), WebGlError> {
+        if mask & !(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT | STENCIL_BUFFER_BIT) != 0 {
+            return Err(WebGlError::InvalidValue);
+        }
+        if mask & COLOR_BUFFER_BIT != 0 {
+            let [r, g, b, a] = self.clear_color.map(f64::from);
+            self.clear(wgpu::Color { r, g, b, a });
+        }
+        if mask & DEPTH_BUFFER_BIT != 0
+            && self.bound_framebuffer.is_none()
+            && self.canvas.has_depth()
+        {
+            self.clear_depth_buffer();
+        }
+        if mask & STENCIL_BUFFER_BIT != 0 {
+            self.clear_stencil_buffer()?;
+        }
+        Ok(())
+    }
+
     pub fn clear(&mut self, color: wgpu::Color) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);

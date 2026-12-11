@@ -193,6 +193,11 @@ fn walk_stmt_inner<'tree, V: Visitor<'tree>>(
         Stmt::Return { value: Some(e), .. } => walk_expr(v, e),
         Stmt::Return { value: None, .. } => {},
         Stmt::Decl(d) => walk_local_decl(v, d),
+        Stmt::DeclList { declarations, .. } => {
+            for declaration in declarations {
+                walk_local_decl(v, declaration);
+            }
+        },
         Stmt::Block(b) if block_opens_scope => walk_block(v, b),
         Stmt::Block(b) => walk_block_contents(v, b),
         Stmt::If {
@@ -226,6 +231,11 @@ fn walk_stmt_inner<'tree, V: Visitor<'tree>>(
             match init {
                 ForInit::Empty => {},
                 ForInit::Decl(d) => walk_local_decl(v, d),
+                ForInit::DeclList(declarations) => {
+                    for declaration in declarations {
+                        walk_local_decl(v, declaration);
+                    }
+                },
                 ForInit::Expr(e) => walk_expr(v, e),
             }
             if let Some(c) = cond {
@@ -253,6 +263,9 @@ fn walk_stmt_inner<'tree, V: Visitor<'tree>>(
 pub fn walk_local_decl<'tree, V: Visitor<'tree>>(v: &mut V, decl: &'tree LocalDecl) {
     if matches!(v.visit_local_decl(decl, Visit::Pre), Walk::Skip) {
         return;
+    }
+    if let Some(length) = &decl.array_length {
+        walk_expr(v, length);
     }
     if let Some(init) = &decl.init {
         walk_expr(v, init);

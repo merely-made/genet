@@ -313,6 +313,11 @@ pub enum Stmt {
     },
     /// `<type> <name>[ = <init>];` at block scope.
     Decl(LocalDecl),
+    /// Multiple names declared by one type, in the enclosing scope.
+    DeclList {
+        declarations: Vec<LocalDecl>,
+        span: Span,
+    },
     /// `{ <stmts> }` as a statement (compound).
     Block(Block),
     /// `if (<cond>) <then> [else <else_>]`
@@ -390,7 +395,8 @@ impl Stmt {
             | Stmt::Discard { span }
             | Stmt::Switch { span, .. }
             | Stmt::Case { span, .. }
-            | Stmt::Default { span } => *span,
+            | Stmt::Default { span }
+            | Stmt::DeclList { span, .. } => *span,
             Stmt::Decl(d) => d.span,
             Stmt::Block(b) => b.span,
         }
@@ -404,6 +410,7 @@ impl Stmt {
 pub enum ForInit {
     Empty,
     Decl(LocalDecl),
+    DeclList(Vec<LocalDecl>),
     Expr(Expr),
 }
 
@@ -414,6 +421,7 @@ pub struct LocalDecl {
     pub ty: TypeSpec,
     pub name: String,
     pub name_span: Span,
+    pub array_length: Option<Expr>,
     pub init: Option<Expr>,
     pub span: Span,
 }

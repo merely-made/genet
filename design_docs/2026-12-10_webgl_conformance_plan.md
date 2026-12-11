@@ -529,3 +529,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   build group. The group advances to 10 authored passes before a separate
   local declarator error. The compiler passes 566 checks. This does not
   qualify struct uniform arrays, struct varyings, or local type scopes.
+- 2026-12-10: Local declarator lists preserve lexical scope, initializer
+  order, and each name's fixed array dimensions. The compiler passes 569
+  checks. Both unchanged for-scope and function-scope pages still pass
+  2/2 on Bole and Vano. The OGLES build group still stops after 10 passes:
+  its last two fragment shaders now reach writable swizzle and assignment
+  expression lowering. Parenthesized comma expressions in initializers
+  are a distinct pre-existing gap (1/37 on both engines).

@@ -9,8 +9,8 @@ use crate::ast::{Expr, TypeKind};
 use crate::constructors::ConstructorShape;
 
 use super::{
-    Ctx, LoweringError, MainCtx, UniformArray, classify_arg_kind, int_constant, lower_expr,
-    resolve_lhs_target, spv_type_for_kind,
+    Ctx, LhsTarget, LoweringError, MainCtx, UniformArray, classify_arg_kind, int_constant,
+    lookup_local, lower_expr, resolve_lhs_target, spv_type_for_kind,
 };
 
 pub(super) fn writable_index(
@@ -18,20 +18,36 @@ pub(super) fn writable_index(
     base: &Expr,
     index: &Expr,
     main_ctx: Option<&MainCtx>,
-) -> Result<Option<(Word, Word, TypeKind)>, LoweringError> {
-    let Expr::Ident { name, .. } = base else {
-        return Ok(None);
-    };
-    let Some(target) = resolve_lhs_target(ctx, name, main_ctx) else {
-        return Ok(None);
-    };
-    let (width, element) = match ConstructorShape::of(target.kind) {
-        Some(ConstructorShape::Vector { width, element }) => (width, element),
-        Some(ConstructorShape::Matrix { columns, .. }) => (
-            columns,
-            target.kind.matrix_column().expect("matrix column type"),
-        ),
+) -> Result<Option<(LhsTarget, Word)>, LoweringError> {
+    let (target, array_length) = match base {
+        Expr::Ident { name, .. } => {
+            let Some(target) = resolve_lhs_target(ctx, name, main_ctx) else {
+                return Ok(None);
+            };
+            (
+                target,
+                lookup_local(ctx, name).and_then(|local| local.array_length),
+            )
+        },
+        Expr::Index { base, index, .. } => {
+            let Some((target, _)) = writable_index(ctx, base, index, main_ctx)? else {
+                return Ok(None);
+            };
+            (target, None)
+        },
         _ => return Ok(None),
+    };
+    let (width, element) = if let Some(length) = array_length {
+        (length, target.kind)
+    } else {
+        match ConstructorShape::of(target.kind) {
+            Some(ConstructorShape::Vector { width, element }) => (width, element),
+            Some(ConstructorShape::Matrix { columns, .. }) => (
+                columns,
+                target.kind.matrix_column().expect("matrix column type"),
+            ),
+            _ => return Ok(None),
+        }
     };
     if !matches!(
         classify_arg_kind(ctx, index),
@@ -41,22 +57,34 @@ pub(super) fn writable_index(
             what: "subscript must be an integer".into(),
         });
     }
-    if index
-        .integer_literal()
-        .is_some_and(|i| i < 0 || i >= i64::from(width))
-    {
+    let literal = index.integer_literal().or_else(|| {
+        array_length?;
+        ctx.local_arrays
+            .as_ref()?
+            .indices
+            .get(&index.span())
+            .copied()
+    });
+    if literal.is_some_and(|i| i < 0 || i >= i64::from(width)) {
         return Err(LoweringError::UnsupportedShape {
             what: format!("subscript is out of bounds for {:?}", target.kind),
         });
     }
     let index = lower_expr(ctx, index)?;
-    let element_ty = spv_type_for_kind(ctx, element).expect("numeric subscript type");
+    let element_ty = spv_type_for_kind(ctx, element).expect("allocated subscript type");
     let pointer_ty = ctx.b.type_pointer(None, target.storage, element_ty);
     let chain = ctx
         .b
         .access_chain(pointer_ty, None, target.var, [index])
         .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
-    Ok(Some((chain, element_ty, element)))
+    Ok(Some((
+        LhsTarget {
+            var: chain,
+            kind: element,
+            storage: target.storage,
+        },
+        element_ty,
+    )))
 }
 
 pub(super) fn lower_index_rhs(
@@ -64,6 +92,15 @@ pub(super) fn lower_index_rhs(
     base: &Expr,
     index: &Expr,
 ) -> Result<Word, LoweringError> {
+    if let Expr::Ident { name, .. } = base
+        && lookup_local(ctx, name).is_some_and(|local| local.array_length.is_some())
+        && let Some((target, ty)) = writable_index(ctx, base, index, None)?
+    {
+        return ctx
+            .b
+            .load(ty, None, target.var, None, [])
+            .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")));
+    }
     if let Some(target) = super::stage_io::output_array_element(ctx, base, index)? {
         let ty = spv_type_for_kind(ctx, target.kind).expect("fragment output element type");
         return ctx

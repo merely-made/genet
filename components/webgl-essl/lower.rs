@@ -369,6 +369,7 @@ fn find_main(tu: &TranslationUnit) -> Result<&FunctionDef, LoweringError> {
 // ---------- SPIR-V emission -------------------------------------------
 
 struct Ctx<'a> {
+    translation: &'a TranslationUnit,
     b: Builder,
     stage: ShaderStage,
     version: u32,
@@ -402,6 +403,7 @@ struct Ctx<'a> {
     uniforms: HashMap<String, UniformBinding>,
     named_uniforms: named_uniforms::Registry,
     interface_indices: HashMap<Span, i64>,
+    local_arrays: Option<constants::LocalArrays>,
     /// ESSL sampler name -> its OpVariable in UniformConstant
     /// storage and the matching SPIR-V SampledImage type id.
     samplers: HashMap<String, SamplerBinding>,
@@ -569,6 +571,7 @@ struct LocalBinding {
     /// ESSL value type. Mirror of `InputBinding::kind`. Used by
     /// LHS-swizzle lowering to dispatch on component count.
     kind: TypeKind,
+    array_length: Option<u32>,
 }
 
 fn build_spirv(
@@ -755,6 +758,8 @@ fn build_spirv(
         uniforms,
         named_uniforms,
         interface_indices,
+        translation: tu,
+        local_arrays: None,
         samplers,
         uniform_block_var,
         int_constants: HashMap::new(),
@@ -1005,6 +1010,9 @@ fn pre_allocate_locals(ctx: &mut Ctx, stmts: &[Stmt]) -> Result<(), LoweringErro
 fn scan_stmt_for_decls(ctx: &mut Ctx, s: &Stmt) -> Result<(), LoweringError> {
     match s {
         Stmt::Decl(d) => allocate_local(ctx, d),
+        Stmt::DeclList { declarations, .. } => {
+            declarations.iter().try_for_each(|d| allocate_local(ctx, d))
+        },
         Stmt::Block(b) => pre_allocate_locals(ctx, &b.stmts),
         Stmt::If { then, else_, .. } => {
             scan_stmt_for_decls(ctx, then)?;
@@ -1015,9 +1023,16 @@ fn scan_stmt_for_decls(ctx: &mut Ctx, s: &Stmt) -> Result<(), LoweringError> {
         },
         Stmt::While { body, .. } => scan_stmt_for_decls(ctx, body),
         Stmt::Do { body, .. } => scan_stmt_for_decls(ctx, body),
+        Stmt::Switch { body, .. } => pre_allocate_locals(ctx, &body.stmts),
         Stmt::For { init, body, .. } => {
-            if let ForInit::Decl(d) = init {
-                allocate_local(ctx, d)?;
+            match init {
+                ForInit::Decl(d) => allocate_local(ctx, d)?,
+                ForInit::DeclList(declarations) => {
+                    declarations
+                        .iter()
+                        .try_for_each(|d| allocate_local(ctx, d))?;
+                },
+                ForInit::Empty | ForInit::Expr(_) => {},
             }
             scan_stmt_for_decls(ctx, body)
         },
@@ -1033,11 +1048,30 @@ fn allocate_local(ctx: &mut Ctx, d: &crate::ast::LocalDecl) -> Result<(), Loweri
     if ctx.locals.contains_key(&d.span) {
         return Ok(());
     }
-    let ptr_ty = function_ptr_for(ctx, d.ty.kind)?;
-    let pointee_type =
+    let element_type =
         spv_type_for_kind(ctx, d.ty.kind).ok_or_else(|| LoweringError::UnsupportedShape {
             what: format!("local `{}` type {:?} is not lowered", d.name, d.ty.kind),
         })?;
+    let (ptr_ty, pointee_type, array_length) =
+        if let Some(length) = &d.array_length {
+            let arrays = ctx
+                .local_arrays
+                .get_or_insert_with(|| constants::local_arrays(ctx.translation, ctx.types));
+            let size = *arrays.lengths.get(&length.span()).ok_or_else(|| {
+                LoweringError::UnsupportedShape {
+                    what: format!(
+                        "local array `{}` needs a positive integral constant length",
+                        d.name
+                    ),
+                }
+            })?;
+            let length_id = ctx.b.constant_bit32(ctx.uint_types[0], size);
+            let array_type = ctx.b.type_array(element_type, length_id);
+            let pointer = ctx.b.type_pointer(None, StorageClass::Function, array_type);
+            (pointer, array_type, Some(size))
+        } else {
+            (function_ptr_for(ctx, d.ty.kind)?, element_type, None)
+        };
     let var = ctx.b.variable(ptr_ty, None, StorageClass::Function, None);
     ctx.locals.insert(
         d.span,
@@ -1045,6 +1079,7 @@ fn allocate_local(ctx: &mut Ctx, d: &crate::ast::LocalDecl) -> Result<(), Loweri
             var,
             pointee_type,
             kind: d.ty.kind,
+            array_length,
         },
     );
     Ok(())
@@ -1073,6 +1108,11 @@ fn lower_local_decl(ctx: &mut Ctx, decl: &LocalDecl) -> Result<(), LoweringError
     // The name becomes visible after its initializer, which can still
     // refer to an enclosing declaration of the same name.
     if let Some(init) = &decl.init {
+        if binding.array_length.is_some() && ctx.version < 300 {
+            return Err(LoweringError::UnsupportedShape {
+                what: format!("array initializer for `{}` requires ESSL 300", decl.name),
+            });
+        }
         let value = lower_expr(ctx, init)?;
         ctx.b
             .store(binding.var, value, None, [])
@@ -1105,20 +1145,31 @@ fn lower_scoped_stmt(
 fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<(), LoweringError> {
     match stmt {
         Stmt::Decl(d) => lower_local_decl(ctx, d),
+        Stmt::DeclList { declarations, .. } => declarations
+            .iter()
+            .try_for_each(|d| lower_local_decl(ctx, d)),
         Stmt::Expr(Expr::Assign { op, lhs, rhs, span }) => {
             // LHS matrix indexing: `m[i] op= vec_n`. Plain
             // assign stores directly to the column variable;
             // compound assigns load the column, fold in via
             // `compound_via_chain`, and store back.
             if let Expr::Index { base, index, .. } = lhs.as_ref() {
-                if let Some((chain, ty, kind)) = index::writable_index(ctx, base, index, main_ctx)? {
+                if let Some((target, ty)) = index::writable_index(ctx, base, index, main_ctx)? {
                     if *op == AssignOp::Assign {
                         let value = lower_expr(ctx, rhs)?;
-                        ctx.b.store(chain, value, None, [])
+                        ctx.b
+                            .store(target.var, value, None, [])
                             .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
                         return Ok(());
                     }
-                    return compound_via_chain(ctx, chain, ty, kind, compound_op_to_bin(op), rhs);
+                    return compound_via_chain(
+                        ctx,
+                        target.var,
+                        ty,
+                        target.kind,
+                        compound_op_to_bin(op),
+                        rhs,
+                    );
                 }
                 if *op == AssignOp::Assign {
                     return lower_lhs_matrix_index_assignment(ctx, base, index, rhs);
@@ -1378,6 +1429,11 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
             let result = (|| -> Result<(), LoweringError> {
                 match init {
                     ForInit::Decl(d) => lower_local_decl(ctx, d)?,
+                    ForInit::DeclList(declarations) => {
+                        declarations
+                            .iter()
+                            .try_for_each(|d| lower_local_decl(ctx, d))?;
+                    },
                     ForInit::Expr(e) => {
                         let _ = lower_expr(ctx, e)?;
                     },

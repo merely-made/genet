@@ -114,6 +114,7 @@ pub enum TypeDiagnosticKind {
         lhs: TypeKind,
         rhs: TypeKind,
     },
+    InvalidArrayAssignment,
     /// Ternary condition is not `bool`.
     TernaryCondNotBool {
         cond: TypeKind,
@@ -183,6 +184,12 @@ impl fmt::Display for DiagnosticDisplay<'_> {
             },
             TypeDiagnosticKind::InvalidUniformBlock { name, reason } => {
                 write!(f, "{line}:{col}: uniform block `{name}`: {reason}")
+            },
+            TypeDiagnosticKind::InvalidArrayAssignment => {
+                write!(
+                    f,
+                    "{line}:{col}: whole-array assignment requires ESSL 300 and matching arrays"
+                )
             },
             TypeDiagnosticKind::BinaryOpMismatch { op, lhs, rhs } => {
                 write!(
@@ -667,14 +674,12 @@ impl<'tree> Visitor<'tree> for TypeChecker {
     }
 
     fn visit_local_decl(&mut self, d: &'tree LocalDecl, visit: Visit) -> Walk {
-        // Define on Post so the init expression sees the enclosing
-        // value of `name`, not the new one (matches C/Java; ESSL spec
-        // is on the same page).
+        // The initializer sees the enclosing value of `name`, not
+        // the new one. Following declarators see the new definition.
         if visit == Visit::Post {
-            self.define_in_current(
-                &d.name,
-                ScopeEntry::var(d.ty.kind, d.name_span, SymbolKind::Var),
-            );
+            let mut entry = ScopeEntry::var(d.ty.kind, d.name_span, SymbolKind::Var);
+            entry.array = ArrayExtent::from_length(d.array_length.as_ref());
+            self.define_in_current(&d.name, entry);
         }
         Walk::Continue
     }
@@ -761,6 +766,24 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     }
                 },
                 Expr::Assign { op, lhs, rhs, span } => {
+                    let lhs_array = self.arrays.get(&lhs.span()).copied();
+                    let rhs_array = self.arrays.get(&rhs.span()).copied();
+                    if lhs_array.is_some() || rhs_array.is_some() {
+                        match (lhs_array, rhs_array) {
+                            (Some(lhs), Some(rhs))
+                                if self.version >= 300
+                                    && *op == AssignOp::Assign
+                                    && !matches!((lhs.fixed(), rhs.fixed()),
+                                        (Some(left), Some(right)) if left != right) =>
+                            {
+                                self.arrays.insert(*span, lhs);
+                            },
+                            _ => self.diagnostics.push(TypeDiagnostic {
+                                kind: TypeDiagnosticKind::InvalidArrayAssignment,
+                                span: *span,
+                            }),
+                        }
+                    }
                     // Result of an assignment is the LHS's type.
                     // For compound assigns, the effective rhs is
                     // `binary_result(lhs, <op>, rhs)` — so

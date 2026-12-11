@@ -128,22 +128,48 @@ pub(super) fn interface_indices(
     tu: &TranslationUnit,
     types: &HashMap<Span, TypeKind>,
 ) -> HashMap<Span, i64> {
-    let mut visitor = InterfaceIndices {
-        folder: Folder::new(tu, types),
-        scopes: Vec::new(),
-        indices: HashMap::new(),
-    };
+    let mut visitor = ScopedConstants::new(tu, types, false);
     walk_translation_unit(&mut visitor, tu);
     visitor.indices
 }
 
-struct InterfaceIndices<'tree> {
-    folder: Folder<'tree>,
-    scopes: Vec<HashMap<&'tree str, Folded>>,
-    indices: HashMap<Span, i64>,
+pub(super) fn local_arrays(tu: &TranslationUnit, types: &HashMap<Span, TypeKind>) -> LocalArrays {
+    let mut visitor = ScopedConstants::new(tu, types, true);
+    walk_translation_unit(&mut visitor, tu);
+    LocalArrays {
+        lengths: visitor.array_lengths,
+        indices: visitor.indices,
+    }
 }
 
-impl<'tree> InterfaceIndices<'tree> {
+pub(super) struct LocalArrays {
+    pub(super) lengths: HashMap<Span, u32>,
+    pub(super) indices: HashMap<Span, i64>,
+}
+
+struct ScopedConstants<'tree> {
+    folder: Folder<'tree>,
+    scopes: Vec<HashMap<&'tree str, Folded>>,
+    record_lengths: bool,
+    indices: HashMap<Span, i64>,
+    array_lengths: HashMap<Span, u32>,
+}
+
+impl<'tree> ScopedConstants<'tree> {
+    fn new(
+        tu: &'tree TranslationUnit,
+        types: &'tree HashMap<Span, TypeKind>,
+        record_lengths: bool,
+    ) -> Self {
+        Self {
+            folder: Folder::new(tu, types),
+            scopes: Vec::new(),
+            record_lengths,
+            indices: HashMap::new(),
+            array_lengths: HashMap::new(),
+        }
+    }
+
     fn bind(&mut self, name: &'tree str, init: Option<&Expr>) {
         let value = init.and_then(|value| self.folder.fold(value).ok());
         if let Some(value) = value {
@@ -154,7 +180,7 @@ impl<'tree> InterfaceIndices<'tree> {
     }
 }
 
-impl<'tree> Visitor<'tree> for InterfaceIndices<'tree> {
+impl<'tree> Visitor<'tree> for ScopedConstants<'tree> {
     fn visit_scope(&mut self, visit: Visit) {
         match visit {
             Visit::Pre => self.scopes.push(self.folder.bindings.clone()),
@@ -181,6 +207,12 @@ impl<'tree> Visitor<'tree> for InterfaceIndices<'tree> {
 
     fn visit_local_decl(&mut self, declaration: &'tree LocalDecl, visit: Visit) -> Walk {
         if visit == Visit::Post {
+            if self.record_lengths
+                && let Some(length) = &declaration.array_length
+                && let Some(size) = self.folder.array_length(length)
+            {
+                self.array_lengths.insert(length.span(), size);
+            }
             self.bind(
                 &declaration.name,
                 declaration.init.as_ref().filter(|_| declaration.is_const),
@@ -236,18 +268,23 @@ impl<'tree> Folder<'tree> {
         let Some(expression) = expression else {
             return Ok(());
         };
-        let value = self.fold(expression).and_then(|value| self.literal(value));
-        let length = match value {
+        let length =
+            self.array_length(expression)
+                .ok_or_else(|| LoweringError::UnsupportedShape {
+                    what: "interface array length must be a positive integral constant expression"
+                        .into(),
+                })?;
+        dimensions.insert(expression.span(), length);
+        Ok(())
+    }
+
+    fn array_length(&mut self, expression: &Expr) -> Option<u32> {
+        match self.fold(expression).and_then(|value| self.literal(value)) {
             Ok(Literal::I32(value)) => u32::try_from(value).ok(),
             Ok(Literal::U32(value)) => Some(value),
             _ => None,
         }
         .filter(|length| *length > 0)
-        .ok_or_else(|| LoweringError::UnsupportedShape {
-            what: "interface array length must be a positive integral constant expression".into(),
-        })?;
-        dimensions.insert(expression.span(), length);
-        Ok(())
     }
 
     fn append(&mut self, expression: Expression) -> FoldResult {

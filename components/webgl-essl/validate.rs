@@ -1440,7 +1440,7 @@ fn check_for_appendix_a(stmt: &Stmt) -> Option<&'static str> {
     // an initializer.
     let loop_var: &str = match init {
         ForInit::Decl(d) => {
-            if !matches!(d.ty.kind, TypeKind::Int | TypeKind::Float) {
+            if d.array_length.is_some() || !matches!(d.ty.kind, TypeKind::Int | TypeKind::Float) {
                 return Some("loop variable must be `int` or `float`");
             }
             if d.init.is_none() {
@@ -1448,6 +1448,7 @@ fn check_for_appendix_a(stmt: &Stmt) -> Option<&'static str> {
             }
             d.name.as_str()
         },
+        ForInit::DeclList(_) => return Some("for-init must declare exactly one loop variable"),
         ForInit::Empty => return Some("missing loop variable declaration"),
         ForInit::Expr(_) => {
             return Some("loop variable must be declared inside the for-init");

@@ -71,7 +71,12 @@ impl Parser {
             _ => {},
         }
         if self.peek_starts_local_decl() {
-            return self.local_decl();
+            let (mut declarations, span) = self.local_declarations()?;
+            return Ok(if declarations.len() == 1 {
+                Stmt::Decl(declarations.remove(0))
+            } else {
+                Stmt::DeclList { declarations, span }
+            });
         }
         let e = self.expr()?;
         self.expect_punct(Punct::Semi, "`;`")?;
@@ -166,9 +171,11 @@ impl Parser {
             self.bump();
             ForInit::Empty
         } else if self.peek_starts_local_decl() {
-            match self.local_decl()? {
-                Stmt::Decl(d) => ForInit::Decl(d),
-                _ => unreachable!("local_decl always returns Stmt::Decl"),
+            let (mut declarations, _) = self.local_declarations()?;
+            if declarations.len() == 1 {
+                ForInit::Decl(declarations.remove(0))
+            } else {
+                ForInit::DeclList(declarations)
             }
         } else {
             let e = self.expr()?;
@@ -271,27 +278,43 @@ impl Parser {
         })
     }
 
-    fn local_decl(&mut self) -> Result<Stmt, Error> {
+    fn local_declarations(&mut self) -> Result<(Vec<LocalDecl>, crate::span::Span), Error> {
         let const_start = self.eat_keyword(Keyword::Const);
         let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
-        let (name, name_span) = self.expect_ident("variable name")?;
-        let init = if matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::Assign))) {
-            self.bump();
-            Some(self.expr()?)
-        } else {
-            None
-        };
-        let semi = self.expect_punct(Punct::Semi, "`;`")?;
         let start = const_start.unwrap_or(ty.span);
-        Ok(Stmt::Decl(LocalDecl {
-            is_const: const_start.is_some(),
-            precision,
-            ty,
-            name,
-            name_span,
-            init,
-            span: start.merge(semi),
-        }))
+        let mut declarations = Vec::new();
+        loop {
+            let (name, name_span) = self.expect_ident("variable name")?;
+            let array_length = self.optional_array_length()?.map(|(expr, _)| expr);
+            let init = if self.eat_punct(Punct::Assign).is_some() {
+                Some(self.expr()?)
+            } else {
+                None
+            };
+            let comma = self.eat_punct(Punct::Comma);
+            let end = match comma {
+                Some(span) => span,
+                None => self.expect_punct(Punct::Semi, "`,` or `;` after declarator")?,
+            };
+            declarations.push(LocalDecl {
+                is_const: const_start.is_some(),
+                precision,
+                ty: ty.clone(),
+                name,
+                name_span,
+                array_length,
+                init,
+                span: if declarations.is_empty() {
+                    start
+                } else {
+                    name_span
+                }
+                .merge(end),
+            });
+            if comma.is_none() {
+                return Ok((declarations, start.merge(end)));
+            }
+        }
     }
 }

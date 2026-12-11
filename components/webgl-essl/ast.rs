@@ -8,14 +8,19 @@
 //! parse tree, not a desugared IR.
 
 use crate::span::Span;
+use crate::token::Keyword;
 
 /// The supported legacy draw-buffer element after parsing its subscript.
 /// Its distinct name preserves which built-in the source actually wrote.
 pub(crate) const LEGACY_FRAG_DATA_ZERO: &str = "gl_FragData[0]";
-use crate::token::Keyword;
 
 mod sampler;
+mod structures;
 pub use sampler::{SamplerClass, SamplerDimension, SamplerType};
+pub use structures::{
+    MatrixOrder, StructDecl, StructField, UniformBlockDecl, UniformBlockInstance,
+    UniformBlockMember,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TranslationUnit {
@@ -57,25 +62,10 @@ pub enum ExternalDecl {
     Function(FunctionDef),
     /// `struct <name>? { <fields> };` at file scope.
     Struct(StructDecl),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct StructDecl {
-    /// Tag name. `None` is allowed by ESSL when the struct is used
-    /// inline as a type specifier, though the spike's parser always
-    /// expects one here.
-    pub name: Option<String>,
-    pub name_span: Option<Span>,
-    pub fields: Vec<StructField>,
-    pub span: Span,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct StructField {
-    pub ty: TypeSpec,
-    pub name: String,
-    pub name_span: Span,
-    pub span: Span,
+    /// `uniform <block> { <members> } <instance>?;`
+    UniformBlock(UniformBlockDecl),
+    /// `layout(...) uniform;` updates defaults for subsequent blocks.
+    UniformBlockDefaults(Span),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -219,6 +209,8 @@ pub enum TypeKind {
     /// The field list is on the corresponding
     /// [`StructDecl`] in `tu.decls`.
     Struct(u32),
+    /// A named interface block instance, only usable to access its members.
+    UniformBlock(u32),
 }
 
 impl TypeKind {

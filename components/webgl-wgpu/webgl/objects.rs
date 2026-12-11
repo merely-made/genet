@@ -27,14 +27,47 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
+        if let Some(buffer) = buffer
+            && let Err(error) = self.set_buffer_type(target, buffer)
+        {
+            self.record_error(error);
+            return;
+        }
         match target {
             BufferTarget::ArrayBuffer => self.bound_array_buffer = buffer,
             BufferTarget::ElementArrayBuffer => self.vertex_array_mut().element_buffer = buffer,
             BufferTarget::PixelUnpackBuffer => self.bound_pixel_unpack_buffer = buffer,
             BufferTarget::TransformFeedbackBuffer => self.feedback.buffer = buffer,
+            BufferTarget::UniformBuffer => self.uniform_buffers.generic = buffer,
             BufferTarget::CopyReadBuffer => self.feedback.copy_read = buffer,
             BufferTarget::CopyWriteBuffer => self.feedback.copy_write = buffer,
         }
+    }
+
+    // WebGL 2 distinguishes index buffers from other data, while copy
+    // targets can access previously typed buffers of either kind.
+    pub(super) fn set_buffer_type(
+        &mut self,
+        target: BufferTarget,
+        buffer: WebGlBufferId,
+    ) -> Result<(), WebGlError> {
+        if self.profile != Profile::WebGl2 {
+            return Ok(());
+        }
+        let requested = match target {
+            BufferTarget::ElementArrayBuffer => BufferTarget::ElementArrayBuffer,
+            _ => BufferTarget::ArrayBuffer,
+        };
+        let kind = self.buffer_types.entry(buffer).or_insert(requested);
+        if *kind != requested
+            && !matches!(
+                target,
+                BufferTarget::CopyReadBuffer | BufferTarget::CopyWriteBuffer
+            )
+        {
+            return Err(WebGlError::InvalidOperation);
+        }
+        Ok(())
     }
 
     pub fn bind_texture_2d(&mut self, texture: Option<WebGlTextureId>) {
@@ -308,6 +341,7 @@ impl WebGlContext {
         }
         let usage = wgpu::BufferUsages::VERTEX
             | wgpu::BufferUsages::INDEX
+            | wgpu::BufferUsages::UNIFORM
             | wgpu::BufferUsages::COPY_DST
             | wgpu::BufferUsages::COPY_SRC;
         let buffer = match &data {
@@ -365,6 +399,7 @@ impl WebGlContext {
             label: Some("webgl-wgpu array buffer"),
             size: bytes.len() as u64,
             usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::UNIFORM
                 | wgpu::BufferUsages::COPY_DST
                 | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: true,
@@ -407,6 +442,7 @@ impl WebGlContext {
             label: Some("webgl-wgpu element array buffer"),
             size: padded_size as u64,
             usage: wgpu::BufferUsages::INDEX
+                | wgpu::BufferUsages::UNIFORM
                 | wgpu::BufferUsages::COPY_DST
                 | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: true,

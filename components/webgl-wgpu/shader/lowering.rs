@@ -202,6 +202,8 @@ fn build_program_reflection(
             .collect(),
         active_uniforms: linked.active_uniforms.clone(),
         fragment_outputs: linked.fragment_outputs.clone(),
+        uniform_blocks: linked.uniform_blocks.clone(),
+        block_uniforms: linked.block_uniforms.clone(),
     })
 }
 

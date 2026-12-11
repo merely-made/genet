@@ -206,6 +206,7 @@ impl WebGlContext {
                 Reply::Bool(syncs || queries)
             },
             Query(command) => self.query_command(command)?,
+            UniformBlock(command) => self.uniform_block_command(command)?,
             ClearColor(value) => {
                 self.clear_color = value.map(|channel| channel.clamp(0.0, 1.0));
                 Reply::None

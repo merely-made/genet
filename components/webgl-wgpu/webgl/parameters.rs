@@ -57,11 +57,14 @@ impl WebGlContext {
                 i64::from(program.attached_vertex_shader.is_some())
                     + i64::from(program.attached_fragment_shader.is_some()),
             ),
-            0x8b86 => Reply::Int(
+            0x8b86 => Reply::Int(program.reflection.as_ref().map_or(0, |r| {
+                (r.active_uniforms.len() + r.block_uniforms.len()) as i64
+            })),
+            uniform_buffers::ACTIVE_BLOCKS if self.profile == Profile::WebGl2 => Reply::Int(
                 program
                     .reflection
                     .as_ref()
-                    .map_or(0, |r| r.active_uniforms.len() as i64),
+                    .map_or(0, |r| r.uniform_blocks.len() as i64),
             ),
             0x8b89 => Reply::Int(
                 program
@@ -86,11 +89,16 @@ impl WebGlContext {
             .and_then(|p| p.reflection.as_ref())
             .ok_or(WebGlError::InvalidOperation)?;
         let (name, size, kind) = if uniform {
-            let item = reflection
-                .active_uniforms
-                .get(index as usize)
-                .ok_or(WebGlError::InvalidValue)?;
-            (&item.name, item.size, item.kind)
+            let index = index as usize;
+            if let Some(item) = reflection.active_uniforms.get(index) {
+                (&item.name, item.size, item.kind)
+            } else {
+                let item = reflection
+                    .block_uniforms
+                    .get(index - reflection.active_uniforms.len())
+                    .ok_or(WebGlError::InvalidValue)?;
+                (&item.name, item.size, item.kind)
+            }
         } else {
             let item = reflection
                 .active_attributes
@@ -106,6 +114,11 @@ impl WebGlContext {
     }
 
     pub(super) fn parameter(&mut self, name: u32) -> Result<Reply, WebGlError> {
+        if self.profile == Profile::WebGl2
+            && let Some(parameter) = self.uniform_buffer_parameter(name)
+        {
+            return Ok(parameter);
+        }
         let result = match name {
             name if self.profile == Profile::WebGl2 && feedback::is_parameter(name) => {
                 self.feedback.parameter(name)?
@@ -177,7 +190,9 @@ impl WebGlContext {
             0x0b73 => Reply::Float(self.depth.clear),
             0x0b74 => Reply::Int(self.depth.compare as i64),
             0x0c22 => Reply::Float4(self.clear_color),
-            0x0d52..=0x0d55 => Reply::Int(i64::from(self.current_color_bits((name - 0x0d52) as usize))),
+            0x0d52..=0x0d55 => {
+                Reply::Int(i64::from(self.current_color_bits((name - 0x0d52) as usize)))
+            },
             0x0d56 => Reply::Int(i64::from(self.depth_stencil_bits(true))),
             0x0d57 => Reply::Int(i64::from(self.depth_stencil_bits(false))),
             0x8ca7 => self
@@ -263,6 +278,6 @@ pub(super) fn variable_type(kind: webgl_essl::ast::TypeKind) -> Result<u32, WebG
         USampler3D => 0x8dd3,
         USamplerCube => 0x8dd4,
         USampler2DArray => 0x8dd7,
-        Void | Struct(_) => return Err(WebGlError::InvalidOperation),
+        Void | Struct(_) | UniformBlock(_) => return Err(WebGlError::InvalidOperation),
     })
 }

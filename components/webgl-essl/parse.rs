@@ -16,7 +16,7 @@
 //! [`Parser::eat_keyword`]) live here; submodules read them through
 //! private-but-child-visible Rust scoping rules.
 
-use crate::ast::TranslationUnit;
+use crate::ast::{MatrixOrder, TranslationUnit};
 use crate::error::{Error, ErrorKind};
 use crate::span::Span;
 use crate::token::{Keyword, Punct, Token, TokenKind};
@@ -24,6 +24,7 @@ use crate::token::{Keyword, Punct, Token, TokenKind};
 mod decl;
 mod expr;
 mod stmt;
+mod uniform_block;
 
 pub fn parse(tokens: Vec<Token>, src_len: usize) -> Result<TranslationUnit, Error> {
     parse_with_fragment_output_alias(tokens, src_len, false)
@@ -47,6 +48,7 @@ fn parse_with_fragment_output_alias(
         src_len,
         fragment_output_alias,
         struct_indices: std::collections::HashMap::new(),
+        uniform_matrix_order: MatrixOrder::default(),
     };
     let start = p.peek_span().start;
     let mut decls = Vec::new();
@@ -68,6 +70,7 @@ struct Parser {
     idx: usize,
     src_len: usize,
     fragment_output_alias: bool,
+    uniform_matrix_order: MatrixOrder,
     /// User-defined struct names seen so far at file scope,
     /// mapped to their index in the translation unit's struct
     /// registry (assigned in source order). `type_spec` accepts

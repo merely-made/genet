@@ -106,6 +106,8 @@ mod stage_locations;
 mod stencil;
 #[path = "webgl_binding/textures.rs"]
 mod textures;
+#[path = "webgl_binding/uniform_blocks.rs"]
+mod uniform_blocks;
 
 #[path = "webgl_binding/integer_sampling.rs"]
 mod integer_sampling;

@@ -139,6 +139,7 @@ impl WebGlContext {
         let (width, height) = self.canvas.output.size;
         self.canvas.resize(width, height)?;
         self.buffers.clear();
+        self.buffer_types.clear();
         self.textures.clear();
         self.texture_sampling.clear();
         self.texture_targets.clear();
@@ -161,6 +162,7 @@ impl WebGlContext {
         self.reset_vertex_arrays();
         self.bound_array_buffer = None;
         self.bound_pixel_unpack_buffer = None;
+        self.uniform_buffers = uniform_buffers::UniformBuffers::default();
         self.bound_texture_2d_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.bound_texture_cube_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.bound_texture_3d_units = [None; MAX_TEXTURE_IMAGE_UNITS];
@@ -204,6 +206,7 @@ impl WebGlContext {
             BufferTarget::ElementArrayBuffer => self.vertex_array().element_buffer,
             BufferTarget::PixelUnpackBuffer => self.bound_pixel_unpack_buffer,
             BufferTarget::TransformFeedbackBuffer => self.feedback.buffer,
+            BufferTarget::UniformBuffer => self.uniform_buffers.generic,
             BufferTarget::CopyReadBuffer => self.feedback.copy_read,
             BufferTarget::CopyWriteBuffer => self.feedback.copy_write,
         }
@@ -226,6 +229,7 @@ impl WebGlContext {
         program.pipelines.clear();
         program.feedback.install(None);
         program.uniform_block_bytes.clear();
+        program.uniform_block_bindings.clear();
         program.sampler_texture_units.clear();
         program.link_status = false;
         program.info_log = message.to_string();

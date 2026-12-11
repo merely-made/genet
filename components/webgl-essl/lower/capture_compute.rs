@@ -61,11 +61,7 @@ pub fn compile_capture(
             .stack_size(8 * 1024 * 1024)
             .spawn_scoped(scope, move || {
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let plan = plan_link(
-                        &vertex.prepared.tu,
-                        &fragment.prepared.tu,
-                        &fragment.prepared.reachable_globals,
-                    )?;
+                    let plan = plan_link(&vertex.prepared, &fragment.prepared)?;
                     let body = build_capture_body(&vertex.prepared, &plan, names)
                         .map_err(LinkedCompileError::Lower)?;
                     emit_capture(body).map_err(LinkedCompileError::Lower)

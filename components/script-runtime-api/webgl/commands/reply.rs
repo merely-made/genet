@@ -5,6 +5,30 @@ use webgl_api::{PowerPreference, Reply, UniformValue};
 
 use super::{CallCx, ScriptEngine};
 
+pub(super) fn encode_parameter<E: ScriptEngine>(
+    cx: &mut E::CallCx<'_>,
+    reply: Reply,
+) -> Result<E::Value, E::Error> {
+    let parameter = match reply {
+        Reply::Int(value) => format!("i{value}"),
+        Reply::Float(value) => format!("i{value}"),
+        Reply::Float2([first, second]) => format!("f{},{}", first.to_bits(), second.to_bits()),
+        Reply::Bool(value) => if value { "b1" } else { "b0" }.to_owned(),
+        Reply::Text(value) => format!("s{value}"),
+        Reply::UIntList(values) => format!("u{}", serde_json::json!(values)),
+        Reply::Object(id) => format!("o{}", id.0),
+        Reply::Float4(values) => format!(
+            "f{},{},{},{}",
+            values[0].to_bits(),
+            values[1].to_bits(),
+            values[2].to_bits(),
+            values[3].to_bits()
+        ),
+        _ => return Ok(cx.make_null()),
+    };
+    cx.make_string(&parameter)
+}
+
 pub(super) fn encode<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     reply: Reply,

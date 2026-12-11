@@ -132,6 +132,7 @@ impl WebGlContext {
                 pipelines: HashMap::new(),
                 feedback: feedback::ProgramFeedback::default(),
                 uniform_block_bytes: Vec::new(),
+                uniform_block_bindings: Vec::new(),
                 sampler_texture_units: Vec::new(),
                 link_status: false,
                 info_log: String::new(),
@@ -257,6 +258,12 @@ impl WebGlContext {
             .entry(cache_key)
             .or_insert_with(|| translated.clone());
         let reflection = translated.reflection.clone();
+        if let Err(message) =
+            uniform_buffers::validate_uniform_blocks(&self.canvas.device, &reflection)
+        {
+            self.set_program_link_failure(program, message);
+            return;
+        }
         let Some(program_object) = self.programs.get_mut(&program) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
@@ -273,6 +280,7 @@ impl WebGlContext {
         program_object.attribute_locations = attribute_locations;
         program_object.translated = Some(translated);
         program_object.uniform_block_bytes = vec![0u8; reflection.uniform_block_size as usize];
+        program_object.uniform_block_bindings = vec![0; reflection.uniform_blocks.len()];
         // WebGL initializes sampler uniforms to texture unit 0. Keeping them
         // unset here makes helper programs that rely on the default sampler
         // value fail at draw time even though link succeeds.

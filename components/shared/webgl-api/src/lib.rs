@@ -7,17 +7,21 @@
 mod compressed;
 mod context;
 mod feedback;
+mod objects;
 mod pixels;
 mod query;
 mod renderbuffer;
 mod reply;
+mod uniform_blocks;
 pub use compressed::{BlockSource, ClientBytes, CompressedTextureCommand};
 pub use context::{ContextAttributes, ContextRequest, PowerPreference, Profile};
 pub use feedback::TransformFeedbackCommand;
+pub use objects::{ObjectId, ObjectKind};
 pub use pixels::{PixelArrayKind, PixelSource, ReadDestination};
 pub use query::QueryCommand;
 pub use renderbuffer::RenderbufferCommand;
 pub use reply::{Reply, UniformValue};
+pub use uniform_blocks::UniformBlockCommand;
 
 /// Plain declarations used by the host's separately versioned worker codec.
 #[doc(hidden)]
@@ -26,36 +30,13 @@ pub const WIRE_DECLARATIONS: &[&str] = &[
     include_str!("compressed.rs"),
     include_str!("context.rs"),
     include_str!("feedback.rs"),
+    include_str!("objects.rs"),
     include_str!("pixels.rs"),
     include_str!("query.rs"),
     include_str!("renderbuffer.rs"),
     include_str!("reply.rs"),
+    include_str!("uniform_blocks.rs"),
 ];
-
-/// A handle issued by one context. Zero is the WebIDL null object.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub struct ObjectId(pub u64);
-
-impl ObjectId {
-    pub const NULL: Self = Self(0);
-    pub const FOREIGN: Self = Self(u64::MAX);
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ObjectKind {
-    Buffer,
-    Shader,
-    Program,
-    Texture,
-    Framebuffer,
-    Renderbuffer,
-    UniformLocation,
-    VertexArray,
-    Sampler,
-    Query,
-    Sync,
-    TransformFeedback,
-}
 
 #[derive(Debug, PartialEq)]
 pub enum BufferData {
@@ -118,6 +99,7 @@ pub enum Command {
     /// Replies with whether more completions are still pending.
     PublishCompletions,
     Query(QueryCommand),
+    UniformBlock(UniformBlockCommand),
     Delete {
         kind: ObjectKind,
         object: ObjectId,

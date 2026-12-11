@@ -15,6 +15,7 @@ mod reply;
 mod stencil;
 mod sync;
 mod textures;
+mod uniform_blocks;
 
 pub(super) struct CreateContext;
 impl<E: ScriptEngine> NativeFn<E> for CreateContext {
@@ -83,12 +84,23 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
                     webgl_api::TransformFeedbackCommand::IndexedParameter { .. }
                 )
                 | Command::Query(QueryCommand::Parameter { .. })
+                | Command::UniformBlock(
+                    webgl_api::UniformBlockCommand::Indices { .. }
+                        | webgl_api::UniformBlockCommand::Parameter { .. }
+                )
         );
         let reply = with_webgl_ctx::<E>(cx, index, command);
         // Dense rows can go straight into the branded JS byte view. Keep the
         // row protocol for clipped/strided writes and engines without a native
         // view operation: unrelated destination bytes must not be rewritten.
-        if let Reply::PixelRows { x: 0, y: 0, row_bytes, destination_stride, bytes } = &reply {
+        if let Reply::PixelRows {
+            x: 0,
+            y: 0,
+            row_bytes,
+            destination_stride,
+            bytes,
+        } = &reply
+        {
             if u64::from(*row_bytes) == *destination_stride {
                 let target = cx.arg(10);
                 if cx.write_byte_array(&target, bytes).is_ok() {
@@ -97,26 +109,7 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
             }
         }
         if parameter {
-            let parameter = match reply {
-                Reply::Int(value) => format!("i{value}"),
-                Reply::Float(value) => format!("i{value}"),
-                Reply::Float2([first, second]) => {
-                    format!("f{},{}", first.to_bits(), second.to_bits())
-                },
-                Reply::Bool(value) => if value { "b1" } else { "b0" }.to_owned(),
-                Reply::Text(value) => format!("s{value}"),
-                Reply::UIntList(values) => format!("u{}", serde_json::json!(values)),
-                Reply::Object(id) => format!("o{}", id.0),
-                Reply::Float4(values) => format!(
-                    "f{},{},{},{}",
-                    values[0].to_bits(),
-                    values[1].to_bits(),
-                    values[2].to_bits(),
-                    values[3].to_bits()
-                ),
-                _ => return Ok(cx.make_null()),
-            };
-            return cx.make_string(&parameter);
+            return reply::encode_parameter::<E>(cx, reply);
         }
         reply::encode::<E>(cx, reply)
     }
@@ -218,6 +211,14 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         },
         "createQuery" | "beginQuery" | "endQuery" | "getQuery" | "getQueryParameter" => {
             return queries::decode::<E>(cx, &name);
+        },
+        "getUniformIndices"
+        | "getActiveUniforms"
+        | "getUniformBlockIndex"
+        | "getActiveUniformBlockParameter"
+        | "getActiveUniformBlockName"
+        | "uniformBlockBinding" => {
+            return uniform_blocks::decode::<E>(cx, &name);
         },
         "clearColor" => ClearColor([n!(2, f32), n!(3, f32), n!(4, f32), n!(5, f32)]),
         "clearDepth" => ClearDepth(n!(2, f32)),

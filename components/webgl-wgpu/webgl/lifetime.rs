@@ -36,6 +36,7 @@ impl WebGlContext {
                 }
                 self.detach_deleted_buffer(id);
                 self.feedback.detach_buffer(id);
+                self.uniform_buffers.detach(id);
             },
             ObjectKind::Framebuffer => {
                 self.unbind_deleted_framebuffer(WebGlFramebufferId(object.0))
@@ -101,6 +102,7 @@ impl WebGlContext {
                 let id = WebGlBufferId(object.0);
                 if self.bound_array_buffer == Some(id)
                     || self.feedback.references_buffer(id)
+                    || self.uniform_buffers.references(id)
                     || self.bound_pixel_unpack_buffer == Some(id)
                     || self.default_vertex_array.references(id)
                     || self.vertex_arrays.values().any(|vao| vao.references(id))
@@ -108,6 +110,7 @@ impl WebGlContext {
                     return false;
                 }
                 self.buffers.remove(&id);
+                self.buffer_types.remove(&id);
             },
             ObjectKind::Texture => {
                 let id = WebGlTextureId(object.0);

@@ -62,6 +62,11 @@ onmessage = function(e) {
   check(gl2.getShaderSource(shader) === source && gl2.getAttachedShaders(program)[0] === shader, 'shader schema');
   gl2.detachShader(program, shader);
   check(gl2.getAttachedShaders(program).length === 0, 'worker shader detach');
+  const uniforms = gl2.createBuffer();
+  gl2.bindBuffer(gl2.UNIFORM_BUFFER, uniforms);
+  gl2.bufferData(gl2.UNIFORM_BUFFER, new Float32Array([0, 1, 0, 1]), gl2.STATIC_DRAW);
+  gl2.bindBufferBase(gl2.UNIFORM_BUFFER, 0, uniforms);
+  check(gl2.getIndexedParameter(gl2.UNIFORM_BUFFER_BINDING, 0) === uniforms, 'uniform buffer schema');
   gl.clear(0x80000000);
   check(gl.getError() === gl.INVALID_VALUE, 'backend rejection');
   const buffer = gl2.createBuffer();

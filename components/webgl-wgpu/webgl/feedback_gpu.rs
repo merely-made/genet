@@ -1,8 +1,7 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
-use super::pipeline::{GroupZero, build_group_zero_bind_group};
-use super::samplers::SamplerView;
+use super::pipeline::{GroupZero, GroupZeroResources, build_group_zero_bind_group};
 use webgl_essl::lower::{CAPTURE_WORKGROUP_SIZE, CaptureShader};
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 
@@ -76,7 +75,7 @@ impl CapturePipeline {
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        resources: (Option<&[u8]>, &[SamplerView]),
+        resources: GroupZeroResources<'_>,
         input: &[u8],
         vertex_count: u32,
         targets: &[CaptureTarget],
@@ -95,7 +94,7 @@ impl CapturePipeline {
             entries: &[binding(0, &input), binding(1, &packed)],
         });
         let GroupZero { bind_group, .. } =
-            build_group_zero_bind_group(device, &self.resources, resources.0, resources.1);
+            build_group_zero_bind_group(device, &self.resources, resources, true);
         let groups = vertex_count.div_ceil(CAPTURE_WORKGROUP_SIZE);
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());

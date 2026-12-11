@@ -163,7 +163,6 @@ pub fn compile_linked(
             vv.info_log, fv.info_log
         )));
     }
-    let plan = plan_link(&vertex, &fragment, &fragment_checked.reachable_globals)?;
     let vertex = PreparedShader {
         source: vertex_source.to_owned(),
         stage: validate::ShaderStage::Vertex,
@@ -182,6 +181,7 @@ pub fn compile_linked(
         reachable_array_sizes: fragment_checked.reachable_array_sizes,
         reachable_struct_fields: fragment_checked.reachable_struct_fields,
     };
+    let plan = plan_link(&vertex, &fragment)?;
     lower_linked(&vertex, &fragment, &plan)
 }
 
@@ -196,27 +196,26 @@ pub fn link_compiled(
     {
         return Err(LinkedCompileError::Link("shader stage mismatch".into()));
     }
-    let plan = plan_link(
-        &vertex.prepared.tu,
-        &fragment.prepared.tu,
-        &fragment.prepared.reachable_globals,
-    )?;
+    let plan = plan_link(&vertex.prepared, &fragment.prepared)?;
     lower_linked(&vertex.prepared, &fragment.prepared, &plan)
 }
 
 fn plan_link(
-    vertex: &TranslationUnit,
-    fragment: &TranslationUnit,
-    fragment_uses: &HashSet<Span>,
+    vertex: &PreparedShader,
+    fragment: &PreparedShader,
 ) -> Result<reflect::LinkedProgramPlan, LinkedCompileError> {
-    let vertex_version = vertex.effective_version();
-    let fragment_version = fragment.effective_version();
+    let vertex_version = vertex.tu.effective_version();
+    let fragment_version = fragment.tu.effective_version();
     if vertex_version != fragment_version {
         return Err(LinkedCompileError::Link(format!(
             "shader language version mismatch: vertex ESSL {vertex_version}, fragment ESSL {fragment_version}"
         )));
     }
-    reflect::LinkedProgramPlan::build(vertex, fragment, fragment_uses)
+    let blocks = |shader: &PreparedShader| {
+        reflect::std140::blocks(&shader.tu, shader.stage, &shader.types)
+            .map_err(LinkedCompileError::Lower)
+    };
+    reflect::LinkedProgramPlan::build(vertex, fragment, blocks(vertex)?, blocks(fragment)?)
         .map_err(|_| LinkedCompileError::Link("stage interface or uniform type conflict".into()))
 }
 
@@ -275,6 +274,9 @@ fn lower_linked(
         .map_err(|_| {
             LinkedCompileError::Link("emitted uniform block does not match linked activity".into())
         })?;
+    (reflection.uniform_blocks, reflection.block_uniforms) = plan
+        .named_blocks
+        .reflect(reflection.active_uniforms.len() as u32);
     Ok(LinkedCompileResult {
         vertex_wgsl,
         image_vertex_wgsl,

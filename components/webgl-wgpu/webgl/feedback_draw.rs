@@ -5,8 +5,7 @@ use std::ops::Range;
 
 use super::feedback::{ActiveFeedback, Primitive};
 use super::feedback_gpu::{CapturePipeline, CaptureTarget};
-use super::pipeline::program_binding_layout;
-use super::samplers::SamplerView;
+use super::pipeline::{GroupZeroResources, program_binding_layout};
 use super::vertex_arrays::{packed_type, scalar_size};
 use super::vertex_inputs::float_components;
 use super::*;
@@ -19,8 +18,7 @@ impl WebGlContext {
         mode: PrimitiveMode,
         vertices: Range<u32>,
         instances: u32,
-        uniform_bytes: &[u8],
-        sampler_views: &[SamplerView],
+        resources: GroupZeroResources<'_>,
     ) -> Result<(), WebGlError> {
         let primitive = match mode {
             PrimitiveMode::Points => Primitive::Points,
@@ -152,10 +150,7 @@ impl WebGlContext {
             pipeline.encode(
                 &self.canvas.device,
                 &mut encoder,
-                (
-                    (!uniform_bytes.is_empty()).then_some(uniform_bytes),
-                    sampler_views,
-                ),
+                resources,
                 &input,
                 batch,
                 &targets,

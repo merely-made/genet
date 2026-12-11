@@ -1138,6 +1138,30 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
         }
     }
 
+    fn visit_uniform_block(
+        &mut self,
+        block: &'tree crate::ast::UniformBlockDecl,
+        visit: Visit,
+    ) -> Walk {
+        if visit == Visit::Pre {
+            self.note_reserved_if_any(&block.name, block.name_span);
+            if let Some(instance) = &block.instance {
+                self.note_reserved_if_any(&instance.name, instance.name_span);
+            }
+            for member in &block.members {
+                let field = &member.field;
+                self.note_reserved_if_any(&field.name, field.name_span);
+                self.note_precision_missing_if_any(
+                    &field.name,
+                    field.name_span,
+                    field.ty.kind,
+                    field.precision.is_some(),
+                );
+            }
+        }
+        Walk::Continue
+    }
+
     fn visit_global_decl(&mut self, g: &'tree GlobalDecl, visit: Visit) -> Walk {
         let is_const = g.storage == crate::ast::StorageQualifier::Const;
         if visit == Visit::Pre {

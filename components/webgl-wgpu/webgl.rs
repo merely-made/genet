@@ -68,6 +68,7 @@ pub enum BufferTarget {
     ElementArrayBuffer,
     PixelUnpackBuffer,
     TransformFeedbackBuffer,
+    UniformBuffer,
     CopyReadBuffer,
     CopyWriteBuffer,
 }
@@ -290,6 +291,7 @@ struct ProgramObject {
     /// setters at the offsets the reflection records; uploaded
     /// to the GPU on each draw.
     uniform_block_bytes: Vec<u8>,
+    uniform_block_bindings: Vec<u32>,
     /// Per-sampler texture-unit assignments set via
     /// `uniform1i` on the sampler's location. Indexed by
     /// sampler member index.
@@ -310,6 +312,7 @@ pub struct WebGlContext {
     cull_face: Option<wgpu::Face>,
     front_face: wgpu::FrontFace,
     buffers: HashMap<WebGlBufferId, BufferObject>,
+    buffer_types: HashMap<WebGlBufferId, BufferTarget>,
     textures: HashMap<WebGlTextureId, TextureObject>,
     texture_targets: HashMap<WebGlTextureId, TextureKind>,
     texture_sampling: HashMap<WebGlTextureId, samplers::TextureSampling>,
@@ -330,6 +333,7 @@ pub struct WebGlContext {
     finished: bool,
     readback: Option<readback::DrawingBufferRead>,
     feedback: feedback::FeedbackState,
+    uniform_buffers: uniform_buffers::UniformBuffers,
     queries: queries::QueryState,
     extensions: extensions::ExtensionState,
     bound_vertex_array: Option<ObjectId>,
@@ -429,6 +433,7 @@ mod state;
 mod stencil;
 mod sync;
 mod texture_images;
+mod uniform_buffers;
 mod uniforms;
 mod vertex_arrays;
 use vertex_arrays::VertexAttribState;
@@ -481,6 +486,7 @@ impl WebGlContext {
             cull_face: Some(wgpu::Face::Back),
             front_face: wgpu::FrontFace::Ccw,
             buffers: HashMap::new(),
+            buffer_types: HashMap::new(),
             textures: HashMap::new(),
             texture_targets: HashMap::new(),
             texture_sampling: HashMap::new(),
@@ -504,6 +510,7 @@ impl WebGlContext {
             generic_attribs: [[0.0, 0.0, 0.0, 1.0]; MAX_VERTEX_ATTRIBS],
             bound_array_buffer: None,
             bound_pixel_unpack_buffer: None,
+            uniform_buffers: uniform_buffers::UniformBuffers::default(),
             bound_texture_2d_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             bound_texture_cube_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             bound_texture_3d_units: [None; MAX_TEXTURE_IMAGE_UNITS],

@@ -21,6 +21,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
+use crate::PreparedShader;
 use crate::ast::{
     ExternalDecl, GlobalDecl, PrecisionQualifier, StorageQualifier, TranslationUnit, TypeKind,
 };
@@ -28,6 +29,7 @@ use crate::span::Span;
 use crate::validate::ShaderStage;
 
 mod activity;
+pub(crate) mod std140;
 
 /// One immutable layout decision shared by both stages of a linked program.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +37,7 @@ pub(crate) struct LinkedProgramPlan {
     pub(crate) uniforms: Vec<LinkedUniform>,
     pub(crate) varyings: Vec<LinkedVarying>,
     pub(crate) samplers: Vec<SamplerBinding>,
+    pub(crate) named_blocks: std140::LinkedBlocks,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -147,16 +150,48 @@ pub struct LinkedProgramReflection {
     pub active_uniforms: Vec<ActiveUniform>,
     /// Written user-defined fragment outputs and their emitted locations.
     pub fragment_outputs: Vec<OutputBinding>,
+    /// Active named buffer bindings in WebGL's uniform block index order.
+    pub uniform_blocks: Vec<UniformBlockBinding>,
+    /// Named-block leaves following the default uniforms in active-uniform
+    /// index order. Their offsets refer to their indexed buffer binding.
+    pub block_uniforms: Vec<ActiveBlockUniform>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UniformBlockBinding {
+    pub name: String,
+    pub shader_binding: u32,
+    pub byte_size: u32,
+    pub referenced_by_vertex: bool,
+    pub referenced_by_fragment: bool,
+    pub uniform_indices: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveBlockUniform {
+    pub name: String,
+    pub kind: TypeKind,
+    pub size: u32,
+    pub block_index: u32,
+    pub byte_offset: u32,
+    pub array_stride: Option<u32>,
+    pub matrix_stride: Option<u32>,
+    pub row_major: bool,
 }
 
 impl LinkedProgramPlan {
     /// Build shared ordering from vertex then fragment declarations and match
     /// varyings by name, independent of declaration order in either stage.
     pub(crate) fn build(
-        vertex: &TranslationUnit,
-        fragment: &TranslationUnit,
-        fragment_uses: &HashSet<Span>,
+        vertex: &PreparedShader,
+        fragment: &PreparedShader,
+        vertex_blocks: Vec<std140::BlockLayout>,
+        fragment_blocks: Vec<std140::BlockLayout>,
     ) -> Result<Self, ()> {
+        let vertex_uses = &vertex.reachable_globals;
+        let fragment_uses = &fragment.reachable_globals;
+        let vertex = &vertex.tu;
+        let fragment = &fragment.tu;
         let vr = reflect(vertex, ShaderStage::Vertex);
         let mut fr = reflect(fragment, ShaderStage::Fragment);
         let active_inputs = reachable_names(fragment, fragment_uses, |storage| {
@@ -228,10 +263,19 @@ impl LinkedProgramPlan {
                 });
             }
         }
+        let first_block_binding = 1 + 2 * samplers.len() as u32;
+        let named_blocks = std140::LinkedBlocks::link(
+            vertex_blocks,
+            fragment_blocks,
+            vertex_uses,
+            fragment_uses,
+            first_block_binding,
+        )?;
         Ok(Self {
             uniforms,
             varyings,
             samplers,
+            named_blocks,
         })
     }
 }

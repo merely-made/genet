@@ -488,3 +488,12 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   carries the host-only placeholder presentation command. One Vano batch
   hit the VM allocator panic; the isolated ANGLE retry and eight-page
   batch retry both finished with zero failures. The failed run is retained.
+- 2026-12-10: ESSL std140 reflection and direct GPU binding of indexed
+  uniform buffers drive both rasterization and transform feedback.
+  Physical tests verify row-major rectangular matrices, array indexing,
+  range and ownership rejection, buffer edits, and queries after shader
+  detachment. Ten unchanged pages finish with zero failures on both engines,
+  including `uniform-buffers.html` at 49/49. The selected 12-slot device
+  reserves one slot for default uniforms and reports 11 named blocks
+  per stage; this is below the WebGL 2 minimum. Worker protocol 11 carries
+  the indexed state and reflection commands.

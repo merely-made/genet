@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use super::pipeline::{build_group_zero_bind_group, build_render_pipeline};
+use super::pipeline::{GroupZeroResources, build_group_zero_bind_group, build_render_pipeline};
 use super::*;
 
 mod commands;
@@ -59,6 +59,14 @@ impl WebGlContext {
         };
         let uniform_block_bytes = program.uniform_block_bytes.clone();
         let sampler_texture_units = program.sampler_texture_units.clone();
+        let uniform_blocks =
+            match self.resolve_uniform_blocks(&reflection, &program.uniform_block_bindings) {
+                Ok(blocks) => blocks,
+                Err(error) => {
+                    self.record_error(error);
+                    return;
+                },
+            };
 
         let Some(end) = first.checked_add(count) else {
             self.record_error(WebGlError::InvalidValue);
@@ -124,15 +132,14 @@ impl WebGlContext {
                 return;
             },
         };
+        let resources = GroupZeroResources {
+            default_uniforms: &uniform_block_bytes,
+            samplers: &sampler_views,
+            uniform_blocks: &uniform_blocks,
+        };
         if let Some(active) = self.feedback.capturing()
-            && let Err(error) = self.capture_draw_arrays(
-                active,
-                mode,
-                first..end,
-                instances,
-                &uniform_block_bytes,
-                &sampler_views,
-            )
+            && let Err(error) =
+                self.capture_draw_arrays(active, mode, first..end, instances, resources)
         {
             self.record_error(error);
             return;
@@ -175,16 +182,7 @@ impl WebGlContext {
         };
 
         let group_zero = pipeline.group_zero_layout.as_ref().map(|layout| {
-            build_group_zero_bind_group(
-                &self.canvas.device,
-                layout,
-                if uniform_block_bytes.is_empty() {
-                    None
-                } else {
-                    Some(uniform_block_bytes.as_slice())
-                },
-                &sampler_views,
-            )
+            build_group_zero_bind_group(&self.canvas.device, layout, resources, false)
         });
 
         let depth_stencil_attachment = depth_stencil
@@ -294,6 +292,14 @@ impl WebGlContext {
         };
         let uniform_block_bytes = program.uniform_block_bytes.clone();
         let sampler_texture_units = program.sampler_texture_units.clone();
+        let uniform_blocks =
+            match self.resolve_uniform_blocks(&reflection, &program.uniform_block_bindings) {
+                Ok(blocks) => blocks,
+                Err(error) => {
+                    self.record_error(error);
+                    return;
+                },
+            };
         let index_input = match self.resolve_indexed_input(mode, index_type, count, offset) {
             Ok(Some(input)) => input,
             Ok(None) => return,
@@ -396,12 +402,12 @@ impl WebGlContext {
             build_group_zero_bind_group(
                 &self.canvas.device,
                 layout,
-                if uniform_block_bytes.is_empty() {
-                    None
-                } else {
-                    Some(uniform_block_bytes.as_slice())
+                GroupZeroResources {
+                    default_uniforms: &uniform_block_bytes,
+                    samplers: &sampler_views,
+                    uniform_blocks: &uniform_blocks,
                 },
-                &sampler_views,
+                false,
             )
         });
 

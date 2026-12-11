@@ -24,7 +24,20 @@ impl Parser {
             return self.struct_decl(start);
         }
         if let Some(start) = self.eat_keyword(Keyword::Layout) {
-            return self.location_decl(start);
+            self.expect_punct(Punct::LParen, "`(` after layout")?;
+            let qualifier = self.expect_ident("layout qualifier")?;
+            return if qualifier.0 == "location" {
+                self.location_decl(start)
+            } else {
+                self.layout_uniform_block(start, qualifier)
+            };
+        }
+        if matches!(self.peek_kind(), Some(TokenKind::Keyword(Keyword::Uniform)))
+            && matches!(self.peek_at(1), Some(TokenKind::Ident(_)))
+            && matches!(self.peek_at(2), Some(TokenKind::Punct(Punct::LBrace)))
+        {
+            let start = self.bump().expect("uniform keyword").span;
+            return self.uniform_block(start, self.uniform_matrix_order);
         }
         if let Some(storage) = self.peek_storage_qualifier() {
             return self.global_decl(storage, None);
@@ -70,16 +83,22 @@ impl Parser {
         }))
     }
 
-    fn struct_field_line(&mut self, fields: &mut Vec<StructField>) -> Result<(), Error> {
+    pub(super) fn struct_field_line(&mut self, fields: &mut Vec<StructField>) -> Result<(), Error> {
         // `<type> <name> [, <name>]* ;` — multiple fields can share one type.
+        let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
         loop {
             let (name, name_span) = self.expect_ident("field name")?;
-            let field_span = ty.span.merge(name_span);
+            let array = self.optional_array_length()?;
+            let field_span = ty
+                .span
+                .merge(array.as_ref().map_or(name_span, |(_, span)| *span));
             fields.push(StructField {
                 ty: ty.clone(),
+                precision,
                 name,
                 name_span,
+                array_length: array.map(|(length, _)| length),
                 span: field_span,
             });
             match self.peek_kind() {
@@ -185,17 +204,6 @@ impl Parser {
     }
 
     fn location_decl(&mut self, start: Span) -> Result<ExternalDecl, Error> {
-        self.expect_punct(Punct::LParen, "`(` after layout")?;
-        let (qualifier, span) = self.expect_ident("layout qualifier")?;
-        if qualifier != "location" {
-            return Err(Error::new(
-                ErrorKind::Expected {
-                    wanted: "`location` layout qualifier",
-                    got: qualifier,
-                },
-                span,
-            ));
-        }
         self.expect_punct(Punct::Assign, "`=` after location")?;
         let location = match self.peek_kind() {
             Some(TokenKind::IntLit(value)) => u32::try_from(*value).ok(),

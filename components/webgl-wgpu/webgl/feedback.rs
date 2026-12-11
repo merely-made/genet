@@ -250,6 +250,7 @@ pub(super) fn is_parameter(name: u32) -> bool {
 impl WebGlContext {
     pub(super) fn feedback_buffer_conflicts(&self, buffer: WebGlBufferId) -> bool {
         self.vertex_array().references(buffer)
+            || self.uniform_buffers.references(buffer)
             || [
                 self.bound_array_buffer,
                 self.bound_pixel_unpack_buffer,
@@ -324,8 +325,25 @@ impl WebGlContext {
                 index,
                 buffer,
                 range,
-            } => self.bind_feedback_buffer(target, index, buffer, range)?,
+            } => {
+                if target == uniform_buffers::TARGET {
+                    self.bind_uniform_buffer(index, buffer, range)?;
+                } else {
+                    self.bind_feedback_buffer(target, index, buffer, range)?;
+                }
+            },
             IndexedParameter { name, index } => {
+                if matches!(
+                    name,
+                    uniform_buffers::BUFFER_BINDING
+                        | uniform_buffers::BUFFER_START
+                        | uniform_buffers::BUFFER_SIZE
+                ) {
+                    return self.indexed_uniform_parameter(name, index);
+                }
+                if !matches!(name, BUFFER_BINDING | BUFFER_START | BUFFER_SIZE) {
+                    return Err(WebGlError::InvalidEnum);
+                }
                 let binding = self
                     .feedback
                     .bound()
@@ -336,7 +354,7 @@ impl WebGlContext {
                     BUFFER_BINDING => vertex_arrays::buffer_binding(binding.map(|b| b.buffer)),
                     BUFFER_START => Reply::Int(binding.map_or(0, |b| b.offset) as i64),
                     BUFFER_SIZE => Reply::Int(binding.and_then(|b| b.size).unwrap_or(0) as i64),
-                    _ => return Err(WebGlError::InvalidEnum),
+                    _ => unreachable!("validated indexed buffer parameter"),
                 });
             },
             Begin(mode) => self.begin_feedback(mode)?,
@@ -410,6 +428,7 @@ impl WebGlContext {
                 Some(_) => return Err(WebGlError::InvalidValue),
                 None => (0, None),
             };
+            self.set_buffer_type(BufferTarget::TransformFeedbackBuffer, buffer)?;
             Some(OutputBinding {
                 buffer,
                 offset,

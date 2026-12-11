@@ -44,10 +44,12 @@ use crate::validate::ShaderStage;
 mod capture;
 mod capture_compute;
 mod constants;
+pub(crate) use constants::fold_interface_dimensions;
 mod constructors;
 mod index;
 mod integers;
 mod logic;
+mod named_uniforms;
 mod raster_depth;
 mod stage_io;
 mod texture;
@@ -398,6 +400,8 @@ struct Ctx<'a> {
     /// the per-shader uniform block. Empty when the shader declares
     /// no uniforms.
     uniforms: HashMap<String, UniformBinding>,
+    named_uniforms: named_uniforms::Registry,
+    interface_indices: HashMap<Span, i64>,
     /// ESSL sampler name -> its OpVariable in UniformConstant
     /// storage and the matching SPIR-V SampledImage type id.
     samplers: HashMap<String, SamplerBinding>,
@@ -456,6 +460,7 @@ struct Ctx<'a> {
     /// assignment). Each entry caches the `OpTypeStruct` id and
     /// a field map for `s.field` access lowering.
     struct_types: Vec<StructTypeInfo>,
+    logical_array_types: HashMap<(Word, u32), Word>,
     /// Struct tag name â†’ its registry index. Lets `Foo(args)`
     /// constructor calls resolve in `lower_expr`'s `Call`
     /// branch in O(1).
@@ -468,6 +473,8 @@ struct StructTypeInfo {
     /// Field name â†’ (zero-based member index, ESSL type).
     fields: HashMap<String, (u32, TypeKind)>,
     field_types: Vec<TypeKind>,
+    field_value_types: Vec<Word>,
+    field_array_lengths: Vec<Option<u32>>,
 }
 
 struct InputBinding {
@@ -518,6 +525,15 @@ struct UniformField {
     member_index: u32,
     pointee_type: Word,
     fields: Rc<[UniformField]>,
+}
+
+fn logical_array_type(ctx: &mut Ctx, element: Word, length: u32) -> Word {
+    *ctx.logical_array_types
+        .entry((element, length))
+        .or_insert_with(|| {
+            let length = ctx.b.constant_bit32(ctx.uint_types[0], length);
+            ctx.b.type_array(element, length)
+        })
 }
 
 #[derive(Clone, Copy)]
@@ -638,6 +654,20 @@ fn build_spirv(
     // bindings starting at 1 (Binding 0 is the uniform block
     // when present).
     let samplers = texture::register(&mut b, tu, stage_types, type_sampler, plan)?;
+    let standalone_blocks;
+    let named_blocks = if let Some(plan) = plan {
+        plan.named_blocks.stage(stage)
+    } else {
+        standalone_blocks =
+            crate::reflect::std140::standalone(tu, stage, types, 1 + 2 * samplers.len() as u32)?;
+        &standalone_blocks
+    };
+    let named_uniforms = named_uniforms::register(&mut b, stage_types, named_blocks);
+    let interface_indices = if named_blocks.is_empty() {
+        HashMap::new()
+    } else {
+        constants::interface_indices(tu, types)
+    };
 
     // Detect ESSL 3.00 fragment shaders that declare their own
     // `out` outputs. In that mode the `gl_FragColor` builtin is
@@ -723,6 +753,8 @@ fn build_spirv(
         inputs,
         outputs,
         uniforms,
+        named_uniforms,
+        interface_indices,
         samplers,
         uniform_block_var,
         int_constants: HashMap::new(),
@@ -737,6 +769,7 @@ fn build_spirv(
         types,
         glsl_std_450: None,
         struct_types: Vec::new(),
+        logical_array_types: HashMap::new(),
         struct_name_to_idx: HashMap::new(),
     };
 
@@ -744,15 +777,25 @@ fn build_spirv(
     // order so the registry index matches the parser's
     // `TypeKind::Struct(i)` assignment. Fields fall back to
     // their member types via `spv_type_for_kind`.
+    let dimensions = fold_interface_dimensions(tu, types)?;
     for d in &tu.decls {
         let ExternalDecl::Struct(s) = d else { continue };
         let mut field_types: Vec<Word> = Vec::with_capacity(s.fields.len());
+        let mut field_array_lengths = Vec::with_capacity(s.fields.len());
         let mut fields: HashMap<String, (u32, TypeKind)> = HashMap::new();
         let mut ok = true;
         for (i, f) in s.fields.iter().enumerate() {
             match spv_type_for_kind(&ctx, f.ty.kind) {
-                Some(ty) => {
+                Some(mut ty) => {
+                    let length = f
+                        .array_length
+                        .as_ref()
+                        .map(|bound| dimensions[&bound.span()]);
+                    if let Some(length) = length {
+                        ty = logical_array_type(&mut ctx, ty, length);
+                    }
                     field_types.push(ty);
+                    field_array_lengths.push(length);
                     fields.insert(f.name.clone(), (i as u32, f.ty.kind));
                 },
                 None => {
@@ -769,7 +812,7 @@ fn build_spirv(
                 ),
             });
         }
-        let type_id = ctx.b.type_struct(field_types);
+        let type_id = ctx.b.type_struct(field_types.iter().copied());
         let idx = ctx.struct_types.len() as u32;
         if let Some(n) = &s.name {
             ctx.struct_name_to_idx.insert(n.clone(), idx);
@@ -778,6 +821,8 @@ fn build_spirv(
             type_id,
             fields,
             field_types: s.fields.iter().map(|field| field.ty.kind).collect(),
+            field_value_types: field_types,
+            field_array_lengths,
         });
     }
 
@@ -2293,13 +2338,15 @@ fn lower_struct_field_read(
     field: &str,
     struct_idx: u32,
 ) -> Result<Word, LoweringError> {
-    let &(index, leaf_kind) = ctx.struct_types[struct_idx as usize]
-        .fields
-        .get(field)
-        .ok_or_else(|| LoweringError::UnsupportedShape {
-            what: format!("unknown field `{field}`"),
-        })?;
-    let leaf_ty = spv_type_for_kind(ctx, leaf_kind).expect("registered field type");
+    let structure = &ctx.struct_types[struct_idx as usize];
+    let &(index, _) =
+        structure
+            .fields
+            .get(field)
+            .ok_or_else(|| LoweringError::UnsupportedShape {
+                what: format!("unknown field `{field}`"),
+            })?;
+    let leaf_ty = structure.field_value_types[index as usize];
     let value = lower_expr(ctx, base)?;
     ctx.b
         .composite_extract(leaf_ty, None, value, [index])
@@ -2792,6 +2839,9 @@ fn int_constant(ctx: &mut Ctx, value: i32) -> Word {
 }
 
 fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
+    if let Some(value) = named_uniforms::lower_access(ctx, expr)? {
+        return Ok(value);
+    }
     match expr {
         Expr::FloatLit { value, .. } => Ok(ctx
             .b

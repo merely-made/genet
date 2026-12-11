@@ -3,6 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 use super::samplers::{SamplerView, integer_class, sample_type, view_dimension};
+use super::uniform_buffers::UniformBlockResource;
 use super::*;
 use webgl_essl::ast::SamplerClass;
 
@@ -98,14 +99,16 @@ pub(super) fn build_render_pipeline(
         source: wgpu::ShaderSource::Wgsl(translated.fragment_wgsl.clone().into()),
     });
 
-    let group_zero_layout = (reflection.uniform_block_size > 0 || !reflection.samplers.is_empty())
-        .then(|| {
-            program_binding_layout(
-                device,
-                reflection,
-                wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-            )
-        });
+    let group_zero_layout = (reflection.uniform_block_size > 0
+        || !reflection.samplers.is_empty()
+        || !reflection.uniform_blocks.is_empty())
+    .then(|| {
+        program_binding_layout(
+            device,
+            reflection,
+            wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+        )
+    });
     let bind_group_layouts: Vec<Option<&wgpu::BindGroupLayout>> = group_zero_layout
         .as_ref()
         .map(|l| vec![Some(l)])
@@ -206,6 +209,28 @@ pub(super) fn program_binding_layout(
             count: None,
         });
     }
+    for block in &reflection.uniform_blocks {
+        let stages = if visibility == wgpu::ShaderStages::COMPUTE {
+            block.referenced_by_vertex.then_some(visibility)
+        } else {
+            let mut stages = wgpu::ShaderStages::empty();
+            stages.set(wgpu::ShaderStages::VERTEX, block.referenced_by_vertex);
+            stages.set(wgpu::ShaderStages::FRAGMENT, block.referenced_by_fragment);
+            Some(stages & visibility)
+        };
+        if let Some(stages) = stages {
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: block.shader_binding,
+                visibility: stages,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: std::num::NonZeroU64::new(u64::from(block.byte_size)),
+                },
+                count: None,
+            });
+        }
+    }
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("WebGL program resource layout"),
         entries: &entries,
@@ -230,13 +255,21 @@ enum SamplerCompanion {
     Integer(wgpu::Buffer),
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct GroupZeroResources<'a> {
+    pub(super) default_uniforms: &'a [u8],
+    pub(super) samplers: &'a [SamplerView],
+    pub(super) uniform_blocks: &'a [UniformBlockResource],
+}
+
 pub(super) fn build_group_zero_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    uniform_block_bytes: Option<&[u8]>,
-    sampler_views: &[SamplerView],
+    resources: GroupZeroResources<'_>,
+    capture: bool,
 ) -> GroupZero {
-    let uniform_buffer = uniform_block_bytes.map(|bytes| {
+    let uniform_buffer = (!resources.default_uniforms.is_empty()).then(|| {
+        let bytes = resources.default_uniforms;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("webgl-wgpu uniform Block buffer"),
             size: bytes.len() as u64,
@@ -251,7 +284,8 @@ pub(super) fn build_group_zero_bind_group(
         buffer.unmap();
         buffer
     });
-    let companions: Vec<_> = sampler_views
+    let companions: Vec<_> = resources
+        .samplers
         .iter()
         .map(|view| {
             if let Some(words) = view.integer_state {
@@ -285,7 +319,7 @@ pub(super) fn build_group_zero_bind_group(
             resource: buffer.as_entire_binding(),
         });
     }
-    for (view, companion) in sampler_views.iter().zip(&companions) {
+    for (view, companion) in resources.samplers.iter().zip(&companions) {
         entries.push(wgpu::BindGroupEntry {
             binding: view.image_binding,
             resource: wgpu::BindingResource::TextureView(&view.view),
@@ -296,6 +330,20 @@ pub(super) fn build_group_zero_bind_group(
                 SamplerCompanion::Native(sampler) => wgpu::BindingResource::Sampler(sampler),
                 SamplerCompanion::Integer(state) => state.as_entire_binding(),
             },
+        });
+    }
+    for block in resources
+        .uniform_blocks
+        .iter()
+        .filter(|block| !capture || block.vertex)
+    {
+        entries.push(wgpu::BindGroupEntry {
+            binding: block.binding,
+            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: &block.buffer,
+                offset: block.offset,
+                size: Some(block.size),
+            }),
         });
     }
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {

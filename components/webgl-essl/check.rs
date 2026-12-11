@@ -90,6 +90,10 @@ pub enum TypeDiagnosticKind {
     RedeclaredLocal {
         name: String,
     },
+    InvalidUniformBlock {
+        name: String,
+        reason: &'static str,
+    },
     /// Binary operator does not accept the operand pair under ESSL
     /// rules (e.g., `bool + bool` or `mat3 * mat4`).
     BinaryOpMismatch {
@@ -174,6 +178,9 @@ impl fmt::Display for DiagnosticDisplay<'_> {
                     "{line}:{col}: `{name}` is already declared in this scope"
                 )
             },
+            TypeDiagnosticKind::InvalidUniformBlock { name, reason } => {
+                write!(f, "{line}:{col}: uniform block `{name}`: {reason}")
+            },
             TypeDiagnosticKind::BinaryOpMismatch { op, lhs, rhs } => {
                 write!(
                     f,
@@ -251,6 +258,7 @@ pub enum SymbolKind {
     Var,
     Param,
     Global,
+    BlockUniform,
     Function,
     Builtin,
 }
@@ -260,7 +268,7 @@ pub struct ScopeEntry {
     pub ty: TypeKind,
     pub decl_span: Span,
     pub kind: SymbolKind,
-    array_length: Option<u32>,
+    array: Option<ArrayExtent>,
     /// Function signature when `kind` is `Function` or `Builtin`; None
     /// for vars / params / globals / scalar built-ins.
     pub signature: Option<Signature>,
@@ -272,7 +280,7 @@ impl ScopeEntry {
             ty,
             decl_span,
             kind,
-            array_length: None,
+            array: None,
             signature: None,
         }
     }
@@ -299,6 +307,7 @@ struct TypeChecker {
     version: u32,
     scopes: Vec<Scope>,
     types: HashMap<Span, TypeKind>,
+    arrays: HashMap<Span, ArrayExtent>,
     diagnostics: Vec<TypeDiagnostic>,
     registry: Registry,
     uses: ShaderUses,
@@ -313,6 +322,7 @@ struct TypeChecker {
     /// list in source order. Built at translation-unit Pre time
     /// from `ExternalDecl::Struct` entries.
     structs: Vec<StructEntry>,
+    uniform_blocks: Vec<StructEntry>,
     /// Struct tag name → its registry index. Populated alongside
     /// `structs`. Anonymous structs are not registered here.
     struct_name_to_idx: HashMap<String, u32>,
@@ -322,9 +332,50 @@ struct TypeChecker {
 struct StructEntry {
     /// Optional tag name; matches `StructDecl::name`.
     name: Option<String>,
-    /// (field name, field type) pairs in source order.
-    fields: Vec<(String, TypeKind)>,
+    fields: Vec<AggregateField>,
     depth: usize,
+}
+
+#[derive(Clone)]
+struct AggregateField {
+    name: String,
+    ty: TypeKind,
+    array: Option<ArrayExtent>,
+}
+
+impl From<&StructField> for AggregateField {
+    fn from(field: &StructField) -> Self {
+        Self {
+            name: field.name.clone(),
+            ty: field.ty.kind,
+            array: ArrayExtent::from_length(field.array_length.as_ref()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ArrayExtent {
+    Fixed(u32),
+    Expression,
+}
+
+impl ArrayExtent {
+    fn from_length(length: Option<&Expr>) -> Option<Self> {
+        let length = length?;
+        Some(
+            length
+                .integer_literal()
+                .and_then(|length| u32::try_from(length).ok())
+                .map_or(Self::Expression, Self::Fixed),
+        )
+    }
+
+    fn fixed(self) -> Option<u32> {
+        match self {
+            Self::Fixed(length) => Some(length),
+            Self::Expression => None,
+        }
+    }
 }
 
 impl TypeChecker {
@@ -333,11 +384,13 @@ impl TypeChecker {
             version,
             scopes: Vec::new(),
             types: HashMap::new(),
+            arrays: HashMap::new(),
             diagnostics: Vec::new(),
             registry: Registry::with_builtins(version),
             uses: ShaderUses::default(),
             user_functions: HashMap::new(),
             structs: Vec::new(),
+            uniform_blocks: Vec::new(),
             struct_name_to_idx: HashMap::new(),
         }
     }
@@ -352,8 +405,11 @@ impl TypeChecker {
 
     fn define_in_current(&mut self, name: &str, entry: ScopeEntry) {
         if let Some(top) = self.scopes.last_mut() {
-            if matches!(entry.kind, SymbolKind::Var | SymbolKind::Param)
-                && top.lookup(name).is_some()
+            if let Some(previous) = top.lookup(name)
+                && (matches!(
+                    entry.kind,
+                    SymbolKind::Var | SymbolKind::Param | SymbolKind::BlockUniform
+                ) || previous.kind == SymbolKind::BlockUniform)
             {
                 self.diagnostics.push(TypeDiagnostic {
                     kind: TypeDiagnosticKind::RedeclaredLocal {
@@ -422,11 +478,7 @@ impl TypeChecker {
                         },
                     });
                 }
-                let fields = s
-                    .fields
-                    .iter()
-                    .map(|f| (f.name.clone(), f.ty.kind))
-                    .collect();
+                let fields = s.fields.iter().map(AggregateField::from).collect();
                 let idx = self.structs.len() as u32;
                 if let Some(n) = &s.name {
                     self.struct_name_to_idx.insert(n.clone(), idx);
@@ -465,7 +517,7 @@ impl TypeChecker {
                         ty: f.return_ty.kind,
                         decl_span: f.name_span,
                         kind: SymbolKind::Function,
-                        array_length: None,
+                        array: None,
                         signature: Some(signature),
                     },
                 );
@@ -511,8 +563,72 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                 });
             }
             let mut entry = ScopeEntry::var(g.ty.kind, g.name_span, SymbolKind::Global);
-            entry.array_length = g.array_length;
+            entry.array = g.array_length.map(ArrayExtent::Fixed);
             self.define_in_current(&g.name, entry);
+        }
+        Walk::Continue
+    }
+
+    fn visit_uniform_block(&mut self, block: &'tree UniformBlockDecl, visit: Visit) -> Walk {
+        if visit != Visit::Post {
+            return Walk::Continue;
+        }
+        let error = if self.version < 300 {
+            Some("requires ESSL 3.00")
+        } else if self
+            .uniform_blocks
+            .iter()
+            .any(|entry| entry.name.as_ref() == Some(&block.name))
+        {
+            Some("the block name is already declared")
+        } else if block.members.iter().any(|member| {
+            member.field.ty.kind == TypeKind::Void || member.field.ty.kind.sampler_type().is_some()
+        }) {
+            Some("block members cannot be void or opaque")
+        } else {
+            let mut names = std::collections::HashSet::new();
+            (!block
+                .members
+                .iter()
+                .all(|member| names.insert(&member.field.name)))
+            .then_some("a member name is duplicated")
+        };
+        if let Some(reason) = error {
+            self.diagnostics.push(TypeDiagnostic {
+                kind: TypeDiagnosticKind::InvalidUniformBlock {
+                    name: block.name.clone(),
+                    reason,
+                },
+                span: block.name_span,
+            });
+        }
+        let index = self.uniform_blocks.len() as u32;
+        let fields = block
+            .members
+            .iter()
+            .map(|member| AggregateField::from(&member.field))
+            .collect();
+        self.uniform_blocks.push(StructEntry {
+            name: Some(block.name.clone()),
+            fields,
+            depth: 0,
+        });
+        if let Some(instance) = &block.instance {
+            let mut entry = ScopeEntry::var(
+                TypeKind::UniformBlock(index),
+                instance.name_span,
+                SymbolKind::BlockUniform,
+            );
+            entry.array = ArrayExtent::from_length(instance.array_length.as_ref());
+            self.define_in_current(&instance.name, entry);
+        } else {
+            for member in &block.members {
+                let field = &member.field;
+                let mut entry =
+                    ScopeEntry::var(field.ty.kind, field.name_span, SymbolKind::BlockUniform);
+                entry.array = ArrayExtent::from_length(field.array_length.as_ref());
+                self.define_in_current(&field.name, entry);
+            }
         }
         Walk::Continue
     }
@@ -578,15 +694,18 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                 Expr::Ident { name, span } => {
                     let resolved = self
                         .lookup(name)
-                        .map(|e| (e.ty, e.decl_span, e.kind, e.array_length));
+                        .map(|e| (e.ty, e.decl_span, e.kind, e.array));
                     match resolved {
-                        Some((ty, declaration, kind, array_length)) => {
+                        Some((ty, declaration, kind, array)) => {
                             self.types.insert(*span, ty);
-                            if kind == SymbolKind::Global {
+                            if let Some(array) = array {
+                                self.arrays.insert(*span, array);
+                            }
+                            if matches!(kind, SymbolKind::Global | SymbolKind::BlockUniform) {
                                 self.uses.reference(
                                     declaration,
                                     *span,
-                                    array_length,
+                                    array.and_then(ArrayExtent::fixed),
                                     matches!(ty, TypeKind::Struct(_)),
                                 );
                             }
@@ -709,16 +828,22 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                         // Dispatch on base kind: struct → field
                         // lookup; vector → swizzle. Anything else
                         // becomes InvalidSwizzle.
-                        if let TypeKind::Struct(idx) = bt {
-                            let entry = &self.structs[idx as usize];
+                        if let Some(entry) = match bt {
+                            TypeKind::Struct(idx) => self.structs.get(idx as usize),
+                            TypeKind::UniformBlock(idx) => self.uniform_blocks.get(idx as usize),
+                            _ => None,
+                        } {
                             let resolved = entry
                                 .fields
                                 .iter()
                                 .enumerate()
-                                .find(|(_, (name, _))| name == field);
+                                .find(|(_, member)| &member.name == field);
                             match resolved {
-                                Some((field_index, (_, field_ty))) => {
-                                    self.types.insert(*span, *field_ty);
+                                Some((field_index, member)) => {
+                                    self.types.insert(*span, member.ty);
+                                    if let Some(array) = member.array {
+                                        self.arrays.insert(*span, array);
+                                    }
                                     if let Some(root) = structure_reference_root(base) {
                                         self.uses.project_structure(root, field_index as u32);
                                     }
@@ -784,7 +909,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     if let Some(&struct_idx) = self.struct_name_to_idx.get(callee) {
                         let entry = &self.structs[struct_idx as usize];
                         let field_kinds: Vec<TypeKind> =
-                            entry.fields.iter().map(|(_, t)| *t).collect();
+                            entry.fields.iter().map(|field| field.ty).collect();
                         if arg_types == field_kinds {
                             self.types.insert(*span, TypeKind::Struct(struct_idx));
                             return Walk::Continue;
@@ -867,26 +992,23 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     }
                 },
                 Expr::Index { base, index, span } => {
-                    let uniform_array = if let Expr::Ident { name, .. } = base.as_ref() {
-                        self.lookup(name)
-                            .and_then(|entry| entry.array_length.map(|size| (entry.ty, size)))
+                    let array = self.arrays.get(&base.span()).copied();
+                    let result = if array.is_some() {
+                        self.types.get(&base.span()).copied()
                     } else {
-                        None
-                    };
-                    let result = uniform_array.map(|(kind, _)| kind).or_else(|| {
                         self.types.get(&base.span()).and_then(|&kind| {
                             match ConstructorShape::of(kind)? {
                                 ConstructorShape::Vector { element, .. } => Some(element),
                                 _ => kind.matrix_column(),
                             }
                         })
-                    });
+                    };
                     if let (Some(result), Some(index_kind)) =
                         (result, self.types.get(&index.span()).copied())
                     {
                         if matches!(index_kind, TypeKind::Int | TypeKind::Uint) {
                             self.types.insert(*span, result);
-                            if let Some((_, size)) = uniform_array
+                            if let Some(size) = array.and_then(ArrayExtent::fixed)
                                 && let Some(index) = index
                                     .integer_literal()
                                     .and_then(|index| u32::try_from(index).ok())

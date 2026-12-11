@@ -2,7 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use rspirv::spirv::{StorageClass, Word};
+use rspirv::dr::{InsertPoint, Instruction, Operand};
+use rspirv::spirv::{Op, StorageClass, Word};
 
 use crate::ast::{Expr, TypeKind};
 use crate::constructors::ConstructorShape;
@@ -88,6 +89,17 @@ pub(super) fn lower_index_rhs(
     let kind = classify_arg_kind(ctx, base).ok_or_else(|| LoweringError::UnsupportedShape {
         what: "subscript base type unknown".into(),
     })?;
+    if let Expr::Member {
+        base: owner, field, ..
+    } = base
+        && let Some(TypeKind::Struct(struct_index)) = classify_arg_kind(ctx, owner)
+        && let Some(structure) = ctx.struct_types.get(struct_index as usize)
+        && let Some(&(field_index, _)) = structure.fields.get(field)
+        && let Some(length) = structure.field_array_lengths[field_index as usize]
+    {
+        let array_ty = structure.field_value_types[field_index as usize];
+        return lower_struct_array_element(ctx, base, index, array_ty, kind, length);
+    }
     let (width, element) = match ConstructorShape::of(kind) {
         Some(ConstructorShape::Vector { width, element }) => (width, element),
         Some(ConstructorShape::Matrix { columns, .. }) => {
@@ -152,6 +164,59 @@ pub(super) fn lower_index_rhs(
     ctx.b
         .composite_extract(element_ty, None, base, [index])
         .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))
+}
+
+fn lower_struct_array_element(
+    ctx: &mut Ctx,
+    base: &Expr,
+    index: &Expr,
+    array_ty: Word,
+    kind: TypeKind,
+    length: u32,
+) -> Result<Word, LoweringError> {
+    let ty = spv_type_for_kind(ctx, kind).expect("logical array element type");
+    let value = lower_expr(ctx, base)?;
+    let build_error = |e| LoweringError::SpirvBuild(format!("{e:?}"));
+    if let Some(index) = index.integer_literal() {
+        let index = u32::try_from(index)
+            .ok()
+            .filter(|index| *index < length)
+            .ok_or_else(|| LoweringError::UnsupportedShape {
+                what: "structure array subscript is out of bounds".into(),
+            })?;
+        return ctx
+            .b
+            .composite_extract(ty, None, value, [index])
+            .map_err(build_error);
+    }
+
+    // Dynamic extraction of a value array needs an address. A scratch
+    // Function variable must be declared in the entry block, even when
+    // the access itself is in a branch or loop.
+    let array_pointer = ctx.b.type_pointer(None, StorageClass::Function, array_ty);
+    let scratch = ctx.b.id();
+    let current = ctx.b.selected_block();
+    ctx.b.select_block(Some(0)).map_err(build_error)?;
+    ctx.b
+        .insert_into_block(
+            InsertPoint::Begin,
+            Instruction::new(
+                Op::Variable,
+                Some(array_pointer),
+                Some(scratch),
+                vec![Operand::StorageClass(StorageClass::Function)],
+            ),
+        )
+        .map_err(build_error)?;
+    ctx.b.select_block(current).map_err(build_error)?;
+    ctx.b.store(scratch, value, None, []).map_err(build_error)?;
+    let index = lower_expr(ctx, index)?;
+    let pointer = ctx.b.type_pointer(None, StorageClass::Function, ty);
+    let element = ctx
+        .b
+        .access_chain(pointer, None, scratch, [index])
+        .map_err(build_error)?;
+    ctx.b.load(ty, None, element, None, []).map_err(build_error)
 }
 
 fn lower_dynamic_matrix_column(

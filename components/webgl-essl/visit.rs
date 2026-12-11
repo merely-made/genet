@@ -56,6 +56,9 @@ pub trait Visitor<'tree> {
     fn visit_struct_decl(&mut self, _node: &'tree StructDecl, _visit: Visit) -> Walk {
         Walk::Continue
     }
+    fn visit_uniform_block(&mut self, _node: &'tree UniformBlockDecl, _visit: Visit) -> Walk {
+        Walk::Continue
+    }
     fn visit_block(&mut self, _node: &'tree Block, _visit: Visit) -> Walk {
         Walk::Continue
     }
@@ -111,8 +114,32 @@ pub fn walk_external_decl<'tree, V: Visitor<'tree>>(v: &mut V, decl: &'tree Exte
             if matches!(v.visit_struct_decl(s, Visit::Pre), Walk::Skip) {
                 return;
             }
+            for field in &s.fields {
+                if let Some(length) = &field.array_length {
+                    walk_expr(v, length);
+                }
+            }
             v.visit_struct_decl(s, Visit::Post);
         },
+        ExternalDecl::UniformBlock(block) => {
+            if matches!(v.visit_uniform_block(block, Visit::Pre), Walk::Skip) {
+                return;
+            }
+            for member in &block.members {
+                if let Some(length) = &member.field.array_length {
+                    walk_expr(v, length);
+                }
+            }
+            if let Some(length) = block
+                .instance
+                .as_ref()
+                .and_then(|instance| instance.array_length.as_ref())
+            {
+                walk_expr(v, length);
+            }
+            v.visit_uniform_block(block, Visit::Post);
+        },
+        ExternalDecl::UniformBlockDefaults(_) => {},
     }
 }
 

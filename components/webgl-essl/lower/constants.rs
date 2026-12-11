@@ -12,9 +12,11 @@ use naga::{BinaryOperator, Expression, Handle, Literal, Module, Span as NagaSpan
 use rspirv::spirv::Word;
 
 use crate::ast::{
-    BinOp, Expr, ExternalDecl, StorageQualifier, StructDecl, TranslationUnit, TypeKind, UnaryOp,
+    BinOp, Expr, ExternalDecl, FunctionDef, GlobalDecl, LocalDecl, StorageQualifier, StructDecl,
+    TranslationUnit, TypeKind, UnaryOp,
 };
 use crate::span::Span;
+use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
 use super::{Ctx, LoweringError, spv_type_for_kind};
 
@@ -39,22 +41,7 @@ pub(super) fn lower_globals(
     tu: &TranslationUnit,
 ) -> Result<HashMap<String, Word>, LoweringError> {
     let mut values = HashMap::new();
-    let mut folder = Folder {
-        module: Module::default(),
-        tracker: ExpressionKindTracker::new(),
-        layout: Layouter::default(),
-        bindings: HashMap::new(),
-        structs: tu
-            .decls
-            .iter()
-            .filter_map(|decl| match decl {
-                ExternalDecl::Struct(decl) => Some(decl),
-                _ => None,
-            })
-            .collect(),
-        types: ctx.types,
-        version: tu.effective_version(),
-    };
+    let mut folder = Folder::new(tu, ctx.types);
     for decl in &tu.decls {
         let ExternalDecl::Global(decl) = decl else {
             continue;
@@ -81,7 +68,188 @@ pub(super) fn lower_globals(
     Ok(values)
 }
 
-impl Folder<'_> {
+/// Resolve GLSL constant expressions before assigning byte offsets or
+/// allocating bindings for named blocks. Dimensions are not host values.
+pub(crate) fn fold_interface_dimensions(
+    tu: &TranslationUnit,
+    types: &HashMap<Span, TypeKind>,
+) -> Result<HashMap<Span, u32>, LoweringError> {
+    let has_dimensions = tu.decls.iter().any(|declaration| match declaration {
+        ExternalDecl::Struct(declaration) => declaration
+            .fields
+            .iter()
+            .any(|field| field.array_length.is_some()),
+        ExternalDecl::UniformBlock(block) => {
+            block
+                .instance
+                .as_ref()
+                .is_some_and(|instance| instance.array_length.is_some())
+                || block
+                    .members
+                    .iter()
+                    .any(|member| member.field.array_length.is_some())
+        },
+        _ => false,
+    });
+    if !has_dimensions {
+        return Ok(HashMap::new());
+    }
+    let mut folder = Folder::new(tu, types);
+    let mut dimensions = HashMap::new();
+    for declaration in &tu.decls {
+        match declaration {
+            ExternalDecl::Global(global) if global.storage == StorageQualifier::Const => {
+                if let Some(expression) = &global.init
+                    && let Ok(value) = folder.fold(expression)
+                {
+                    folder.bindings.insert(&global.name, value);
+                }
+            },
+            ExternalDecl::Struct(decl) => {
+                for field in &decl.fields {
+                    folder.record_dimension(&field.array_length, &mut dimensions)?;
+                }
+            },
+            ExternalDecl::UniformBlock(block) => {
+                for member in &block.members {
+                    folder.record_dimension(&member.field.array_length, &mut dimensions)?;
+                }
+                if let Some(instance) = &block.instance {
+                    folder.record_dimension(&instance.array_length, &mut dimensions)?;
+                }
+            },
+            _ => {},
+        }
+    }
+    Ok(dimensions)
+}
+
+pub(super) fn interface_indices(
+    tu: &TranslationUnit,
+    types: &HashMap<Span, TypeKind>,
+) -> HashMap<Span, i64> {
+    let mut visitor = InterfaceIndices {
+        folder: Folder::new(tu, types),
+        scopes: Vec::new(),
+        indices: HashMap::new(),
+    };
+    walk_translation_unit(&mut visitor, tu);
+    visitor.indices
+}
+
+struct InterfaceIndices<'tree> {
+    folder: Folder<'tree>,
+    scopes: Vec<HashMap<&'tree str, Folded>>,
+    indices: HashMap<Span, i64>,
+}
+
+impl<'tree> InterfaceIndices<'tree> {
+    fn bind(&mut self, name: &'tree str, init: Option<&Expr>) {
+        let value = init.and_then(|value| self.folder.fold(value).ok());
+        if let Some(value) = value {
+            self.folder.bindings.insert(name, value);
+        } else {
+            self.folder.bindings.remove(name);
+        }
+    }
+}
+
+impl<'tree> Visitor<'tree> for InterfaceIndices<'tree> {
+    fn visit_scope(&mut self, visit: Visit) {
+        match visit {
+            Visit::Pre => self.scopes.push(self.folder.bindings.clone()),
+            Visit::Post => self.folder.bindings = self.scopes.pop().expect("index scope"),
+            Visit::In => {},
+        }
+    }
+
+    fn visit_function_def(&mut self, function: &'tree FunctionDef, visit: Visit) -> Walk {
+        if visit == Visit::Pre {
+            for parameter in &function.params {
+                self.bind(&parameter.name, None);
+            }
+        }
+        Walk::Continue
+    }
+
+    fn visit_global_decl(&mut self, declaration: &'tree GlobalDecl, visit: Visit) -> Walk {
+        if visit == Visit::Post && declaration.storage == StorageQualifier::Const {
+            self.bind(&declaration.name, declaration.init.as_ref());
+        }
+        Walk::Continue
+    }
+
+    fn visit_local_decl(&mut self, declaration: &'tree LocalDecl, visit: Visit) -> Walk {
+        if visit == Visit::Post {
+            self.bind(
+                &declaration.name,
+                declaration.init.as_ref().filter(|_| declaration.is_const),
+            );
+        }
+        Walk::Continue
+    }
+
+    fn visit_expr(&mut self, expression: &'tree Expr, visit: Visit) -> Walk {
+        if visit == Visit::Post
+            && let Expr::Index { index, .. } = expression
+            && let Ok(value) = self.folder.fold(index)
+            && let Ok(literal) = self.folder.literal(value)
+        {
+            let value = match literal {
+                Literal::U32(value) => Some(i64::from(value)),
+                Literal::I32(value) => Some(i64::from(value)),
+                _ => None,
+            };
+            if let Some(value) = value {
+                self.indices.insert(index.span(), value);
+            }
+        }
+        Walk::Continue
+    }
+}
+
+impl<'tree> Folder<'tree> {
+    fn new(tu: &'tree TranslationUnit, types: &'tree HashMap<Span, TypeKind>) -> Self {
+        Self {
+            module: Module::default(),
+            tracker: ExpressionKindTracker::new(),
+            layout: Layouter::default(),
+            bindings: HashMap::new(),
+            structs: tu
+                .decls
+                .iter()
+                .filter_map(|decl| match decl {
+                    ExternalDecl::Struct(decl) => Some(decl),
+                    _ => None,
+                })
+                .collect(),
+            types,
+            version: tu.effective_version(),
+        }
+    }
+
+    fn record_dimension(
+        &mut self,
+        expression: &Option<Expr>,
+        dimensions: &mut HashMap<Span, u32>,
+    ) -> Result<(), LoweringError> {
+        let Some(expression) = expression else {
+            return Ok(());
+        };
+        let value = self.fold(expression).and_then(|value| self.literal(value));
+        let length = match value {
+            Ok(Literal::I32(value)) => u32::try_from(value).ok(),
+            Ok(Literal::U32(value)) => Some(value),
+            _ => None,
+        }
+        .filter(|length| *length > 0)
+        .ok_or_else(|| LoweringError::UnsupportedShape {
+            what: "interface array length must be a positive integral constant expression".into(),
+        })?;
+        dimensions.insert(expression.span(), length);
+        Ok(())
+    }
+
     fn append(&mut self, expression: Expression) -> FoldResult {
         ConstantEvaluator::for_glsl_module(&mut self.module, &mut self.tracker, &mut self.layout)
             .try_eval_and_append(expression, NagaSpan::UNDEFINED)

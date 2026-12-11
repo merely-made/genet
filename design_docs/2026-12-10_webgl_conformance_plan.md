@@ -25,8 +25,9 @@ how it clips and blends, and which generation is presented. Genet owns what
   types, so they can cross to a worker or another process.
 - **W3. One context, two profiles.** A single `WebGlContext` carries a profile
   (WebGL 1 or WebGL 2) that gates methods, enums, formats and ESSL version.
-  The two JS interfaces share one base prototype, as the IDL's
-  `WebGLRenderingContextBase` mixin does.
+  The two JS interfaces share one base mixin implementation. As in WebIDL,
+  it supplies own properties on each interface prototype rather than
+  appearing as an extra public prototype in either chain.
 - **W4. WebGL 2 may start whenever it does not conflict.** This replaces the
   hold in the netrender plan's W5 ("Do not start WebGL 2 ... until the W1-W4
   lane is green"). A conflict is two lanes editing the same files, or WebGL 2

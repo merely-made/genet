@@ -132,7 +132,8 @@
     TEXTURE_MIN_FILTER: 0x2801, TEXTURE_MAG_FILTER: 0x2800,
     PACK_ALIGNMENT: 0x0D05, UNPACK_ALIGNMENT: 0x0CF5,
     VENDOR: 0x1F00, RENDERER: 0x1F01, VERSION: 0x1F02, SHADING_LANGUAGE_VERSION: 0x8B8C,
-    MAX_TEXTURE_SIZE: 0x0D33, MAX_VERTEX_ATTRIBS: 0x8869, MAX_TEXTURE_IMAGE_UNITS: 0x8872,
+    MAX_TEXTURE_SIZE: 0x0D33, MAX_CUBE_MAP_TEXTURE_SIZE: 0x851C,
+    MAX_VERTEX_ATTRIBS: 0x8869, MAX_TEXTURE_IMAGE_UNITS: 0x8872,
     MAX_COMBINED_TEXTURE_IMAGE_UNITS: 0x8B4D, IMPLEMENTATION_COLOR_READ_TYPE: 0x8B9A,
     IMPLEMENTATION_COLOR_READ_FORMAT: 0x8B9B,
     UNPACK_FLIP_Y_WEBGL: 0x9240, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241,
@@ -219,13 +220,17 @@
     initContext(token, this, id, w, h, 2, attributes);
   }
   var P = {};
-  function inheritBase(constructor) {
-    constructor.prototype = create(P);
-    define(constructor.prototype, 'constructor', { value: constructor, writable: true, configurable: true });
+  function defineBaseConstants(constructor) {
     for (var k in K) define(constructor, k, { value: K[k], enumerable: true });
   }
-  inheritBase(WebGLRenderingContext);
-  inheritBase(WebGL2RenderingContext);
+  defineBaseConstants(WebGLRenderingContext);
+  defineBaseConstants(WebGL2RenderingContext);
+  function exposeBaseMixin() {
+    // WebIDL mixins contribute own properties, not another prototype in the chain.
+    var descriptors = O.getOwnPropertyDescriptors(P);
+    O.defineProperties(WebGLRenderingContext.prototype, descriptors);
+    O.defineProperties(WebGL2RenderingContext.prototype, descriptors);
+  }
   var core2 = { DRAW_FRAMEBUFFER: 0x8CA9, READ_FRAMEBUFFER: 0x8CA8,
     DRAW_FRAMEBUFFER_BINDING: 0x8CA6, READ_FRAMEBUFFER_BINDING: 0x8CAA,
     PIXEL_UNPACK_BUFFER: 0x88EC, PIXEL_UNPACK_BUFFER_BINDING: 0x88EF,

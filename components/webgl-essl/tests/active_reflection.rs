@@ -30,8 +30,8 @@ const FRAGMENT: &str = "#version 300 es\n
     precision mediump float;
     in vec2 unmatched;
     in vec2 coordinate;
-    out vec4 unused_color;
-    out vec4 color;
+    layout(location = 0) out vec4 unused_color;
+    layout(location = 1) out vec4 color;
     uniform float shared;
     uniform float disconnected;
     uniform sampler2D live_sampler;

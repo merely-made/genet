@@ -19,8 +19,11 @@
 //! [`reflect`]'s assignments.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
-use crate::ast::{ExternalDecl, PrecisionQualifier, StorageQualifier, TranslationUnit, TypeKind};
+use crate::ast::{
+    ExternalDecl, GlobalDecl, PrecisionQualifier, StorageQualifier, TranslationUnit, TypeKind,
+};
 use crate::span::Span;
 use crate::validate::ShaderStage;
 
@@ -286,6 +289,7 @@ pub struct InputBinding {
     /// First Location consumed. Matrix kinds consume
     /// `column_count(kind)` consecutive Locations.
     pub location: u32,
+    pub explicit_location: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -293,6 +297,7 @@ pub struct OutputBinding {
     pub name: String,
     pub kind: TypeKind,
     pub location: u32,
+    pub array_length: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -327,8 +332,8 @@ pub struct SamplerBinding {
 /// need ESSL diagnostics.
 pub fn reflect(tu: &TranslationUnit, stage: ShaderStage) -> ProgramReflection {
     let mut r = ProgramReflection::default();
-    let mut input_loc: u32 = 0;
-    let mut output_loc: u32 = 0;
+    let mut inputs = Locations::new(tu, stage, StorageQualifier::In);
+    let mut outputs = Locations::new(tu, stage, StorageQualifier::Out);
     let mut sampler_binding: u32 = 1;
     let mut uniform_member: u32 = 0;
 
@@ -358,26 +363,24 @@ pub fn reflect(tu: &TranslationUnit, stage: ShaderStage) -> ProgramReflection {
             ShaderStage::Fragment => g.storage == StorageQualifier::Out,
         };
         if is_input {
-            let span = location_span_for(g.ty.kind);
-            if span > 0 {
+            if let Some(location) = inputs.assign(g) {
                 r.inputs.push(InputBinding {
                     name: g.name.clone(),
                     kind: g.ty.kind,
-                    location: input_loc,
+                    location,
+                    explicit_location: g.location.is_some(),
                 });
-                input_loc += span;
             }
             continue;
         }
         if is_output {
-            let span = location_span_for(g.ty.kind);
-            if span > 0 {
+            if let Some(location) = outputs.assign(g) {
                 r.outputs.push(OutputBinding {
                     name: g.name.clone(),
                     kind: g.ty.kind,
-                    location: output_loc,
+                    location,
+                    array_length: g.array_length,
                 });
-                output_loc += span;
             }
             continue;
         }
@@ -417,6 +420,7 @@ pub fn reflect(tu: &TranslationUnit, stage: ShaderStage) -> ProgramReflection {
             name: "gl_FragColor".into(),
             kind: TypeKind::Vec4,
             location: 0,
+            array_length: None,
         });
     }
 
@@ -427,7 +431,7 @@ pub fn reflect(tu: &TranslationUnit, stage: ShaderStage) -> ProgramReflection {
 /// stage input or output. Matrix kinds are column-split so
 /// they consume one slot per column. Sampler / void / struct
 /// kinds aren't location-shaped and return 0.
-fn location_span_for(kind: TypeKind) -> u32 {
+pub(crate) fn location_span_for(kind: TypeKind) -> u32 {
     match kind {
         TypeKind::Float
         | TypeKind::Int
@@ -446,6 +450,61 @@ fn location_span_for(kind: TypeKind) -> u32 {
         | TypeKind::Bvec3
         | TypeKind::Bvec4 => 1,
         _ => kind.matrix_dimensions().map_or(0, |(columns, _)| columns),
+    }
+}
+
+pub(crate) fn global_location_span(global: &GlobalDecl) -> u32 {
+    location_span_for(global.ty.kind).saturating_mul(global.array_length.unwrap_or(1))
+}
+
+/// Reserve authored ranges before assigning the remaining declarations in
+/// source order. A large numeric location does not allocate a large bitmap.
+struct Locations {
+    occupied: Vec<Range<u32>>,
+}
+
+impl Locations {
+    fn new(tu: &TranslationUnit, stage: ShaderStage, storage: StorageQualifier) -> Self {
+        let mut explicit = Vec::new();
+        if matches!(
+            (stage, storage),
+            (ShaderStage::Vertex, StorageQualifier::In)
+                | (ShaderStage::Fragment, StorageQualifier::Out)
+        ) {
+            for d in &tu.decls {
+                if let ExternalDecl::Global(g) = d
+                    && g.storage == storage
+                    && let Some(start) = g.location
+                    && let Some(end) = start.checked_add(global_location_span(g))
+                {
+                    explicit.push(start..end);
+                }
+            }
+        }
+        explicit.sort_unstable_by_key(|range| range.start);
+        Self { occupied: explicit }
+    }
+
+    fn assign(&mut self, decl: &GlobalDecl) -> Option<u32> {
+        let count = global_location_span(decl);
+        if count == 0 {
+            return None;
+        }
+        if let Some(authored) = decl.location {
+            return Some(authored);
+        }
+        let mut start = 0u32;
+        let mut insert_at = 0;
+        for reserved in &self.occupied {
+            if reserved.start >= start.checked_add(count)? {
+                break;
+            }
+            start = start.max(reserved.end);
+            insert_at += 1;
+        }
+        self.occupied
+            .insert(insert_at, start..start.checked_add(count)?);
+        Some(start)
     }
 }
 

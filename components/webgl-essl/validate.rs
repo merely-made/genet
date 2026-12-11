@@ -28,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 mod constants;
+mod stage_locations;
 
 use constants::{ConstantBindings, modified_name};
 
@@ -102,6 +103,22 @@ pub enum ShaderStage {
     Fragment,
 }
 
+/// Hardware-backed limits for the two ESSL location-qualified interfaces.
+#[derive(Debug, Clone, Copy)]
+pub struct StageLocationLimits {
+    pub vertex_attributes: u32,
+    pub fragment_outputs: u32,
+}
+
+impl Default for StageLocationLimits {
+    fn default() -> Self {
+        Self {
+            vertex_attributes: 16,
+            fragment_outputs: 8,
+        }
+    }
+}
+
 /// Run the validator over a parsed translation unit, producing the
 /// diagnostic shape WebGL implementations return through
 /// `getShaderInfoLog`.
@@ -127,9 +144,19 @@ pub(crate) fn validate_with_types(
     stage: ShaderStage,
     types: &std::collections::HashMap<Span, TypeKind>,
 ) -> ValidationResult {
+    validate_with_location_limits(tu, source, stage, types, StageLocationLimits::default())
+}
+
+pub(crate) fn validate_with_location_limits(
+    tu: &TranslationUnit,
+    source: &str,
+    stage: ShaderStage,
+    types: &std::collections::HashMap<Span, TypeKind>,
+    limits: StageLocationLimits,
+) -> ValidationResult {
     let mut v = ValidatorVisitor::new(stage, types.clone(), tu);
     walk_translation_unit(&mut v, tu);
-    v.finalize(tu, source)
+    v.finalize(tu, source, limits)
 }
 
 #[derive(Debug, Default)]
@@ -278,6 +305,9 @@ pub enum WebGlDiagnosticKind {
     AttributeInFragmentShader {
         name: String,
     },
+    StageLocation {
+        message: String,
+    },
     /// A storage class exceeds its WebGL 1 minimum-guaranteed slot
     /// count. WebGL 1 spec §6.4 fixes:
     /// - attribute: 8 (MAX_VERTEX_ATTRIBS)
@@ -375,6 +405,7 @@ impl WebGlDiagnosticKind {
                     "`attribute {name}` declared in a fragment shader (attribute is vertex-only per ESSL §4.3.3)"
                 )
             },
+            WebGlDiagnosticKind::StageLocation { message } => message.clone(),
             WebGlDiagnosticKind::PackingLimitExceeded { class, used, limit } => {
                 format!("too many {class} slots: {used} declared, WebGL minimum is {limit}")
             },
@@ -486,6 +517,8 @@ struct ValidatorVisitor<'tree> {
     indirect_index_sites: Vec<Span>,
     integer_operator_sites: Vec<Span>,
     nonconstant_texel_offsets: Vec<Span>,
+    fragment_output_arrays: HashSet<&'tree str>,
+    nonconstant_output_indices: Vec<Span>,
     /// (name span, name) for `const T x;` declarations missing
     /// an initializer. ESSL §4.3 requires `const` to be initialized.
     const_without_init_named: Vec<(Span, String)>,
@@ -581,6 +614,21 @@ impl<'tree> ValidatorVisitor<'tree> {
             indirect_index_sites: Vec::new(),
             integer_operator_sites: Vec::new(),
             nonconstant_texel_offsets: Vec::new(),
+            fragment_output_arrays: tu
+                .decls
+                .iter()
+                .filter_map(|decl| match decl {
+                    ExternalDecl::Global(global)
+                        if stage == ShaderStage::Fragment
+                            && global.storage == crate::ast::StorageQualifier::Out
+                            && global.array_length.is_some() =>
+                    {
+                        Some(global.name.as_str())
+                    },
+                    _ => None,
+                })
+                .collect(),
+            nonconstant_output_indices: Vec::new(),
             const_without_init_named: Vec::new(),
             const_init_not_constant_named: Vec::new(),
             constant_bindings: ConstantBindings::new(tu),
@@ -630,8 +678,23 @@ impl<'tree> ValidatorVisitor<'tree> {
         }
     }
 
-    fn finalize(self, src: &TranslationUnit, source_text: &str) -> ValidationResult {
+    fn finalize(
+        self,
+        src: &TranslationUnit,
+        source_text: &str,
+        location_limits: StageLocationLimits,
+    ) -> ValidationResult {
         let mut result = ValidationResult::default();
+        stage_locations::check(src, self.stage, location_limits, &mut result.errors);
+        for span in self.nonconstant_output_indices {
+            result.errors.push(WebGlDiagnostic {
+                severity: Severity::Error,
+                kind: WebGlDiagnosticKind::StageLocation {
+                    message: "fragment output arrays require constant integral subscripts".into(),
+                },
+                span: Some(span),
+            });
+        }
 
         // R1: No recursion. Restrict the call graph to user-defined
         // functions (built-ins can't cycle), then DFS for back edges.
@@ -921,7 +984,10 @@ impl<'tree> ValidatorVisitor<'tree> {
                 _ => {},
             }
         }
-        if attr_slots > MAX_VERTEX_ATTRIBS && self.stage == ShaderStage::Vertex {
+        if src.effective_version() == 100
+            && attr_slots > MAX_VERTEX_ATTRIBS
+            && self.stage == ShaderStage::Vertex
+        {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
                 kind: WebGlDiagnosticKind::PackingLimitExceeded {
@@ -1154,6 +1220,14 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                     && self.constant_bindings.contains(name)
                 {
                     self.const_assignment_sites.push((e.span(), name.into()));
+                }
+                if let Expr::Index { base, index, .. } = e
+                    && let Expr::Ident { name, .. } = base.as_ref()
+                    && self.fragment_output_arrays.contains(name.as_str())
+                    && !self.constant_bindings.shadows_global(name)
+                    && !self.constant_bindings.is_initializer(index, &self.types)
+                {
+                    self.nonconstant_output_indices.push(index.span());
                 }
             },
             Visit::Post => {

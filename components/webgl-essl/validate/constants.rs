@@ -50,6 +50,12 @@ impl<'tree> ConstantBindings<'tree> {
             .unwrap_or(false)
     }
 
+    pub(super) fn shadows_global(&self, name: &str) -> bool {
+        self.scopes[1..]
+            .iter()
+            .any(|scope| scope.contains_key(name))
+    }
+
     pub(super) fn is_initializer(&self, expr: &Expr, types: &HashMap<Span, TypeKind>) -> bool {
         let is_const = |expr| self.is_initializer(expr, types);
         match expr {

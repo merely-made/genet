@@ -69,11 +69,13 @@ pub(super) fn build_capture_body(
     let point_size = position + 1;
     shader_outputs.extend([
         reflect::OutputBinding {
+            array_length: None,
             name: "gl_Position".into(),
             kind: TypeKind::Vec4,
             location: position,
         },
         reflect::OutputBinding {
+            array_length: None,
             name: "gl_PointSize".into(),
             kind: TypeKind::Float,
             location: point_size,

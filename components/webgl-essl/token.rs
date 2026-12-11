@@ -33,6 +33,7 @@ pub enum Keyword {
     Varying,
     Const,
     // ESSL 3.00 storage / interpolation qualifiers
+    Layout,
     In,
     Out,
     Centroid,
@@ -112,7 +113,8 @@ impl Keyword {
         if version < 300
             && (matches!(
                 keyword,
-                Self::Uint
+                Self::Layout
+                    | Self::Uint
                     | Self::Uvec2
                     | Self::Uvec3
                     | Self::Uvec4
@@ -149,6 +151,7 @@ impl Keyword {
             "uniform" => Uniform,
             "varying" => Varying,
             "const" => Const,
+            "layout" => Layout,
             "in" => In,
             "out" => Out,
             "centroid" => Centroid,

@@ -37,7 +37,8 @@ void main() {
         vec![InputBinding {
             name: "a_position".into(),
             kind: TypeKind::Vec2,
-            location: 0
+            location: 0,
+            explicit_location: false,
         }]
     );
     assert!(r.outputs.is_empty());
@@ -113,17 +114,18 @@ void main() {
         vec![OutputBinding {
             name: "gl_FragColor".into(),
             kind: TypeKind::Vec4,
-            location: 0
+            location: 0,
+            array_length: None,
         }]
     );
 }
 
 #[test]
-fn reflect_essl300_fragment_user_outs_get_sequential_locations() {
+fn reflect_essl300_fragment_user_outs_keep_authored_locations() {
     let src = r#"#version 300 es
 precision mediump float;
-out vec4 color0;
-out vec4 color1;
+layout(location = 0) out vec4 color0;
+layout(location = 1) out vec4 color1;
 void main() {
     color0 = vec4(1.0);
     color1 = vec4(0.0);

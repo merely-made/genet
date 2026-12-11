@@ -46,8 +46,9 @@ pub(crate) fn translate_compiled_essl_pair(
 pub(crate) fn compile_canonical_source(
     source: &str,
     stage: EsslStage,
+    limits: webgl_essl::validate::StageLocationLimits,
 ) -> Result<webgl_essl::CompiledShader, ShaderTranslationError> {
-    webgl_essl::compile_artifact(source, stage).map_err(Into::into)
+    webgl_essl::compile_artifact_with_location_limits(source, stage, limits).map_err(Into::into)
 }
 
 pub(crate) fn validate_canonical_vertex_source(
@@ -193,6 +194,12 @@ fn build_program_reflection(
         uniform_block_size,
         fragment_float_precision,
         active_attributes: linked.active_attributes.clone(),
+        explicit_attribute_locations: linked
+            .attributes
+            .iter()
+            .filter(|attribute| attribute.explicit_location)
+            .map(|attribute| attribute.location)
+            .collect(),
         active_uniforms: linked.active_uniforms.clone(),
         fragment_outputs: linked.fragment_outputs.clone(),
     })

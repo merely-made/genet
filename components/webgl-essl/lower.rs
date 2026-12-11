@@ -493,6 +493,9 @@ struct OutputBinding {
     /// a non-matrix output; N entries for a column-split matrix
     /// output (one per column, sequential Locations).
     vars: Vec<Word>,
+    /// Private indexed value for a fragment output array. Its elements
+    /// are copied to the individual interface variables at entry-point exit.
+    array: Option<Word>,
     /// ESSL value type of the assembled binding (matches the
     /// declared `varying`/`out` type).
     kind: TypeKind,
@@ -600,7 +603,8 @@ fn build_spirv(
     };
     // Inputs: vertex attributes always; fragment varyings under
     // ShaderStage::Fragment.
-    let mut inputs = register_inputs(&mut b, tu, stage, stage_types, plan);
+    let reflection = crate::reflect::reflect(tu, stage);
+    let mut inputs = register_inputs(&mut b, tu, stage, stage_types, plan, &reflection);
     if stage == ShaderStage::Vertex && tu.effective_version() == 300 {
         inputs.insert(
             "gl_VertexID".into(),
@@ -616,7 +620,7 @@ fn build_spirv(
     // variables decorated with sequential Locations. Fragment shaders
     // use the single gl_FragColor output and don't register varyings
     // here.
-    let mut outputs = register_varying_outputs(&mut b, tu, stage, stage_types, plan);
+    let mut outputs = register_varying_outputs(&mut b, tu, stage_types, &reflection.outputs);
     if stage == ShaderStage::Vertex {
         outputs.insert(
             "gl_PointSize".into(),
@@ -688,6 +692,7 @@ fn build_spirv(
             name.into(),
             OutputBinding {
                 vars: vec![var],
+                array: None,
                 kind: TypeKind::Vec4,
                 storage: StorageClass::Output,
             },
@@ -793,9 +798,12 @@ fn build_spirv(
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
 
     lower_main_body(&mut ctx, main, stage, primary_output)?;
-    ctx.b
-        .ret()
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
+    if ctx.b.selected_block().is_some() {
+        stage_io::write_output_arrays(&mut ctx)?;
+        ctx.b
+            .ret()
+            .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
+    }
     ctx.b
         .end_function()
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
@@ -836,9 +844,8 @@ fn build_spirv(
 fn register_varying_outputs(
     b: &mut Builder,
     tu: &TranslationUnit,
-    stage: ShaderStage,
     types: StageTypes,
-    plan: Option<&crate::reflect::LinkedProgramPlan>,
+    reflected: &[crate::reflect::OutputBinding],
 ) -> HashMap<String, OutputBinding> {
     let mut outputs = HashMap::new();
     // Output storage qualifiers per stage:
@@ -846,33 +853,20 @@ fn register_varying_outputs(
     //   Fragment stage: `out` only (ESSL 3.00); `gl_FragColor`
     //                   is the implicit ESSL 1.00 output and is
     //                   handled separately as the primary.
-    let mut location: u32 = 0;
     for d in &tu.decls {
         let ExternalDecl::Global(g) = d else { continue };
-        let qualifies = match stage {
-            ShaderStage::Vertex => {
-                matches!(g.storage, StorageQualifier::Varying | StorageQualifier::Out)
-            },
-            ShaderStage::Fragment => g.storage == StorageQualifier::Out,
-        };
-        if !qualifies {
+        let Some(binding) = reflected.iter().find(|binding| binding.name == g.name) else {
             continue;
-        }
+        };
         let kind = g.ty.kind;
         let Some((column_type, column_count)) = types.location_type(kind) else {
             continue;
         };
-        let base_location = plan
-            .and_then(|p| {
-                p.varyings
-                    .iter()
-                    .find(|v| v.name == g.name)
-                    .map(|v| v.location)
-            })
-            .unwrap_or(location);
+        let base_location = binding.location;
         let ptr_ty = b.type_pointer(None, StorageClass::Output, column_type);
-        let mut vars = Vec::with_capacity(column_count as usize);
-        for column in 0..column_count {
+        let count = binding.array_length.unwrap_or(column_count);
+        let mut vars = Vec::with_capacity(count as usize);
+        for column in 0..count {
             let var = b.variable(ptr_ty, None, StorageClass::Output, None);
             b.decorate(
                 var,
@@ -882,11 +876,17 @@ fn register_varying_outputs(
             stage_io::interpolation(b, var, g);
             vars.push(var);
         }
-        location = location.max(base_location + column_count);
+        let array = binding.array_length.map(|length| {
+            let length = b.constant_bit32(types.int_types[0], length);
+            let ty = b.type_array(column_type, length);
+            let pointer = b.type_pointer(None, StorageClass::Private, ty);
+            b.variable(pointer, None, StorageClass::Private, None)
+        });
         outputs.insert(
             g.name.clone(),
             OutputBinding {
                 vars,
+                array,
                 kind,
                 storage: StorageClass::Output,
             },
@@ -1184,6 +1184,9 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
             Ok(())
         },
         Stmt::Return { value: None, .. } => {
+            if main_ctx.is_some() {
+                stage_io::write_output_arrays(ctx)?;
+            }
             ctx.b
                 .ret()
                 .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
@@ -1805,26 +1808,21 @@ fn register_inputs(
     stage: ShaderStage,
     types: StageTypes,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
+    reflection: &crate::reflect::ProgramReflection,
 ) -> HashMap<String, InputBinding> {
     let mut inputs = HashMap::new();
-    let mut location: u32 = 0;
     for d in &tu.decls {
         let ExternalDecl::Global(g) = d else { continue };
         // Per-stage input filter:
         //   Vertex stage: `attribute` (ESSL 1.00) + `in` (ESSL 3.00)
         //   Fragment stage: `varying` (ESSL 1.00) + `in` (ESSL 3.00)
-        let is_input = match stage {
-            ShaderStage::Vertex => matches!(
-                g.storage,
-                StorageQualifier::Attribute | StorageQualifier::In
-            ),
-            ShaderStage::Fragment => {
-                matches!(g.storage, StorageQualifier::Varying | StorageQualifier::In)
-            },
-        };
-        if !is_input {
+        let Some(binding) = reflection
+            .inputs
+            .iter()
+            .find(|binding| binding.name == g.name)
+        else {
             continue;
-        }
+        };
         // Matrix inputs are column-split: a `mat_n` is emitted as
         // N separate vec_n Input variables at sequential
         // Locations. The Ident-lookup site loads each column and
@@ -1834,7 +1832,11 @@ fn register_inputs(
             continue;
         };
         let linked_varying = plan.and_then(|plan| plan.varyings.iter().find(|v| v.name == g.name));
-        let base_location = linked_varying.map_or(location, |varying| varying.location);
+        let base_location = if stage == ShaderStage::Vertex {
+            binding.location
+        } else {
+            linked_varying.map_or(binding.location, |varying| varying.location)
+        };
         // An unread fragment input need not have a matching vertex output.
         // An uncalled function may still mention it in emitted code, so keep
         // a private value without exposing an unlinked stage input.
@@ -1858,7 +1860,6 @@ fn register_inputs(
             }
             vars.push(var);
         }
-        location = location.max(base_location + column_count);
         inputs.insert(
             g.name.clone(),
             InputBinding {
@@ -2107,19 +2108,7 @@ fn lower_lhs_swizzle_compound_assignment(
     rhs: &Expr,
     main_ctx: Option<&MainCtx>,
 ) -> Result<(), LoweringError> {
-    let base_name = match base {
-        Expr::Ident { name, .. } => name.as_str(),
-        _ => {
-            return Err(LoweringError::UnsupportedShape {
-                what: "compound LHS-swizzle base must be a plain identifier".into(),
-            });
-        },
-    };
-    let target = resolve_lhs_target(ctx, base_name, main_ctx).ok_or_else(|| {
-        LoweringError::UnsupportedShape {
-            what: format!("compound LHS-swizzle target `{base_name}` is not a writable variable"),
-        }
-    })?;
+    let target = resolve_swizzle_target(ctx, base, main_ctx)?;
     let base_size = vector_size_of(target.kind).ok_or_else(|| LoweringError::UnsupportedShape {
         what: format!(
             "compound LHS-swizzle target type {:?} is not a vector",
@@ -2158,6 +2147,10 @@ fn lower_lhs_matrix_index_compound_assignment(
     bin_op: BinOp,
     rhs: &Expr,
 ) -> Result<(), LoweringError> {
+    if let Some(target) = stage_io::output_array_element(ctx, base, index)? {
+        let ty = spv_type_for_kind(ctx, target.kind).expect("fragment output element type");
+        return compound_via_chain(ctx, target.var, ty, target.kind, bin_op, rhs);
+    }
     let name = match base {
         Expr::Ident { name, .. } => name.as_str(),
         _ => {
@@ -2347,7 +2340,7 @@ fn resolve_lhs_target(ctx: &Ctx, name: &str, main_ctx: Option<&MainCtx>) -> Opti
         // LHS-swizzle on matrix outputs would need per-column
         // OpAccessChain plumbing; not yet supported. Fall back to
         // the single-var path only for non-matrix outputs.
-        if out.vars.len() == 1 {
+        if out.array.is_none() && out.vars.len() == 1 {
             return Some(LhsTarget {
                 var: out.vars[0],
                 kind: out.kind,
@@ -2367,6 +2360,21 @@ fn resolve_lhs_target(ctx: &Ctx, name: &str, main_ctx: Option<&MainCtx>) -> Opti
         }
     }
     None
+}
+
+fn resolve_swizzle_target(
+    ctx: &mut Ctx,
+    base: &Expr,
+    main_ctx: Option<&MainCtx>,
+) -> Result<LhsTarget, LoweringError> {
+    let target = match base {
+        Expr::Ident { name, .. } => resolve_lhs_target(ctx, name, main_ctx),
+        Expr::Index { base, index, .. } => stage_io::output_array_element(ctx, base, index)?,
+        _ => None,
+    };
+    target.ok_or_else(|| LoweringError::UnsupportedShape {
+        what: "LHS swizzle target is not a writable variable or output array element".into(),
+    })
 }
 
 fn vector_size_of(kind: TypeKind) -> Option<u32> {
@@ -2389,19 +2397,7 @@ fn lower_lhs_swizzle_assignment(
     rhs: &Expr,
     main_ctx: Option<&MainCtx>,
 ) -> Result<(), LoweringError> {
-    let base_name = match base {
-        Expr::Ident { name, .. } => name.as_str(),
-        _ => {
-            return Err(LoweringError::UnsupportedShape {
-                what: "LHS-swizzle base must be a plain identifier".into(),
-            });
-        },
-    };
-    let target = resolve_lhs_target(ctx, base_name, main_ctx).ok_or_else(|| {
-        LoweringError::UnsupportedShape {
-            what: format!("LHS-swizzle target `{base_name}` is not a writable variable"),
-        }
-    })?;
+    let target = resolve_swizzle_target(ctx, base, main_ctx)?;
     let base_size = vector_size_of(target.kind).ok_or_else(|| LoweringError::UnsupportedShape {
         what: format!("LHS-swizzle target type {:?} is not a vector", target.kind),
     })?;
@@ -2876,6 +2872,11 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             // outputs, the load assembles the matrix from its
             // column variables.
             if let Some(out) = ctx.outputs.get(name) {
+                if out.array.is_some() {
+                    return Err(LoweringError::UnsupportedShape {
+                        what: format!("fragment output array `{name}` needs an element index"),
+                    });
+                }
                 if out.vars.len() == 1 {
                     let kind = out.kind;
                     let ty = spv_type_for_kind(ctx, kind).ok_or_else(|| {
@@ -3339,6 +3340,11 @@ fn store_to_output(
     name: &str,
     value: Word,
 ) -> Result<(), LoweringError> {
+    if out.array.is_some() {
+        return Err(LoweringError::UnsupportedShape {
+            what: format!("fragment output array `{name}` needs an element index"),
+        });
+    }
     if out.vars.len() == 1 {
         ctx.b
             .store(out.vars[0], value, None, [])
@@ -3378,6 +3384,13 @@ fn lower_lhs_matrix_index_assignment(
     index: &Expr,
     rhs: &Expr,
 ) -> Result<(), LoweringError> {
+    if let Some(target) = stage_io::output_array_element(ctx, base, index)? {
+        let value = lower_expr(ctx, rhs)?;
+        return ctx
+            .b
+            .store(target.var, value, None, [])
+            .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")));
+    }
     let name = match base {
         Expr::Ident { name, .. } => name.as_str(),
         _ => {

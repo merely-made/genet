@@ -430,3 +430,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   cross-context rejection, task-boundary fences, transferred frames and
   restoration on the same WebGL object. This does not close the whole
   OffscreenCanvas catalog or qualify the context-loss extension.
+- 2026-12-10: ESSL 3.00 stage locations survive parse, validation, linking,
+  reflection and GPU lowering. Explicit vertex slots take precedence over
+  `bindAttribLocation`; overlaps fail, and matrix columns and fragment
+  output arrays reserve consecutive slots. The unchanged fragment-output
+  and WebGL 1 attribute-location pages complete 13/13 and 17/17 on both
+  engines. The original dEQP sync shader pair now compiles and links;
+  this is not a completed dEQP sync run or multiple render-target support.

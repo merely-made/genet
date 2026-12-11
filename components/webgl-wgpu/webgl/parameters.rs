@@ -15,11 +15,22 @@ impl WebGlContext {
             .get(&id)
             .and_then(|p| p.reflection.as_ref())
             .ok_or(WebGlError::InvalidOperation)?;
+        let indexed = name
+            .strip_suffix(']')
+            .and_then(|name| name.rsplit_once('['))
+            .and_then(|(name, index)| Some((name, index.parse::<u32>().ok()?)));
         let location = reflection
             .fragment_outputs
             .iter()
-            .find(|output| output.name == name)
-            .map_or(-1, |output| i64::from(output.location));
+            .find_map(|output| {
+                if output.name == name {
+                    return Some(output.location);
+                }
+                let (base, index) = indexed?;
+                (output.name == base && index < output.array_length?)
+                    .then_some(output.location + index)
+            })
+            .map_or(-1, i64::from);
         Ok(Reply::Int(location))
     }
 

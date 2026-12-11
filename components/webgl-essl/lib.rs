@@ -92,12 +92,22 @@ pub fn compile_artifact(
     source: &str,
     stage: validate::ShaderStage,
 ) -> Result<CompiledShader, CompileError> {
+    compile_artifact_with_location_limits(source, stage, validate::StageLocationLimits::default())
+}
+
+/// Compile with the device's vertex input and fragment output slot limits.
+pub fn compile_artifact_with_location_limits(
+    source: &str,
+    stage: validate::ShaderStage,
+    limits: validate::StageLocationLimits,
+) -> Result<CompiledShader, CompileError> {
     let tu = parse_source_for_stage(source, stage).map_err(CompileError::Parse)?;
     let checked = check::check(&tu);
     if !checked.diagnostics.is_empty() {
         return Err(CompileError::Check(checked.diagnostics));
     }
-    let validation = validate::validate_with_types(&tu, source, stage, &checked.types);
+    let validation =
+        validate::validate_with_location_limits(&tu, source, stage, &checked.types, limits);
     if validation.num_errors() > 0 {
         return Err(CompileError::Validate(validation));
     }

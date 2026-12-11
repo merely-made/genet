@@ -5,9 +5,12 @@
 use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{BuiltIn, Decoration, StorageClass, Word};
 
-use crate::ast::{GlobalDecl, StorageQualifier, TypeKind};
+use crate::ast::{Expr, GlobalDecl, StorageQualifier, TypeKind};
 
-use super::{InputBinding, OutputBinding};
+use super::{
+    Ctx, InputBinding, LhsTarget, LoweringError, OutputBinding, int_constant, lookup_local,
+    lower_expr, spv_type_for_kind,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct StageTypes {
@@ -87,9 +90,72 @@ pub(super) fn point_size(
     }
     OutputBinding {
         vars: vec![var],
+        array: None,
         kind: TypeKind::Float,
         storage,
     }
+}
+
+pub(super) fn output_array_element(
+    ctx: &mut Ctx,
+    base: &Expr,
+    index: &Expr,
+) -> Result<Option<LhsTarget>, LoweringError> {
+    let Expr::Ident { name, .. } = base else {
+        return Ok(None);
+    };
+    if ctx.fn_params.contains_key(name) || lookup_local(ctx, name).is_some() {
+        return Ok(None);
+    }
+    let Some(output) = ctx.outputs.get(name) else {
+        return Ok(None);
+    };
+    let Some(array) = output.array else {
+        return Ok(None);
+    };
+    if let Some(value) = index.integer_literal()
+        && !(0..output.vars.len() as i64).contains(&value)
+    {
+        return Err(LoweringError::UnsupportedShape {
+            what: format!("fragment output array subscript {value} is out of bounds"),
+        });
+    }
+    let kind = output.kind;
+    let ty = spv_type_for_kind(ctx, kind).expect("fragment output element type");
+    let storage = StorageClass::Private;
+    let pointer = ctx.b.type_pointer(None, storage, ty);
+    let index = lower_expr(ctx, index)?;
+    let var = ctx
+        .b
+        .access_chain(pointer, None, array, [index])
+        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
+    Ok(Some(LhsTarget { var, kind, storage }))
+}
+
+pub(super) fn write_output_arrays(ctx: &mut Ctx) -> Result<(), LoweringError> {
+    let mut arrays: Vec<_> = ctx
+        .outputs
+        .values()
+        .filter(|output| output.array.is_some())
+        .cloned()
+        .collect();
+    arrays.sort_unstable_by_key(|output| output.vars[0]);
+    let error = |error| LoweringError::SpirvBuild(format!("{error:?}"));
+    for output in arrays {
+        let array = output.array.expect("filtered");
+        let ty = spv_type_for_kind(ctx, output.kind).expect("fragment output element type");
+        let pointer = ctx.b.type_pointer(None, StorageClass::Private, ty);
+        for (index, variable) in output.vars.into_iter().enumerate() {
+            let index = int_constant(ctx, index as i32);
+            let element = ctx
+                .b
+                .access_chain(pointer, None, array, [index])
+                .map_err(error)?;
+            let value = ctx.b.load(ty, None, element, None, []).map_err(error)?;
+            ctx.b.store(variable, value, None, []).map_err(error)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn interpolation(b: &mut Builder, var: Word, decl: &GlobalDecl) {

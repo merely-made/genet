@@ -56,6 +56,8 @@ pub(crate) struct ProgramReflection {
     pub(crate) uniform_block_size: u32,
     pub(crate) fragment_float_precision: WebGlPrecision,
     pub(crate) active_attributes: Vec<webgl_essl::reflect::ActiveAttribute>,
+    /// Authored slots are also the WebGL fetch indices, ahead of API requests.
+    pub(crate) explicit_attribute_locations: Vec<u32>,
     pub(crate) active_uniforms: Vec<webgl_essl::reflect::ActiveUniform>,
     pub(crate) fragment_outputs: Vec<webgl_essl::reflect::OutputBinding>,
 }

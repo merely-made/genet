@@ -84,6 +84,8 @@ pub struct PrecisionDecl {
 #[derive(Debug, Clone, PartialEq)]
 pub struct GlobalDecl {
     pub storage: StorageQualifier,
+    /// The ESSL 3.00 explicit input or output location, if declared.
+    pub location: Option<u32>,
     /// The interpolation modifier on an `in` or `out` declaration.
     pub interpolation: Option<StorageQualifier>,
     pub precision: Option<PrecisionQualifier>,

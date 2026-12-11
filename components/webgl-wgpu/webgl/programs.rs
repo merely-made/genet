@@ -58,7 +58,14 @@ impl WebGlContext {
             ShaderStage::Vertex => webgl_essl::validate::ShaderStage::Vertex,
             ShaderStage::Fragment => webgl_essl::validate::ShaderStage::Fragment,
         };
-        match compile_canonical_source(&shader.source, stage) {
+        let device_limits = self.canvas.device.limits();
+        let location_limits = webgl_essl::validate::StageLocationLimits {
+            vertex_attributes: device_limits
+                .max_vertex_attributes
+                .min(MAX_VERTEX_ATTRIBS as u32),
+            fragment_outputs: device_limits.max_color_attachments,
+        };
+        match compile_canonical_source(&shader.source, stage, location_limits) {
             Ok(compiled) if self.profile == Profile::WebGl1 && compiled.version() != 100 => {
                 shader.info_log = "WebGL 1 requires GLSL ES 1.00".into();
             },
@@ -509,7 +516,15 @@ fn assign_attribute_locations(
             continue;
         }
         slot.0 = true;
-        if let Some(&index) = requested.get(&attribute.name) {
+        let assigned = if reflection
+            .explicit_attribute_locations
+            .contains(&attribute.location)
+        {
+            Some(attribute.location)
+        } else {
+            requested.get(&attribute.name).copied()
+        };
+        if let Some(index) = assigned {
             if std::mem::replace(occupied.get_mut(index as usize)?, true) {
                 return None;
             }

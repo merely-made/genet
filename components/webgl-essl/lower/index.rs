@@ -17,6 +17,13 @@ pub(super) fn lower_index_rhs(
     base: &Expr,
     index: &Expr,
 ) -> Result<Word, LoweringError> {
+    if let Some(target) = super::stage_io::output_array_element(ctx, base, index)? {
+        let ty = spv_type_for_kind(ctx, target.kind).expect("fragment output element type");
+        return ctx
+            .b
+            .load(ty, None, target.var, None, [])
+            .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")));
+    }
     if let Expr::Ident { name, .. } = base
         && !ctx.fn_params.contains_key(name)
         && super::lookup_local(ctx, name).is_none()

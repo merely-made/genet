@@ -23,8 +23,11 @@ impl Parser {
         if let Some(start) = self.eat_keyword(Keyword::Struct) {
             return self.struct_decl(start);
         }
+        if let Some(start) = self.eat_keyword(Keyword::Layout) {
+            return self.location_decl(start);
+        }
         if let Some(storage) = self.peek_storage_qualifier() {
-            return self.global_decl(storage);
+            return self.global_decl(storage, None);
         }
         // A type starts either a function definition or a global decl
         // without a storage qualifier. The next-after-name token picks:
@@ -181,7 +184,61 @@ impl Parser {
         }
     }
 
-    fn global_decl(&mut self, storage: (StorageQualifier, Span)) -> Result<ExternalDecl, Error> {
+    fn location_decl(&mut self, start: Span) -> Result<ExternalDecl, Error> {
+        self.expect_punct(Punct::LParen, "`(` after layout")?;
+        let (qualifier, span) = self.expect_ident("layout qualifier")?;
+        if qualifier != "location" {
+            return Err(Error::new(
+                ErrorKind::Expected {
+                    wanted: "`location` layout qualifier",
+                    got: qualifier,
+                },
+                span,
+            ));
+        }
+        self.expect_punct(Punct::Assign, "`=` after location")?;
+        let location = match self.peek_kind() {
+            Some(TokenKind::IntLit(value)) => u32::try_from(*value).ok(),
+            Some(TokenKind::UintLit(value)) => Some(*value),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            Error::new(
+                ErrorKind::Expected {
+                    wanted: "a nonnegative integer location",
+                    got: self
+                        .peek_kind()
+                        .map_or("end of file".into(), TokenKind::label),
+                },
+                self.peek_span(),
+            )
+        })?;
+        self.bump();
+        self.expect_punct(Punct::RParen, "`)` after location")?;
+        let storage = self
+            .peek_storage_qualifier()
+            .filter(|(qualifier, _)| {
+                matches!(qualifier, StorageQualifier::In | StorageQualifier::Out)
+            })
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorKind::Expected {
+                        wanted: "`in` or `out` after layout",
+                        got: self
+                            .peek_kind()
+                            .map_or("end of file".into(), TokenKind::label),
+                    },
+                    self.peek_span(),
+                )
+            })?;
+        self.global_decl((storage.0, start), Some(location))
+    }
+
+    fn global_decl(
+        &mut self,
+        storage: (StorageQualifier, Span),
+        location: Option<u32>,
+    ) -> Result<ExternalDecl, Error> {
         let (mut sq, start_span) = storage;
         self.bump();
         let interpolation =
@@ -199,7 +256,7 @@ impl Parser {
         let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
         let (name, name_span) = self.expect_ident("variable name")?;
-        let array_length = if sq == StorageQualifier::Uniform
+        let array_length = if matches!(sq, StorageQualifier::Uniform | StorageQualifier::Out)
             && matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::LBracket)))
         {
             self.bump();
@@ -211,7 +268,7 @@ impl Parser {
                 .ok_or_else(|| {
                     Error::new(
                         ErrorKind::Unsupported {
-                            what: "uniform array bounds other than positive integer literals",
+                            what: "global array bounds other than positive integer literals",
                         },
                         length.span(),
                     )
@@ -232,6 +289,7 @@ impl Parser {
         let semi = self.expect_punct(Punct::Semi, "`;`")?;
         Ok(ExternalDecl::Global(GlobalDecl {
             storage: sq,
+            location,
             interpolation,
             precision,
             ty,
@@ -253,6 +311,7 @@ impl Parser {
                 self.bump();
                 Ok(ExternalDecl::Global(GlobalDecl {
                     storage: StorageQualifier::None,
+                    location: None,
                     interpolation: None,
                     precision: None,
                     ty: ty.clone(),

@@ -401,3 +401,13 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   conversion error in its CPU oracle; the standalone RGTC fixture hits
   Vano's missing Window.name. Other unbacked catalog families stay
   unadvertised rather than taking credit for the whole W7 gate.
+- 2026-12-10: The 32-bit WebGL 1 element-index extension completes
+  with 89 passes on both engines through the integrated program-binding
+  query; the native control uses vertex indices above 65,535.
+- 2026-12-10: The parser now retains the first blocking written script
+  and resumes subsequent `document.write` calls in insertion order. Both
+  engines complete the unchanged HTML timing controls and dEQP string
+  query (6/6). The dEQP sync page now finishes with 101 passes and 10
+  failures per engine; the remaining failures are traced to unsupported
+  ESSL 3.00 `layout(location=0)`. These are later controls, not changes
+  to the frozen matched census.

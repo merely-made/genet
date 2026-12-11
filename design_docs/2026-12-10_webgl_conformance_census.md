@@ -245,6 +245,18 @@ checks on each debug engine before the harness deadline, without a Khronos
 failure or finish. The earlier successful 168-check focused run remains
 separate from this stopped result.
 
+An optimized refresh at `f2366f6f068` reran all 124 shared OGLES pages
+that had stopped with `Invalid WebGL resource` on frozen Bole. Each
+engine/profile pair recorded 77 passes and 47 stops, with zero watchdogs.
+All 188 remaining stops across that 496-case refresh coincide with the
+first shader compile or link mismatch, not evidence of 188 incorrect
+object checks. Explicit ESSL `in` support at `7956b59c676` then converts
+11 of those stopped pages per engine/profile to 44 complete passes.
+The independent resource control still distinguishes a WebIDL `TypeError`
+for `null` from a GL error for a real foreign shader. The broader refresh
+and the targeted fix have separate journals under
+`Code/testing/genet/webgl-ogles-review-2026-12-11/`.
+
 The anonymous noncallable stops cannot all be assigned to missing GL
 methods. In targeted runs of unchanged dEQP `conditionals.html` on the
 frozen build, both engines stop before an assertion. A trace found that

@@ -91,6 +91,7 @@ impl WebGlContext {
         };
         let pipeline_key = VertexPipelineKey {
             color_targets: colors.states.clone(),
+            multisample: colors.multisample,
             image_rows: self.bound_framebuffer.is_some(),
             topology: mode.topology(),
             strip_index_format: None,
@@ -317,6 +318,7 @@ impl WebGlContext {
         };
         let pipeline_key = VertexPipelineKey {
             color_targets: colors.states.clone(),
+            multisample: colors.multisample,
             image_rows: self.bound_framebuffer.is_some(),
             topology,
             strip_index_format: matches!(

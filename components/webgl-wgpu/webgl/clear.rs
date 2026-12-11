@@ -149,14 +149,7 @@ impl WebGlContext {
             if scissor[2] == 0 || scissor[3] == 0 {
                 return;
             }
-            self.masked_clear(
-                &target.view,
-                target.format,
-                color,
-                scissor,
-                target.depth_slice,
-                target.implicit_alpha,
-            );
+            self.masked_clear(&target, color, scissor);
             self.mark_canvas_drawn();
             return;
         }
@@ -195,14 +188,12 @@ impl WebGlContext {
     /// faster `LoadOp::Clear` path.
     fn masked_clear(
         &mut self,
-        view: &wgpu::TextureView,
-        format: wgpu::TextureFormat,
+        target: &ColorTarget,
         color: wgpu::Color,
         scissor: [u32; 4],
-        depth_slice: Option<u32>,
-        implicit_alpha: bool,
     ) {
         let device = &self.canvas.device;
+        let format = target.format;
         let values = [color.r, color.g, color.b, color.a];
         let (fragment, words) = match format.sample_type(None, None) {
             Some(TextureSampleType::Sint) => {
@@ -212,7 +203,7 @@ impl WebGlContext {
             _ => ("clear_float", values.map(|value| (value as f32).to_bits())),
         };
         let mut mask = self.color_mask;
-        if implicit_alpha {
+        if target.implicit_alpha {
             mask[3] = false;
         }
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -261,7 +252,7 @@ impl WebGlContext {
                 ..Default::default()
             },
             depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
+            multisample: wgpu::MultisampleState { count: target.sample_count, ..Default::default() },
             multiview_mask: None,
             cache: None,
         });
@@ -299,8 +290,8 @@ impl WebGlContext {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("webgl-wgpu masked-clear pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice,
+                    view: &target.view,
+                    depth_slice: target.depth_slice,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,

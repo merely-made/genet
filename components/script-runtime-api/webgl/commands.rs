@@ -87,6 +87,7 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
                     webgl_api::TransformFeedbackCommand::IndexedParameter { .. }
                 )
                 | Command::Query(QueryCommand::Parameter { .. })
+                | Command::Renderbuffer(webgl_api::RenderbufferCommand::InternalformatParameter { .. })
                 | Command::UniformBlock(
                     webgl_api::UniformBlockCommand::Indices { .. }
                         | webgl_api::UniformBlockCommand::Parameter { .. }
@@ -175,6 +176,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         },
         "getContextAttributes" => GetContextAttributes,
         "getParameter" => GetParameter(n!(2, u32)),
+        "sampleCoverage" => SampleCoverage { value: n!(2, f32), invert: n!(3, u32) != 0 },
         "getSupportedExtensions" => GetSupportedExtensions,
         "getExtension" => GetExtension(string::<E>(cx, 2)?),
         "generateMipmap" => GenerateMipmap(n!(2, u32)),
@@ -575,7 +577,8 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         | "texSubImage3D" | "texStorage3D" | "copyTexSubImage3D" => {
             return textures::decode::<E>(cx, &name);
         },
-        "createRenderbuffer" | "bindRenderbuffer" | "renderbufferStorage"
+        "createRenderbuffer" | "bindRenderbuffer" | "renderbufferStorage" | "renderbufferStorageMultisample"
+        | "getInternalformatParameter"
         | "getRenderbufferParameter" | "framebufferRenderbuffer" | "getFramebufferAttachmentParameter" => {
             return renderbuffers::decode::<E>(cx, &name);
         },

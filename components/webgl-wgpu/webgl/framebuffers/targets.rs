@@ -64,6 +64,7 @@ impl WebGlContext {
             _ => {},
         }
         let mut first_size = None;
+        let mut first_sample_count = None;
         let mut volume_depth = None;
         let mut array_layers = None;
         let colors = framebuffer.colors.iter().copied().map(|color| (color, false, false));
@@ -75,7 +76,7 @@ impl WebGlContext {
             let Some(attachment) = attachment else {
                 continue;
             };
-            let size = match attachment {
+            let (size, sample_count) = match attachment {
                 FramebufferAttachment::Texture(texture) => {
                     let Some(image) = self.texture_attachment(texture) else {
                         return IncompleteAttachment;
@@ -102,7 +103,7 @@ impl WebGlContext {
                     {
                         return IncompleteDimensions;
                     }
-                    image.size
+                    (image.size, image.texture.sample_count())
                 },
                 FramebufferAttachment::Renderbuffer(id) => {
                     let Some(image) = self
@@ -123,11 +124,17 @@ impl WebGlContext {
                     {
                         return IncompleteAttachment;
                     }
-                    image.size
+                    (image.size, image.samples.max(1))
                 },
             };
             if first_size.replace(size).is_some_and(|first| size != first) {
                 return IncompleteDimensions;
+            }
+            if first_sample_count
+                .replace(sample_count)
+                .is_some_and(|first| sample_count != first)
+            {
+                return IncompleteMultisample;
             }
         }
         let selected = framebuffer.buffers.draw.iter().enumerate()
@@ -157,6 +164,20 @@ impl WebGlContext {
         self.framebuffer_status(self.read_framebuffer)
     }
 
+    pub(in crate::webgl) fn framebuffer_sample_count(&self, id: Option<WebGlFramebufferId>) -> u32 {
+        let first = id
+            .and_then(|id| self.framebuffers.get(&id))
+            .and_then(|fbo| fbo.attachments().next());
+        match first {
+            Some(FramebufferAttachment::Renderbuffer(id)) => {
+                self.renderbuffer_image(id)
+                    .map_or(1, |image| image.samples.max(1))
+            },
+            // Texture images and the default drawing buffer use one native sample.
+            _ => 1,
+        }
+    }
+
     pub(in crate::webgl) fn color_attachment(
         &self,
         id: Option<WebGlFramebufferId>,
@@ -169,6 +190,7 @@ impl WebGlContext {
                 level: 0,
                 layer: 0,
                 row: None,
+                internal_format: if self.context_options.alpha { 0x8058 } else { 0x8051 },
                 implicit_alpha: !self.context_options.alpha,
             });
         };
@@ -185,6 +207,7 @@ impl WebGlContext {
                     level: 0,
                     layer: 0,
                     row: formats::sized_format(renderbuffer.format.internal),
+                    internal_format: renderbuffer.format.internal,
                     implicit_alpha: renderbuffer.format.bits[3] == 0,
                 })
             },
@@ -209,6 +232,7 @@ impl WebGlContext {
             size: image.size,
             depth: image.depth,
             stencil: image.stencil,
+            sample_count: image.texture.sample_count(),
         })
     }
 

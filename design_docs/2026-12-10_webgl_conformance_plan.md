@@ -636,3 +636,13 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   checks before reaching the unimplemented multisample query. A protocol 16
   worker on each engine scales a selected unsigned color attachment into a
   second framebuffer, then reads back the exact integer pixel.
+- 2026-12-11: Multisample renderbuffers use native sample counts for
+  completeness, clears, draws and resolves. The selected device reports
+  four samples for its supported formats. Both engines finish 105 checks
+  over seven unchanged blit and multisample pages, including all 23 on the
+  mixed blit page. Physical controls verify coverage masks, sRGB averaging,
+  depth and stencil resolve including D32F+S8, and rejection without partial
+  writes. The default drawing buffer remains single-sample. Hardware
+  alpha-to-coverage requires a blendable attachment with alpha at slot zero.
+  Both protocol 17 workers verify the typed sample query, real 4x allocation,
+  and a resolve whose color changes with sample coverage.

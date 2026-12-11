@@ -109,6 +109,7 @@ pub enum WebGlFramebufferStatus {
     IncompleteMissingAttachment,
     IncompleteAttachment,
     IncompleteDimensions,
+    IncompleteMultisample,
     Unsupported,
 }
 
@@ -257,6 +258,7 @@ struct AttributeBufferLayout {
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 struct VertexPipelineKey {
     color_targets: Vec<Option<wgpu::ColorTargetState>>,
+    multisample: wgpu::MultisampleState,
     image_rows: bool,
     topology: wgpu::PrimitiveTopology,
     strip_index_format: Option<wgpu::IndexFormat>,
@@ -368,6 +370,7 @@ pub struct WebGlContext {
     scissor_test_enabled: bool,
     depth: depth::DepthState,
     stencil: stencil::Stencil,
+    sample_coverage: multisample::SampleCoverage,
     /// `gl.colorMask` per-channel write enable (R, G, B, A). Default all
     /// true. Affects both `drawArrays`/`drawElements` (via the pipeline's
     /// color `write_mask`) and `clear` (a fully-masked clear short-circuits;
@@ -410,6 +413,7 @@ mod feedback_gpu;
 mod formats;
 mod framebuffers;
 mod lifetime;
+mod multisample;
 mod objects;
 mod parameters;
 mod pipeline;
@@ -532,6 +536,7 @@ impl WebGlContext {
             scissor_test_enabled: false,
             depth: depth::DepthState::default(),
             stencil: stencil::Stencil::default(),
+            sample_coverage: multisample::SampleCoverage::default(),
             color_mask: [true; 4],
             pending_error: WebGlError::NoError,
             lost: false,

@@ -103,7 +103,8 @@ impl Transfer<'_> {
         );
         let target_format = destination.texture.format();
         let volume = source.texture.dimension() == TextureDimension::D3;
-        let pipeline = BlitPipeline::new(device, self.plane, volume);
+        let multisampled = source.texture.sample_count() > 1;
+        let pipeline = BlitPipeline::new(device, self.plane, volume, multisampled);
         let colors;
         let depth_stencil;
         let color_target;
@@ -208,7 +209,7 @@ struct BlitPipeline {
 }
 
 impl BlitPipeline {
-    fn new(device: &wgpu::Device, plane: Plane, volume: bool) -> Self {
+    fn new(device: &wgpu::Device, plane: Plane, volume: bool, multisampled: bool) -> Self {
         let (component, sample_type) = match plane {
             Plane::Float => ("f32", TextureSampleType::Float { filterable: false }),
             Plane::Signed => ("i32", TextureSampleType::Sint),
@@ -220,18 +221,27 @@ impl BlitPipeline {
         } else {
             ("xy", "2d", TextureViewDimension::D2)
         };
-        let (source_type, texel_type) = if plane == Plane::Depth {
-            ("texture_depth_2d".to_owned(), "f32".to_owned())
-        } else {
-            (
-                format!("texture_{dim}<{component}>"),
+        let (source_type, texel_type) = match (plane, multisampled) {
+            (Plane::Depth, true) => ("texture_depth_multisampled_2d".to_owned(), "f32".to_owned()),
+            (Plane::Depth, false) => ("texture_depth_2d".to_owned(), "f32".to_owned()),
+            (_, true) => (
+                format!("texture_multisampled_2d<{component}>"),
                 format!("vec4<{component}>"),
-            )
+            ),
+            (_, false) => (format!("texture_{dim}<{component}>"), format!("vec4<{component}>")),
+        };
+        let texel = if multisampled && plane == Plane::Float {
+            // The texture view decodes sRGB samples before averaging.
+            AVERAGE_SAMPLES.to_owned()
+        } else {
+            // A real source sample is valid for stencil and depth resolves
+            // (depth must be within the source samples' range).
+            format!("return textureLoad(source, {coordinate}, 0);")
         };
         let shader_source = include_str!("blit.wgsl")
             .replace("SOURCE_TYPE", &source_type)
             .replace("TEXEL_TYPE", &texel_type)
-            .replace("LOAD_COORD", coordinate);
+            .replace("LOAD_TEXEL", &texel);
         let fragment = match plane {
             Plane::Float => FLOAT_FRAGMENT.to_owned(),
             Plane::Signed | Plane::Unsigned => INTEGER_FRAGMENT.replace("COMPONENT", component),
@@ -251,7 +261,7 @@ impl BlitPipeline {
                     ty: wgpu::BindingType::Texture {
                         sample_type,
                         view_dimension,
-                        multisampled: false,
+                        multisampled,
                     },
                     count: None,
                 },
@@ -364,6 +374,15 @@ impl BlitPipeline {
         })
     }
 }
+
+const AVERAGE_SAMPLES: &str = r#"
+    let count = textureNumSamples(source);
+    var total = vec4<f32>(0.0);
+    for (var sample = 0u; sample < count; sample += 1u) {
+        total += textureLoad(source, xy, i32(sample));
+    }
+    return total / f32(count);
+"#;
 
 const FLOAT_FRAGMENT: &str = r#"
 @fragment

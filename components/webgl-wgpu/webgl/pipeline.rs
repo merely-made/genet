@@ -151,7 +151,7 @@ pub(super) fn build_render_pipeline(
             ..Default::default()
         },
         depth_stencil: pipeline_key.depth_stencil.clone(),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: pipeline_key.multisample,
         multiview_mask: None,
         cache: None,
     });

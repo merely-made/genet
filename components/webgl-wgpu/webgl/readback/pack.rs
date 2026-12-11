@@ -156,7 +156,7 @@ impl WebGlContext {
             return Err(WebGlError::InvalidFramebufferOperation);
         }
         let color = self
-            .read_color_attachment()
+            .read_single_sample_color_attachment()
             .ok_or(WebGlError::InvalidOperation)?;
         if !kind.valid_format(color.texture.format()) {
             return Err(WebGlError::InvalidOperation);
@@ -178,7 +178,6 @@ impl WebGlContext {
             // an integer read is GL-aligned but not native-copy-aligned.
             let copy_alignment = u64::from(pixel_bytes).max(wgpu::COPY_BUFFER_ALIGNMENT);
             if !color.implicit_alpha
-                && color.texture.sample_count() == 1
                 && color.texture.usage().contains(wgpu::TextureUsages::COPY_SRC)
                 && kind.native_copy(color.texture.format())
                 && stride.is_multiple_of(copy_alignment)

@@ -23,6 +23,18 @@ pub(super) fn decode<E: ScriptEngine>(
             width: number::<E>(cx, 4)? as i32,
             height: number::<E>(cx, 5)? as i32,
         },
+        "renderbufferStorageMultisample" => StorageMultisample {
+            target: target(cx, 2)?,
+            samples: number::<E>(cx, 3)? as i32,
+            internal_format: target(cx, 4)?,
+            width: number::<E>(cx, 5)? as i32,
+            height: number::<E>(cx, 6)? as i32,
+        },
+        "getInternalformatParameter" => InternalformatParameter {
+            target: target(cx, 2)?,
+            internal_format: target(cx, 3)?,
+            pname: target(cx, 4)?,
+        },
         "getRenderbufferParameter" => Parameter {
             target: target(cx, 2)?,
             pname: target(cx, 3)?,

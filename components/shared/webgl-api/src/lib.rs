@@ -157,6 +157,7 @@ pub enum Command {
         pass: u32,
     },
     Enable(u32),
+    SampleCoverage { value: f32, invert: bool },
     Disable(u32),
     IsEnabled(u32),
     BlendFunc {

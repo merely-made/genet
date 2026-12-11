@@ -119,7 +119,7 @@ impl WebGlContext {
             return Err(WebGlError::InvalidOperation);
         }
         let color = self
-            .read_color_attachment()
+            .read_single_sample_color_attachment()
             .ok_or(WebGlError::InvalidOperation)?;
         let source_row = color.row.unwrap_or_else(formats::rgba8_format);
         let texture = color.texture;

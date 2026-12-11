@@ -70,6 +70,7 @@ pub(super) struct ColorAttachment<'a> {
     pub level: u32,
     pub layer: u32,
     pub row: Option<FormatRow>,
+    pub internal_format: u32,
     pub implicit_alpha: bool,
 }
 
@@ -82,6 +83,7 @@ impl ColorAttachment<'_> {
             depth_slice: (self.texture.dimension() == wgpu::TextureDimension::D3)
                 .then_some(self.layer),
             implicit_alpha: self.implicit_alpha,
+            sample_count: self.texture.sample_count(),
         }
     }
 }
@@ -114,6 +116,7 @@ pub(super) struct ColorTarget {
     pub(super) size: (u32, u32),
     pub(super) depth_slice: Option<u32>,
     pub(super) implicit_alpha: bool,
+    pub(super) sample_count: u32,
 }
 
 impl ColorTarget {
@@ -136,6 +139,7 @@ pub(super) struct DepthStencilTarget {
     pub(super) size: (u32, u32),
     pub(super) depth: bool,
     pub(super) stencil: bool,
+    pub(super) sample_count: u32,
 }
 
 pub(super) fn physical_y(image_rows: bool, height: i64, bottom: i64, top: i64) -> i64 {
@@ -171,6 +175,7 @@ impl WebGlContext {
                     WebGlFramebufferStatus::IncompleteAttachment => 0x8cd6,
                     WebGlFramebufferStatus::IncompleteMissingAttachment => 0x8cd7,
                     WebGlFramebufferStatus::IncompleteDimensions => 0x8cd9,
+                    WebGlFramebufferStatus::IncompleteMultisample => 0x8d56,
                     WebGlFramebufferStatus::Unsupported => 0x8cdd,
                 }))
             },

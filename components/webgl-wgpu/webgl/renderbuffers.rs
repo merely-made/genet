@@ -16,6 +16,7 @@ pub(super) struct RenderbufferObject {
 pub(super) struct RenderbufferImage {
     pub(super) size: (u32, u32),
     pub(super) format: RenderbufferFormat,
+    pub(super) samples: u32,
     pub(super) backing: Option<(wgpu::Texture, wgpu::TextureView)>,
 }
 
@@ -110,8 +111,38 @@ impl WebGlContext {
                     self.profile,
                     self.canvas.device.features(),
                 )?;
-                self.allocate_renderbuffer(format, width, height)?;
+                self.allocate_renderbuffer(format, 0, width, height)?;
                 Ok(Reply::None)
+            },
+            RenderbufferCommand::StorageMultisample {
+                target,
+                samples,
+                internal_format,
+                width,
+                height,
+            } => {
+                self.require_multisample_api(target)?;
+                let format = RenderbufferFormat::from_enum(
+                    internal_format,
+                    self.profile,
+                    self.canvas.device.features(),
+                )?;
+                let samples = self.resolve_sample_request(format, samples)?;
+                self.allocate_renderbuffer(format, samples, width, height)?;
+                Ok(Reply::None)
+            },
+            RenderbufferCommand::InternalformatParameter {
+                target,
+                internal_format,
+                pname,
+            } => {
+                self.require_multisample_api(target)?;
+                if pname != multisample::SAMPLES || internal_format == 0x84f9 {
+                    return Err(WebGlError::InvalidEnum);
+                }
+                let features = self.canvas.device.features();
+                let format = RenderbufferFormat::from_enum(internal_format, self.profile, features)?;
+                Ok(Reply::UIntList(multisample::supported_samples(format.storage, features)))
             },
             RenderbufferCommand::Parameter { target, pname } => {
                 validate_target(target)?;
@@ -119,6 +150,32 @@ impl WebGlContext {
             },
             command => self.renderbuffer_attachment_command(command),
         }
+    }
+
+    fn require_multisample_api(&self, target: u32) -> Result<(), WebGlError> {
+        if self.profile != Profile::WebGl2 {
+            return Err(WebGlError::InvalidOperation);
+        }
+        validate_target(target)
+    }
+
+    fn resolve_sample_request(
+        &self,
+        format: RenderbufferFormat,
+        requested: i32,
+    ) -> Result<u32, WebGlError> {
+        let requested = u32::try_from(requested).map_err(|_| WebGlError::InvalidValue)?;
+        if requested == 0 {
+            return Ok(0);
+        }
+        if format.internal == 0x84f9 {
+            return Err(WebGlError::InvalidOperation);
+        }
+        multisample::supported_samples(format.storage, self.canvas.device.features())
+            .into_iter()
+            .rev()
+            .find(|&count| count >= requested)
+            .ok_or(WebGlError::InvalidOperation)
     }
 
     fn renderbuffer_parameter(&self, pname: u32) -> Result<i64, WebGlError> {
@@ -137,7 +194,7 @@ impl WebGlContext {
             0x8d43 => size.1,
             0x8d44 => format,
             0x8d50..=0x8d55 => u32::from(bits[(pname - 0x8d50) as usize]),
-            0x8cab if self.profile == Profile::WebGl2 => 0,
+            0x8cab if self.profile == Profile::WebGl2 => image.map_or(0, |image| image.samples),
             _ => return Err(WebGlError::InvalidEnum),
         }))
     }
@@ -190,7 +247,7 @@ impl WebGlContext {
         } else if width == 0 || height == 0 {
             Err(WebGlError::InvalidValue)
         } else {
-            self.allocate_renderbuffer(format, width as i32, height as i32)
+            self.allocate_renderbuffer(format, 0, width as i32, height as i32)
         };
         if let Err(error) = result {
             self.record_error(error);
@@ -200,6 +257,7 @@ impl WebGlContext {
     fn allocate_renderbuffer(
         &mut self,
         format: RenderbufferFormat,
+        samples: u32,
         width: i32,
         height: i32,
     ) -> Result<(), WebGlError> {
@@ -217,6 +275,7 @@ impl WebGlContext {
                 &self.canvas.queue,
                 format,
                 size,
+                samples.max(1),
             )?)
         } else {
             None
@@ -227,6 +286,7 @@ impl WebGlContext {
             .image = Some(RenderbufferImage {
             size,
             format,
+            samples,
             backing,
         });
         self.finished = false;
@@ -247,10 +307,11 @@ fn create_backing(
     queue: &wgpu::Queue,
     format: RenderbufferFormat,
     (width, height): (u32, u32),
+    sample_count: u32,
 ) -> Result<(wgpu::Texture, wgpu::TextureView), WebGlError> {
     use wgpu::TextureUsages as U;
     let usage = U::RENDER_ATTACHMENT
-        | if format.has_color() {
+        | if format.has_color() && sample_count == 1 {
             U::COPY_SRC
         } else {
             U::empty()
@@ -271,7 +332,7 @@ fn create_backing(
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
-        sample_count: 1,
+        sample_count,
         dimension: wgpu::TextureDimension::D2,
         format: format.storage,
         usage,

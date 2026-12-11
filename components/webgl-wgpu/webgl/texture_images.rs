@@ -431,6 +431,7 @@ impl WebGlContext {
             level: gpu_level,
             layer: gpu_layer,
             row: Some(object.row),
+            internal_format: object.row.effective_color_format(),
         })
     }
 

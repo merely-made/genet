@@ -45,6 +45,12 @@ impl WebGlContext {
         {
             return Err(InvalidFramebufferOperation);
         }
+        let resolve = self.framebuffer_sample_count(self.read_framebuffer) > 1;
+        if self.framebuffer_sample_count(self.bound_framebuffer) > 1
+            || (resolve && source_rect != destination_rect)
+        {
+            return Err(InvalidOperation);
+        }
 
         let Some(extent) = self.framebuffer_extent() else {
             return Ok(());
@@ -74,6 +80,8 @@ impl WebGlContext {
             let plane = Plane::color(source.texture.format()).ok_or(InvalidOperation)?;
             if Plane::color(color.texture.format()) != Some(plane)
                 || (linear && plane != Plane::Float)
+                || (resolve
+                    && (plane != Plane::Float || input.internal_format != color.internal_format))
             {
                 return Err(InvalidOperation);
             }
@@ -84,7 +92,7 @@ impl WebGlContext {
                     destination,
                     plane,
                     rect,
-                    linear,
+                    linear: linear && !resolve,
                 });
             }
         }
@@ -175,7 +183,6 @@ fn validate_images(
     if !equivalent_aspects
         || !src.usage().contains(TextureUsages::TEXTURE_BINDING)
         || !dst.usage().contains(TextureUsages::RENDER_ATTACHMENT)
-        || src.sample_count() != 1
         || dst.sample_count() != 1
         || (src == dst && source.level == destination.level && source.layer == destination.layer)
         || (needs_slice_snapshot(source, destination)

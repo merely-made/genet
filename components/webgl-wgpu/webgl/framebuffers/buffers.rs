@@ -185,6 +185,13 @@ impl WebGlContext {
         self.color_attachment(self.read_framebuffer, index)
     }
 
+    pub(in crate::webgl) fn read_single_sample_color_attachment(
+        &self,
+    ) -> Option<ColorAttachment<'_>> {
+        self.read_color_attachment()
+            .filter(|image| image.texture.sample_count() == 1)
+    }
+
     pub(in crate::webgl) fn read_attachment_object(&self) -> Option<FramebufferAttachment> {
         let id = self.read_framebuffer?;
         self.framebuffers[&id].color(self.buffer_selection(Some(id)).read?)

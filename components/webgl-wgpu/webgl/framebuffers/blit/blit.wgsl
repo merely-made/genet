@@ -26,5 +26,5 @@ fn source_position(position: vec4<f32>) -> vec2<f32> {
 
 fn texel(p: vec2<i32>) -> TEXEL_TYPE {
     let xy = clamp(p, vec2(0), blit.size - vec2(1));
-    return textureLoad(source, LOAD_COORD, 0);
+    LOAD_TEXEL
 }

@@ -229,6 +229,10 @@ impl WebGlContext {
                 Reply::None
             },
             IsEnabled(cap) => Reply::Bool(*self.capability(cap)?),
+            SampleCoverage { value, invert } => {
+                self.sample_coverage.set(value, invert);
+                Reply::None
+            },
             BlendFunc { src, dst } => {
                 self.blend.set_factors([src, dst], [src, dst], self.profile)?;
                 Reply::None
@@ -555,6 +559,8 @@ impl WebGlContext {
             SCISSOR_TEST => Ok(&mut self.scissor_test_enabled),
             CULL_FACE => Ok(&mut self.cull_enabled),
             BLEND => Ok(&mut self.blend.enabled),
+            multisample::SAMPLE_COVERAGE => Ok(&mut self.sample_coverage.enabled),
+            multisample::SAMPLE_ALPHA_TO_COVERAGE => Ok(&mut self.sample_coverage.alpha_to_coverage),
             stencil::STENCIL_TEST => Ok(&mut self.stencil.enabled),
             feedback::RASTERIZER_DISCARD if self.profile == Profile::WebGl2 => {
                 Ok(&mut self.feedback.discard)

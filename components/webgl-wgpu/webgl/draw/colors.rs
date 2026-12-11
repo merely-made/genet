@@ -11,6 +11,7 @@ pub(super) struct DrawColors {
     pub(super) states: Vec<Option<wgpu::ColorTargetState>>,
     pub(super) blend_constant: Option<wgpu::Color>,
     pub(super) extent: (u32, u32),
+    pub(super) multisample: wgpu::MultisampleState,
 }
 
 impl DrawColors {
@@ -36,10 +37,12 @@ impl WebGlContext {
             states: Vec::new(),
             blend_constant: None,
             extent,
+            multisample: wgpu::MultisampleState::default(),
         };
         if self.feedback.discard {
             return Ok(result);
         }
+        let sample_count = self.framebuffer_sample_count(self.bound_framebuffer);
         if self.color_mask != [false; 4] {
             for (index, target) in self.draw_color_targets().into_iter().enumerate() {
                 let output = output_type(reflection, index);
@@ -76,7 +79,7 @@ impl WebGlContext {
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
-                sample_count: 1,
+                sample_count,
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -88,6 +91,7 @@ impl WebGlContext {
                 size: extent,
                 depth_slice: None,
                 implicit_alpha: false,
+                sample_count,
             })];
             result.states = vec![Some(wgpu::ColorTargetState {
                 format,
@@ -95,6 +99,19 @@ impl WebGlContext {
                 blend: None,
             })];
         }
+        // Native alpha-to-coverage needs a blendable attachment with alpha at
+        // location 0, as well as the shader's corresponding floating output.
+        let alpha_target = result.states.first().and_then(Option::as_ref).is_some_and(|state| {
+            framebuffers::color_bits(state.format)[3] != 0
+                && state.format.guaranteed_format_features(self.canvas.device.features())
+                    .flags.contains(wgpu::TextureFormatFeatureFlags::BLENDABLE)
+        });
+        let alpha_output = alpha_target
+            && (reflection.legacy_color_output
+                || reflection.fragment_outputs.iter().any(|output| {
+                    output.location == 0 && output.kind == TypeKind::Vec4
+                }));
+        result.multisample = self.sample_coverage.pipeline(sample_count, alpha_output);
         Ok(result)
     }
 

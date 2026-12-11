@@ -19,6 +19,7 @@ var renderbufferEnums = {
   DEPTH_BITS: 0x0D56, STENCIL_BITS: 0x0D57, COLOR_CLEAR_VALUE: 0x0C22
 };
 var renderbufferEnums2 = {
+  MAX_SAMPLES: 0x8D57, FRAMEBUFFER_INCOMPLETE_MULTISAMPLE: 0x8D56,
   RENDERBUFFER_SAMPLES: 0x8CAB, DEPTH_COMPONENT24: 0x81A6, DEPTH_COMPONENT32F: 0x8CAC,
   DEPTH24_STENCIL8: 0x88F0, DEPTH32F_STENCIL8: 0x8CAD, FRAMEBUFFER_DEFAULT: 0x8218,
   FLOAT_32_UNSIGNED_INT_24_8_REV: 0x8DAD,
@@ -42,6 +43,12 @@ exposeRenderbufferEnums(WebGL2RenderingContext, renderbufferEnums);
 exposeRenderbufferEnums(WebGL2RenderingContext, renderbufferEnums2);
 
 function installFramebuffers(P, P2) {
+  var sampleCountsArray = Int32Array;
+  P.sampleCoverage = function(value, invert) {
+    var ctx = contextState(this);
+    if (arguments.length < 2) throw new TypeError('Sample coverage and inversion are required');
+    if (!ctx.lost) send(ctx, 'sampleCoverage', number(value), invert ? 1 : 0);
+  };
   P.createFramebuffer = function() {
     var ctx = contextState(this);
     return ctx.lost ? null : ctx.wrapQueryResult(ctx, 'framebuffer', send(ctx, 'createFramebuffer'));
@@ -111,6 +118,18 @@ function installFramebuffers(P, P2) {
     if (arguments.length < 2) throw new TypeError('Renderbuffer target and parameter required');
     var reply = ctx.lost ? null : send(ctx, 'getRenderbufferParameter', u32(target), u32(pname));
     return reply === null ? null : N(reply);
+  };
+  P2.renderbufferStorageMultisample = function(target, samples, internalFormat, width, height) {
+    var ctx = contextState(this);
+    if (ctx.profile !== 2 || arguments.length < 5) throw new TypeError('Multisample renderbuffer storage required');
+    if (!ctx.lost) send(ctx, 'renderbufferStorageMultisample',
+      u32(target), i32(samples), u32(internalFormat), i32(width), i32(height));
+  };
+  P2.getInternalformatParameter = function(target, internalFormat, pname) {
+    var ctx = contextState(this);
+    if (ctx.profile !== 2 || arguments.length < 3) throw new TypeError('Internal renderbuffer format and parameter required');
+    var reply = ctx.lost ? null : send(ctx, 'getInternalformatParameter', u32(target), u32(internalFormat), u32(pname));
+    return reply === null ? null : new sampleCountsArray(parseJSON(reply.slice(1)));
   };
   P.framebufferRenderbuffer = function(target, attachment, renderbufferTarget, renderbuffer) {
     var ctx = contextState(this);

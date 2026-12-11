@@ -55,6 +55,18 @@ pub(super) struct FormatRow {
 }
 
 impl FormatRow {
+    pub(super) fn effective_color_format(self) -> u32 {
+        match (self.internal_format(), self.source_type()) {
+            (RGBA, UBYTE) => 0x8058,
+            (RGBA, 0x8033) => 0x8056,
+            (RGBA, 0x8034) => 0x8057,
+            (RGB, UBYTE) => 0x8051,
+            (RGB, 0x8363) => 0x8d62,
+            (RED, UBYTE) => 0x8229,
+            (RG, UBYTE) => 0x822b,
+            (format, _) => format,
+        }
+    }
     pub(super) const fn compressed(internal: u32, storage: wgpu::TextureFormat) -> Self {
         Self::new(internal, internal, 0, 0, storage, Packing::Copy).sampled_only()
     }

@@ -104,6 +104,8 @@ mod framebuffers;
 mod line_width;
 #[path = "webgl_binding/multiple_color.rs"]
 mod multiple_color;
+#[path = "webgl_binding/multisample.rs"]
+mod multisample;
 #[path = "webgl_binding/queries.rs"]
 mod queries;
 #[path = "webgl_binding/realms.rs"]

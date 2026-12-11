@@ -113,7 +113,7 @@ impl WebGlContext {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: Default::default(),
+            multisample: wgpu::MultisampleState { count: target.sample_count, ..Default::default() },
             fragment: None,
             multiview_mask: None,
             cache: None,

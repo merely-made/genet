@@ -89,6 +89,51 @@ onmessage = function(e) {
   gl2.readPixels(1, 1, 1, 1, gl2.RGBA_INTEGER, gl2.UNSIGNED_INT, integerPixel);
   check(gl2.getError() === gl2.NO_ERROR && integerPixel.join(',') === '7,9,11,13',
         'worker scaled blit from selected integer attachment');
+
+  const samples = gl2.getInternalformatParameter(gl2.RENDERBUFFER, gl2.RGBA8, gl2.SAMPLES);
+  check(samples instanceof Int32Array && samples.includes(4), 'worker multisample format query');
+  const msColor = gl2.createRenderbuffer(), msFbo = gl2.createFramebuffer();
+  gl2.bindRenderbuffer(gl2.RENDERBUFFER, msColor);
+  gl2.renderbufferStorageMultisample(gl2.RENDERBUFFER, 4, gl2.RGBA8, 2, 2);
+  check(gl2.getRenderbufferParameter(gl2.RENDERBUFFER, gl2.RENDERBUFFER_SAMPLES) === 4,
+        'worker multisample storage');
+  gl2.bindFramebuffer(gl2.FRAMEBUFFER, msFbo);
+  gl2.framebufferRenderbuffer(gl2.FRAMEBUFFER, gl2.COLOR_ATTACHMENT0, gl2.RENDERBUFFER, msColor);
+  check(gl2.checkFramebufferStatus(gl2.FRAMEBUFFER) === gl2.FRAMEBUFFER_COMPLETE,
+        'worker multisample framebuffer completeness');
+  clear(gl2, 0, 0, 1);
+  const coverageProgram = gl2.createProgram();
+  const stages = [[gl2.VERTEX_SHADER, '#version 300 es\nvoid main() {' +
+    'gl_Position = vec4(float((gl_VertexID & 1) * 4 - 1), float((gl_VertexID >> 1) * 4 - 1), 0.0, 1.0); }'],
+    [gl2.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; out vec4 color;' +
+    'void main() { color = vec4(1.0, 0.0, 0.0, 1.0); }']];
+  for (const [stage, shaderText] of stages) {
+    const compiled = gl2.createShader(stage);
+    gl2.shaderSource(compiled, shaderText);
+    gl2.compileShader(compiled);
+    check(gl2.getShaderParameter(compiled, gl2.COMPILE_STATUS), gl2.getShaderInfoLog(compiled));
+    gl2.attachShader(coverageProgram, compiled);
+  }
+  gl2.linkProgram(coverageProgram);
+  check(gl2.getProgramParameter(coverageProgram, gl2.LINK_STATUS), gl2.getProgramInfoLog(coverageProgram));
+  gl2.useProgram(coverageProgram);
+  gl2.viewport(0, 0, 2, 2);
+  gl2.enable(gl2.SAMPLE_COVERAGE);
+  gl2.sampleCoverage(0.5, false);
+  gl2.drawArrays(gl2.TRIANGLES, 0, 3);
+  gl2.disable(gl2.SAMPLE_COVERAGE);
+  gl2.useProgram(null);
+  gl2.viewport(0, 0, 5, 5);
+  gl2.bindFramebuffer(gl2.DRAW_FRAMEBUFFER, fbo);
+  gl2.drawBuffers([gl2.COLOR_ATTACHMENT0]);
+  gl2.blitFramebuffer(0, 0, 2, 2, 0, 0, 2, 2, gl2.COLOR_BUFFER_BIT, gl2.NEAREST);
+  gl2.bindFramebuffer(gl2.READ_FRAMEBUFFER, fbo);
+  gl2.readBuffer(gl2.COLOR_ATTACHMENT0);
+  const resolved = new Uint8Array(4);
+  gl2.readPixels(0, 0, 1, 1, gl2.RGBA, gl2.UNSIGNED_BYTE, resolved);
+  check(gl2.getError() === gl2.NO_ERROR && Math.abs(resolved[0] - 128) <= 1 &&
+        resolved[1] === 0 && Math.abs(resolved[2] - 128) <= 1 && resolved[3] === 255,
+        'worker multisample coverage and color resolve: ' + resolved.join(','));
   gl2.bindFramebuffer(gl2.FRAMEBUFFER, null);
 
   const shader = gl2.createShader(gl2.VERTEX_SHADER), program = gl2.createProgram();

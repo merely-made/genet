@@ -124,7 +124,7 @@ impl WebGlContext {
                 multiview_mask: None,
             });
             if !full_clear {
-                let pipeline = masked_stencil_clear(device, target.format, mask);
+                let pipeline = masked_stencil_clear(device, target.format, target.sample_count, mask);
                 pass.set_pipeline(&pipeline);
                 pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
                 pass.set_stencil_reference(value);
@@ -140,6 +140,7 @@ impl WebGlContext {
 fn masked_stencil_clear(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
+    sample_count: u32,
     write_mask: u32,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -184,7 +185,7 @@ fn masked_stencil_clear(
             },
             bias: wgpu::DepthBiasState::default(),
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: wgpu::MultisampleState { count: sample_count, ..Default::default() },
         fragment: None,
         multiview_mask: None,
         cache: None,

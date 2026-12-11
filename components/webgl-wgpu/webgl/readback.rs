@@ -65,7 +65,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return Ok(Vec::new());
         }
-        let Some(color) = self.read_color_attachment() else {
+        let Some(color) = self.read_single_sample_color_attachment() else {
             self.record_error(WebGlError::InvalidOperation);
             return Ok(Vec::new());
         };
@@ -98,7 +98,7 @@ impl WebGlContext {
         size: [u32; 2],
     ) -> Result<Vec<u8>, WebGlError> {
         let color = self
-            .read_color_attachment()
+            .read_single_sample_color_attachment()
             .ok_or(WebGlError::InvalidOperation)?;
         let image_rows = self.read_framebuffer.is_some();
         let row_bytes = size[0] * 4;

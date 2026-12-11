@@ -251,9 +251,21 @@ impl WebGlContext {
             0x8872 | 0x8b4d => Reply::Int(MAX_TEXTURE_IMAGE_UNITS as i64),
             0x8b9a => Reply::Int(0x1401),
             0x8b9b => Reply::Int(0x1908),
-            0x0b44 | 0x0b71 | 0x0bd0 | 0x0be2 | 0x0c11 | stencil::STENCIL_TEST => {
+            0x0b44 | 0x0b71 | 0x0bd0 | 0x0be2 | 0x0c11 | stencil::STENCIL_TEST
+            | multisample::SAMPLE_COVERAGE | multisample::SAMPLE_ALPHA_TO_COVERAGE => {
                 Reply::Bool(*self.capability(name)?)
             },
+            0x80aa => Reply::Float(self.sample_coverage.value),
+            0x80ab => Reply::Bool(self.sample_coverage.invert),
+            0x80a8 => Reply::Int(i64::from(self.framebuffer_sample_count(self.bound_framebuffer) > 1)),
+            multisample::SAMPLES => {
+                let count = self.framebuffer_sample_count(self.bound_framebuffer);
+                Reply::Int(i64::from(if count > 1 { count } else { 0 }))
+            },
+            0x8d57 if self.profile == Profile::WebGl2 => Reply::Int(i64::from(
+                multisample::supported_samples(wgpu::TextureFormat::Rgba8Unorm, self.canvas.device.features())
+                    .first().copied().unwrap_or(0)
+            )),
             _ => {
                 return self
                     .stencil

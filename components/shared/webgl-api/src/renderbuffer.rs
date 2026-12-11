@@ -16,6 +16,18 @@ pub enum RenderbufferCommand {
         width: i32,
         height: i32,
     },
+    StorageMultisample {
+        target: u32,
+        samples: i32,
+        internal_format: u32,
+        width: i32,
+        height: i32,
+    },
+    InternalformatParameter {
+        target: u32,
+        internal_format: u32,
+        pname: u32,
+    },
     Parameter {
         target: u32,
         pname: u32,

@@ -536,3 +536,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   its last two fragment shaders now reach writable swizzle and assignment
   expression lowering. Parenthesized comma expressions in initializers
   are a distinct pre-existing gap (1/37 on both engines).
+- 2026-12-10: Statements and value expressions share checked GLSL write
+  masks. The unchanged OGLES build group now finishes 17/17 on each engine,
+  and the WebGL 2 dynamic swizzle index page finishes 2/2. Both engines
+  also verify exact GPU pixels for chained and overlapping masks, matrix
+  and array increments, and a dynamic write index evaluated once before
+  the right-hand side. The compiler passes 572 checks.

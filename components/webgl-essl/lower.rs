@@ -34,7 +34,7 @@ use rspirv::spirv::{
 };
 
 use crate::ast::{
-    AssignOp, BinOp, Expr, ExternalDecl, ForInit, FunctionDef, LocalDecl, Stmt, StorageQualifier,
+    BinOp, Expr, ExternalDecl, ForInit, FunctionDef, LocalDecl, Stmt, StorageQualifier,
     TranslationUnit, TypeKind, UnaryOp,
 };
 use crate::constructors::{matrix_product, numeric_constructor};
@@ -45,6 +45,7 @@ mod capture;
 mod capture_compute;
 mod constants;
 pub(crate) use constants::fold_interface_dimensions;
+mod assignment;
 mod constructors;
 mod index;
 mod integers;
@@ -958,7 +959,6 @@ struct MainCtx {
     /// an ESSL 3.00 fragment that declares its own `out`
     /// variables â€” assignments then route through `ctx.outputs`.
     primary: Option<(&'static str, Word)>,
-    stage: ShaderStage,
 }
 
 fn lower_main_body(
@@ -973,7 +973,6 @@ fn lower_main_body(
             (ShaderStage::Fragment, Some(v)) => Some(("gl_FragColor", v)),
             _ => None,
         },
-        stage,
     };
     // Hoist all locals declared anywhere in the body (including
     // nested If branches) into the entry block. SPIR-V requires
@@ -1148,138 +1147,8 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
         Stmt::DeclList { declarations, .. } => declarations
             .iter()
             .try_for_each(|d| lower_local_decl(ctx, d)),
-        Stmt::Expr(Expr::Assign { op, lhs, rhs, span }) => {
-            // LHS matrix indexing: `m[i] op= vec_n`. Plain
-            // assign stores directly to the column variable;
-            // compound assigns load the column, fold in via
-            // `compound_via_chain`, and store back.
-            if let Expr::Index { base, index, .. } = lhs.as_ref() {
-                if let Some((target, ty)) = index::writable_index(ctx, base, index, main_ctx)? {
-                    if *op == AssignOp::Assign {
-                        let value = lower_expr(ctx, rhs)?;
-                        ctx.b
-                            .store(target.var, value, None, [])
-                            .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
-                        return Ok(());
-                    }
-                    return compound_via_chain(
-                        ctx,
-                        target.var,
-                        ty,
-                        target.kind,
-                        compound_op_to_bin(op),
-                        rhs,
-                    );
-                }
-                if *op == AssignOp::Assign {
-                    return lower_lhs_matrix_index_assignment(ctx, base, index, rhs);
-                }
-                let bin_op = compound_op_to_bin(op);
-                return lower_lhs_matrix_index_compound_assignment(ctx, base, index, bin_op, rhs);
-            }
-            // LHS Member: struct base â†’ field access via
-            // OpAccessChain; vector base â†’ swizzle. Compound
-            // assigns (`s.x += rhs`, `v.x *= rhs`) use the same
-            // chain through `compound_via_chain` to do
-            // load-modify-store.
-            if let Expr::Member { base, field, .. } = lhs.as_ref() {
-                if let Some(TypeKind::Struct(idx)) = classify_arg_kind(ctx, base) {
-                    if *op == AssignOp::Assign {
-                        return lower_struct_field_assignment(ctx, base, field, idx, rhs);
-                    }
-                    let bin_op = compound_op_to_bin(op);
-                    return lower_struct_field_compound_assignment(
-                        ctx, base, field, idx, bin_op, rhs,
-                    );
-                }
-                if *op == AssignOp::Assign {
-                    return lower_lhs_swizzle_assignment(ctx, base, field, rhs, main_ctx);
-                }
-                let bin_op = compound_op_to_bin(op);
-                return lower_lhs_swizzle_compound_assignment(
-                    ctx, base, field, bin_op, rhs, main_ctx,
-                );
-            }
-            // Compound assigns on an Ident LHS desugar to the
-            // matching binary op then store back. ESSL Â§5.8 forbids
-            // compound writes to write-only outputs / varyings, so
-            // the target must be a function-scope local.
-            if *op != AssignOp::Assign {
-                let bin_op = match op {
-                    AssignOp::AddAssign => BinOp::Add,
-                    AssignOp::SubAssign => BinOp::Sub,
-                    AssignOp::MulAssign => BinOp::Mul,
-                    AssignOp::DivAssign => BinOp::Div,
-                    AssignOp::Assign => unreachable!(),
-                };
-                let new_value = lower_binary(ctx, bin_op, lhs, rhs, *span)?;
-                let name = match lhs.as_ref() {
-                    Expr::Ident { name, .. } => name.as_str(),
-                    _ => {
-                        return Err(LoweringError::UnsupportedShape {
-                            what: "compound assignment lhs must be an identifier".into(),
-                        });
-                    },
-                };
-                if let Some(local) = lookup_local(ctx, name) {
-                    ctx.b
-                        .store(local.var, new_value, None, [])
-                        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-                    return Ok(());
-                }
-                // Compound assign on a varying output (vertex
-                // stage). The read step inside `lower_binary`
-                // already loaded the current value via the
-                // matrix-input assemble path; we now store the
-                // new value back, splitting it across the
-                // column variables for matrix outputs.
-                if let Some(out) = ctx.outputs.get(name).cloned() {
-                    return store_to_output(ctx, &out, name, new_value);
-                }
-                return Err(LoweringError::UnsupportedShape {
-                    what: format!(
-                        "compound assignment target `{name}` is not a writable local or varying"
-                    ),
-                });
-            }
-            let target_name = match lhs.as_ref() {
-                Expr::Ident { name, .. } => name.as_str(),
-                _ => {
-                    return Err(LoweringError::UnsupportedShape {
-                        what: "assignment lhs is not an identifier".into(),
-                    });
-                },
-            };
-            let value = lower_expr(ctx, rhs)?;
-            // Locals shadow the stage's global output variables.
-            if let Some(local) = lookup_local(ctx, target_name) {
-                ctx.b
-                    .store(local.var, value, None, [])
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-                return Ok(());
-            }
-            if let Some(out) = ctx.outputs.get(target_name).cloned() {
-                return store_to_output(ctx, &out, target_name, value);
-            }
-            if let Some(mc) = main_ctx {
-                let expected = mc
-                    .primary
-                    .map(|(n, _)| n.to_string())
-                    .unwrap_or_else(|| "<user-declared out>".into());
-                return Err(LoweringError::UnsupportedShape {
-                    what: format!(
-                        "main body assigns to `{target_name}`, expected `{expected}` for {:?}",
-                        mc.stage
-                    ),
-                });
-            }
-            Err(LoweringError::UnsupportedShape {
-                what: format!("user function assigns to unknown `{target_name}`"),
-            })
-        },
-        Stmt::Expr(call_expr @ Expr::Call { .. }) => {
-            let _ = lower_expr(ctx, call_expr)?;
-            Ok(())
+        Stmt::Expr(Expr::Assign { op, lhs, rhs, .. }) => {
+            assignment::assign(ctx, *op, lhs, rhs, main_ctx).map(|_| ())
         },
         Stmt::Expr(expr) => {
             // Side-effecting expressions as statements: increment /
@@ -2086,16 +1955,6 @@ fn should_splat_scalar_for_builtin(name: &str, arg_idx: usize) -> bool {
     }
 }
 
-fn compound_op_to_bin(op: &AssignOp) -> BinOp {
-    match op {
-        AssignOp::AddAssign => BinOp::Add,
-        AssignOp::SubAssign => BinOp::Sub,
-        AssignOp::MulAssign => BinOp::Mul,
-        AssignOp::DivAssign => BinOp::Div,
-        AssignOp::Assign => unreachable!("plain assign handled separately"),
-    }
-}
-
 /// Emit scalar or vector arithmetic for both expressions and compound
 /// assignments. ESSL broadcasts a scalar of the same element type.
 fn emit_binary_on_values(
@@ -2151,152 +2010,6 @@ fn emit_binary_on_values(
 
 fn is_float_vector(kind: TypeKind) -> bool {
     matches!(kind, TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4)
-}
-
-/// Load via the given access-chain pointer, fold in `rhs` via
-/// the binary op, store the result back. Shared by struct-field,
-/// LHS-swizzle, and matrix-index compound assigns.
-fn compound_via_chain(
-    ctx: &mut Ctx,
-    chain: Word,
-    chain_pointee: Word,
-    leaf_kind: TypeKind,
-    bin_op: BinOp,
-    rhs: &Expr,
-) -> Result<(), LoweringError> {
-    let current = ctx
-        .b
-        .load(chain_pointee, None, chain, None, [])
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-    let rhs_kind = classify_arg_kind(ctx, rhs).ok_or_else(|| LoweringError::UnsupportedShape {
-        what: "could not classify rhs of compound assign".into(),
-    })?;
-    let rhs_val = lower_expr(ctx, rhs)?;
-    let result = emit_binary_on_values(
-        ctx,
-        bin_op,
-        current,
-        leaf_kind,
-        rhs_val,
-        rhs_kind,
-        chain_pointee,
-    )?;
-    ctx.b
-        .store(chain, result, None, [])
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-    Ok(())
-}
-
-/// Compound assign on a struct field LHS (`s.x op= rhs` or
-/// nested). Same access-chain plumbing as `lower_struct_field_*`
-/// â€” only the load-modify-store pattern differs.
-fn lower_struct_field_compound_assignment(
-    ctx: &mut Ctx,
-    base: &Expr,
-    field: &str,
-    struct_idx: u32,
-    bin_op: BinOp,
-    rhs: &Expr,
-) -> Result<(), LoweringError> {
-    let (chain, leaf_kind) = build_struct_access_chain(ctx, base, field, struct_idx)?;
-    let leaf_ty = spv_type_for_kind(ctx, leaf_kind).expect("checked in helper");
-    compound_via_chain(ctx, chain, leaf_ty, leaf_kind, bin_op, rhs)
-}
-
-/// Compound assign on a single-component LHS swizzle
-/// (`v.x op= rhs`, `gl_FragColor.r += rhs`, etc.). Mirrors the
-/// plain-assign `lower_lhs_swizzle_assignment` path but does
-/// load-modify-store at the component pointer.
-fn lower_lhs_swizzle_compound_assignment(
-    ctx: &mut Ctx,
-    base: &Expr,
-    field: &str,
-    bin_op: BinOp,
-    rhs: &Expr,
-    main_ctx: Option<&MainCtx>,
-) -> Result<(), LoweringError> {
-    let target = resolve_swizzle_target(ctx, base, main_ctx)?;
-    let base_size = vector_size_of(target.kind).ok_or_else(|| LoweringError::UnsupportedShape {
-        what: format!(
-            "compound LHS-swizzle target type {:?} is not a vector",
-            target.kind
-        ),
-    })?;
-    let indices =
-        parse_swizzle_indices(field, base_size).ok_or_else(|| LoweringError::UnsupportedShape {
-            what: format!(
-                "invalid compound LHS swizzle `.{field}` on {:?}",
-                target.kind
-            ),
-        })?;
-    if indices.len() != 1 {
-        return Err(LoweringError::UnsupportedShape {
-            what: format!("multi-component compound LHS swizzle `.{field}` is not yet lowered"),
-        });
-    }
-    let component_idx = indices[0] as i32;
-    let ptr_to_float = ctx.b.type_pointer(None, target.storage, ctx.type_float);
-    let idx_const = int_constant(ctx, component_idx);
-    let chain = ctx
-        .b
-        .access_chain(ptr_to_float, None, target.var, [idx_const])
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-    compound_via_chain(ctx, chain, ctx.type_float, TypeKind::Float, bin_op, rhs)
-}
-
-/// Compound assign on a matrix index LHS (`m[i] op= rhs`) where
-/// `m` is a column-split matrix output. Loads the column,
-/// folds in via the binary op, stores back.
-fn lower_lhs_matrix_index_compound_assignment(
-    ctx: &mut Ctx,
-    base: &Expr,
-    index: &Expr,
-    bin_op: BinOp,
-    rhs: &Expr,
-) -> Result<(), LoweringError> {
-    if let Some(target) = stage_io::output_array_element(ctx, base, index)? {
-        let ty = spv_type_for_kind(ctx, target.kind).expect("fragment output element type");
-        return compound_via_chain(ctx, target.var, ty, target.kind, bin_op, rhs);
-    }
-    let name = match base {
-        Expr::Ident { name, .. } => name.as_str(),
-        _ => {
-            return Err(LoweringError::UnsupportedShape {
-                what: "compound matrix-index LHS base must be a plain identifier".into(),
-            });
-        },
-    };
-    let idx_value = match index {
-        Expr::IntLit { value, .. } => *value as usize,
-        _ => {
-            return Err(LoweringError::UnsupportedShape {
-                what: "compound matrix-index LHS index must be a literal integer".into(),
-            });
-        },
-    };
-    let out = ctx
-        .outputs
-        .get(name)
-        .cloned()
-        .ok_or_else(|| LoweringError::UnsupportedShape {
-            what: format!("compound matrix-index LHS target `{name}` is not a column-split output"),
-        })?;
-    if out.vars.len() <= 1 || idx_value >= out.vars.len() {
-        return Err(LoweringError::UnsupportedShape {
-            what: format!(
-                "compound matrix-index LHS `{name}[{idx_value}]` out of bounds or not a matrix"
-            ),
-        });
-    }
-    let column_kind = out
-        .kind
-        .matrix_column()
-        .ok_or_else(|| LoweringError::UnsupportedShape {
-            what: format!("compound matrix-index on {:?} not lowered", out.kind),
-        })?;
-    let column_ty = spv_type_for_kind(ctx, column_kind).expect("vec kind");
-    let col_var = out.vars[idx_value];
-    compound_via_chain(ctx, col_var, column_ty, column_kind, bin_op, rhs)
 }
 
 /// Walk a (possibly nested) `Expr::Member` access into a
@@ -2409,24 +2122,6 @@ fn lower_struct_field_read(
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
 }
 
-/// Lower a struct field write: `s.x = rhs` (or nested
-/// `s.inner.x = rhs`). `OpAccessChain` to the leaf member then
-/// `OpStore`.
-fn lower_struct_field_assignment(
-    ctx: &mut Ctx,
-    base: &Expr,
-    field: &str,
-    struct_idx: u32,
-    rhs: &Expr,
-) -> Result<(), LoweringError> {
-    let value = lower_expr(ctx, rhs)?;
-    let (chain, _leaf_kind) = build_struct_access_chain(ctx, base, field, struct_idx)?;
-    ctx.b
-        .store(chain, value, None, [])
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-    Ok(())
-}
-
 /// Resolve an assignment LHS to its `OpVariable`, ESSL value
 /// type, and SPIR-V storage class. Used by the write-side
 /// swizzle path to locate the variable so an `OpAccessChain` can
@@ -2469,103 +2164,6 @@ fn resolve_lhs_target(ctx: &Ctx, name: &str, main_ctx: Option<&MainCtx>) -> Opti
         }
     }
     None
-}
-
-fn resolve_swizzle_target(
-    ctx: &mut Ctx,
-    base: &Expr,
-    main_ctx: Option<&MainCtx>,
-) -> Result<LhsTarget, LoweringError> {
-    let target = match base {
-        Expr::Ident { name, .. } => resolve_lhs_target(ctx, name, main_ctx),
-        Expr::Index { base, index, .. } => stage_io::output_array_element(ctx, base, index)?,
-        _ => None,
-    };
-    target.ok_or_else(|| LoweringError::UnsupportedShape {
-        what: "LHS swizzle target is not a writable variable or output array element".into(),
-    })
-}
-
-fn vector_size_of(kind: TypeKind) -> Option<u32> {
-    Some(match kind {
-        TypeKind::Vec2 => 2,
-        TypeKind::Vec3 => 3,
-        TypeKind::Vec4 => 4,
-        _ => return None,
-    })
-}
-
-/// Lower `target.field = rhs;` where `target` is an identifier
-/// and `field` is a single-component swizzle. Emits
-/// `OpAccessChain` to the component followed by `OpStore`.
-/// Multi-component LHS swizzles (`.xy`, etc.) are queued.
-fn lower_lhs_swizzle_assignment(
-    ctx: &mut Ctx,
-    base: &Expr,
-    field: &str,
-    rhs: &Expr,
-    main_ctx: Option<&MainCtx>,
-) -> Result<(), LoweringError> {
-    let target = resolve_swizzle_target(ctx, base, main_ctx)?;
-    let base_size = vector_size_of(target.kind).ok_or_else(|| LoweringError::UnsupportedShape {
-        what: format!("LHS-swizzle target type {:?} is not a vector", target.kind),
-    })?;
-    let indices =
-        parse_swizzle_indices(field, base_size).ok_or_else(|| LoweringError::UnsupportedShape {
-            what: format!("invalid LHS swizzle `.{field}` on {:?}", target.kind),
-        })?;
-    // ESSL Â§5.5 forbids repeated components on the LHS â€” each
-    // target component can only be assigned once.
-    let mut seen = [false; 4];
-    for &i in &indices {
-        if i >= 4 || seen[i as usize] {
-            return Err(LoweringError::UnsupportedShape {
-                what: format!("LHS swizzle `.{field}` repeats a component"),
-            });
-        }
-        seen[i as usize] = true;
-    }
-    let value = lower_expr(ctx, rhs)?;
-    if indices.len() == 1 {
-        // Single-component LHS: cheaper via OpAccessChain to the
-        // component pointer + OpStore.
-        let component_idx = indices[0] as i32;
-        let ptr_to_float = ctx.b.type_pointer(None, target.storage, ctx.type_float);
-        let idx_const = int_constant(ctx, component_idx);
-        let chain = ctx
-            .b
-            .access_chain(ptr_to_float, None, target.var, [idx_const])
-            .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-        ctx.b
-            .store(chain, value, None, [])
-            .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-        return Ok(());
-    }
-    // Multi-component LHS: load the existing value, splice in the
-    // new components via OpVectorShuffle, store back.
-    // OpVectorShuffle component indices in [0, base_size) refer
-    // to vector_1 (old); indices in [base_size, base_size + rhs)
-    // refer to vector_2 (the new values from rhs).
-    let base_value_ty =
-        spv_type_for_kind(ctx, target.kind).ok_or_else(|| LoweringError::UnsupportedShape {
-            what: format!("LHS-swizzle target {:?} has no SPIR-V type", target.kind),
-        })?;
-    let old = ctx
-        .b
-        .load(base_value_ty, None, target.var, None, [])
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-    let mut shuffle: Vec<u32> = (0..base_size).collect();
-    for (rhs_component, &target_component) in indices.iter().enumerate() {
-        shuffle[target_component as usize] = base_size + rhs_component as u32;
-    }
-    let new_value = ctx
-        .b
-        .vector_shuffle(base_value_ty, None, old, value, shuffle)
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-    ctx.b
-        .store(target.var, new_value, None, [])
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-    Ok(())
 }
 
 /// Lower ESSL Â§8.6 vector relational built-ins. Two-arg
@@ -3285,42 +2883,7 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
         },
         Expr::Index { base, index, .. } => index::lower_index_rhs(ctx, base, index),
         Expr::Unary { op, expr, .. } => lower_unary(ctx, *op, expr),
-        Expr::Assign { op, lhs, rhs, span } => {
-            // Expression-context assignment (e.g., a for-step
-            // `i += 1`). The new value is both stored back to the
-            // local and returned as the expression's result. Only
-            // Ident-LHS is supported here; the Stmt::Expr(Assign)
-            // arm handles assignments to outputs and the primary.
-            let new_value = if *op == AssignOp::Assign {
-                lower_expr(ctx, rhs)?
-            } else {
-                let bin_op = match op {
-                    AssignOp::AddAssign => BinOp::Add,
-                    AssignOp::SubAssign => BinOp::Sub,
-                    AssignOp::MulAssign => BinOp::Mul,
-                    AssignOp::DivAssign => BinOp::Div,
-                    AssignOp::Assign => unreachable!(),
-                };
-                lower_binary(ctx, bin_op, lhs, rhs, *span)?
-            };
-            let name = match lhs.as_ref() {
-                Expr::Ident { name, .. } => name.as_str(),
-                _ => {
-                    return Err(LoweringError::UnsupportedShape {
-                        what: "expression-context assignment lhs must be an identifier".into(),
-                    });
-                },
-            };
-            let local = lookup_local(ctx, name).ok_or_else(|| LoweringError::UnsupportedShape {
-                what: format!(
-                    "expression-context assignment target `{name}` is not a writable local"
-                ),
-            })?;
-            ctx.b
-                .store(local.var, new_value, None, [])
-                .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-            Ok(new_value)
-        },
+        Expr::Assign { op, lhs, rhs, .. } => assignment::assign(ctx, *op, lhs, rhs, None),
     }
 }
 
@@ -3370,60 +2933,7 @@ fn lower_unary(ctx: &mut Ctx, op: UnaryOp, expr: &Expr) -> Result<Word, Lowering
                 .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
         },
         UnaryOp::PreInc | UnaryOp::PreDec | UnaryOp::PostInc | UnaryOp::PostDec => {
-            let name = match expr {
-                Expr::Ident { name, .. } => name.as_str(),
-                _ => {
-                    return Err(LoweringError::UnsupportedShape {
-                        what: "++/-- target must be a local identifier".into(),
-                    });
-                },
-            };
-            let local = lookup_local(ctx, name).ok_or_else(|| LoweringError::UnsupportedShape {
-                what: format!("++/-- on non-local `{name}` is not lowered"),
-            })?;
-            let pointee = local.pointee_type;
-            let var = local.var;
-            let integral = integers::width(local.kind);
-            let one_id = if let Some(lanes) = integral {
-                let scalar = if local.kind.is_unsigned() {
-                    ctx.uint_types[0]
-                } else {
-                    ctx.type_int
-                };
-                let one = ctx.b.constant_bit32(scalar, 1);
-                if lanes == 1 {
-                    one
-                } else {
-                    integers::splat(ctx, one, lanes, local.kind.is_unsigned())?
-                }
-            } else {
-                ctx.b.constant_bit32(ctx.type_float, 1.0_f32.to_bits())
-            };
-            let old = ctx
-                .b
-                .load(pointee, None, var, None, [])
-                .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-            let inc = matches!(op, UnaryOp::PreInc | UnaryOp::PostInc);
-            let new = if integral.is_some() {
-                if inc {
-                    ctx.b.i_add(pointee, None, old, one_id)
-                } else {
-                    ctx.b.i_sub(pointee, None, old, one_id)
-                }
-            } else if inc {
-                ctx.b.f_add(pointee, None, old, one_id)
-            } else {
-                ctx.b.f_sub(pointee, None, old, one_id)
-            }
-            .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-            ctx.b
-                .store(var, new, None, [])
-                .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-            // Pre-form returns the new value, post-form returns the old.
-            Ok(match op {
-                UnaryOp::PreInc | UnaryOp::PreDec => new,
-                _ => old,
-            })
+            assignment::increment(ctx, op, expr)
         },
         UnaryOp::BitNot => {
             let kind =
@@ -3479,68 +2989,6 @@ fn store_to_output(
             .store(*col_var, col_val, None, [])
             .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
     }
-    Ok(())
-}
-
-/// Lower `m[i] = rhs` where `m` is a column-split matrix
-/// output and `i` is a literal integer. Stores `rhs` directly
-/// to the matching column variable. Locals / uniforms (which
-/// keep the matrix as a single variable) and non-constant
-/// indices are queued.
-fn lower_lhs_matrix_index_assignment(
-    ctx: &mut Ctx,
-    base: &Expr,
-    index: &Expr,
-    rhs: &Expr,
-) -> Result<(), LoweringError> {
-    if let Some(target) = stage_io::output_array_element(ctx, base, index)? {
-        let value = lower_expr(ctx, rhs)?;
-        return ctx
-            .b
-            .store(target.var, value, None, [])
-            .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")));
-    }
-    let name = match base {
-        Expr::Ident { name, .. } => name.as_str(),
-        _ => {
-            return Err(LoweringError::UnsupportedShape {
-                what: "matrix-index LHS base must be a plain identifier".into(),
-            });
-        },
-    };
-    let idx_value = match index {
-        Expr::IntLit { value, .. } => *value as usize,
-        _ => {
-            return Err(LoweringError::UnsupportedShape {
-                what: "matrix-index LHS index must be a literal integer".into(),
-            });
-        },
-    };
-    let out = ctx
-        .outputs
-        .get(name)
-        .cloned()
-        .ok_or_else(|| LoweringError::UnsupportedShape {
-            what: format!("matrix-index LHS target `{name}` is not a column-split output"),
-        })?;
-    if out.vars.len() <= 1 {
-        return Err(LoweringError::UnsupportedShape {
-            what: format!("matrix-index LHS target `{name}` is not a column-split matrix"),
-        });
-    }
-    if idx_value >= out.vars.len() {
-        return Err(LoweringError::UnsupportedShape {
-            what: format!(
-                "matrix-index LHS `{name}[{idx_value}]` out of bounds (matrix has {} columns)",
-                out.vars.len()
-            ),
-        });
-    }
-    let value = lower_expr(ctx, rhs)?;
-    let col_var = out.vars[idx_value];
-    ctx.b
-        .store(col_var, value, None, [])
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
     Ok(())
 }
 
@@ -3670,14 +3118,23 @@ fn lower_binary(
     let result_kind = result_kind.ok_or_else(|| LoweringError::UnsupportedShape {
         what: format!("could not infer result type for `{lhs_kind:?} {op:?} {rhs_kind:?}`"),
     })?;
+    let lhs_id = lower_expr(ctx, lhs)?;
+    let rhs_id = lower_expr(ctx, rhs)?;
+    emit_typed_binary(ctx, op, (lhs_kind, lhs_id), (rhs_kind, rhs_id), result_kind)
+}
+
+fn emit_typed_binary(
+    ctx: &mut Ctx,
+    op: BinOp,
+    (lhs_kind, lhs_id): (TypeKind, Word),
+    (rhs_kind, rhs_id): (TypeKind, Word),
+    result_kind: TypeKind,
+) -> Result<Word, LoweringError> {
     let result_ty =
         spv_type_for_kind(ctx, result_kind).ok_or_else(|| LoweringError::UnsupportedShape {
             what: format!("result type {result_kind:?} not representable in SPIR-V emitter"),
         })?;
-
-    let lhs_id = lower_expr(ctx, lhs)?;
-    let rhs_id = lower_expr(ctx, rhs)?;
-
+    let product_kind = matrix_product(lhs_kind, rhs_kind);
     let scalar_lhs = matches!(lhs_kind, TypeKind::Float);
     let scalar_rhs = matches!(rhs_kind, TypeKind::Float);
     let vec_lhs = is_float_vector(lhs_kind);
@@ -3692,15 +3149,39 @@ fn lower_binary(
     }
 
     match op {
-        BinOp::Add | BinOp::Sub => {
-            if mat_lhs && mat_rhs && lhs_kind == rhs_kind {
-                let r = if op == BinOp::Add {
-                    ctx.b.f_add(result_ty, None, lhs_id, rhs_id)
-                } else {
-                    ctx.b.f_sub(result_ty, None, lhs_id, rhs_id)
+        BinOp::Add | BinOp::Sub | BinOp::Div
+            if (mat_lhs || mat_rhs)
+                && (lhs_kind == result_kind || scalar_lhs)
+                && (rhs_kind == result_kind || scalar_rhs) =>
+        {
+            let (columns, rows) = result_kind.matrix_dimensions().expect("matrix result");
+            let col_kind = TypeKind::float_vector(rows).expect("matrix column kind");
+            let col_ty = spv_type_for_kind(ctx, col_kind).expect("matrix column type");
+            let build_error = |e| LoweringError::SpirvBuild(format!("{e:?}"));
+            let mut values = Vec::with_capacity(columns as usize);
+            // SPIR-V arithmetic operates on scalar or vector operands;
+            // emit matrix component-wise arithmetic one column at a time.
+            for column in 0..columns {
+                let mut operand = |matrix, kind, id| {
+                    if matrix {
+                        ctx.b
+                            .composite_extract(col_ty, None, id, [column])
+                            .map(|value| (col_kind, value))
+                            .map_err(build_error)
+                    } else {
+                        Ok((kind, id))
+                    }
                 };
-                return r.map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
+                let (left_kind, left) = operand(mat_lhs, lhs_kind, lhs_id)?;
+                let (right_kind, right) = operand(mat_rhs, rhs_kind, rhs_id)?;
+                values.push(emit_binary_on_values(
+                    ctx, op, left, left_kind, right, right_kind, col_ty,
+                )?);
             }
+            return ctx
+                .b
+                .composite_construct(result_ty, None, values)
+                .map_err(build_error);
         },
         BinOp::Mul => {
             // mat_n * vec_n -> OpMatrixTimesVector when dimensions

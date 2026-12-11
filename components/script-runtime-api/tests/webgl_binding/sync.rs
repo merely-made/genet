@@ -69,6 +69,20 @@ fn verify_syncs<E: ScriptEngine>() {
         check(gl.getError() === gl.INVALID_VALUE, 'invalid server flags');
         gl.finish();
         assertUnsignaled(sync);
+        var pixel = new Uint8Array(4);
+        function readColor() {
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+          return pixel.join(',');
+        }
+        gl.clearColor(1, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        check(readColor() === '255,0,0,255' && readColor() === '255,0,0,255', 'repeat pixel read');
+        gl.clearColor(0, 0, 1, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.finish();
+        gl.finish();
+        check(readColor() === '0,0,255,255', 'cached pixel survived color writes');
+        assertUnsignaled(sync);
 
         var progress = [];
         Promise.resolve().then(() => { assertUnsignaled(sync); progress.push('job'); });

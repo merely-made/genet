@@ -375,3 +375,15 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   32-bit values above floating-point precision and cover cube directions,
   wrap boundaries, and mutable and immutable mip selection. This does not
   stand in for the 104 original generated integer cases.
+- 2026-12-10: With served epilogue loading, the unchanged 3D RGBA8UI
+  ImageData page finishes with 594 passes on both engines. All eight
+  ImageData variants reach their last authored check on both engines
+  (5,064 assertions per engine); only the representative was rerun with
+  completion routing enabled.
+- 2026-12-10: The unchanged culling page completes with 17 passes on each
+  engine and profile through native triangle-strip rendering. Seven of
+  the nine Khronos transform-feedback pages complete on both engines
+  after fixing retained indexed buffers and vertex divisors. The main
+  transform-feedback page reaches 118 authored passes before its harness
+  timeout, and simultaneous binding stops at missing uniform-block APIs.
+  These controls are separate from the 39-case D5 catalog and full run.

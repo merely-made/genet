@@ -84,6 +84,7 @@ impl WebGlContext {
             return;
         }
         self.clear_default_depth(self.depth_clear_value);
+        self.finished = false;
     }
 
     pub(super) fn initialize_default_depth(&self) {
@@ -143,6 +144,8 @@ impl WebGlContext {
         self.retired_objects.clear();
         self.pending_syncs.clear();
         self.pending_uploads = false;
+        self.finished = false;
+        self.readback = None;
         self.feedback = feedback::FeedbackState::default();
         self.queries = queries::QueryState::default();
         self.uniform_locations.clear();

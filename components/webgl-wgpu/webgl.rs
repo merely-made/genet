@@ -330,6 +330,8 @@ pub struct WebGlContext {
     // this map has already published completion.
     pending_syncs: BTreeMap<u64, wgpu::SubmissionIndex>,
     pending_uploads: bool,
+    finished: bool,
+    readback: Option<readback::DrawingBufferRead>,
     feedback: feedback::FeedbackState,
     queries: queries::QueryState,
     bound_vertex_array: Option<ObjectId>,
@@ -491,6 +493,8 @@ impl WebGlContext {
             vertex_arrays: HashMap::new(),
             pending_syncs: BTreeMap::new(),
             pending_uploads: false,
+            finished: false,
+            readback: None,
             feedback: feedback::FeedbackState::default(),
             queries: queries::QueryState::default(),
             bound_vertex_array: None,
@@ -569,6 +573,8 @@ impl WebGlContext {
             return Ok(());
         }
         self.canvas.resize(width, height)?;
+        self.readback = None;
+        self.finished = false;
         // Drawing-buffer storage changes, but viewport and scissor are GL
         // state and keep their caller-established values.
         Ok(())

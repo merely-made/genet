@@ -72,6 +72,7 @@ impl WebGlContext {
                 | Command::VertexAttribPointer { .. }
                 | Command::TransformFeedback(_)
         );
+        self.note_submission(&command);
         let result = self.execute(command);
         if releases_bindings && !self.retired_objects.is_empty() {
             self.collect_retired_objects();

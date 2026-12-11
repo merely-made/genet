@@ -266,10 +266,7 @@ impl WebGlContext {
             query.resolve(&mut encoder);
         }
         self.canvas.queue.submit([encoder.finish()]);
-        if self.bound_framebuffer.is_none() {
-            self.canvas.output.damage =
-                Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
-        }
+        self.mark_canvas_drawn();
     }
 
     pub fn draw_elements(
@@ -478,10 +475,7 @@ impl WebGlContext {
             query.resolve(&mut encoder);
         }
         self.canvas.queue.submit([encoder.finish()]);
-        if self.bound_framebuffer.is_none() {
-            self.canvas.output.damage =
-                Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
-        }
+        self.mark_canvas_drawn();
     }
 }
 

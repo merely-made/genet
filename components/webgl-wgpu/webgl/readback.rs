@@ -8,7 +8,22 @@ use super::framebuffers::physical_y;
 use super::*;
 use webgl_api::Reply;
 
+pub(super) struct DrawingBufferRead {
+    origin: [u32; 2],
+    size: [u32; 2],
+    bytes: Vec<u8>,
+}
+
 impl WebGlContext {
+    pub(super) fn mark_canvas_drawn(&mut self) {
+        self.finished = false;
+        if self.bound_framebuffer.is_none() {
+            self.readback = None;
+            self.canvas.output.damage =
+                Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
+        }
+    }
+
     pub(super) fn snapshot_canvas(&self) -> Reply {
         let (width, height) = self.canvas.output.size;
         let Some(mut pixels) = read_texture_rgba8(
@@ -72,7 +87,7 @@ impl WebGlContext {
     }
 
     pub(super) fn read_webgl_rgba8(
-        &self,
+        &mut self,
         x: i32,
         y: i32,
         width: i32,
@@ -101,19 +116,40 @@ impl WebGlContext {
         let rows = (top - bottom) as u32;
         let image_rows = self.read_framebuffer.is_some();
         let source_y = physical_y(image_rows, target_height, bottom, top) as u32;
-        let mut bytes = read_texture_rgba8(
-            &self.canvas.device,
-            &self.canvas.queue,
-            color.texture,
-            [color.level, color.layer],
-            [left as u32, source_y],
-            [width, rows],
-        )
-        .ok_or(WebGlError::InvalidOperation)?;
         let row_bytes = width * 4;
-        if !image_rows {
-            flip_rows(&mut bytes, row_bytes as usize);
-        }
+        let origin = [left as u32, source_y];
+        let size = [width, rows];
+        // Only cache a small rectangle from the drawing buffer we own.
+        // Attachment textures have independent mutation and lifetime paths.
+        let cacheable = !image_rows && u64::from(row_bytes) * u64::from(rows) <= 4096;
+        let cached = self
+            .readback
+            .as_ref()
+            .filter(|read| cacheable && read.origin == origin && read.size == size);
+        let bytes = if let Some(read) = cached {
+            read.bytes.clone()
+        } else {
+            let mut bytes = read_texture_rgba8(
+                &self.canvas.device,
+                &self.canvas.queue,
+                color.texture,
+                [color.level, color.layer],
+                origin,
+                size,
+            )
+            .ok_or(WebGlError::InvalidOperation)?;
+            if !image_rows {
+                flip_rows(&mut bytes, row_bytes as usize);
+            }
+            if cacheable {
+                self.readback = Some(DrawingBufferRead {
+                    origin,
+                    size,
+                    bytes: bytes.clone(),
+                });
+            }
+            bytes
+        };
         Ok(Reply::PixelRows {
             x: (left - x) as u32,
             y: (bottom - y) as u32,

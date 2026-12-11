@@ -27,10 +27,7 @@ impl WebGlContext {
                 return;
             }
             self.masked_clear(&view, format, color, scissor, depth_slice);
-            if self.bound_framebuffer.is_none() {
-                self.canvas.output.damage =
-                    Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
-            }
+            self.mark_canvas_drawn();
             return;
         }
         let mut encoder =
@@ -58,10 +55,7 @@ impl WebGlContext {
             });
         }
         self.canvas.queue.submit([encoder.finish()]);
-        if self.bound_framebuffer.is_none() {
-            self.canvas.output.damage =
-                Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
-        }
+        self.mark_canvas_drawn();
     }
 
     /// Emulate a color-masked `clear` by drawing a full-viewport solid-color

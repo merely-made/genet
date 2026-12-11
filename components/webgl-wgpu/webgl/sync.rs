@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::time::Duration;
+use webgl_api::{Command, QueryCommand};
 
 use super::{ObjectId, ObjectKind, WebGlContext, WebGlError};
 
@@ -25,6 +26,23 @@ const SYNC_FLUSH_COMMANDS_BIT: u32 = 0x1;
 const TIMEOUT_IGNORED: i64 = -1;
 
 impl WebGlContext {
+    pub(super) fn note_submission(&mut self, command: &Command) {
+        // Any future command may submit work unless it is known to observe
+        // state only. Keep a completed finish reusable across polling loops.
+        if !matches!(
+            command,
+            Command::Finish
+                | Command::ReadPixels { .. }
+                | Command::GetParameter(_)
+                | Command::GetSyncParameter { .. }
+                | Command::ClientWaitSync { flags: 0, .. }
+                | Command::Query(QueryCommand::Parameter { .. })
+                | Command::PublishCompletions
+        ) {
+            self.finished = false;
+        }
+    }
+
     pub(super) fn fence_sync(
         &mut self,
         condition: u32,
@@ -115,6 +133,9 @@ impl WebGlContext {
     }
 
     pub(super) fn finish_commands(&mut self) -> Result<(), WebGlError> {
+        if self.finished && !self.pending_uploads {
+            return Ok(());
+        }
         // Queued uploads need a submit. Otherwise wait on the existing
         // queue tail without adding a new empty batch to every gl.finish().
         let marker = self.pending_uploads.then(|| self.canvas.queue.submit([]));
@@ -126,6 +147,7 @@ impl WebGlContext {
                 timeout: None,
             })
             .map_err(|_| WebGlError::InvalidOperation)?;
+        self.finished = true;
         Ok(())
     }
 }

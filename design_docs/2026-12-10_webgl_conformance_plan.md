@@ -564,3 +564,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   to `null_directive`, Bole finishes 59/59 in both profiles. Vano reaches
   all 59 authored passes in each case but times out without a finish;
   that result is not a page pass.
+- 2026-12-10: ESSL 3.00 fragment depth writes drive the real depth
+  attachment. When the render pass has no active depth aspect, the pipeline
+  omits the WGSL depth export without changing the shader's values. The
+  unchanged fragment-depth page finishes 7/7 on both engines. Four physical
+  controls per engine distinguish attached, missing, disabled and stencil-only
+  depth cases, including indexed drawing. The WebGL 1 extension is not enabled.

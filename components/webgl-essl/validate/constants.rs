@@ -97,7 +97,7 @@ impl<'tree> ConstantBindings<'tree> {
     }
 }
 
-pub(super) fn modified_name(expr: &Expr) -> Option<&str> {
+pub(crate) fn modified_name(expr: &Expr) -> Option<&str> {
     let target = match expr {
         Expr::Assign { lhs, .. } => lhs,
         Expr::Unary {

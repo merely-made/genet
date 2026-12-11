@@ -34,8 +34,8 @@ use rspirv::spirv::{
 };
 
 use crate::ast::{
-    BinOp, Expr, ExternalDecl, ForInit, FunctionDef, LocalDecl, Stmt, StorageQualifier,
-    TranslationUnit, TypeKind, UnaryOp,
+    BinOp, Expr, ExternalDecl, ForInit, FunctionDef, LocalDecl, Stmt, TranslationUnit, TypeKind,
+    UnaryOp,
 };
 use crate::constructors::{matrix_product, numeric_constructor};
 use crate::span::Span;
@@ -47,6 +47,7 @@ mod constants;
 pub(crate) use constants::fold_interface_dimensions;
 mod assignment;
 mod constructors;
+mod fragment_depth;
 mod index;
 mod integers;
 mod logic;
@@ -56,6 +57,7 @@ mod stage_io;
 mod texture;
 mod uniforms;
 
+use fragment_depth::FragmentDepth;
 use stage_io::{CaptureLocations, StageTypes};
 use texture::SamplerBinding;
 
@@ -121,7 +123,7 @@ pub(crate) fn lower_to_wgsl_with_plan(
     // operand types (e.g. OpFMul vs OpVectorTimesScalar). Typecheck
     // diagnostics are not surfaced here; the caller is expected to
     // have run [`crate::check::check`] separately if they care.
-    let types = crate::check::check(tu).types;
+    let types = crate::check::check_in_stage(tu, stage).types;
     lower_to_wgsl_with_types(tu, stage, &types, plan)
 }
 
@@ -132,7 +134,8 @@ pub(crate) fn lower_to_wgsl_with_types(
     types: &HashMap<Span, TypeKind>,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
 ) -> Result<String, LoweringError> {
-    naga_pipeline(serialize_spirv(tu, stage, types, plan)?, false)
+    let depth = FragmentDepth::for_shader(tu, stage);
+    naga_pipeline(serialize_spirv(tu, stage, types, plan, depth)?, false)
 }
 
 pub(crate) fn lower_linked_vertex(
@@ -140,10 +143,33 @@ pub(crate) fn lower_linked_vertex(
     types: &HashMap<Span, TypeKind>,
     plan: &crate::reflect::LinkedProgramPlan,
 ) -> Result<(String, String), LoweringError> {
-    let bytes = serialize_spirv(tu, ShaderStage::Vertex, types, Some(plan))?;
+    let bytes = serialize_spirv(
+        tu,
+        ShaderStage::Vertex,
+        types,
+        Some(plan),
+        FragmentDepth::Unused,
+    )?;
     let screen = naga_pipeline(bytes.clone(), false)?;
     let image = naga_pipeline(bytes, true)?;
     Ok((screen, image))
+}
+
+pub(crate) fn lower_linked_fragment(
+    tu: &TranslationUnit,
+    types: &HashMap<Span, TypeKind>,
+    plan: &crate::reflect::LinkedProgramPlan,
+) -> Result<(String, Option<String>), LoweringError> {
+    let stage = ShaderStage::Fragment;
+    let depth = FragmentDepth::for_shader(tu, stage);
+    let emit = |mode| naga_pipeline(serialize_spirv(tu, stage, types, Some(plan), mode)?, false);
+    let fragment = emit(depth)?;
+    let depthless = if depth == FragmentDepth::Export {
+        Some(emit(FragmentDepth::Private)?)
+    } else {
+        None
+    };
+    Ok((fragment, depthless))
 }
 
 fn serialize_spirv(
@@ -151,8 +177,9 @@ fn serialize_spirv(
     stage: ShaderStage,
     types: &HashMap<Span, TypeKind>,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
+    depth: FragmentDepth,
 ) -> Result<Vec<u8>, LoweringError> {
-    let spirv = build_spirv(tu, stage, types, plan, None)?;
+    let spirv = build_spirv(tu, stage, types, plan, None, depth)?;
     if std::env::var("WEBGL_ESSL_DUMP_SPIRV").is_ok() {
         use rspirv::binary::Disassemble;
         eprintln!("--- SPIR-V ---\n{}\n", spirv.disassemble());
@@ -582,6 +609,7 @@ fn build_spirv(
     types: &HashMap<Span, TypeKind>,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
     capture: Option<CaptureLocations>,
+    depth: FragmentDepth,
 ) -> Result<Module, LoweringError> {
     let main = find_main(tu)?;
 
@@ -648,6 +676,22 @@ fn build_spirv(
             stage_io::point_size(&mut b, capture, type_float),
         );
     }
+    let mut private_globals = HashMap::new();
+    if let Some(binding) = depth.allocate(&mut b, type_float) {
+        if depth == FragmentDepth::Export {
+            outputs.insert(
+                fragment_depth::NAME.into(),
+                OutputBinding {
+                    vars: vec![binding.var],
+                    array: None,
+                    kind: TypeKind::Float,
+                    storage: StorageClass::Output,
+                },
+            );
+        } else {
+            private_globals.insert(fragment_depth::NAME.into(), binding);
+        }
+    }
 
     // Uniforms wrapped in a single Block-decorated struct.
     let (uniforms, uniform_block_var) = uniforms::register(&mut b, tu, stage_types, plan)?;
@@ -674,50 +718,36 @@ fn build_spirv(
         constants::interface_indices(tu, types)
     };
 
-    // Detect ESSL 3.00 fragment shaders that declare their own
-    // `out` outputs. In that mode the `gl_FragColor` builtin is
-    // not used (the spec doesn't expose it) and the user's
-    // `out` decls fill `@location(0)..` instead, so allocating
-    // `gl_FragColor` would collide on Location 0.
-    let has_user_fragment_outs = stage == ShaderStage::Fragment
-        && tu.decls.iter().any(|d| {
-            matches!(
-                d,
-                ExternalDecl::Global(g) if g.storage == StorageQualifier::Out
-            )
-        });
-
-    // Primary output variable (gl_FragColor / gl_Position; always
-    // vec4 in the cases this module handles). For ESSL 3.00
-    // fragments with user-declared `out` outputs the primary is
-    // skipped entirely.
-    let primary_output: Option<Word> = if stage == ShaderStage::Vertex || !has_user_fragment_outs {
-        let ptr_output = b.type_pointer(None, StorageClass::Output, type_vec4);
-        let var = b.variable(ptr_output, None, StorageClass::Output, None);
-        match stage {
-            ShaderStage::Vertex => {
-                if let Some(locations) = capture {
-                    b.decorate(
-                        var,
-                        Decoration::Location,
-                        [Operand::LiteralBit32(locations.position)],
-                    );
-                } else {
-                    b.decorate(
-                        var,
-                        Decoration::BuiltIn,
-                        [Operand::BuiltIn(BuiltIn::Position)],
-                    );
-                }
-            },
-            ShaderStage::Fragment => {
-                b.decorate(var, Decoration::Location, [Operand::LiteralBit32(0)]);
-            },
-        }
-        Some(var)
-    } else {
-        None
-    };
+    // ESSL 300 has no implicit color output, even when the shader only
+    // writes depth or discards. This also permits a real depth-only draw.
+    let primary_output: Option<Word> =
+        if stage == ShaderStage::Vertex || tu.effective_version() == 100 {
+            let ptr_output = b.type_pointer(None, StorageClass::Output, type_vec4);
+            let var = b.variable(ptr_output, None, StorageClass::Output, None);
+            match stage {
+                ShaderStage::Vertex => {
+                    if let Some(locations) = capture {
+                        b.decorate(
+                            var,
+                            Decoration::Location,
+                            [Operand::LiteralBit32(locations.position)],
+                        );
+                    } else {
+                        b.decorate(
+                            var,
+                            Decoration::BuiltIn,
+                            [Operand::BuiltIn(BuiltIn::Position)],
+                        );
+                    }
+                },
+                ShaderStage::Fragment => {
+                    b.decorate(var, Decoration::Location, [Operand::LiteralBit32(0)]);
+                },
+            }
+            Some(var)
+        } else {
+            None
+        };
     if let Some(var) = primary_output {
         let name = match stage {
             ShaderStage::Vertex => "gl_Position",
@@ -766,7 +796,7 @@ fn build_spirv(
         uniform_block_var,
         int_constants: HashMap::new(),
         global_constants: HashMap::new(),
-        private_globals: HashMap::new(),
+        private_globals,
         user_fns: HashMap::new(),
         fn_params: HashMap::new(),
         locals: HashMap::new(),
@@ -891,6 +921,10 @@ fn build_spirv(
     if stage == ShaderStage::Fragment {
         ctx.b
             .execution_mode(main_fn, ExecutionMode::OriginUpperLeft, []);
+        if depth == FragmentDepth::Export {
+            ctx.b
+                .execution_mode(main_fn, ExecutionMode::DepthReplacing, []);
+        }
     }
 
     Ok(ctx.b.module())

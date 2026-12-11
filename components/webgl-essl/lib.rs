@@ -103,7 +103,7 @@ pub fn compile_artifact_with_location_limits(
     limits: validate::StageLocationLimits,
 ) -> Result<CompiledShader, CompileError> {
     let tu = parse_source_for_stage(source, stage).map_err(CompileError::Parse)?;
-    let checked = check::check(&tu);
+    let checked = check::check_in_stage(&tu, stage);
     if !checked.diagnostics.is_empty() {
         return Err(CompileError::Check(checked.diagnostics));
     }
@@ -137,11 +137,11 @@ pub fn compile_linked(
     let vertex = parse_source(vertex_source).map_err(LinkedCompileError::Parse)?;
     let fragment = parse_source_for_stage(fragment_source, validate::ShaderStage::Fragment)
         .map_err(LinkedCompileError::Parse)?;
-    let vertex_checked = check::check(&vertex);
+    let vertex_checked = check::check_in_stage(&vertex, validate::ShaderStage::Vertex);
     if !vertex_checked.diagnostics.is_empty() {
         return Err(LinkedCompileError::Check(vertex_checked.diagnostics));
     }
-    let fragment_checked = check::check(&fragment);
+    let fragment_checked = check::check_in_stage(&fragment, validate::ShaderStage::Fragment);
     if !fragment_checked.diagnostics.is_empty() {
         return Err(LinkedCompileError::Check(fragment_checked.diagnostics));
     }
@@ -227,8 +227,8 @@ fn lower_linked(
     let (vertex_wgsl, image_vertex_wgsl) =
         lower::lower_linked_vertex(&vertex.tu, &vertex.types, plan)
             .map_err(LinkedCompileError::Lower)?;
-    let fragment_wgsl =
-        lower::lower_to_wgsl_with_types(&fragment.tu, fragment.stage, &fragment.types, Some(plan))
+    let (fragment_wgsl, fragment_without_depth_wgsl) =
+        lower::lower_linked_fragment(&fragment.tu, &fragment.types, plan)
             .map_err(LinkedCompileError::Lower)?;
     let (vertex_layout, vertex_block_size) =
         lower::reflect_emitted_uniform_layout(&vertex_wgsl).map_err(LinkedCompileError::Lower)?;
@@ -281,6 +281,7 @@ fn lower_linked(
         vertex_wgsl,
         image_vertex_wgsl,
         fragment_wgsl,
+        fragment_without_depth_wgsl,
         reflection,
     })
 }
@@ -290,6 +291,10 @@ pub struct LinkedCompileResult {
     pub vertex_wgsl: String,
     pub image_vertex_wgsl: String,
     pub fragment_wgsl: String,
+    /// Only present for shaders that write `gl_FragDepth`. Use when the
+    /// actual render pass does not provide a depth aspect. Shader execution
+    /// still sees the depth value it wrote; this form does not export it.
+    pub fragment_without_depth_wgsl: Option<String>,
     pub reflection: reflect::LinkedProgramReflection,
 }
 

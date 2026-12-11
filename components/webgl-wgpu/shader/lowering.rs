@@ -25,6 +25,7 @@ pub(crate) fn translate_canonical_essl_pair(
         vertex_wgsl: linked.vertex_wgsl,
         image_vertex_wgsl: linked.image_vertex_wgsl,
         fragment_wgsl: linked.fragment_wgsl,
+        fragment_without_depth_wgsl: linked.fragment_without_depth_wgsl,
         reflection,
     })
 }
@@ -39,6 +40,7 @@ pub(crate) fn translate_compiled_essl_pair(
         vertex_wgsl: linked.vertex_wgsl,
         image_vertex_wgsl: linked.image_vertex_wgsl,
         fragment_wgsl: linked.fragment_wgsl,
+        fragment_without_depth_wgsl: linked.fragment_without_depth_wgsl,
         reflection,
     })
 }

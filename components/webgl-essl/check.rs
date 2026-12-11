@@ -21,6 +21,7 @@ use std::fmt;
 
 use crate::ast::*;
 use crate::span::{Span, line_column};
+use crate::validate::ShaderStage;
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
 mod registry;
@@ -48,7 +49,15 @@ pub(crate) fn is_constant_builtin(name: &str, args: &[TypeKind], version: u32) -
 /// translation unit. The result holds resolved types keyed by node
 /// span plus any diagnostics produced along the way.
 pub fn check(tu: &TranslationUnit) -> CheckResult {
-    let mut tc = TypeChecker::new(tu.effective_version());
+    check_with_stage(tu, None)
+}
+
+pub(crate) fn check_in_stage(tu: &TranslationUnit, stage: ShaderStage) -> CheckResult {
+    check_with_stage(tu, Some(stage))
+}
+
+fn check_with_stage(tu: &TranslationUnit, stage: Option<ShaderStage>) -> CheckResult {
+    let mut tc = TypeChecker::new(tu.effective_version(), stage);
     walk_translation_unit(&mut tc, tu);
     let uses = tc.uses.reachable_globals();
     for diagnostic in &mut tc.diagnostics {
@@ -315,6 +324,7 @@ impl Scope {
 
 struct TypeChecker {
     version: u32,
+    stage: Option<ShaderStage>,
     scopes: Vec<Scope>,
     types: HashMap<Span, TypeKind>,
     arrays: HashMap<Span, ArrayExtent>,
@@ -389,9 +399,10 @@ impl ArrayExtent {
 }
 
 impl TypeChecker {
-    fn new(version: u32) -> Self {
+    fn new(version: u32, stage: Option<ShaderStage>) -> Self {
         Self {
             version,
+            stage,
             scopes: Vec::new(),
             types: HashMap::new(),
             arrays: HashMap::new(),
@@ -455,6 +466,9 @@ impl TypeChecker {
         if self.version == 100 {
             seed(self, "gl_FragColor", TypeKind::Vec4);
             seed(self, LEGACY_FRAG_DATA_ZERO, TypeKind::Vec4);
+        }
+        if self.version == 300 && self.stage != Some(ShaderStage::Vertex) {
+            seed(self, "gl_FragDepth", TypeKind::Float);
         }
         seed(self, "gl_FragCoord", TypeKind::Vec4);
         seed(self, "gl_PointCoord", TypeKind::Vec2);

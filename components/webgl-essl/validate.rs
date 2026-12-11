@@ -30,7 +30,8 @@ use std::fmt;
 mod constants;
 mod stage_locations;
 
-use constants::{ConstantBindings, modified_name};
+use constants::ConstantBindings;
+pub(crate) use constants::modified_name;
 
 use crate::ast::{
     BinOp, Expr, ExternalDecl, ForInit, FunctionDef, GlobalDecl, LocalDecl, PrecisionDecl, Stmt,

@@ -29,6 +29,7 @@ pub(crate) struct TranslatedProgram {
     pub(crate) vertex_wgsl: String,
     pub(crate) image_vertex_wgsl: String,
     pub(crate) fragment_wgsl: String,
+    pub(crate) fragment_without_depth_wgsl: Option<String>,
     pub(crate) reflection: ProgramReflection,
 }
 

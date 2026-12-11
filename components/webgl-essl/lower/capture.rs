@@ -107,6 +107,7 @@ pub(super) fn build_capture_body(
             position,
             point_size,
         }),
+        super::FragmentDepth::Unused,
     )?;
     let words = spirv.assemble();
     let bytes: Vec<_> = words.iter().flat_map(|word| word.to_le_bytes()).collect();

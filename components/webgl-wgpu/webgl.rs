@@ -267,6 +267,7 @@ struct VertexPipelineKey {
     /// interleaved vs. tightly-packed) re-bake the pipeline.
     attribute_layouts: Vec<AttributeBufferLayout>,
     depth_stencil: Option<wgpu::DepthStencilState>,
+    fragment_depth_attached: bool,
     /// `gl.colorMask` packed into 4 bits at draw time (see
     /// [`color_mask_bits`]). Part of the cache key so changing
     /// the mask rebakes the pipeline with a new `write_mask`.

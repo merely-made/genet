@@ -94,9 +94,19 @@ pub(super) fn build_render_pipeline(
         label: Some("webgl-wgpu vertex shader"),
         source: wgpu::ShaderSource::Wgsl(vertex_source.as_str().into()),
     });
+    // Keep GLSL depth reads and writes, but omit the pipeline export in a
+    // pass with no active depth attachment (including stencil-only passes).
+    let fragment_source = if pipeline_key.fragment_depth_attached {
+        translated.fragment_wgsl.as_str()
+    } else {
+        translated
+            .fragment_without_depth_wgsl
+            .as_deref()
+            .unwrap_or(&translated.fragment_wgsl)
+    };
     let fragment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("webgl-wgpu fragment shader"),
-        source: wgpu::ShaderSource::Wgsl(translated.fragment_wgsl.clone().into()),
+        source: wgpu::ShaderSource::Wgsl(fragment_source.into()),
     });
 
     let group_zero_layout = (reflection.uniform_block_size > 0

@@ -23,7 +23,7 @@ pub(super) struct DepthStencilDraw {
     pub(super) reference: u32,
     pub(super) size: (u32, u32),
     view: wgpu::TextureView,
-    depth: bool,
+    pub(super) depth: bool,
     stencil: bool,
 }
 

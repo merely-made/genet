@@ -220,6 +220,24 @@ regressions against joint browser passes and separates stop classes
 such as invalid resources and noncallable methods. The old frozen runs
 are read without rewriting their journals.
 
+At the 21:47 ET checkpoint, frozen after-Bole had recorded all 966 WebGL 1
+cases and part of WebGL 2. Its 412 raw WebGL 1 passes include 410 of the 937
+joint reference passes: 378 ordinary, one explicit extension absence, one
+empty extension catalog, and 30 with fewer assertions for an unresolved
+reason. There are seven joint-reference regressions in this checkpoint.
+All seven pass on both engines in later focused runs, which do not change
+the frozen counts. The whole matched after-pair is still running.
+
+The anonymous noncallable stops cannot all be assigned to missing GL
+methods. In targeted runs of unchanged dEQP `conditionals.html` on the
+frozen build, both engines stop before an assertion. A trace found that
+contiguous parser-inserted scripts skipped evaluations before the fixture
+called an undefined startup function. The parser queue fix in `a40d023ac20`
+lets both engines finish the same page with 704 passes and 13 shader compile
+failures. The Vano diagnostic used a longer outer deadline after the stock
+debug run hit its watchdog. This verifies the startup cause and fix for
+that page, not a passing dEQP verdict or a count of all affected pages.
+
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1
 cases. There are 884 shared URLs, for 2,939 unique URLs and 3,823
 profile-page cases. Do not compare the WebGL-2-only URL count of 1,973

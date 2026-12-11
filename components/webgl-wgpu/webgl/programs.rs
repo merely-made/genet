@@ -5,6 +5,17 @@
 use super::*;
 use crate::shader::ShaderTranslationError;
 
+mod commands;
+
+impl ProgramObject {
+    fn attachment_mut(&mut self, stage: ShaderStage) -> &mut Option<WebGlShaderId> {
+        match stage {
+            ShaderStage::Vertex => &mut self.attached_vertex_shader,
+            ShaderStage::Fragment => &mut self.attached_fragment_shader,
+        }
+    }
+}
+
 impl WebGlContext {
     pub fn create_shader(&mut self, stage: ShaderStage) -> WebGlShaderId {
         let id = WebGlShaderId(self.allocate_object(ObjectKind::Shader).0);
@@ -142,18 +153,32 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        match shader_object.stage {
-            ShaderStage::Vertex => program.attached_vertex_shader = Some(shader),
-            ShaderStage::Fragment => program.attached_fragment_shader = Some(shader),
+        let attachment = program.attachment_mut(shader_object.stage);
+        if attachment.is_some() {
+            self.record_error(WebGlError::InvalidOperation);
+            return;
         }
-        program.link_status = false;
-        program.translated = None;
-        program.reflection = None;
-        program.pipelines.clear();
-        program.feedback.install(None);
-        program.uniform_block_bytes.clear();
-        program.sampler_texture_units.clear();
-        program.info_log.clear();
+        *attachment = Some(shader);
+    }
+
+    pub(super) fn detach_shader(
+        &mut self,
+        program: WebGlProgramId,
+        shader: WebGlShaderId,
+    ) -> Result<(), WebGlError> {
+        let stage = self.shaders[&shader].stage;
+        let attachment = self
+            .programs
+            .get_mut(&program)
+            .expect("validated program")
+            .attachment_mut(stage);
+        if *attachment != Some(shader) {
+            return Err(WebGlError::InvalidOperation);
+        }
+        // Attachments affect the next link. The current executable and its
+        // reflection still belong to the last completed link.
+        *attachment = None;
+        Ok(())
     }
 
     pub fn link_program(&mut self, program: WebGlProgramId) {

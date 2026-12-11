@@ -21,6 +21,7 @@ pub enum Reply {
     UIntList(Vec<u32>),
     Bytes(Vec<u8>),
     Object(ObjectId),
+    ObjectList(Vec<ObjectId>),
     Uniform(UniformValue),
     Attributes(ContextAttributes),
     ActiveInfo {

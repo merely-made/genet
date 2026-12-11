@@ -98,6 +98,8 @@ mod framebuffers;
 mod queries;
 #[path = "webgl_binding/realms.rs"]
 mod realms;
+#[path = "webgl_binding/shader_lifecycle.rs"]
+mod shader_lifecycle;
 #[path = "webgl_binding/stage_locations.rs"]
 mod stage_locations;
 #[path = "webgl_binding/stencil.rs"]

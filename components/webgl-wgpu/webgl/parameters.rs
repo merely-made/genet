@@ -42,6 +42,7 @@ impl WebGlContext {
         let program = self.programs.get(&id).ok_or(WebGlError::InvalidOperation)?;
         let result = match name {
             0x8b82 => Reply::Bool(program.link_status),
+            0x8b80 => Reply::Bool(!self.objects.contains_key(&ObjectId(id.0))),
             feedback::VARYINGS if self.profile == Profile::WebGl2 => Reply::Int(
                 program
                     .feedback

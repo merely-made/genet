@@ -451,9 +451,11 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   the legal conditional scope remains accepted. The compiler separately
   handles capability conditionals such as `#ifdef GL_ES` and writable
   vector subscripts. All 14 unchanged shaders used by the OGLES `abs`
-  page compile in the exact-source probe. The earlier page exception
-  came from attaching a null shader after compilation failed, rather
-  than a failure of foreign-resource GL error handling.
+  page compile and all 12 pairings link. The unchanged page now finishes
+  with 13/13 on both engines. Its earlier exception came from attaching
+  a null shader after compilation failed, rather than a failure of
+  foreign-resource GL error handling. Other resource stops remain
+  separate until diagnosed.
 - 2026-12-10: Single-sample renderbuffers use live framebuffer color,
   depth and stencil attachments. Physical tests verify initialized
   storage, scissors in FBO row order and a separate default framebuffer.
@@ -462,3 +464,12 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   in both profiles. Worker protocol 7 includes renderbuffer commands; older
   helpers are not compatible. This does not qualify depth textures,
   multiple render targets or multisample renderbuffers.
+- 2026-12-10: Shader source and attachment queries, plus `detachShader`,
+  use the native object registry. A detach changes the next link, not
+  the linked executable in use. Both engines and profiles preserve the
+  drawn pixel after detach and report the expected GL errors for a
+  foreign or retired shader. Worker protocol 8 covers shader lists;
+  the matching helper also passed native renderbuffer and shader
+  handle checks through the same worker GPU route. Unchanged source,
+  program-test and program-handling pages finish 3/3, 88/88 and 13/13 in
+  each engine and profile.

@@ -23,6 +23,12 @@ pub(super) fn encode<E: ScriptEngine>(
         Reply::Extension { name, constants } => serde_json::json!([name, constants]).to_string(),
         Reply::Bytes(bytes) => bytes.into_iter().map(char::from).collect(),
         Reply::Object(value) => value.0.to_string(),
+        Reply::ObjectList(ids) => serde_json::json!(
+            ids.into_iter()
+                .map(|id| id.0.to_string())
+                .collect::<Vec<_>>()
+        )
+        .to_string(),
         Reply::Uniform(value) => match value {
             UniformValue::Float(values) => {
                 let bits: Vec<u32> = values.into_iter().map(f32::to_bits).collect();

@@ -207,11 +207,17 @@ pub enum Command {
         pname: u32,
     },
     GetShaderInfoLog(ObjectId),
+    GetShaderSource(ObjectId),
     CreateProgram,
     AttachShader {
         program: ObjectId,
         shader: ObjectId,
     },
+    DetachShader {
+        program: ObjectId,
+        shader: ObjectId,
+    },
+    GetAttachedShaders(ObjectId),
     LinkProgram(ObjectId),
     GetProgramParameter {
         program: ObjectId,

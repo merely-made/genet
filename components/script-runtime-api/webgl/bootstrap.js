@@ -92,7 +92,7 @@
     BYTE: 0x1400, FLOAT: 0x1406, INT: 0x1404, SHORT: 0x1402,
     UNSIGNED_BYTE: 0x1401, UNSIGNED_SHORT: 0x1403, UNSIGNED_INT: 0x1405,
     VERTEX_SHADER: 0x8B31, FRAGMENT_SHADER: 0x8B30,
-    COMPILE_STATUS: 0x8B81, LINK_STATUS: 0x8B82,
+    SHADER_TYPE: 0x8B4F, DELETE_STATUS: 0x8B80, COMPILE_STATUS: 0x8B81, LINK_STATUS: 0x8B82,
     ATTACHED_SHADERS: 0x8B85, ACTIVE_UNIFORMS: 0x8B86, ACTIVE_ATTRIBUTES: 0x8B89,
     FLOAT_VEC2: 0x8B50, FLOAT_VEC3: 0x8B51, FLOAT_VEC4: 0x8B52,
     SAMPLER_2D: 0x8B5E, SAMPLER_CUBE: 0x8B60,
@@ -182,7 +182,7 @@
     var value = create(constructor.prototype);
     set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id });
     if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'framebuffer' ||
-        kind === 'texture' || kind === 'transformFeedback' || kind === 'query' || kind === 'program')) {
+        kind === 'texture' || kind === 'transformFeedback' || kind === 'query' || kind === 'program' || kind === 'shader')) {
       var cache = ctx.queryWrappers;
       var entry = cache[id] = Weak ? new Weak(value) : value;
       if (registry) apply(register, registry, [value, { cache: cache, id: id, entry: entry }]);
@@ -359,12 +359,18 @@
     send(ctx, 'compileShader', resourceId(ctx, shader, 'shader'));
   };
   P.getShaderParameter = function(shader, pname) {
-    var ctx = contextState(this), reply = send(ctx, 'getShaderParameter', resourceId(ctx, shader, 'shader'), u32(pname));
-    return reply === null ? null : reply === '1';
+    var ctx = contextState(this), name = u32(pname);
+    var reply = send(ctx, 'getShaderParameter', resourceId(ctx, shader, 'shader'), name);
+    if (reply === null) return null;
+    return name === K.SHADER_TYPE ? N(reply) : reply === '1';
   };
   P.getShaderInfoLog = function(shader) {
     var ctx = contextState(this);
     return send(ctx, 'getShaderInfoLog', resourceId(ctx, shader, 'shader'));
+  };
+  P.getShaderSource = function(shader) {
+    var ctx = contextState(this);
+    return send(ctx, 'getShaderSource', resourceId(ctx, shader, 'shader'));
   };
 
   // Programs.
@@ -376,6 +382,17 @@
     var ctx = contextState(this);
     send(ctx, 'attachShader', resourceId(ctx, program, 'program'), resourceId(ctx, shader, 'shader'));
   };
+  P.detachShader = function(program, shader) {
+    var ctx = contextState(this);
+    send(ctx, 'detachShader', resourceId(ctx, program, 'program'), resourceId(ctx, shader, 'shader'));
+  };
+  P.getAttachedShaders = function(program) {
+    var ctx = contextState(this), reply = send(ctx, 'getAttachedShaders', resourceId(ctx, program, 'program'));
+    if (reply === null) return null;
+    var ids = parseJSON(reply), shaders = [];
+    for (var i = 0; i < ids.length; ++i) shaders[i] = ctx.wrapQueryResult(ctx, 'shader', ids[i]);
+    return shaders;
+  };
   P.linkProgram = function(program) {
     var ctx = contextState(this);
     send(ctx, 'linkProgram', resourceId(ctx, program, 'program'));
@@ -384,7 +401,7 @@
     var ctx = contextState(this), name = u32(pname);
     var reply = send(ctx, 'getProgramParameter', resourceId(ctx, program, 'program'), name);
     if (reply === null) return null;
-    return name === K.LINK_STATUS ? reply === '1' : N(reply);
+    return name === K.LINK_STATUS || name === K.DELETE_STATUS ? reply === '1' : N(reply);
   };
   P.getProgramInfoLog = function(program) {
     var ctx = contextState(this);
@@ -449,7 +466,7 @@
   };
 
   var queryConstructors = { buffer: WebGLBuffer, vertexArray: WebGLVertexArrayObject, program: WebGLProgram,
-    framebuffer: WebGLFramebuffer, renderbuffer: WebGLRenderbuffer, texture: WebGLTexture };
+    framebuffer: WebGLFramebuffer, renderbuffer: WebGLRenderbuffer, texture: WebGLTexture, shader: WebGLShader };
   function wrapQueryResult(ctx, kind, id) {
     if (id === null) return null;
     var entry = ctx.queryWrappers[id];
@@ -502,7 +519,7 @@
     getTexParameter: null, getRenderbufferParameter: null, getFramebufferAttachmentParameter: null,
     getShaderParameter: null, getUniformLocation: null, getAttribLocation: -1,
     getActiveAttrib: null, getActiveUniform: null, getVertexAttrib: null, getVertexAttribOffset: 0,
-    getProgramInfoLog: null, getShaderInfoLog: null, getExtension: null,
+    getProgramInfoLog: null, getShaderInfoLog: null, getShaderSource: null, getAttachedShaders: null, getExtension: null,
     getSupportedExtensions: null, getParameter: null, getContextAttributes: null, isEnabled: false,
     isProgram: false, isShader: false, isBuffer: false, isTexture: false, isFramebuffer: false, isRenderbuffer: false };
   function guarded(name, original) {

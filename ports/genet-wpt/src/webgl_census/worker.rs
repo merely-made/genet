@@ -45,6 +45,23 @@ onmessage = function(e) {
   clear(gl, 1, 0, 0);
   clear(gl2, 0, 0, 1);
   check(pixel(gl) === '255,0,0,255' && pixel(gl2) === '0,0,255,255', 'independent GPU pixels');
+  const rbo = gl2.createRenderbuffer(), fbo = gl2.createFramebuffer();
+  gl2.bindRenderbuffer(gl2.RENDERBUFFER, rbo);
+  gl2.renderbufferStorage(gl2.RENDERBUFFER, gl2.RGBA8, 2, 2);
+  gl2.bindFramebuffer(gl2.FRAMEBUFFER, fbo);
+  gl2.framebufferRenderbuffer(gl2.FRAMEBUFFER, gl2.COLOR_ATTACHMENT0, gl2.RENDERBUFFER, rbo);
+  check(gl2.checkFramebufferStatus(gl2.FRAMEBUFFER) === gl2.FRAMEBUFFER_COMPLETE, 'renderbuffer schema');
+  clear(gl2, 0, 1, 0);
+  check(pixel(gl2) === '0,255,0,255', 'worker renderbuffer pixels');
+  gl2.bindFramebuffer(gl2.FRAMEBUFFER, null);
+
+  const shader = gl2.createShader(gl2.VERTEX_SHADER), program = gl2.createProgram();
+  const source = 'void main() { gl_Position = vec4(0.0); }';
+  gl2.shaderSource(shader, source);
+  gl2.attachShader(program, shader);
+  check(gl2.getShaderSource(shader) === source && gl2.getAttachedShaders(program)[0] === shader, 'shader schema');
+  gl2.detachShader(program, shader);
+  check(gl2.getAttachedShaders(program).length === 0, 'worker shader detach');
   gl.clear(0x80000000);
   check(gl.getError() === gl.INVALID_VALUE, 'backend rejection');
   const buffer = gl2.createBuffer();

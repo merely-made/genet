@@ -66,6 +66,7 @@ impl WebGlContext {
                 | Command::BindBuffer { .. }
                 | Command::BindTexture { .. }
                 | Command::UseProgram(_)
+                | Command::DetachShader { .. }
                 | Command::VertexAttribPointer { .. }
                 | Command::TransformFeedback(_)
         );
@@ -291,64 +292,19 @@ impl WebGlContext {
                 let target = buffer_target(self.profile, target)?;
                 Reply::Bytes(self.get_buffer_sub_data(target, offset, size)?)
             },
-            CreateShader(stage) => {
-                let stage = match stage {
-                    0x8b31 => ShaderStage::Vertex,
-                    0x8b30 => ShaderStage::Fragment,
-                    _ => return Err(WebGlError::InvalidEnum),
-                };
-                Reply::Object(ObjectId(self.create_shader(stage).0))
-            },
-            ShaderSource { shader, source } => {
-                let id = WebGlShaderId(self.require_object(shader, ObjectKind::Shader)?);
-                self.shader_source(id, &source);
-                Reply::None
-            },
-            CompileShader(shader) => {
-                let id = WebGlShaderId(self.require_object(shader, ObjectKind::Shader)?);
-                self.compile_shader(id);
-                Reply::None
-            },
-            GetShaderParameter { shader, pname } => {
-                let id = WebGlShaderId(self.require_object(shader, ObjectKind::Shader)?);
-                match pname {
-                    0x8b81 => Reply::Bool(self.get_shader_compile_status(id)),
-                    _ => return Err(WebGlError::InvalidEnum),
-                }
-            },
-            GetShaderInfoLog(shader) => {
-                let id = WebGlShaderId(self.require_object(shader, ObjectKind::Shader)?);
-                self.get_shader_info_log(id)
-                    .map_or(Reply::Null, Reply::Text)
-            },
-            CreateProgram => Reply::Object(ObjectId(self.create_program().0)),
-            AttachShader { program, shader } => {
-                let p = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
-                let s = WebGlShaderId(self.require_object(shader, ObjectKind::Shader)?);
-                self.attach_shader(p, s);
-                Reply::None
-            },
-            LinkProgram(program) => {
-                let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
-                if self.feedback.uses_program(id) {
-                    return Err(WebGlError::InvalidOperation);
-                }
-                self.programs
-                    .get_mut(&id)
-                    .expect("live program")
-                    .link_revision += 1;
-                self.link_program(id);
-                Reply::None
-            },
-            GetProgramParameter { program, pname } => {
-                let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
-                self.program_parameter(id, pname)?
-            },
-            GetProgramInfoLog(program) => {
-                let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
-                self.get_program_info_log(id)
-                    .map_or(Reply::Null, Reply::Text)
-            },
+            command @ (CreateShader(_)
+            | ShaderSource { .. }
+            | CompileShader(_)
+            | GetShaderParameter { .. }
+            | GetShaderInfoLog(_)
+            | GetShaderSource(_)
+            | CreateProgram
+            | AttachShader { .. }
+            | DetachShader { .. }
+            | GetAttachedShaders(_)
+            | LinkProgram(_)
+            | GetProgramParameter { .. }
+            | GetProgramInfoLog(_)) => self.shader_program_command(command)?,
             GetActiveAttrib { program, index } => {
                 let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
                 self.active_info(id, index, false)?

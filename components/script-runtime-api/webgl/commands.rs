@@ -288,11 +288,17 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             pname: n!(3, u32),
         },
         "getShaderInfoLog" => GetShaderInfoLog(id!(2)),
+        "getShaderSource" => GetShaderSource(id!(2)),
         "createProgram" => CreateProgram,
         "attachShader" => AttachShader {
             program: id!(2),
             shader: id!(3),
         },
+        "detachShader" => DetachShader {
+            program: id!(2),
+            shader: id!(3),
+        },
+        "getAttachedShaders" => GetAttachedShaders(id!(2)),
         "linkProgram" => LinkProgram(id!(2)),
         "getProgramParameter" => GetProgramParameter {
             program: id!(2),

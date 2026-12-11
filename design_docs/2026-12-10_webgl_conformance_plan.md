@@ -551,3 +551,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   at 243/243, 10/10 and 26/26. WebGL 1 still does not advertise the depth
   texture extension. The measured production device does not yet enable
   D32F+S8, even though the RTX adapter reports that feature.
+- 2026-12-10: The shared render device now requests D32F+S8 on adapters
+  that support it. The production NVIDIA/Vulkan control verifies that the
+  feature is enabled, and both engines attach an actual 32-bit depth image,
+  upload packed depth/stencil words and read exact pixels from a draw that
+  depends on both tests. The separate feature-off device still rejects
+  that format rather than substituting lower precision.

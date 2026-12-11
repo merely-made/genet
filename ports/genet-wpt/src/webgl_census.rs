@@ -22,6 +22,7 @@ use netrender::NetrenderOptions;
 use script_runtime_api::WebGlFactory;
 use serde_json::{Value, json};
 
+mod depth32;
 mod reporting;
 mod worker;
 use reporting::{CaseReports, record};

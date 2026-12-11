@@ -138,7 +138,8 @@ struct CoreBootRecipe {
 fn webgl_optional_features() -> wgpu::Features {
     #[cfg(all(not(target_arch = "wasm32"), feature = "native-webgl"))]
     {
-        webgl_wgpu::extension_device_features()
+        // WebGL 2 requires this float depth/stencil format, optional in wgpu.
+        webgl_wgpu::extension_device_features() | wgpu::Features::DEPTH32FLOAT_STENCIL8
     }
     #[cfg(not(all(not(target_arch = "wasm32"), feature = "native-webgl")))]
     {

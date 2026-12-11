@@ -120,8 +120,15 @@ fn indexed_uniform_buffers_feed_raster_and_capture<E: ScriptEngine>() {
             gl.readPixels(2, 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
             return String(rgba);
         }
-        draw();
-        check(pixel() === '255,0,0,255', 'raster reads both blocks');
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2]), gl.STATIC_DRAW);
+        const conversions = [];
+        function arg(name, value) { return { valueOf() { conversions.push(name); return value; } }; }
+        check(gl1.drawRangeElements === undefined, 'range draw is WebGL 2');
+        gl.drawRangeElements(arg('mode', gl.TRIANGLES), arg('start', 0), arg('end', 0),
+                             arg('count', 3), arg('type', gl.UNSIGNED_SHORT), arg('offset', 0));
+        check(String(conversions) === 'mode,start,end,count,type,offset', 'range draw WebIDL conversion order');
+        check(pixel() === '255,0,0,255', 'indexed range draw reads both blocks despite hints');
         gl.bindBuffer(gl.UNIFORM_BUFFER, buffer);
         gl.bufferSubData(gl.UNIFORM_BUFFER, offset + 64, new Float32Array([0, .5, .5, .5]));
         gl.bindBuffer(gl.UNIFORM_BUFFER, null);

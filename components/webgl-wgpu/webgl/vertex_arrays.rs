@@ -2,7 +2,21 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use webgl_api::{Command, Reply};
+use crate::shader::VertexScalar;
+use webgl_api::{Command, Reply, UniformValue, VertexAttribIntegerCommand};
+
+#[derive(Clone, Copy)]
+pub(super) enum GenericVertexAttrib {
+    Float([f32; 4]),
+    Sint([i32; 4]),
+    Uint([u32; 4]),
+}
+
+impl Default for GenericVertexAttrib {
+    fn default() -> Self {
+        Self::Float([0.0, 0.0, 0.0, 1.0])
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct VertexAttribState {
@@ -11,6 +25,7 @@ pub(super) struct VertexAttribState {
     pub(super) size: u32,
     pub(super) ty: u32,
     pub(super) normalized: bool,
+    pub(super) scalar: VertexScalar,
     pub(super) stride: u64,
     pub(super) offset: u64,
     pub(super) divisor: u32,
@@ -24,6 +39,7 @@ impl Default for VertexAttribState {
             size: 4,
             ty: 0x1406,
             normalized: false,
+            scalar: VertexScalar::Float,
             stride: 0,
             offset: 0,
             divisor: 0,
@@ -69,7 +85,7 @@ impl WebGlContext {
                 Reply::None
             },
             VertexAttrib { index, values } => {
-                self.set_generic_attrib(index, values)?;
+                self.set_generic_attrib(index, GenericVertexAttrib::Float(values))?;
                 Reply::None
             },
             VertexAttribList {
@@ -82,7 +98,7 @@ impl WebGlContext {
                 }
                 let mut attrib = [0.0, 0.0, 0.0, 1.0];
                 attrib[..width as usize].copy_from_slice(&values[..width as usize]);
-                self.set_generic_attrib(index, attrib)?;
+                self.set_generic_attrib(index, GenericVertexAttrib::Float(attrib))?;
                 Reply::None
             },
             GetVertexAttrib { index, pname } => self.get_vertex_attrib(index, pname)?,
@@ -106,20 +122,14 @@ impl WebGlContext {
                 stride,
                 offset,
             } => {
-                if size < 0 || stride < 0 || offset < 0 {
-                    return Err(WebGlError::InvalidValue);
-                }
                 self.set_attrib_pointer(
                     index,
-                    VertexAttribState {
-                        size: size as u32,
-                        ty,
-                        normalized,
-                        stride: stride as u64,
-                        offset: offset as u64,
-                        ..Default::default()
-                    },
+                    pointer_state(size, ty, normalized, stride, offset, VertexScalar::Float)?,
                 )?;
+                Reply::None
+            },
+            VertexAttribInteger(command) => {
+                self.set_integer_attrib(command)?;
                 Reply::None
             },
             _ => unreachable!("only this command family reaches the dispatcher"),
@@ -127,11 +137,54 @@ impl WebGlContext {
         Ok(reply)
     }
 
+    fn set_integer_attrib(
+        &mut self,
+        command: VertexAttribIntegerCommand,
+    ) -> Result<(), WebGlError> {
+        if self.profile != Profile::WebGl2 {
+            return Err(WebGlError::InvalidOperation);
+        }
+        match command {
+            VertexAttribIntegerCommand::Pointer {
+                index,
+                size,
+                ty,
+                stride,
+                offset,
+            } => {
+                let scalar = match ty {
+                    0x1400 | 0x1402 | 0x1404 => VertexScalar::Sint,
+                    0x1401 | 0x1403 | 0x1405 => VertexScalar::Uint,
+                    _ => return Err(WebGlError::InvalidEnum),
+                };
+                self.set_attrib_pointer(
+                    index,
+                    pointer_state(size, ty, false, stride, offset, scalar)?,
+                )
+            },
+            VertexAttribIntegerCommand::Value {
+                index,
+                signed,
+                words,
+            } => {
+                let (words, _) = words
+                    .split_first_chunk::<4>()
+                    .ok_or(WebGlError::InvalidValue)?;
+                let value = if signed {
+                    GenericVertexAttrib::Sint(words.map(|word| word as i32))
+                } else {
+                    GenericVertexAttrib::Uint(*words)
+                };
+                self.set_generic_attrib(index, value)
+            },
+        }
+    }
+
     pub(super) fn reset_vertex_arrays(&mut self) {
         self.default_vertex_array = VertexArrayState::default();
         self.vertex_arrays.clear();
         self.bound_vertex_array = None;
-        self.generic_attribs = [[0.0, 0.0, 0.0, 1.0]; MAX_VERTEX_ATTRIBS];
+        self.generic_attribs = [GenericVertexAttrib::default(); MAX_VERTEX_ATTRIBS];
     }
 
     pub(super) fn vertex_array(&self) -> &VertexArrayState {
@@ -216,10 +269,10 @@ impl WebGlContext {
         Ok(())
     }
 
-    pub(super) fn set_generic_attrib(
+    fn set_generic_attrib(
         &mut self,
         index: u32,
-        values: [f32; 4],
+        values: GenericVertexAttrib,
     ) -> Result<(), WebGlError> {
         let attrib = self
             .generic_attribs
@@ -227,6 +280,30 @@ impl WebGlContext {
             .ok_or(WebGlError::InvalidValue)?;
         *attrib = values;
         Ok(())
+    }
+
+    pub(super) fn generic_vertex_words(
+        &self,
+        index: Option<usize>,
+        shader_scalar: VertexScalar,
+    ) -> Result<[u32; 4], WebGlError> {
+        let value = match (
+            index.map(|index| self.generic_attribs[index]),
+            shader_scalar,
+        ) {
+            (Some(GenericVertexAttrib::Float(values)), VertexScalar::Float) => {
+                values.map(f32::to_bits)
+            },
+            (Some(GenericVertexAttrib::Sint(values)), VertexScalar::Sint) => {
+                values.map(|value| value as u32)
+            },
+            (Some(GenericVertexAttrib::Uint(values)), VertexScalar::Uint) => values,
+            // Unused shader inputs have no authored location or setter to validate.
+            (None, VertexScalar::Float) => [0, 0, 0, 1.0f32.to_bits()],
+            (None, _) => [0, 0, 0, 1],
+            _ => return Err(WebGlError::InvalidOperation),
+        };
+        Ok(value)
     }
 
     pub(super) fn get_vertex_attrib(&self, index: u32, pname: u32) -> Result<Reply, WebGlError> {
@@ -240,10 +317,18 @@ impl WebGlContext {
             0x8623 => Reply::Int(i64::from(attrib.size)),
             0x8624 => Reply::Int(attrib.stride as i64),
             0x8625 => Reply::Int(i64::from(attrib.ty)),
-            0x8626 => Reply::Float4(self.generic_attribs[index as usize]),
+            0x8626 => match self.generic_attribs[index as usize] {
+                GenericVertexAttrib::Float(value) => Reply::Float4(value),
+                GenericVertexAttrib::Sint(value) => {
+                    Reply::Uniform(UniformValue::Int(value.to_vec()))
+                },
+                GenericVertexAttrib::Uint(value) => Reply::UIntList(value.to_vec()),
+            },
             0x886a => Reply::Bool(attrib.normalized),
             0x889f => buffer_binding(attrib.buffer),
-            0x88fd if self.profile == Profile::WebGl2 => Reply::Bool(false),
+            0x88fd if self.profile == Profile::WebGl2 => {
+                Reply::Bool(attrib.scalar != VertexScalar::Float)
+            },
             0x88fe if self.has_instancing() => Reply::Int(i64::from(attrib.divisor)),
             _ => return Err(WebGlError::InvalidEnum),
         })
@@ -297,6 +382,28 @@ impl WebGlContext {
         };
         Ok(())
     }
+}
+
+fn pointer_state(
+    size: i32,
+    ty: u32,
+    normalized: bool,
+    stride: i32,
+    offset: i64,
+    scalar: VertexScalar,
+) -> Result<VertexAttribState, WebGlError> {
+    if size < 0 || stride < 0 || offset < 0 {
+        return Err(WebGlError::InvalidValue);
+    }
+    Ok(VertexAttribState {
+        size: size as u32,
+        ty,
+        normalized,
+        scalar,
+        stride: stride as u64,
+        offset: offset as u64,
+        ..Default::default()
+    })
 }
 
 pub(super) fn buffer_binding(buffer: Option<WebGlBufferId>) -> Reply {

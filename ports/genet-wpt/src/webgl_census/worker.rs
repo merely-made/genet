@@ -191,6 +191,14 @@ onmessage = function(e) {
         gl2.getBufferParameter(gl2.ARRAY_BUFFER, gl2.BUFFER_SIZE) === 4 &&
         gl2.getBufferParameter(gl2.ARRAY_BUFFER, gl2.BUFFER_USAGE) === gl2.STATIC_DRAW,
         'worker null buffer source preserves the existing store');
+  gl2.vertexAttribI4ui(3, 0xf1234567, 2, 3, 4);
+  const integerAttrib = gl2.getVertexAttrib(3, gl2.CURRENT_VERTEX_ATTRIB);
+  gl2.vertexAttribIPointer(3, 1, gl2.UNSIGNED_INT, 4, 0);
+  check(gl2.getError() === gl2.NO_ERROR && integerAttrib instanceof Uint32Array &&
+        integerAttrib[0] === 0xf1234567 && integerAttrib[3] === 4 &&
+        gl2.getVertexAttrib(3, gl2.VERTEX_ATTRIB_ARRAY_INTEGER) === true &&
+        gl2.getVertexAttrib(3, gl2.VERTEX_ATTRIB_ARRAY_TYPE) === gl2.UNSIGNED_INT,
+        'worker integer vertex value and pointer');
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   check(gl.getError() === gl.INVALID_OPERATION, 'foreign resource');
   const image = b.transferToImageBitmap(), read = new OffscreenCanvas(5, 5).getContext('2d');

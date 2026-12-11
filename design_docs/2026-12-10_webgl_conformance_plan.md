@@ -758,3 +758,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   requires `INVALID_OPERATION`, while the pinned fixture and both headed
   references expect `INVALID_VALUE`. The native error remains unchanged.
   Matching protocol 20 workers verify the metadata and nullable-source error.
+- 2026-12-11: WebGL 2 integer vertex inputs retain raw signed and unsigned
+  values through generic attributes, VAO fetch, shader reflection, and GPU
+  capture. Six unchanged vertex and readback pages finish all 2,712 checks
+  on each engine. Real indexed and nonindexed draws and packed capture
+  distinguish `16,777,217` from its rounded float representation. Two
+  unchanged WebGL 1 float-pointer and raster controls also pass. Matching
+  protocol 21 workers verify both integer pointer and generic values.

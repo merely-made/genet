@@ -32,3 +32,19 @@ pub enum BufferData {
     Bytes(Vec<u8>),
     Null,
 }
+
+#[derive(Debug, PartialEq)]
+pub enum VertexAttribIntegerCommand {
+    Pointer {
+        index: u32,
+        size: i32,
+        ty: u32,
+        stride: i32,
+        offset: i64,
+    },
+    Value {
+        index: u32,
+        signed: bool,
+        words: Vec<u32>,
+    },
+}

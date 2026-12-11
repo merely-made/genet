@@ -20,7 +20,7 @@ pub use color_buffers::{ClearBufferValue, ColorBufferCommand};
 pub use compressed::{BlockSource, ClientBytes, CompressedTextureCommand};
 pub use context::{ContextAttributes, ContextRequest, PowerPreference, Profile};
 pub use feedback::TransformFeedbackCommand;
-pub use objects::{BufferData, ObjectId, ObjectKind};
+pub use objects::{BufferData, ObjectId, ObjectKind, VertexAttribIntegerCommand};
 pub use pixels::{PixelArrayKind, PixelSource, ReadDestination};
 pub use query::QueryCommand;
 pub use renderbuffer::RenderbufferCommand;
@@ -255,6 +255,7 @@ pub enum Command {
         location: ObjectId,
     },
     EnableVertexAttribArray(u32),
+    VertexAttribInteger(VertexAttribIntegerCommand),
     DisableVertexAttribArray(u32),
     VertexAttrib {
         index: u32,

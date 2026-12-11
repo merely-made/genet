@@ -18,6 +18,7 @@ mod stencil;
 mod sync;
 mod textures;
 mod uniform_blocks;
+mod vertex_attributes;
 
 pub(super) struct CreateContext;
 impl<E: ScriptEngine> NativeFn<E> for CreateContext {
@@ -336,6 +337,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             location: id!(3),
         },
         "enableVertexAttribArray" => EnableVertexAttribArray(n!(2, u32)),
+        "vertexAttribIPointer" | "vertexAttribIValue" => vertex_attributes::decode::<E>(cx, &name)?,
         "disableVertexAttribArray" => DisableVertexAttribArray(n!(2, u32)),
         "vertexAttrib" => VertexAttrib {
             index: n!(2, u32),

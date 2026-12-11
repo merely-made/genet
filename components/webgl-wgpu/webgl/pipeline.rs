@@ -29,16 +29,19 @@ fn vertex_format(kind: VertexAttributeKind) -> wgpu::VertexFormat {
         VertexAttributeKind::Float32x2 => wgpu::VertexFormat::Float32x2,
         VertexAttributeKind::Float32x3 => wgpu::VertexFormat::Float32x3,
         VertexAttributeKind::Float32x4 => wgpu::VertexFormat::Float32x4,
+        VertexAttributeKind::Sint32 => wgpu::VertexFormat::Sint32,
+        VertexAttributeKind::Sint32x2 => wgpu::VertexFormat::Sint32x2,
+        VertexAttributeKind::Sint32x3 => wgpu::VertexFormat::Sint32x3,
+        VertexAttributeKind::Sint32x4 => wgpu::VertexFormat::Sint32x4,
+        VertexAttributeKind::Uint32 => wgpu::VertexFormat::Uint32,
+        VertexAttributeKind::Uint32x2 => wgpu::VertexFormat::Uint32x2,
+        VertexAttributeKind::Uint32x3 => wgpu::VertexFormat::Uint32x3,
+        VertexAttributeKind::Uint32x4 => wgpu::VertexFormat::Uint32x4,
     }
 }
 
 pub(super) fn vertex_stride(kind: VertexAttributeKind) -> u64 {
-    match kind {
-        VertexAttributeKind::Float32 => 4,
-        VertexAttributeKind::Float32x2 => 8,
-        VertexAttributeKind::Float32x3 => 12,
-        VertexAttributeKind::Float32x4 => 16,
-    }
+    vertex_format(kind).size()
 }
 
 pub(super) fn build_render_pipeline(

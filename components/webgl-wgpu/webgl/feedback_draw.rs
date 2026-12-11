@@ -7,7 +7,7 @@ use super::feedback::{ActiveFeedback, Primitive};
 use super::feedback_gpu::{CapturePipeline, CaptureTarget};
 use super::pipeline::{GroupZeroResources, program_binding_layout};
 use super::vertex_arrays::{packed_type, scalar_size};
-use super::vertex_inputs::float_components;
+use super::vertex_inputs::attribute_words;
 use super::*;
 use webgl_essl::lower::{CAPTURE_WORKGROUP_SIZE, CaptureShader};
 
@@ -211,19 +211,17 @@ impl WebGlContext {
         }
         let reflection = program.reflection.as_ref().expect("linked");
         for input in &shader.inputs {
-            let location = reflection
+            let slot = reflection
                 .attributes
                 .iter()
                 .position(|attribute| attribute.location == input.location)
-                .and_then(|slot| program.attribute_locations[slot])
-                .map(|index| index as usize);
+                .ok_or(WebGlError::InvalidOperation)?;
+            let location = program.attribute_locations[slot].map(|index| index as usize);
             let attrib = location
                 .map(|location| self.vertex_array().attribs[location])
                 .filter(|attrib| attrib.enabled);
             let offset = input.word_offset as usize * 4;
             let width = input.word_count as usize * 4;
-            let generic =
-                location.map_or([0.0, 0.0, 0.0, 1.0], |index| self.generic_attribs[index]);
             if let Some(array) = attrib {
                 let buffer = &self.buffers[&array.buffer.ok_or(WebGlError::InvalidOperation)?];
                 let scalar = scalar_size(array.ty, self.profile)
@@ -255,10 +253,12 @@ impl WebGlContext {
                     let source = storage.as_ref().map_or(&zeros[..array_width], |storage| {
                         &storage[start..start + array_width]
                     });
-                    let value = float_components(source, array, scalar);
+                    let value = attribute_words(source, array, scalar);
                     write_attribute(&mut destination[offset..offset + width], value);
                 }
             } else {
+                let generic =
+                    self.generic_vertex_words(location, reflection.attributes[slot].kind.scalar())?;
                 for destination in bytes.chunks_exact_mut(stride) {
                     write_attribute(&mut destination[offset..offset + width], generic);
                 }
@@ -268,7 +268,7 @@ impl WebGlContext {
     }
 }
 
-fn write_attribute(destination: &mut [u8], value: [f32; 4]) {
+fn write_attribute(destination: &mut [u8], value: [u32; 4]) {
     for (bytes, component) in destination.chunks_exact_mut(4).zip(value) {
         bytes.copy_from_slice(&component.to_ne_bytes());
     }

@@ -74,6 +74,7 @@ impl WebGlContext {
                 | Command::UseProgram(_)
                 | Command::DetachShader { .. }
                 | Command::VertexAttribPointer { .. }
+                | Command::VertexAttribInteger(webgl_api::VertexAttribIntegerCommand::Pointer { .. })
                 | Command::TransformFeedback(_)
         );
         self.note_submission(&command);
@@ -398,6 +399,7 @@ impl WebGlContext {
             | DisableVertexAttribArray(_)
             | VertexAttrib { .. }
             | VertexAttribList { .. }
+            | VertexAttribInteger(_)
             | GetVertexAttrib { .. }
             | GetVertexAttribOffset { .. }
             | VertexAttribDivisor { .. }

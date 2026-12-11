@@ -81,6 +81,33 @@ pub(crate) enum VertexAttributeKind {
     Float32x2,
     Float32x3,
     Float32x4,
+    Sint32,
+    Sint32x2,
+    Sint32x3,
+    Sint32x4,
+    Uint32,
+    Uint32x2,
+    Uint32x3,
+    Uint32x4,
+}
+
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub(crate) enum VertexScalar {
+    #[default]
+    Float,
+    Sint,
+    Uint,
+}
+
+impl VertexAttributeKind {
+    pub(crate) fn scalar(self) -> VertexScalar {
+        use VertexAttributeKind::*;
+        match self {
+            Float32 | Float32x2 | Float32x3 | Float32x4 => VertexScalar::Float,
+            Sint32 | Sint32x2 | Sint32x3 | Sint32x4 => VertexScalar::Sint,
+            Uint32 | Uint32x2 | Uint32x3 | Uint32x4 => VertexScalar::Uint,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]

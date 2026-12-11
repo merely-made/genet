@@ -41,6 +41,28 @@
       if (ctx.profile !== 2) throw new TypeError('WebGL2RenderingContext required');
       return ctx;
     }
+    var P2 = WebGL2RenderingContext.prototype;
+    P2.vertexAttribIPointer = function(index, size, type, stride, offset) {
+      var ctx = vertexArrayContext(this);
+      if (arguments.length < 5) throw new TypeError('Integer vertex attribute pointer requires five arguments');
+      send(ctx, 'vertexAttribIPointer', u32(index), i32(size), u32(type), i32(stride), number(offset));
+    };
+    function installIntegerAttrib(name, signed, ArrayType, typeName) {
+      P2[name] = function(index, x, y, z, w) {
+        var ctx = vertexArrayContext(this);
+        if (arguments.length < 5) throw new TypeError('Four integer vertex attribute values required');
+        index = u32(index);
+        send(ctx, 'vertexAttribIValue', index, +signed, bytes(new ArrayType([x, y, z, w])));
+      };
+      P2[name + 'v'] = function(index, values) {
+        var ctx = vertexArrayContext(this);
+        if (arguments.length < 2) throw new TypeError('Integer vertex attribute list required');
+        index = u32(index);
+        send(ctx, 'vertexAttribIValue', index, +signed, bytes(typedInput(values, ArrayType, typeName)));
+      };
+    }
+    installIntegerAttrib('vertexAttribI4i', true, I32, 'Int32Array');
+    installIntegerAttrib('vertexAttribI4ui', false, U32, 'Uint32Array');
     WebGL2RenderingContext.prototype.vertexAttribDivisor = function(index, divisor) {
       var ctx = vertexArrayContext(this);
       if (arguments.length < 2) throw new TypeError('Vertex attribute index and divisor required');

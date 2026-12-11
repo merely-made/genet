@@ -229,6 +229,14 @@ fn vertex_kind_from_essl(kind: EsslTypeKind) -> Option<VertexAttributeKind> {
         EsslTypeKind::Vec2 => Some(VertexAttributeKind::Float32x2),
         EsslTypeKind::Vec3 => Some(VertexAttributeKind::Float32x3),
         EsslTypeKind::Vec4 => Some(VertexAttributeKind::Float32x4),
+        EsslTypeKind::Int => Some(VertexAttributeKind::Sint32),
+        EsslTypeKind::Ivec2 => Some(VertexAttributeKind::Sint32x2),
+        EsslTypeKind::Ivec3 => Some(VertexAttributeKind::Sint32x3),
+        EsslTypeKind::Ivec4 => Some(VertexAttributeKind::Sint32x4),
+        EsslTypeKind::Uint => Some(VertexAttributeKind::Uint32),
+        EsslTypeKind::Uvec2 => Some(VertexAttributeKind::Uint32x2),
+        EsslTypeKind::Uvec3 => Some(VertexAttributeKind::Uint32x3),
+        EsslTypeKind::Uvec4 => Some(VertexAttributeKind::Uint32x4),
         _ => None,
     }
 }

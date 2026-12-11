@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::buffer_read::buffer_target;
-use super::state::blend_component;
 use super::*;
 use webgl_api::{Command, ContextRequest, Reply};
 
@@ -230,10 +229,11 @@ impl WebGlContext {
             },
             IsEnabled(cap) => Reply::Bool(*self.capability(cap)?),
             BlendFunc { src, dst } => {
-                self.blend = wgpu::BlendState {
-                    color: blend_component(src, dst, false)?,
-                    alpha: blend_component(src, dst, true)?,
-                };
+                self.blend.set_factors([src, dst], [src, dst], self.profile)?;
+                Reply::None
+            },
+            Blend(command) => {
+                self.blend_command(command)?;
                 Reply::None
             },
             CullFace(mode) => {
@@ -251,6 +251,13 @@ impl WebGlContext {
                     0x0901 => wgpu::FrontFace::Ccw,
                     _ => return Err(WebGlError::InvalidEnum),
                 };
+                Reply::None
+            },
+            LineWidth(width) => {
+                if width.is_nan() || width <= 0.0 {
+                    return Err(WebGlError::InvalidValue);
+                }
+                self.line_width = width;
                 Reply::None
             },
             ColorMask([r, g, b, a]) => {
@@ -546,7 +553,7 @@ impl WebGlContext {
             DITHER => Ok(&mut self.dither_enabled),
             SCISSOR_TEST => Ok(&mut self.scissor_test_enabled),
             CULL_FACE => Ok(&mut self.cull_enabled),
-            BLEND => Ok(&mut self.blend_enabled),
+            BLEND => Ok(&mut self.blend.enabled),
             stencil::STENCIL_TEST => Ok(&mut self.stencil.enabled),
             feedback::RASTERIZER_DISCARD if self.profile == Profile::WebGl2 => {
                 Ok(&mut self.feedback.discard)

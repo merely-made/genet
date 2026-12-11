@@ -108,6 +108,13 @@ impl WebGlContext {
                 return;
             },
         };
+        let blend = match self.draw_blend(target_format, integer_color) {
+            Ok(blend) => blend,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
         let pipeline_key = VertexPipelineKey {
             target_format,
             image_rows: self.bound_framebuffer.is_some(),
@@ -117,7 +124,7 @@ impl WebGlContext {
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             fragment_depth_attached: depth_stencil.as_ref().is_some_and(|target| target.depth),
             color_write_mask: self.draw_color_mask(color.as_ref()),
-            blend: (self.blend_enabled && !integer_color).then_some(self.blend),
+            blend: blend.map(|blend| blend.state),
             front_face: self.raster_front_face(),
             cull_face: if self.cull_enabled {
                 self.cull_face
@@ -206,6 +213,9 @@ impl WebGlContext {
                 multiview_mask: None,
             });
             pass.set_pipeline(&pipeline.pipeline);
+            if let Some(constant) = blend.and_then(|blend| blend.constant) {
+                pass.set_blend_constant(constant);
+            }
             if let Some(target) = depth_stencil.as_ref() {
                 pass.set_stencil_reference(target.reference);
             }
@@ -345,6 +355,13 @@ impl WebGlContext {
                 return;
             },
         };
+        let blend = match self.draw_blend(target_format, integer_color) {
+            Ok(blend) => blend,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
         let pipeline_key = VertexPipelineKey {
             target_format,
             image_rows: self.bound_framebuffer.is_some(),
@@ -358,7 +375,7 @@ impl WebGlContext {
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             fragment_depth_attached: depth_stencil.as_ref().is_some_and(|target| target.depth),
             color_write_mask: self.draw_color_mask(color.as_ref()),
-            blend: (self.blend_enabled && !integer_color).then_some(self.blend),
+            blend: blend.map(|blend| blend.state),
             front_face: self.raster_front_face(),
             cull_face: if self.cull_enabled {
                 self.cull_face
@@ -433,6 +450,9 @@ impl WebGlContext {
                 multiview_mask: None,
             });
             pass.set_pipeline(&pipeline.pipeline);
+            if let Some(constant) = blend.and_then(|blend| blend.constant) {
+                pass.set_blend_constant(constant);
+            }
             if let Some(target) = depth_stencil.as_ref() {
                 pass.set_stencil_reference(target.reference);
             }

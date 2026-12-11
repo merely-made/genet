@@ -579,3 +579,16 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   bindings, and linked shaders/current programs remain queryable until
   their existing deferred lifetime ends. Both unchanged object-deletion
   pages finish 45/45 and 295/295 on both engines in both profiles.
+- 2026-12-10: Native blending stores separate RGB and alpha equations and
+  factors. Constant color and alpha affect draws, and rejected combinations
+  leave state unchanged. The WebGL 1 minimum/maximum extension takes the
+  enabled path (39/39 on both engines); WebGL 2 uses its core equations.
+  Physical controls cover integer attachment bypass. The stock integer
+  blend page still needs multiple render targets; float blending is unqualified.
+- 2026-12-10: Native line rasterization reports its one-pixel range while
+  preserving the requested width for queries. Context restoration resets the
+  request, and invalid requests leave it untouched. Reserved attribute names
+  fail before changing bindings. The integrated blend and raster build passes
+  141 authored checks per engine across seven stock profile-page cases, with
+  one finish each. The matching worker protocol 14 also verifies the new blend
+  and line-width messages on both engines.

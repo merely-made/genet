@@ -90,12 +90,16 @@ fn run_in_top<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) {
         .unwrap_or_else(|error| panic!("WebGL script failed: {error:?}"));
 }
 
+#[path = "webgl_binding/blend.rs"]
+mod blend;
 #[path = "webgl_binding/depth_state.rs"]
 mod depth_state;
 #[path = "webgl_binding/depth_textures.rs"]
 mod depth_textures;
 #[path = "webgl_binding/framebuffers.rs"]
 mod framebuffers;
+#[path = "webgl_binding/line_width.rs"]
+mod line_width;
 #[path = "webgl_binding/queries.rs"]
 mod queries;
 #[path = "webgl_binding/realms.rs"]

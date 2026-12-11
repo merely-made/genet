@@ -147,6 +147,8 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
         include_str!("canvas-bridge.js"),
         include_str!("framebuffers.js"),
         include_str!("depth.js"),
+        include_str!("blend.js"),
+        include_str!("raster-state.js"),
         include_str!("uniforms.js"),
         include_str!("stencil.js"),
         include_str!("textures.js"),

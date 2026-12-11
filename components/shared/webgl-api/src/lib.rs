@@ -4,6 +4,7 @@
 //! The WebGL dispatch boundary. These are WebIDL-converted values, not a
 //! renderer API: enumerants are raw and validation belongs to the context.
 
+mod blend;
 mod compressed;
 mod context;
 mod feedback;
@@ -13,6 +14,7 @@ mod query;
 mod renderbuffer;
 mod reply;
 mod uniform_blocks;
+pub use blend::BlendCommand;
 pub use compressed::{BlockSource, ClientBytes, CompressedTextureCommand};
 pub use context::{ContextAttributes, ContextRequest, PowerPreference, Profile};
 pub use feedback::TransformFeedbackCommand;
@@ -27,6 +29,7 @@ pub use uniform_blocks::UniformBlockCommand;
 #[doc(hidden)]
 pub const WIRE_DECLARATIONS: &[&str] = &[
     include_str!("lib.rs"),
+    include_str!("blend.rs"),
     include_str!("compressed.rs"),
     include_str!("context.rs"),
     include_str!("feedback.rs"),
@@ -156,8 +159,10 @@ pub enum Command {
         src: u32,
         dst: u32,
     },
+    Blend(BlendCommand),
     CullFace(u32),
     FrontFace(u32),
+    LineWidth(f32),
     ColorMask([bool; 4]),
     Viewport {
         x: i32,

@@ -308,8 +308,8 @@ pub struct WebGlContext {
     context_options: ContextAttributes,
     clear_color: [f32; 4],
     dither_enabled: bool,
-    blend_enabled: bool,
-    blend: wgpu::BlendState,
+    line_width: f32,
+    blend: blend::BlendState,
     cull_enabled: bool,
     cull_face: Option<wgpu::Face>,
     front_face: wgpu::FrontFace,
@@ -414,6 +414,7 @@ pub(super) fn unpack_color_mask(bits: u8) -> [bool; 4] {
 
 mod buffer_read;
 mod clear;
+mod blend;
 mod depth;
 mod dispatch;
 mod draw;
@@ -484,8 +485,8 @@ impl WebGlContext {
             },
             clear_color: [0.0; 4],
             dither_enabled: true,
-            blend_enabled: false,
-            blend: wgpu::BlendState::REPLACE,
+            line_width: 1.0,
+            blend: blend::BlendState::default(),
             cull_enabled: false,
             cull_face: Some(wgpu::Face::Back),
             front_face: wgpu::FrontFace::Ccw,

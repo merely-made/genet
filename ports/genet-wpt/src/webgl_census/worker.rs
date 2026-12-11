@@ -86,6 +86,18 @@ onmessage = function(e) {
   gl2.bufferData(gl2.UNIFORM_BUFFER, new Float32Array([0, 1, 0, 1]), gl2.STATIC_DRAW);
   gl2.bindBufferBase(gl2.UNIFORM_BUFFER, 0, uniforms);
   check(gl2.getIndexedParameter(gl2.UNIFORM_BUFFER_BINDING, 0) === uniforms, 'uniform buffer schema');
+  gl2.blendEquationSeparate(gl2.MIN, gl2.FUNC_REVERSE_SUBTRACT);
+  gl2.blendFuncSeparate(gl2.CONSTANT_ALPHA, gl2.ONE_MINUS_CONSTANT_ALPHA, gl2.ONE, gl2.ZERO);
+  gl2.blendColor(0.25, 0.5, 0.75, 1);
+  check(gl2.getParameter(gl2.BLEND_EQUATION_RGB) === gl2.MIN &&
+        gl2.getParameter(gl2.BLEND_EQUATION_ALPHA) === gl2.FUNC_REVERSE_SUBTRACT &&
+        gl2.getParameter(gl2.BLEND_SRC_RGB) === gl2.CONSTANT_ALPHA &&
+        gl2.getParameter(gl2.BLEND_COLOR).join(',') === '0.25,0.5,0.75,1', 'worker blend state');
+  gl2.lineWidth(2.125);
+  check(gl2.getParameter(gl2.LINE_WIDTH) === 2.125, 'worker line width');
+  gl2.lineWidth(NaN);
+  check(gl2.getError() === gl2.INVALID_VALUE && gl2.getParameter(gl2.LINE_WIDTH) === 2.125,
+        'worker invalid width leaves state unchanged');
   gl.clear(0x80000000);
   check(gl.getError() === gl.INVALID_VALUE, 'backend rejection');
   const buffer = gl2.createBuffer();

@@ -11,7 +11,7 @@ pub(super) fn encode_parameter<E: ScriptEngine>(
 ) -> Result<E::Value, E::Error> {
     let parameter = match reply {
         Reply::Int(value) => format!("i{value}"),
-        Reply::Float(value) => format!("i{value}"),
+        Reply::Float(value) => format!("F{}", value.to_bits()),
         Reply::Float2([first, second]) => format!("f{},{}", first.to_bits(), second.to_bits()),
         Reply::Bool(value) => if value { "b1" } else { "b0" }.to_owned(),
         Reply::Text(value) => format!("s{value}"),

@@ -114,6 +114,9 @@ impl WebGlContext {
     }
 
     pub(super) fn parameter(&mut self, name: u32) -> Result<Reply, WebGlError> {
+        if let Some(parameter) = self.blend.parameter(name) {
+            return Ok(parameter);
+        }
         if self.profile == Profile::WebGl2
             && let Some(parameter) = self.uniform_buffer_parameter(name)
         {
@@ -189,6 +192,9 @@ impl WebGlContext {
             )),
             0x8cdf | 0x8824 if self.profile == Profile::WebGl2 => Reply::Int(1),
             0x8869 => Reply::Int(MAX_VERTEX_ATTRIBS as i64),
+            0x0b21 => Reply::Float(self.line_width),
+            // Native line primitives rasterize at one pixel, independently of the saved request.
+            0x846e => Reply::Float2([1.0, 1.0]),
             0x0b70 => Reply::Float2(self.depth.range),
             0x0b72 => Reply::Bool(self.depth.write),
             0x0b73 => Reply::Float(self.depth.clear),

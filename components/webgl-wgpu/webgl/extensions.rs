@@ -11,6 +11,7 @@ use wgpu::TextureFormat as Tf;
 pub(super) const INDEX_UINT: &str = "OES_element_index_uint";
 pub(super) const ANGLE_INSTANCING: &str = "ANGLE_instanced_arrays";
 pub(super) const OES_VERTEX_ARRAY: &str = "OES_vertex_array_object";
+pub(super) const BLEND_MINMAX: &str = "EXT_blend_minmax";
 const DEBUG_RENDERER: &str = "WEBGL_debug_renderer_info";
 
 #[derive(Clone, Copy)]
@@ -151,7 +152,7 @@ impl Entry {
 // stay in this catalog without becoming capabilities.
 const CATALOG: &[Entry] = &[
     Entry::webgl1_core(ANGLE_INSTANCING, &[("VERTEX_ATTRIB_ARRAY_DIVISOR_ANGLE", 0x88fe)]),
-    Entry::missing("EXT_blend_minmax", One, Core),
+    Entry::webgl1_core(BLEND_MINMAX, &[("MIN_EXT", 0x8007), ("MAX_EXT", 0x8008)]),
     Entry::missing("EXT_clip_control", Both, Core),
     Entry::missing(
         "EXT_color_buffer_float",

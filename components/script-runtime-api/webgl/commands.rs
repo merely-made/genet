@@ -7,6 +7,7 @@ use webgl_api::{
     ReadDestination, UniformList,
 };
 
+mod blend;
 mod compressed;
 mod feedback;
 mod queries;
@@ -90,9 +91,8 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
                 )
         );
         let reply = with_webgl_ctx::<E>(cx, index, command);
-        // Dense rows can go straight into the branded JS byte view. Keep the
-        // row protocol for clipped/strided writes and engines without a native
-        // view operation: unrelated destination bytes must not be rewritten.
+        // Copy dense rows directly into the branded JS byte view. Keep the
+        // row protocol for clipped or strided writes and engines without direct view writes.
         if let Reply::PixelRows {
             x: 0,
             y: 0,
@@ -230,12 +230,12 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         "enable" => Enable(n!(2, u32)),
         "disable" => Disable(n!(2, u32)),
         "isEnabled" => IsEnabled(n!(2, u32)),
-        "blendFunc" => BlendFunc {
-            src: n!(2, u32),
-            dst: n!(3, u32),
+        "blendFunc" | "blendFuncSeparate" | "blendEquation" | "blendEquationSeparate" | "blendColor" => {
+            return blend::decode::<E>(cx, &name);
         },
         "cullFace" => CullFace(n!(2, u32)),
         "frontFace" => FrontFace(n!(2, u32)),
+        "lineWidth" => LineWidth(n!(2, f32)),
         "colorMask" => ColorMask([
             n!(2, u32) != 0,
             n!(3, u32) != 0,

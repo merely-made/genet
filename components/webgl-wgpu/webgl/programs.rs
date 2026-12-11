@@ -404,7 +404,7 @@ impl WebGlContext {
         if index as usize >= MAX_VERTEX_ATTRIBS || name.len() > 256 {
             return Err(WebGlError::InvalidValue);
         }
-        if name.starts_with("gl_") {
+        if name.starts_with("gl_") || name.starts_with("webgl_") || name.starts_with("_webgl_") {
             return Err(WebGlError::InvalidOperation);
         }
         let program = self

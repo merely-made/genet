@@ -103,6 +103,7 @@
     CONTEXT_LOST_WEBGL: 0x9242,
     // Capabilities for enable/disable/isEnabled.
     CULL_FACE: 0x0B44, DEPTH_TEST: 0x0B71, BLEND: 0x0BE2,
+    LINE_WIDTH: 0x0B21, ALIASED_LINE_WIDTH_RANGE: 0x846E,
     DEPTH_RANGE: 0x0B70, DEPTH_WRITEMASK: 0x0B72,
     DEPTH_CLEAR_VALUE: 0x0B73, DEPTH_FUNC: 0x0B74,
     DITHER: 0x0BD0, SCISSOR_TEST: 0x0C11, STENCIL_TEST: 0x0B90,
@@ -120,7 +121,7 @@
     STENCIL_BACK_FUNC: 0x8800, STENCIL_BACK_FAIL: 0x8801, STENCIL_BACK_PASS_DEPTH_FAIL: 0x8802,
     STENCIL_BACK_PASS_DEPTH_PASS: 0x8803, STENCIL_BACK_REF: 0x8CA3,
     STENCIL_BACK_VALUE_MASK: 0x8CA4, STENCIL_BACK_WRITEMASK: 0x8CA5,
-    ZERO: 0, ONE: 1, SRC_ALPHA: 0x0302, ONE_MINUS_SRC_ALPHA: 0x0303,
+    ZERO: 0, ONE: 1,
     // Textures.
     TEXTURE_2D: 0x0DE1, TEXTURE_CUBE_MAP: 0x8513, RGBA: 0x1908, RGB: 0x1907,
     TEXTURE_CUBE_MAP_POSITIVE_X: 0x8515, TEXTURE_CUBE_MAP_NEGATIVE_X: 0x8516,
@@ -290,9 +291,8 @@
     var ctx = contextState(this);
     return send(ctx, 'isEnabled', u32(cap)) === '1';
   };
-  P.blendFunc = function(src, dst) { send(contextState(this), 'blendFunc', u32(src), u32(dst)); };
-  P.cullFace = function(mode) { send(contextState(this), 'cullFace', u32(mode)); };
-  P.frontFace = function(mode) { send(contextState(this), 'frontFace', u32(mode)); };
+  installBlend(P);
+  installRasterState(P);
   P.colorMask = function(r, g, b, a) {
     var ctx = contextState(this);
     send(ctx, 'colorMask',
@@ -492,6 +492,7 @@
     if (reply === null) return null;
     switch (reply[0]) {
       case 'i': return N(reply.slice(1));
+      case 'F': return new F32(new U32([reply.slice(1)]).buffer)[0];
       case 'b': return reply[1] === '1';
       case 's': return reply.slice(1);
       case 'o': return ctx.wrapQueryResult(ctx, kind, reply.slice(1));

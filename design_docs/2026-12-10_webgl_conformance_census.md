@@ -259,7 +259,7 @@ records 417 raw passes, including three shorter paths, and Vano records
 or other focused retest: the frozen subtree includes 61 watchdog hangs on
 Bole and 34 on Vano. Neither completes the D4 texture gate.
 
-In the same later run both engines complete 50 checks on the extension
+In the later `af71df0fd8c` run both engines complete 50 checks on the extension
 enumerator, compared with Chromium's 246. This is still an extension-catalog
 shortfall. The ANGLE instancing page takes its enabled path and records 112
 checks on each debug engine before the harness deadline, without a Khronos
@@ -293,6 +293,36 @@ lets both engines finish the same page with 704 passes and 13 shader compile
 failures. The Vano diagnostic used a longer outer deadline after the stock
 debug run hit its watchdog. This verifies the startup cause and fix for
 that page, not a passing dEQP verdict or a count of all affected pages.
+
+## Later D4 texture sweep (2026-12-11)
+
+The optimized production run at `6c867fb9839` retains the same pinned corpus,
+device and full resolved dependency set. Both engines finish the unchanged
+eight-check WebGL 2 context control. The texture sweep records all 924
+selected cases, excluding the one named PBO crash case from both sides of
+the comparison. The vendor manifest still contains all 925.
+
+| Engine | Raw frozen to later / 924 | Joint-reference frozen to later / 758 | Authored integer sampling frozen to later / 104 |
+| --- | ---: | ---: | ---: |
+| Bole | 417 to 701 | 404 to 680 | 48 to 80 |
+| Vano | 459 to 649 | 445 to 629 | 52 to 70 |
+
+Both engines now pass all 68 canvas-subrectangle pages. Bole passes 68
+ordinary Canvas pages and 67 WebGL Canvas pages; Vano passes 41 and 43.
+SVG, video and ImageBitmap-from-video yield no passes on either engine.
+The later raw pass totals include one extension-absence path and one
+unresolved shorter count per engine. There is one joint-reference loss
+on Bole and 27 on Vano. The shared loss is a 3D texture size assertion;
+Vano's additional losses are Canvas-family panics or timeouts. The later
+run records 48 Nova element-array panics across Canvas and WebGL Canvas
+and a shared fragment-pipeline validation panic. These were not rerun.
+
+The paired ledger and per-family audit are `d4-paired-cases.jsonl` and
+`d4-paired-audit.json` under `Code/testing/genet/webgl-d4-latest-6c867fb9839/`.
+This is a separate coverage measurement, not a revision of frozen W8 or
+a passing D4 release gate.
+
+## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1
 cases. There are 884 shared URLs, for 2,939 unique URLs and 3,823

@@ -801,3 +801,8 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   The unchanged `CorrectFull` shader now parses and typechecks but still
   exceeds enabled stage resources and reaches an unsupported ESSL 1.00
   vertex uniform-index path. This compiler probe is not a page pass count.
+- 2026-12-11: The [separate D4 sweep](2026-12-10_webgl_conformance_census.md#later-d4-texture-sweep-2026-12-11)
+  records both native engines on the same 924-case intersection and splits
+  the 104 authored integer cases by source. Both engines close all 68
+  canvas-subrectangle pages. SVG and video source support, Canvas-family
+  failures on Vano, and remaining texture regressions keep D4 open.

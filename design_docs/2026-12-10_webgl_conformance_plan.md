@@ -436,15 +436,19 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   `bindAttribLocation`; overlaps fail, and matrix columns and fragment
   output arrays reserve consecutive slots. The unchanged fragment-output
   and WebGL 1 attribute-location pages complete 13/13 and 17/17 on both
-  engines. The original dEQP sync shader pair now compiles and links;
-  this is not a completed dEQP sync run or multiple render-target support.
+  engines. The original dEQP sync shader pair now compiles and links.
+  Each engine reached 162 authored passes and zero failures, but both
+  stopped at the drive deadline after the large-draw batch and neither
+  called finish. This does not qualify the dEQP page or multiple render
+  targets.
 - 2026-12-10: The WebGL 1 and 2 context type pages finish on both engines
   with the expected public prototype chain. Native GPU mip generation and
   the cube size query fix the reported WebGL 1 `texture-size.html`
   regression (205/205 on both engines on this device). Native controls
   verify averaged texels, immutable storage and independent cube faces.
-  The WebGL 2 occurrence passes on Bole; Vano's object-shape allocator
-  panics even in an isolated run. This does not qualify volume mipmaps.
+  Both engines also finish the WebGL 2 occurrence 205/205. Vano's earlier
+  allocator panic did not recur in the isolated rerun at `db271e8d118`.
+  This does not qualify volume mipmaps.
 - 2026-12-10: The five reported shader regressions now reject invalid
   WebGL 1 loops, redeclarations and mixed writes to `gl_FragColor`
   and `gl_FragData`. Both engines pass all five unchanged pages, and

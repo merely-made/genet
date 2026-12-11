@@ -166,7 +166,7 @@ impl WebGlContext {
             0x9243 => Reply::Int(i64::from(self.unpack_color_conversion)),
             0x86a3 => self.extensions.compressed_formats(),
             0x9245 | 0x9246 => return self.extensions.unmasked_parameter(name),
-            0x0d33 => Reply::Int(i64::from(
+            0x0d33 | 0x851c => Reply::Int(i64::from(
                 self.canvas.device.limits().max_texture_dimension_2d,
             )),
             0x8869 => Reply::Int(MAX_VERTEX_ATTRIBS as i64),

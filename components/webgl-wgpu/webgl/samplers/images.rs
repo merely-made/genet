@@ -5,7 +5,7 @@ use super::*;
 use crate::webgl::texture_images::ImageAddress;
 
 impl WebGlContext {
-    pub(super) fn integer_sampler_view(
+    pub(super) fn mip_sampler_view(
         &self,
         id: WebGlTextureId,
         kind: TextureKind,
@@ -13,6 +13,10 @@ impl WebGlContext {
         sampling: TextureSampling,
     ) -> Result<Option<wgpu::TextureView>, WebGlError> {
         let dimension = view_dimension(sampler);
+        let integer = integer_class(sampler.class);
+        if integer && !sampling.integer_filters_complete() {
+            return Ok(None);
+        }
         if let Some(texture) = self
             .textures
             .get(&id)
@@ -21,13 +25,10 @@ impl WebGlContext {
             let Some(gpu) = &texture.gpu else {
                 return Ok(None);
             };
-            self.require_integer_class(gpu, sampler.class)?;
+            self.require_sampling_class(gpu, sampler.class)?;
             let last = texture.immutable_levels - 1;
             let base = sampling.base_level.min(last);
             let max = sampling.max_level.max(base).min(last);
-            if !sampling.integer_filters_complete() {
-                return Ok(None);
-            }
             return Ok(Some(gpu.texture.create_view(
                 &wgpu::TextureViewDescriptor {
                     dimension: Some(dimension),
@@ -46,9 +47,9 @@ impl WebGlContext {
         let Some(gpu) = &image.gpu else {
             return Ok(None);
         };
-        self.require_integer_class(gpu, sampler.class)?;
-        let mipmaps_required = sampling.minification == NEAREST_MIPMAP_NEAREST;
-        if !sampling.integer_filters_complete() || (mipmaps_required && sampling.max_level < base) {
+        self.require_sampling_class(gpu, sampler.class)?;
+        let mipmaps_required = sampling.uses_mipmaps();
+        if mipmaps_required && sampling.max_level < base {
             return Ok(None);
         }
 
@@ -103,7 +104,7 @@ impl WebGlContext {
         // needs one mip chain. Assemble it by same-format GPU copies; later
         // texture uploads and framebuffer writes are reflected on the next draw.
         let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("WebGL integer sampling mip chain"),
+            label: Some("WebGL mutable sampling mip chain"),
             size: extent,
             mip_level_count: levels.len() as u32,
             sample_count: 1,
@@ -116,7 +117,7 @@ impl WebGlContext {
             self.canvas
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("WebGL integer sampling image copies"),
+                    label: Some("WebGL mutable sampling image copies"),
                 });
         for (level, images) in levels.into_iter().enumerate() {
             for (face, source) in images.into_iter().enumerate() {
@@ -144,7 +145,7 @@ impl WebGlContext {
         })))
     }
 
-    fn require_integer_class(
+    fn require_sampling_class(
         &self,
         gpu: &TextureGpu,
         class: SamplerClass,

@@ -346,13 +346,6 @@ impl WebGlContext {
         }
     }
 
-    pub(in crate::webgl) fn generate_mipmap(&self, target: u32) -> Result<Reply, WebGlError> {
-        let kind = self.texture_binding_kind(target)?;
-        self.bound_image_texture(kind)?;
-        // These formats are supplied as authored blocks, not GPU blend
-        // targets; WebGL forbids automatic generation of their mipmaps.
-        Err(WebGlError::InvalidOperation)
-    }
 }
 
 fn validate_compressed_mip_size(

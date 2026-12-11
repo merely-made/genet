@@ -438,3 +438,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   and WebGL 1 attribute-location pages complete 13/13 and 17/17 on both
   engines. The original dEQP sync shader pair now compiles and links;
   this is not a completed dEQP sync run or multiple render-target support.
+- 2026-12-10: The WebGL 1 and 2 context type pages finish on both engines
+  with the expected public prototype chain. Native GPU mip generation and
+  the cube size query fix the reported WebGL 1 `texture-size.html`
+  regression (205/205 on both engines on this device). Native controls
+  verify averaged texels, immutable storage and independent cube faces.
+  The WebGL 2 occurrence passes on Bole; Vano hit a VM panic after the
+  WebGL 1 occurrence in the same run. This does not qualify volume mipmaps.

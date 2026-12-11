@@ -42,6 +42,14 @@ impl Default for TextureSampling {
 }
 
 impl TextureSampling {
+    pub(super) fn mip_bounds(self) -> (u32, u32) {
+        (self.base_level, self.max_level)
+    }
+
+    fn uses_mipmaps(self) -> bool {
+        matches!(self.minification, 0x2700..=0x2703)
+    }
+
     pub(super) fn set(
         &mut self,
         profile: Profile,
@@ -232,9 +240,15 @@ impl WebGlContext {
                 .and_then(|texture| texture.gpu.as_ref())
                 .filter(|_| active);
             let integer = integer_class(sampler.kind.class);
-            let view = if integer && active {
+            let mutable_float_mips = sampler.kind.class == SamplerClass::Float
+                && matches!(kind, TextureKind::Texture2D | TextureKind::TextureCube)
+                && sampling.uses_mipmaps()
+                && texture.is_some_and(|texture| texture.row.storage.block_dimensions() == (1, 1))
+                && id.and_then(|id| self.texture_levels.get(&id))
+                    .is_some_and(|images| images.keys().any(|address| address.level > sampling.base_level));
+            let view = if active && (integer || mutable_float_mips) {
                 match id {
-                    Some(id) => self.integer_sampler_view(id, kind, sampler.kind, sampling)?,
+                    Some(id) => self.mip_sampler_view(id, kind, sampler.kind, sampling)?,
                     None => None,
                 }
             } else if let Some(gpu) = gpu {

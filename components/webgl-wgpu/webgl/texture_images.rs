@@ -18,6 +18,7 @@ mod cube;
 mod image_io;
 pub(super) use image_io::image_target;
 use image_io::write_region;
+mod mipmap;
 #[cfg(test)]
 mod tests;
 mod unpack;

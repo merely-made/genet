@@ -356,3 +356,69 @@ fn canvas_source<E: ScriptEngine>() {
         "#,
     );
 }
+
+#[test]
+fn generated_mipmaps_have_actual_pixels_bole() {
+    generated_mips::<BoaEngine>();
+}
+
+#[test]
+fn generated_mipmaps_have_actual_pixels_vano() {
+    generated_mips::<NovaEngine>();
+}
+
+fn generated_mips<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    run_in_top(
+        &mut rt,
+        r#"
+        var gl = document.createElement('canvas').getContext('webgl2');
+        var fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        function check(texture, target, level, x, expected) {
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, target, texture, level);
+            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+                throw new Error('missing mip ' + target + ' at ' + level);
+            }
+            var value = new Uint8Array(4);
+            gl.readPixels(x,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,value);
+            var error = gl.getError();
+            if (error !== gl.NO_ERROR || value.join(',') !== expected) {
+                throw new Error('mip ' + level + ' x=' + x + ': ' + value + ', GL error ' + error);
+            }
+        }
+        var red = [255,0,0,255], green = [0,255,0,255];
+        var row = red.concat(red,green,green);
+        var pixels = new Uint8Array(row.concat(row));
+        for (var immutable of [false,true]) {
+            var texture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            if (immutable) {
+                gl.texStorage2D(gl.TEXTURE_2D,3,gl.RGBA8,4,2);
+                gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,4,2,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+            } else {
+                gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,4,2,0,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+            }
+            gl.generateMipmap(gl.TEXTURE_2D);
+            check(texture,gl.TEXTURE_2D,1,0,'255,0,0,255');
+            check(texture,gl.TEXTURE_2D,1,1,'0,255,0,255');
+            check(texture,gl.TEXTURE_2D,2,0,'128,128,0,255');
+        }
+        var cube = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_CUBE_MAP, cube);
+        var face = gl.TEXTURE_CUBE_MAP_POSITIVE_X;
+        var redPixels = new Uint8Array(red.concat(red,red,red));
+        var greenPixels = new Uint8Array(green.concat(green,green,green));
+        for (var i = 0; i < 5; i++) {
+            gl.texImage2D(face+i,0,gl.RGBA,2,2,0,gl.RGBA,gl.UNSIGNED_BYTE,redPixels);
+        }
+        gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+        if (gl.getError() !== gl.INVALID_OPERATION) throw new Error('incomplete cube accepted');
+        gl.texImage2D(face+5,0,gl.RGBA,2,2,0,gl.RGBA,gl.UNSIGNED_BYTE,greenPixels);
+        gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+        check(cube,face,1,0,'255,0,0,255');
+        check(cube,face+5,1,0,'0,255,0,255');
+        "#,
+    );
+}

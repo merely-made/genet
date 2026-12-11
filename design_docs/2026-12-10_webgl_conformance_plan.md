@@ -795,3 +795,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   unqualified. Protocol 22 workers verify factor, units and enable state.
   D2 also remains open because `DITHER` is queryable but neither draw nor
   clear consumes its state.
+- 2026-12-11: ESSL handles comma sequences, constant-expression array
+  bounds, local nominal structs and global declaration lists. The scoped
+  OGLES compile/link probe accepts 1,579 of 1,580 expected-positive pairs.
+  The unchanged `CorrectFull` shader now parses and typechecks but still
+  exceeds enabled stage resources and reaches an unsupported ESSL 1.00
+  vertex uniform-index path. This compiler probe is not a page pass count.

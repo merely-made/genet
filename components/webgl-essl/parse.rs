@@ -30,6 +30,12 @@ mod stmt;
 mod struct_def;
 mod uniform_block;
 
+#[derive(Clone, Copy)]
+enum ScopedName {
+    Structure(u32),
+    Value,
+}
+
 pub fn parse(tokens: Vec<Token>, src_len: usize) -> Result<TranslationUnit, Error> {
     parse_with_fragment_output_alias(tokens, src_len, false)
 }
@@ -53,6 +59,8 @@ fn parse_with_fragment_output_alias(
         fragment_output_alias,
         expression_recursion: 0,
         struct_indices: std::collections::HashMap::new(),
+        struct_scopes: Vec::new(),
+        local_structs: Vec::new(),
         next_struct_index: 0,
         uniform_matrix_order: MatrixOrder::default(),
     };
@@ -86,6 +94,9 @@ fn parse_with_fragment_output_alias(
         if !p.file_scope_struct(&mut decls)? {
             p.external_decl(&mut decls)?;
         }
+        // Only the declarations' nominal shapes are hoisted. Their names
+        // were resolved under lexical scope while parsing the function.
+        decls.append(&mut p.local_structs);
     }
     Ok(TranslationUnit {
         decls,
@@ -113,6 +124,8 @@ struct Parser {
     /// registry (assigned in source order). `type_spec` accepts
     /// any identifier in this map as a user-named struct type.
     struct_indices: std::collections::HashMap<String, u32>,
+    struct_scopes: Vec<std::collections::HashMap<String, ScopedName>>,
+    local_structs: Vec<ExternalDecl>,
     next_struct_index: u32,
 }
 

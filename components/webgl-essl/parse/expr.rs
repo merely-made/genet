@@ -19,14 +19,43 @@ use crate::error::{Error, ErrorKind};
 use crate::span::Span;
 use crate::token::{Keyword, Punct, Token, TokenKind};
 
-use super::Parser;
+use super::{Parser, ScopedName};
 
 mod budget;
 use budget::{ParsedExpr, Usage, expression_limit};
 
 impl Parser {
     pub(super) fn expr(&mut self) -> Result<Expr, Error> {
+        self.sequence().map(|parsed| parsed.node)
+    }
+
+    pub(super) fn assignment_expr(&mut self) -> Result<Expr, Error> {
         self.expr_bp(0).map(|parsed| parsed.node)
+    }
+
+    fn sequence(&mut self) -> Result<ParsedExpr, Error> {
+        let first = self.expr_bp(0)?;
+        if self.eat_punct(Punct::Comma).is_none() {
+            return Ok(first);
+        }
+        let mut span = first.span();
+        let mut usage = first.usage;
+        let mut operands = vec![first.node];
+        loop {
+            let next = self.expr_bp(0)?;
+            span = span.merge(next.span());
+            usage = usage.combine(next.usage);
+            usage.nodes += 1; // Account for the comma even in the flat tree.
+            if usage.nodes > MAX_EXPR_NODES {
+                return Err(expression_limit(span, "node count", MAX_EXPR_NODES));
+            }
+            operands.push(next.node);
+            if self.eat_punct(Punct::Comma).is_none() {
+                break;
+            }
+        }
+        usage.depth += 1;
+        ParsedExpr::checked(Expr::Sequence { operands, span }, usage)
     }
 
     fn expr_bp(&mut self, min_bp: u8) -> Result<ParsedExpr, Error> {
@@ -94,7 +123,7 @@ impl Parser {
                     break;
                 }
                 self.bump();
-                let then = self.expr_bp(0)?;
+                let then = self.sequence()?;
                 self.expect_punct(Punct::Colon, "`:` (ternary)")?;
                 let else_ = self.expr_bp(0)?;
                 let span = lhs.span().merge(else_.span());
@@ -137,7 +166,13 @@ impl Parser {
                 // Callable shape is `ident(args)`; non-ident bases reach
                 // here as `<computed>` so the validator rejects them.
                 let callee_name = match &lhs.node {
-                    Expr::Ident { name, .. } => name.clone(),
+                    Expr::Ident { name, .. } => match self.scoped_name(name) {
+                        Some(ScopedName::Structure(index)) => {
+                            super::struct_def::local_struct_name(index, name)
+                        },
+                        Some(ScopedName::Value) => format!("$value_{name}"),
+                        None => name.clone(),
+                    },
                     _ => "<computed>".to_string(),
                 };
                 let lhs_span = lhs.span();
@@ -165,7 +200,7 @@ impl Parser {
                 )
             },
             Punct::LBracket => {
-                let index = self.expr_bp(0)?;
+                let index = self.sequence()?;
                 let rbr = self.expect_punct(Punct::RBracket, "`]`")?;
                 let base_span = lhs.span();
                 if self.fragment_output_alias
@@ -255,7 +290,7 @@ impl Parser {
             },
             Some(TokenKind::Punct(Punct::LParen)) => {
                 self.bump();
-                let inner = self.expr_bp(0)?;
+                let inner = self.sequence()?;
                 self.expect_punct(Punct::RParen, "`)`")?;
                 Ok(inner)
             },

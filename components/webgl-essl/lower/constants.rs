@@ -21,8 +21,13 @@ use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
 use super::{Ctx, LoweringError, VariableBinding, logical_array_type, spv_type_for_kind};
 
+mod bounds;
 mod calls;
 mod types;
+
+pub(crate) use bounds::{
+    fold_interface_dimensions, has_unresolved_global_bounds, resolve_global_bounds,
+};
 
 type Folded = Handle<Expression>;
 type FoldResult<T = Folded> = Result<T, String>;
@@ -126,63 +131,6 @@ fn lower_private_variable(
         },
     );
     Ok(())
-}
-
-/// Resolve GLSL constant expressions before assigning byte offsets or
-/// allocating bindings for named blocks. Dimensions are not host values.
-pub(crate) fn fold_interface_dimensions(
-    tu: &TranslationUnit,
-    types: &HashMap<Span, TypeKind>,
-    builtin_constants: ShaderConstants,
-) -> Result<HashMap<Span, u32>, LoweringError> {
-    let has_dimensions = tu.decls.iter().any(|declaration| match declaration {
-        ExternalDecl::Struct(declaration) => declaration
-            .fields
-            .iter()
-            .any(|field| field.array_length.is_some()),
-        ExternalDecl::UniformBlock(block) => {
-            block
-                .instance
-                .as_ref()
-                .is_some_and(|instance| instance.array_length.is_some())
-                || block
-                    .members
-                    .iter()
-                    .any(|member| member.field.array_length.is_some())
-        },
-        _ => false,
-    });
-    if !has_dimensions {
-        return Ok(HashMap::new());
-    }
-    let mut folder = Folder::new(tu, types, builtin_constants);
-    let mut dimensions = HashMap::new();
-    for declaration in &tu.decls {
-        match declaration {
-            ExternalDecl::Global(global) if global.storage == StorageQualifier::Const => {
-                if let Some(expression) = &global.init
-                    && let Ok(value) = folder.fold(expression)
-                {
-                    folder.bindings.insert(&global.name, value);
-                }
-            },
-            ExternalDecl::Struct(decl) => {
-                for field in &decl.fields {
-                    folder.record_dimension(&field.array_length, &mut dimensions)?;
-                }
-            },
-            ExternalDecl::UniformBlock(block) => {
-                for member in &block.members {
-                    folder.record_dimension(&member.field.array_length, &mut dimensions)?;
-                }
-                if let Some(instance) = &block.instance {
-                    folder.record_dimension(&instance.array_length, &mut dimensions)?;
-                }
-            },
-            _ => {},
-        }
-    }
-    Ok(dimensions)
 }
 
 pub(super) fn interface_indices(
@@ -472,6 +420,16 @@ impl<'tree> Folder<'tree> {
                     left_span = step.span;
                 }
                 Ok(left)
+            },
+            Expr::Sequence { operands, .. } if self.version == 100 => {
+                let (last, preceding) = operands.split_last().expect("sequence operands");
+                for operand in preceding {
+                    self.fold(operand)?;
+                }
+                self.fold(last)
+            },
+            Expr::Sequence { .. } => {
+                Err("comma operator is not an ESSL 300 constant expression".into())
             },
             Expr::Ternary {
                 cond, then, else_, ..

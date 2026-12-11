@@ -121,6 +121,8 @@ pub struct GlobalDecl {
     pub name: String,
     pub name_span: Span,
     pub array_length: Option<u32>,
+    /// A nonliteral declaration bound, resolved before linking or storage layout.
+    pub array_length_expr: Option<Expr>,
     pub init: Option<Expr>,
     pub span: Span,
 }

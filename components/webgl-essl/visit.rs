@@ -107,6 +107,9 @@ pub fn walk_external_decl<'tree, V: Visitor<'tree>>(v: &mut V, decl: &'tree Exte
             if matches!(v.visit_global_decl(g, Visit::Pre), Walk::Skip) {
                 return;
             }
+            if let Some(length) = &g.array_length_expr {
+                walk_expr(v, length);
+            }
             if let Some(init) = &g.init {
                 walk_expr(v, init);
             }
@@ -320,6 +323,14 @@ pub fn walk_expr<'tree, V: Visitor<'tree>>(v: &mut V, expr: &'tree Expr) {
             for step in steps {
                 v.visit_expr(expr, Visit::In);
                 walk_expr(v, &step.rhs);
+            }
+        },
+        Expr::Sequence { operands, .. } => {
+            for (i, operand) in operands.iter().enumerate() {
+                if i > 0 {
+                    v.visit_expr(expr, Visit::In);
+                }
+                walk_expr(v, operand);
             }
         },
         Expr::Unary { expr: inner, .. } => walk_expr(v, inner),

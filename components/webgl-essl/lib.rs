@@ -177,10 +177,11 @@ fn compile_artifact_configured(
     extensions: ShaderExtensions,
     constants: impl FnOnce(u32) -> ShaderConstants,
 ) -> Result<CompiledShader, CompileError> {
-    let tu =
+    let mut tu =
         parse_source_with_options(source, stage == validate::ShaderStage::Fragment, extensions)
             .map_err(CompileError::Parse)?;
     let constants = constants(tu.effective_version());
+    lower::resolve_global_bounds(&mut tu, stage, constants).map_err(CompileError::Lower)?;
     let checked = check::check_with_constants(&tu, Some(stage), constants);
     if !checked.diagnostics.is_empty() {
         return Err(CompileError::Check(checked.diagnostics));
@@ -216,9 +217,24 @@ pub fn compile_linked(
     vertex_source: &str,
     fragment_source: &str,
 ) -> Result<LinkedCompileResult, LinkedCompileError> {
-    let vertex = parse_source(vertex_source).map_err(LinkedCompileError::Parse)?;
-    let fragment = parse_source_for_stage(fragment_source, validate::ShaderStage::Fragment)
+    let mut vertex = parse_source(vertex_source).map_err(LinkedCompileError::Parse)?;
+    let mut fragment = parse_source_for_stage(fragment_source, validate::ShaderStage::Fragment)
         .map_err(LinkedCompileError::Parse)?;
+    let constants = |tu: &TranslationUnit| {
+        let version = tu.effective_version();
+        ShaderConstants::new(
+            version,
+            validate::StageLocationLimits::default(),
+            validate::UniformVectorLimits::portable(version),
+        )
+    };
+    for (tu, stage) in [
+        (&mut vertex, validate::ShaderStage::Vertex),
+        (&mut fragment, validate::ShaderStage::Fragment),
+    ] {
+        let limits = constants(tu);
+        lower::resolve_global_bounds(tu, stage, limits).map_err(LinkedCompileError::Lower)?;
+    }
     let vertex_checked = check::check_in_stage(&vertex, validate::ShaderStage::Vertex);
     if !vertex_checked.diagnostics.is_empty() {
         return Err(LinkedCompileError::Check(vertex_checked.diagnostics));
@@ -245,15 +261,6 @@ pub fn compile_linked(
             vv.info_log, fv.info_log
         )));
     }
-    let limits = validate::StageLocationLimits::default();
-    let constants = |tu: &TranslationUnit| {
-        let version = tu.effective_version();
-        ShaderConstants::new(
-            version,
-            limits,
-            validate::UniformVectorLimits::portable(version),
-        )
-    };
     let vertex = PreparedShader {
         source: vertex_source.to_owned(),
         stage: validate::ShaderStage::Vertex,

@@ -809,7 +809,11 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                 });
             }
             let mut entry = ScopeEntry::var(g.ty.kind, g.name_span, SymbolKind::Global);
-            entry.array = g.array_length.map(ArrayExtent::Fixed);
+            entry.array = g.array_length.map(ArrayExtent::Fixed).or_else(|| {
+                g.array_length_expr
+                    .as_ref()
+                    .map(|_| ArrayExtent::Expression)
+            });
             entry.writable = match g.storage {
                 StorageQualifier::None | StorageQualifier::Out => true,
                 StorageQualifier::Varying => self.stage != Some(ShaderStage::Fragment),
@@ -1011,6 +1015,17 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                             break;
                         };
                         result = self.record_binary(step.op, lhs, rhs, step.span);
+                    }
+                },
+                Expr::Sequence { operands, span } => {
+                    if let Some(last) = operands.last() {
+                        let last = last.span();
+                        if let Some(&kind) = self.types.get(&last) {
+                            self.types.insert(*span, kind);
+                        }
+                        if let Some(&extent) = self.arrays.get(&last) {
+                            self.arrays.insert(*span, extent);
+                        }
                     }
                 },
                 Expr::Unary { op, expr, span } => {

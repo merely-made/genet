@@ -134,7 +134,7 @@ impl Parser {
         if self.eat_punct(Punct::LBracket).is_none() {
             return Ok(None);
         }
-        let length = self.expr()?;
+        let length = self.assignment_expr()?;
         let span = self.expect_punct(Punct::RBracket, "`]` after array length")?;
         Ok(Some((length, span)))
     }

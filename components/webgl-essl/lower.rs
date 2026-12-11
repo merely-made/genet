@@ -49,6 +49,7 @@ mod capture_compute;
 mod constants;
 pub(crate) use constants::fold_call_array_lengths;
 pub(crate) use constants::fold_interface_dimensions;
+pub(crate) use constants::resolve_global_bounds;
 mod assignment;
 mod constructors;
 mod equality;
@@ -131,7 +132,24 @@ pub(crate) fn lower_to_wgsl_with_plan(
     // type annotations when emitting SPIR-V opcodes that depend on
     // operand types (e.g. OpFMul vs OpVectorTimesScalar).
     // Other type diagnostics remain the caller's responsibility.
-    let checked = crate::check::check_in_stage(tu, stage);
+    let version = tu.effective_version();
+    let constants = ShaderConstants::new(
+        version,
+        StageLocationLimits::default(),
+        UniformVectorLimits::portable(version),
+    );
+    let normalized;
+    let tu = if constants::has_unresolved_global_bounds(tu) {
+        normalized = {
+            let mut tu = tu.clone();
+            resolve_global_bounds(&mut tu, stage, constants)?;
+            tu
+        };
+        &normalized
+    } else {
+        tu
+    };
+    let checked = crate::check::check_with_constants(tu, Some(stage), constants);
     if let Some(diagnostic) = checked.diagnostics.iter().find(|diagnostic| {
         matches!(
             diagnostic.kind,
@@ -146,12 +164,6 @@ pub(crate) fn lower_to_wgsl_with_plan(
             what: format!("{:?}", diagnostic.kind),
         });
     }
-    let version = tu.effective_version();
-    let constants = ShaderConstants::new(
-        version,
-        StageLocationLimits::default(),
-        UniformVectorLimits::portable(version),
-    );
     lower_to_wgsl_with_types(tu, stage, &checked, plan, constants)
 }
 
@@ -2852,6 +2864,13 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             }
             Ok(value)
         },
+        Expr::Sequence { operands, .. } => {
+            let (last, preceding) = operands.split_last().expect("sequence operands");
+            for operand in preceding {
+                lower_expr(ctx, operand)?;
+            }
+            lower_expr(ctx, last)
+        },
         Expr::Ternary {
             cond, then, else_, ..
         } => logic::lower_ternary(ctx, cond, then, else_),
@@ -3092,6 +3111,14 @@ fn lower_unary(ctx: &mut Ctx, op: UnaryOp, expr: &Expr) -> Result<Word, Lowering
                     .b
                     .f_negate(ty, None, id)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}"))),
+                kind if kind.matrix_dimensions().is_some() => {
+                    // OpFNegate has no matrix overload. Scaling by -1 is
+                    // component-wise and keeps the operand evaluated once.
+                    let negative_one = ctx.b.constant_bit32(ctx.type_float, (-1.0_f32).to_bits());
+                    ctx.b
+                        .matrix_times_scalar(ty, None, id, negative_one)
+                        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
+                },
                 _ => Err(LoweringError::UnsupportedShape {
                     what: format!("unary `-` on {kind:?} is not lowered"),
                 }),

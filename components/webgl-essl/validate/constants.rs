@@ -15,14 +15,14 @@ enum BindingKind {
     Constant,
 }
 
-pub(super) struct ConstantBindings<'tree> {
+pub(crate) struct ConstantBindings<'tree> {
     version: u32,
     scopes: Vec<HashMap<&'tree str, BindingKind>>,
     struct_names: HashSet<&'tree str>,
 }
 
 impl<'tree> ConstantBindings<'tree> {
-    pub(super) fn new(tu: &'tree TranslationUnit) -> Self {
+    pub(crate) fn new(tu: &'tree TranslationUnit) -> Self {
         let struct_names = tu.decls.iter().filter_map(|decl| match decl {
             ExternalDecl::Struct(decl) => decl.name.as_deref(),
             _ => None,
@@ -50,7 +50,7 @@ impl<'tree> ConstantBindings<'tree> {
         self.scopes.pop();
     }
 
-    pub(super) fn bind(&mut self, name: &'tree str, is_const: bool) {
+    pub(crate) fn bind(&mut self, name: &'tree str, is_const: bool) {
         let kind = if is_const {
             BindingKind::Constant
         } else {
@@ -99,7 +99,7 @@ impl<'tree> ConstantBindings<'tree> {
             .any(|scope| scope.contains_key(name))
     }
 
-    pub(super) fn is_initializer(&self, expr: &Expr, types: &HashMap<Span, TypeKind>) -> bool {
+    pub(crate) fn is_initializer(&self, expr: &Expr, types: &HashMap<Span, TypeKind>) -> bool {
         let is_const = |expr| self.is_initializer(expr, types);
         match expr {
             Expr::IntLit { .. }
@@ -116,6 +116,7 @@ impl<'tree> ConstantBindings<'tree> {
             Expr::ArithmeticChain { first, steps, .. } => {
                 is_const(first) && steps.iter().all(|step| is_const(&step.rhs))
             },
+            Expr::Sequence { operands, .. } => self.version == 100 && operands.iter().all(is_const),
             Expr::Ternary {
                 cond, then, else_, ..
             } => is_const(cond) && is_const(then) && is_const(else_),

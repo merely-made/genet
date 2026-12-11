@@ -55,6 +55,11 @@ pub enum Expr {
         steps: Vec<ArithmeticStep>,
         span: Span,
     },
+    /// Comma operator: evaluate each operand in order, then yield the last.
+    Sequence {
+        operands: Vec<Expr>,
+        span: Span,
+    },
     /// `<op> <expr>` for prefix ops, or `<expr> <op>` for postfix
     /// `++` / `--`. The validator enforces the prefix-vs-postfix
     /// difference on the same `UnaryOp` enum.
@@ -182,6 +187,7 @@ impl Expr {
             | Expr::Assign { span, .. }
             | Expr::Binary { span, .. }
             | Expr::ArithmeticChain { span, .. }
+            | Expr::Sequence { span, .. }
             | Expr::Unary { span, .. }
             | Expr::Member { span, .. }
             | Expr::Index { span, .. }

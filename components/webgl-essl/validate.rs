@@ -31,8 +31,7 @@ mod constants;
 mod stage_locations;
 mod uniform_packing;
 
-use constants::ConstantBindings;
-pub(crate) use constants::{lvalue_name, modified_name};
+pub(crate) use constants::{ConstantBindings, lvalue_name, modified_name};
 
 use crate::ast::{
     BinOp, Expr, ExternalDecl, ForInit, FunctionDef, GlobalDecl, LocalDecl, MAX_EXPR_NODES,
@@ -619,6 +618,7 @@ impl<'tree> ValidatorVisitor<'tree> {
                         .iter()
                         .all(|step| self.is_constant_index_expr(&step.rhs))
             },
+            Expr::Sequence { .. } => self.constant_bindings.is_initializer(e, &self.types),
             _ => false,
         }
     }
@@ -1549,6 +1549,9 @@ fn count_expr_nodes(e: &Expr) -> usize {
                     .sum::<usize>()
                 + steps.len()
                 - 1
+        },
+        Expr::Sequence { operands, .. } => {
+            operands.iter().map(count_expr_nodes).sum::<usize>() + operands.len().saturating_sub(2)
         },
         Expr::Unary { expr, .. } => count_expr_nodes(expr),
         Expr::Member { base, .. } => count_expr_nodes(base),

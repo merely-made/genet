@@ -19,7 +19,8 @@ reader shape over any profile-neutral `LayoutDom`. Its runtime dependencies are
 `layout_dom_api`, `sha2`, `unicode-bidi`, and `unicode-segmentation`; parsing,
 layout, paint, storage, and network policy stay with callers. The optional
 `wire` feature adds Serde and JSON for the preserved canonical-text and embedded
-JSON-LD records.
+JSON-LD records, and `w3c`: the W3C Web Annotation JSON form of the position,
+quote and RFC 5147 fragment selectors, with conversions to the plain values.
 
 ## Text anchors
 

@@ -44,6 +44,9 @@ mod metadata;
 mod structured;
 mod table;
 mod text_fragment;
+/// W3C Web Annotation JSON for Fleece's selector values.
+#[cfg(feature = "wire")]
+pub mod w3c;
 #[cfg(feature = "wire")]
 mod wire;
 

@@ -416,3 +416,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   scissor independently of the depth range. Physical tests cover both
   rendering profiles on both engines. Texture-backed depth/stencil
   attachment support remains separate.
+- 2026-12-10: Canvas 2D draws from the WebGL drawing buffer in DOM row
+  order, through the same GPU snapshot used for WebGL texture upload.
+  Both engines refresh changed pixels and convert straight alpha for
+  Canvas 2D. The unchanged default-framebuffer scissor page now completes
+  without failures in both profiles on both engines. The separate scissor
+  and viewport pages pass 197 and 165 assertions per occurrence.

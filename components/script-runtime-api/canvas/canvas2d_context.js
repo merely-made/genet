@@ -399,13 +399,20 @@
     var v = [];
     for (var i = 1; i < n; i++) v.push(num(arguments[i]));
     var source = imageSource(image);
-    if (!allFinite(v) || !source) return;
+    if (!source) return;
+    if (!allFinite(v)) {
+      if (source.temp) native.ReleaseImage(source.id);
+      return;
+    }
     if (source.clean === false) taint(rec);
     var w = source.width, h = source.height, rect;
     if (n === 3) rect = [0, 0, w, h, v[0], v[1], w, h];
     else if (n === 5) rect = [0, 0, w, h, v[0], v[1], v[2], v[3]];
     else rect = v;
-    if (!rect[2] || !rect[3]) return;
+    if (!rect[2] || !rect[3]) {
+      if (source.temp) native.ReleaseImage(source.id);
+      return;
+    }
     emit(rec, [OP.DRAW_IMAGE, source.id].concat(rect));
     if (source.temp) rec.temp.push(source.id);
   });

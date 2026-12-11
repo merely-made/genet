@@ -14,6 +14,18 @@ function installTextureImages(P, P2) {
   var domSource;
   // Canvas image brands are installed later in the same realm bootstrap.
   agent.installWebGlImageSource = function(resolve) { domSource = resolve; };
+  function snapshotWebGlCanvas(canvas) {
+    var source = get(canvasContexts, canvas);
+    if (!source) return undefined;
+    if (!source.life.live || source.lost) return null;
+    var pixels = send(source, 'snapshotCanvas');
+    var width = source.width, height = source.height;
+    if (!width || !height || pixels === null || pixels.length !== width * height * 4) return null;
+    var data = new U8(pixels.length);
+    for (var i = 0; i < data.length; ++i) data[i] = apply(charCode, pixels, [i]);
+    return { width: width, height: height, data: data, premultiplied: !!(source.attributes[0] & 16) };
+  }
+  agent.snapshotWebGlCanvas = snapshotWebGlCanvas;
   var bufferKinds = { __proto__: null, Uint8Array: 1, Uint8ClampedArray: 1, Uint16Array: 2,
     Int8Array: 4, Int16Array: 5, Uint32Array: 6, Int32Array: 7, Float32Array: 8 };
   function typedPixels(value, offset) {
@@ -25,15 +37,12 @@ function installTextureImages(P, P2) {
     if (!shortForm && (value == null || isView(value))) return typedPixels(value, offset);
     if (!shortForm && ctx.profile === 2 && typeof value === 'number') return { args: [value, 12] };
     if (shortForm || ctx.profile === 2) {
-      var sourceContext = get(canvasContexts, value);
-      if (sourceContext) {
-        var snapshot = sourceContext.life.live && !sourceContext.lost ? send(sourceContext, 'snapshotCanvas') : null;
-        if (snapshot === null) return { width: 0, height: 0, args: [null, 11] };
-        var width = sourceContext.width, height = sourceContext.height, data = new U8(snapshot.length);
-        for (var i = 0; i < data.length; ++i) data[i] = apply(charCode, snapshot, [i]);
-        var flags = sourceContext.attributes[0] & 16 ? 3 : 2;
-        return { width: width, height: height, args: [data, 9, width, height, flags] };
-      }
+      var snapshot = snapshotWebGlCanvas(value);
+      if (snapshot === null) return { width: 0, height: 0, args: [null, 11] };
+      if (snapshot) return {
+        width: snapshot.width, height: snapshot.height,
+        args: [snapshot.data, 9, snapshot.width, snapshot.height, snapshot.premultiplied ? 3 : 2]
+      };
       if (domSource) return domSource(value);
     }
     throw new TypeError('Invalid WebGL texture source');

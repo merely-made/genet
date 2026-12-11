@@ -307,3 +307,52 @@ fn vertical_texture<E: ScriptEngine>() {
         "#,
     );
 }
+
+#[test]
+fn webgl_canvas_supplies_current_pixels_to_canvas_2d_bole() {
+    canvas_source::<BoaEngine>();
+}
+
+#[test]
+fn webgl_canvas_supplies_current_pixels_to_canvas_2d_vano() {
+    canvas_source::<NovaEngine>();
+}
+
+fn canvas_source<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    run_in_top(
+        &mut rt,
+        r#"
+        for (var profile of ['webgl', 'webgl2']) {
+            var source = document.createElement('canvas');
+            source.width = source.height = 2;
+            var gl = source.getContext(profile, {premultipliedAlpha:false});
+            gl.clearColor(0,0,1,1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.enable(gl.SCISSOR_TEST);
+            gl.scissor(0,0,2,1);
+            gl.clearColor(0,1,0,1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+
+            var output = document.createElement('canvas');
+            output.width = output.height = 2;
+            var painter = output.getContext('2d');
+            painter.drawImage(source,0,0);
+            function check(y, expected) {
+                var actual = Array.from(painter.getImageData(0,y,1,1).data).join(',');
+                if (expected !== actual) throw new Error(profile + ' row ' + y + ': ' + actual);
+            }
+            check(0, '0,0,255,255');
+            check(1, '0,255,0,255');
+
+            gl.clearColor(1,0,0,0.5);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            painter.clearRect(0,0,2,2);
+            painter.drawImage(source,0,0);
+            check(0, '0,0,255,255');
+            check(1, '255,0,0,128');
+        }
+        "#,
+    );
+}

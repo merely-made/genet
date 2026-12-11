@@ -5,10 +5,20 @@
   'use strict';
   var agent = globalThis.__agentTimers;
   var install = agent.installWebGlImageSource;
+  var snapshotWebGlCanvas = agent.snapshotWebGlCanvas;
   delete agent.installWebGlImageSource;
+  delete agent.snapshotWebGlCanvas;
   var images = agent.canvasImages;
   if (!images) return;
   var U8 = Uint8Array, c2d = images.c2d;
+  var FROM_DATA = 0;
+  c2d.sourceHooks.unshift(function(value) {
+    var snapshot = snapshotWebGlCanvas(value);
+    if (!snapshot) return snapshot;
+    var id = c2d.imageOp(FROM_DATA, snapshot.data, snapshot.width, snapshot.height, +snapshot.premultiplied);
+    if (!id) return null;
+    return { id: +id, width: snapshot.width, height: snapshot.height, temp: true, clean: true };
+  });
   function unavailable() { return { width: 0, height: 0, args: [null, 11] }; }
   install(function(value) {
     var imageData = images.imageData.get(value);

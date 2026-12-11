@@ -137,8 +137,9 @@ impl CubeFace {
 /// fragments survive the depth test against the existing depth
 /// buffer value.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+#[repr(u32)]
 pub enum DepthFunc {
-    Never,
+    Never = 0x0200,
     Less,
     Equal,
     LessOrEqual,
@@ -365,9 +366,7 @@ pub struct WebGlContext {
     viewport: [i32; 4],
     scissor_box: [i32; 4],
     scissor_test_enabled: bool,
-    depth_test_enabled: bool,
-    depth_func: DepthFunc,
-    depth_clear_value: f32,
+    depth: depth::DepthState,
     stencil: stencil::Stencil,
     /// `gl.colorMask` per-channel write enable (R, G, B, A). Default all
     /// true. Affects both `drawArrays`/`drawElements` (via the pipeline's
@@ -411,6 +410,7 @@ pub(super) fn unpack_color_mask(bits: u8) -> [bool; 4] {
 
 mod buffer_read;
 mod clear;
+mod depth;
 mod dispatch;
 mod draw;
 pub(super) mod extensions;
@@ -530,9 +530,7 @@ impl WebGlContext {
             viewport: [0, 0, width as i32, height as i32],
             scissor_box: [0, 0, width as i32, height as i32],
             scissor_test_enabled: false,
-            depth_test_enabled: false,
-            depth_func: DepthFunc::Less,
-            depth_clear_value: 1.0,
+            depth: depth::DepthState::default(),
             stencil: stencil::Stencil::default(),
             color_mask: [true; 4],
             pending_error: WebGlError::NoError,

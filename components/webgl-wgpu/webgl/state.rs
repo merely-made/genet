@@ -26,7 +26,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }
-        self.depth_test_enabled = enabled;
+        self.depth.enabled = enabled;
     }
 
     /// `gl.colorMask(r, g, b, a)` — per-channel write enable. Affects both
@@ -50,7 +50,7 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        self.depth_func = func;
+        self.depth.compare = func;
     }
 
     /// `gl.clearDepth(d)` — set the depth value used on the
@@ -60,11 +60,7 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        self.depth_clear_value = if depth.is_nan() {
-            0.0
-        } else {
-            depth.clamp(0.0, 1.0)
-        };
+        self.depth.clear = depth::clamp_depth(depth);
     }
 
     /// `gl.clear(DEPTH_BUFFER_BIT)` equivalent. No-ops with
@@ -83,7 +79,14 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }
-        self.clear_default_depth(self.depth_clear_value);
+        if !self.depth.write {
+            return;
+        }
+        if self.scissor_test_enabled {
+            self.clear_scissored_depth(self.depth.clear);
+        } else {
+            self.clear_default_depth(self.depth.clear);
+        }
         self.finished = false;
     }
 
@@ -185,6 +188,7 @@ impl WebGlContext {
         self.cull_face = Some(wgpu::Face::Back);
         self.front_face = wgpu::FrontFace::Ccw;
         self.scissor_test_enabled = false;
+        self.depth = depth::DepthState::default();
         self.stencil = stencil::Stencil::default();
         self.lost = false;
         Ok(())
@@ -271,8 +275,8 @@ impl WebGlContext {
             ) as f32,
             width as f32,
             height as f32,
-            0.0,
-            1.0,
+            self.depth.range[0],
+            self.depth.range[1],
         );
         pass.set_scissor_rect(sx, sy, sw, sh);
         true

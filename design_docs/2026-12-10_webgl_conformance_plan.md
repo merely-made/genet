@@ -411,3 +411,8 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   failures per engine; the remaining failures are traced to unsupported
   ESSL 3.00 `layout(location=0)`. These are later controls, not changes
   to the frozen matched census.
+- 2026-12-10: `depthFunc`, `depthRange` and `depthMask` drive default
+  framebuffer raster state. Depth clear respects the write mask and
+  scissor independently of the depth range. Physical tests cover both
+  rendering profiles on both engines. Texture-backed depth/stencil
+  attachment support remains separate.

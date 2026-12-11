@@ -90,6 +90,8 @@ fn run_in_top<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) {
         .unwrap_or_else(|error| panic!("WebGL script failed: {error:?}"));
 }
 
+#[path = "webgl_binding/depth_state.rs"]
+mod depth_state;
 #[path = "webgl_binding/framebuffers.rs"]
 mod framebuffers;
 #[path = "webgl_binding/queries.rs"]

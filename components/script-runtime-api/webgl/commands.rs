@@ -88,6 +88,9 @@ impl<E: ScriptEngine> NativeFn<E> for Dispatch {
             let parameter = match reply {
                 Reply::Int(value) => format!("i{value}"),
                 Reply::Float(value) => format!("i{value}"),
+                Reply::Float2([first, second]) => {
+                    format!("f{},{}", first.to_bits(), second.to_bits())
+                },
                 Reply::Bool(value) => if value { "b1" } else { "b0" }.to_owned(),
                 Reply::Text(value) => format!("s{value}"),
                 Reply::UIntList(values) => format!("u{}", serde_json::json!(values)),
@@ -206,6 +209,9 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         },
         "clearColor" => ClearColor([n!(2, f32), n!(3, f32), n!(4, f32), n!(5, f32)]),
         "clearDepth" => ClearDepth(n!(2, f32)),
+        "depthFunc" => DepthFunc(n!(2, u32)),
+        "depthMask" => DepthMask(n!(2, u32) != 0),
+        "depthRange" => DepthRange([n!(2, f32), n!(3, f32)]),
         "clear" => Clear(n!(2, u32)),
         "enable" => Enable(n!(2, u32)),
         "disable" => Disable(n!(2, u32)),

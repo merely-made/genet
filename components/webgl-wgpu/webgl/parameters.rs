@@ -159,6 +159,10 @@ impl WebGlContext {
                 self.canvas.device.limits().max_texture_dimension_2d,
             )),
             0x8869 => Reply::Int(MAX_VERTEX_ATTRIBS as i64),
+            0x0b70 => Reply::Float2(self.depth.range),
+            0x0b72 => Reply::Bool(self.depth.write),
+            0x0b73 => Reply::Float(self.depth.clear),
+            0x0b74 => Reply::Int(self.depth.compare as i64),
             0x8b8d => self
                 .current_program
                 .map_or(Reply::Null, |program| Reply::Object(ObjectId(program.0))),

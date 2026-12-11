@@ -47,7 +47,7 @@ impl WebGlContext {
         if self.bound_framebuffer.is_some() {
             return Ok(None);
         }
-        let depth = self.depth_test_enabled && self.canvas.has_depth();
+        let depth = self.depth.enabled && self.canvas.has_depth();
         let stencil_enabled = self.stencil.enabled && self.canvas.has_stencil();
         if !depth && !stencil_enabled {
             return Ok(None);
@@ -64,9 +64,9 @@ impl WebGlContext {
         Ok(Some(DepthStencilDraw {
             state: wgpu::DepthStencilState {
                 format,
-                depth_write_enabled: Some(depth),
+                depth_write_enabled: Some(depth && self.depth.write),
                 depth_compare: Some(if depth {
-                    self.depth_func.to_wgpu()
+                    self.depth.compare.to_wgpu()
                 } else {
                     wgpu::CompareFunction::Always
                 }),

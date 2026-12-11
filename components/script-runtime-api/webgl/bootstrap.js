@@ -103,6 +103,8 @@
     CONTEXT_LOST_WEBGL: 0x9242,
     // Capabilities for enable/disable/isEnabled.
     CULL_FACE: 0x0B44, DEPTH_TEST: 0x0B71, BLEND: 0x0BE2,
+    DEPTH_RANGE: 0x0B70, DEPTH_WRITEMASK: 0x0B72,
+    DEPTH_CLEAR_VALUE: 0x0B73, DEPTH_FUNC: 0x0B74,
     DITHER: 0x0BD0, SCISSOR_TEST: 0x0C11, STENCIL_TEST: 0x0B90,
     POLYGON_OFFSET_FILL: 0x8037, SAMPLE_ALPHA_TO_COVERAGE: 0x809E,
     SAMPLE_COVERAGE: 0x80A0,
@@ -269,7 +271,7 @@
     var ctx = contextState(this);
     send(ctx, 'clearColor', number(r), number(g), number(b), number(a));
   };
-  P.clearDepth = function(value) { send(contextState(this), 'clearDepth', number(value)); };
+  installDepth(P);
   P.clear = function(mask) { var ctx = contextState(this); send(ctx, 'clear', u32(mask)); };
   P.enable = function(cap) { var ctx = contextState(this); send(ctx, 'enable', u32(cap)); };
   P.disable = function(cap) { var ctx = contextState(this); send(ctx, 'disable', u32(cap)); };

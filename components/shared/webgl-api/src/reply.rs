@@ -10,6 +10,7 @@ pub enum Reply {
     Bool(bool),
     Int(i64),
     Float(f32),
+    Float2([f32; 2]),
     Float4([f32; 4]),
     Text(String),
     Extensions(Vec<String>),

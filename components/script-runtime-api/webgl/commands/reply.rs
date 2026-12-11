@@ -15,7 +15,7 @@ pub(super) fn encode<E: ScriptEngine>(
         Reply::Bool(value) => if value { "1" } else { "0" }.to_owned(),
         Reply::Int(value) => value.to_string(),
         Reply::Float(value) => value.to_string(),
-        Reply::Float4(_) | Reply::UIntList(_) => {
+        Reply::Float2(_) | Reply::Float4(_) | Reply::UIntList(_) => {
             unreachable!("numeric query returns a tagged parameter")
         },
         Reply::Text(value) => value,

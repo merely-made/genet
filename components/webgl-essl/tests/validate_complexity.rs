@@ -182,10 +182,10 @@ void main() {
 fn moderate_call_chain_at_cap_is_clean() {
     // Build main -> f1 -> f2 -> ... -> f14 (depth 15, within cap 16).
     let mut src = String::new();
-    for i in 0..14 {
+    src.push_str("void f14() {}\n");
+    for i in (0..14).rev() {
         src.push_str(&format!("void f{i}() {{ f{}(); }}\n", i + 1));
     }
-    src.push_str("void f14() {}\n");
     src.push_str("void main() { f0(); }\n");
     let r = validate_src(&src, ShaderStage::Fragment);
     assert!(
@@ -200,10 +200,10 @@ fn call_chain_over_cap_triggers_diagnostic() {
     // Build main -> f0 -> f1 -> ... -> f19 (longest chain depth 21,
     // over cap 16).
     let mut src = String::new();
-    for i in 0..19 {
+    src.push_str("void f19() {}\n");
+    for i in (0..19).rev() {
         src.push_str(&format!("void f{i}() {{ f{}(); }}\n", i + 1));
     }
-    src.push_str("void f19() {}\n");
     src.push_str("void main() { f0(); }\n");
     let r = validate_src(&src, ShaderStage::Fragment);
     let (depth, limit) = call_depth_and_limit(&r).expect("call-depth diagnostic");

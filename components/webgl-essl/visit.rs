@@ -50,6 +50,9 @@ pub trait Visitor<'tree> {
     fn visit_global_decl(&mut self, _node: &'tree GlobalDecl, _visit: Visit) -> Walk {
         Walk::Continue
     }
+    fn visit_function_prototype(&mut self, _node: &'tree FunctionPrototype, _visit: Visit) -> Walk {
+        Walk::Continue
+    }
     fn visit_function_def(&mut self, _node: &'tree FunctionDef, _visit: Visit) -> Walk {
         Walk::Continue
     }
@@ -110,6 +113,12 @@ pub fn walk_external_decl<'tree, V: Visitor<'tree>>(v: &mut V, decl: &'tree Exte
             v.visit_global_decl(g, Visit::Post);
         },
         ExternalDecl::Function(f) => walk_function_def(v, f),
+        ExternalDecl::FunctionPrototype(p) => {
+            if matches!(v.visit_function_prototype(p, Visit::Pre), Walk::Continue) {
+                walk_parameter_extents(v, &p.params);
+                v.visit_function_prototype(p, Visit::Post);
+            }
+        },
         ExternalDecl::Struct(s) => {
             if matches!(v.visit_struct_decl(s, Visit::Pre), Walk::Skip) {
                 return;
@@ -143,7 +152,16 @@ pub fn walk_external_decl<'tree, V: Visitor<'tree>>(v: &mut V, decl: &'tree Exte
     }
 }
 
+fn walk_parameter_extents<'tree, V: Visitor<'tree>>(v: &mut V, params: &'tree [Param]) {
+    for param in params {
+        if let Some(length) = &param.array_length {
+            walk_expr(v, length);
+        }
+    }
+}
+
 pub fn walk_function_def<'tree, V: Visitor<'tree>>(v: &mut V, f: &'tree FunctionDef) {
+    walk_parameter_extents(v, &f.params);
     in_scope(v, |v| {
         if matches!(v.visit_function_def(f, Visit::Pre), Walk::Continue) {
             walk_block_contents(v, &f.body);

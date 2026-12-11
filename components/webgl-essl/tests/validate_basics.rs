@@ -45,6 +45,7 @@ void main() { f(); }
 #[test]
 fn mutual_recursion_emits_error() {
     let src = r#"
+void b();
 void a() { b(); }
 void b() { a(); }
 void main() { a(); }
@@ -68,6 +69,8 @@ void main() { a(); }
 #[test]
 fn three_function_cycle_emits_error() {
     let src = r#"
+void b();
+void c();
 void a() { b(); }
 void b() { c(); }
 void c() { a(); }

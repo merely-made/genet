@@ -68,7 +68,6 @@ fn outputs_reject_readonly_storage_non_locations_repeated_masks_and_loop_counter
         ("void f(const in float p) { write(p); }", "f(0.25);"),
         ("", "const float c = 0.25; write(c);"),
         ("", "float x = 0.25; write(x + 1.0);"),
-        ("", "float values[2]; write(values);"),
         ("", "for (float i = 0.0; i < 2.0; i++) { write(i); }"),
     ] {
         let source =

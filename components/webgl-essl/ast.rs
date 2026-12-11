@@ -86,6 +86,8 @@ pub enum ExternalDecl {
     Global(GlobalDecl),
     /// `<return-type> <name>(<params>) { <body> }`
     Function(FunctionDef),
+    /// `<return-type> <name>(<params>);` at file scope.
+    FunctionPrototype(FunctionPrototype),
     /// `struct <name>? { <fields> };` at file scope.
     Struct(StructDecl),
     /// `uniform <block> { <members> } <instance>?;`
@@ -120,6 +122,7 @@ pub struct GlobalDecl {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionDef {
     pub return_ty: TypeSpec,
+    pub precision: Option<PrecisionQualifier>,
     pub name: String,
     pub name_span: Span,
     pub params: Vec<Param>,
@@ -128,9 +131,22 @@ pub struct FunctionDef {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct FunctionPrototype {
+    pub return_ty: TypeSpec,
+    pub precision: Option<PrecisionQualifier>,
+    pub name: String,
+    pub name_span: Span,
+    pub params: Vec<Param>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Param {
     pub ty: TypeSpec,
+    /// The empty string represents an unnamed parameter.
     pub name: String,
+    pub precision: Option<PrecisionQualifier>,
+    pub array_length: Option<Expr>,
     pub direction: ParamDirection,
     /// A const input has no writable local copy.
     pub is_const: bool,

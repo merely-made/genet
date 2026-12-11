@@ -20,10 +20,13 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::ast::*;
+use crate::shader_constants::ShaderConstants;
 use crate::span::{Span, line_column};
-use crate::validate::{ShaderStage, lvalue_name};
+use crate::validate::{ShaderStage, StageLocationLimits, UniformVectorLimits, lvalue_name};
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
+mod functions;
+pub(crate) use functions::FunctionFacts;
 mod registry;
 mod typing;
 mod uses;
@@ -57,7 +60,49 @@ pub(crate) fn check_in_stage(tu: &TranslationUnit, stage: ShaderStage) -> CheckR
 }
 
 fn check_with_stage(tu: &TranslationUnit, stage: Option<ShaderStage>) -> CheckResult {
+    let version = tu.effective_version();
+    check_with_constants(
+        tu,
+        stage,
+        ShaderConstants::new(
+            version,
+            StageLocationLimits::default(),
+            UniformVectorLimits::portable(version),
+        ),
+    )
+}
+
+pub(crate) fn check_with_constants(
+    tu: &TranslationUnit,
+    stage: Option<ShaderStage>,
+    constants: ShaderConstants,
+) -> CheckResult {
+    let first = run_check(tu, stage, &HashMap::new());
+    let has_array_formal = tu.decls.iter().any(|decl| match decl {
+        ExternalDecl::Function(f) => f.params.iter().any(|param| param.array_length.is_some()),
+        ExternalDecl::FunctionPrototype(p) => {
+            p.params.iter().any(|param| param.array_length.is_some())
+        },
+        _ => false,
+    });
+    if !has_array_formal {
+        return first;
+    }
+    let lengths = crate::lower::fold_call_array_lengths(tu, &first.types, constants);
+    if lengths.is_empty() {
+        first
+    } else {
+        run_check(tu, stage, &lengths)
+    }
+}
+
+fn run_check(
+    tu: &TranslationUnit,
+    stage: Option<ShaderStage>,
+    lengths: &HashMap<Span, u32>,
+) -> CheckResult {
     let mut tc = TypeChecker::new(tu.effective_version(), stage, tu.fragment_depth_name());
+    tc.lengths = lengths.clone();
     if stage != Some(ShaderStage::Vertex) && tu.derivatives_available() {
         tc.registry.register_derivatives();
     }
@@ -70,6 +115,7 @@ fn check_with_stage(tu: &TranslationUnit, stage: Option<ShaderStage>) -> CheckRe
         types: tc.types,
         diagnostics: tc.diagnostics,
         call_outputs: tc.call_outputs,
+        functions: tc.functions,
         reachable_globals: uses.globals,
         reachable_array_sizes: uses.array_sizes,
         reachable_struct_fields: uses.struct_fields,
@@ -86,6 +132,7 @@ pub struct CheckResult {
     pub types: HashMap<Span, TypeKind>,
     pub diagnostics: Vec<TypeDiagnostic>,
     pub(crate) call_outputs: HashSet<Span>,
+    pub(crate) functions: FunctionFacts,
     pub(crate) reachable_globals: std::collections::HashSet<Span>,
     pub(crate) reachable_array_sizes: HashMap<Span, u32>,
     pub(crate) reachable_struct_fields: HashMap<Span, std::collections::HashSet<Vec<u32>>>,
@@ -129,6 +176,13 @@ pub enum TypeDiagnosticKind {
         rhs: TypeKind,
     },
     InvalidArrayAssignment,
+    InvalidFunctionDeclaration {
+        name: String,
+        reason: &'static str,
+    },
+    MissingFunctionDefinition {
+        name: String,
+    },
     InvalidOutputArgument {
         name: String,
         reason: &'static str,
@@ -207,6 +261,15 @@ impl fmt::Display for DiagnosticDisplay<'_> {
                 write!(
                     f,
                     "{line}:{col}: whole-array assignment requires ESSL 300 and matching arrays"
+                )
+            },
+            TypeDiagnosticKind::InvalidFunctionDeclaration { name, reason } => {
+                write!(f, "{line}:{col}: declaration of `{name}`: {reason}")
+            },
+            TypeDiagnosticKind::MissingFunctionDefinition { name } => {
+                write!(
+                    f,
+                    "{line}:{col}: called function `{name}` has no definition"
                 )
             },
             TypeDiagnosticKind::InvalidOutputArgument { name, reason } => {
@@ -339,13 +402,6 @@ impl Scope {
 
 // ---------- the typechecker visitor -----------------------------------
 
-#[derive(Clone)]
-struct UserSignature {
-    signature: Signature,
-    declaration: Span,
-    directions: Vec<ParamDirection>,
-}
-
 struct TypeChecker {
     fragment_depth_name: Option<&'static str>,
     version: u32,
@@ -361,7 +417,9 @@ struct TypeChecker {
     /// entry so two `float helper(...)` declarations with
     /// distinct parameter types overload rather than overwriting
     /// each other.
-    user_functions: HashMap<String, Vec<UserSignature>>,
+    user_functions: functions::Overloads,
+    functions: FunctionFacts,
+    lengths: HashMap<Span, u32>,
     call_outputs: HashSet<Span>,
     for_loop_counters: HashSet<Span>,
     /// User-defined struct registry. Index matches
@@ -442,6 +500,8 @@ impl TypeChecker {
             registry: Registry::with_builtins(version),
             uses: ShaderUses::default(),
             user_functions: HashMap::new(),
+            functions: FunctionFacts::default(),
+            lengths: HashMap::new(),
             call_outputs: HashSet::new(),
             for_loop_counters: HashSet::new(),
             structs: Vec::new(),
@@ -483,6 +543,24 @@ impl TypeChecker {
         self.scopes.iter().rev().find_map(|s| s.lookup(name))
     }
 
+    fn can_compare(&self, kind: TypeKind, checked: &mut HashMap<TypeKind, bool>) -> bool {
+        if let Some(&result) = checked.get(&kind) {
+            return result;
+        }
+        let result = if let TypeKind::Struct(index) = kind {
+            self.structs.get(index as usize).is_some_and(|structure| {
+                structure.fields.iter().all(|field| {
+                    (self.version == 300 || field.array.is_none())
+                        && self.can_compare(field.ty, checked)
+                })
+            })
+        } else {
+            kind != TypeKind::Void && kind.sampler_type().is_none()
+        };
+        checked.insert(kind, result);
+        result
+    }
+
     fn record_binary(
         &mut self,
         op: BinOp,
@@ -490,7 +568,12 @@ impl TypeChecker {
         rhs: TypeKind,
         span: Span,
     ) -> Option<TypeKind> {
-        let result = binary_result(op, lhs, rhs);
+        let result =
+            if matches!(op, BinOp::Eq | BinOp::Ne) && !self.can_compare(lhs, &mut HashMap::new()) {
+                None
+            } else {
+                binary_result(op, lhs, rhs)
+            };
         if let Some(result) = result {
             self.types.insert(span, result);
         } else {
@@ -589,7 +672,7 @@ impl TypeChecker {
                 Some(binding) if self.for_loop_counters.contains(&binding.decl_span) => {
                     Some("an ESSL 100 loop counter may not be an out or inout argument")
                 },
-                Some(binding) if binding.writable && !self.arrays.contains_key(&arg.span()) => None,
+                Some(binding) if binding.writable => None,
                 _ => Some("out and inout require a writable value location"),
             };
             if let Some(reason) = reason {
@@ -606,41 +689,73 @@ impl TypeChecker {
         }
     }
 
-    /// Pre-pass run at translation-unit Pre to register every user
-    /// function in the global scope, so forward references resolve.
-    fn register_user_function_signatures(&mut self, tu: &TranslationUnit) {
-        for decl in &tu.decls {
-            if let ExternalDecl::Function(f) = decl {
-                let signature = Signature {
-                    params: f.params.iter().map(|p| p.ty.kind).collect(),
-                    result: f.return_ty.kind,
-                };
-                // Track every user function overload by name so
-                // Call resolution can pick the matching one. The
-                // scope-define is kept too so an Ident referring
-                // to a function name still resolves (the scope
-                // form holds only one signature; the
-                // `user_functions` map holds all overloads).
-                self.user_functions
-                    .entry(f.name.clone())
-                    .or_default()
-                    .push(UserSignature {
-                        signature: signature.clone(),
-                        declaration: f.name_span,
-                        directions: f.params.iter().map(|param| param.direction).collect(),
-                    });
-                self.define_in_current(
-                    &f.name,
-                    ScopeEntry {
-                        ty: f.return_ty.kind,
-                        decl_span: f.name_span,
-                        kind: SymbolKind::Function,
-                        array: None,
-                        writable: false,
-                        signature: Some(signature),
+    fn array_extent(&self, array: Option<&Expr>) -> Option<ArrayExtent> {
+        let expr = array?;
+        self.lengths
+            .get(&expr.span())
+            .copied()
+            .map(ArrayExtent::Fixed)
+            .or_else(|| ArrayExtent::from_length(array))
+    }
+
+    fn resolve_user_call(&mut self, name: &str, args: &[Expr], kinds: &[TypeKind], span: Span) {
+        let overloads = self
+            .user_functions
+            .get(name)
+            .into_iter()
+            .flatten()
+            .filter(|overload| functions::visible(overload, span));
+        let shapes: Vec<_> = args
+            .iter()
+            .map(|arg| self.arrays.get(&arg.span()).copied())
+            .collect();
+        let overloads: Vec<_> = overloads.collect();
+        let hidden = self.lookup(name).is_some();
+        let candidate = overloads
+            .iter()
+            .copied()
+            .find(|overload| {
+                !hidden
+                    && overload.arguments.len() == kinds.len()
+                    && overload.arguments.iter().zip(kinds).zip(&shapes).all(
+                        |((formal, &kind), shape)| {
+                            formal.kind == kind
+                                && match (formal.length, shape) {
+                                    (None, None) => true,
+                                    (Some(a), Some(ArrayExtent::Fixed(b))) => a == *b,
+                                    _ => false,
+                                }
+                        },
+                    )
+            })
+            .cloned();
+        if let Some(overload) = candidate {
+            self.types.insert(span, overload.signature.result);
+            if let Some(definition) = overload.definition {
+                self.functions.calls.insert(span, definition);
+                self.uses.call(definition);
+            } else {
+                self.diagnostics.push(TypeDiagnostic {
+                    kind: TypeDiagnosticKind::MissingFunctionDefinition {
+                        name: name.to_owned(),
                     },
-                );
+                    span,
+                });
             }
+            self.check_output_args(name, args, &overload.directions);
+        } else if name != "<computed>" {
+            let kind = if overloads.is_empty() || hidden {
+                TypeDiagnosticKind::UnknownFunction {
+                    name: name.to_owned(),
+                }
+            } else {
+                TypeDiagnosticKind::CallSignatureMismatch {
+                    name: name.to_owned(),
+                    candidates: overloads.into_iter().map(|o| o.signature.clone()).collect(),
+                    actual: kinds.to_vec(),
+                }
+            };
+            self.diagnostics.push(TypeDiagnostic { kind, span });
         }
     }
 }
@@ -656,10 +771,15 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                 // index matches the parser's `TypeKind::Struct(i)`
                 // assignment.
                 self.collect_structs(tu);
-                // Forward-reference pre-pass: register every user
-                // function in the global scope so a Call to a function
-                // declared later in source order still resolves.
-                self.register_user_function_signatures(tu);
+                let (overloads, param_lengths) = functions::collect(
+                    tu,
+                    self.stage,
+                    &self.registry,
+                    &self.lengths,
+                    &mut self.diagnostics,
+                );
+                self.user_functions = overloads;
+                self.functions.param_lengths = param_lengths;
             },
             Visit::Post => self.pop_scope(),
             Visit::In => {},
@@ -761,12 +881,10 @@ impl<'tree> Visitor<'tree> for TypeChecker {
         match visit {
             Visit::Pre => {
                 self.uses.enter(fd);
-                // Function name is already in the global scope from the
-                // pre-pass in visit_translation_unit; seed the parameters
-                // in the scope they share with the body.
-                for p in &fd.params {
+                for p in fd.params.iter().filter(|p| !p.name.is_empty()) {
                     let mut entry = ScopeEntry::var(p.ty.kind, p.span, SymbolKind::Param);
                     entry.writable = !p.is_const;
+                    entry.array = self.array_extent(p.array_length.as_ref());
                     self.define_in_current(&p.name, entry);
                 }
             },
@@ -792,7 +910,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
         if visit == Visit::Post {
             let mut entry = ScopeEntry::var(d.ty.kind, d.name_span, SymbolKind::Var);
             entry.writable = !d.is_const;
-            entry.array = ArrayExtent::from_length(d.array_length.as_ref());
+            entry.array = self.array_extent(d.array_length.as_ref());
             self.define_in_current(&d.name, entry);
         }
         Walk::Continue
@@ -857,7 +975,23 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     let lt = self.types.get(&lhs.span()).copied();
                     let rt = self.types.get(&rhs.span()).copied();
                     if let (Some(lt), Some(rt)) = (lt, rt) {
-                        self.record_binary(*op, lt, rt, *span);
+                        if (self.arrays.contains_key(&lhs.span())
+                            || self.arrays.contains_key(&rhs.span()))
+                            && matches!(op, BinOp::Eq | BinOp::Ne)
+                        {
+                            // Whole array value comparison is separate from comparing
+                            // the fields inside a single structure value.
+                            self.diagnostics.push(TypeDiagnostic {
+                                kind: TypeDiagnosticKind::BinaryOpMismatch {
+                                    op: *op,
+                                    lhs: lt,
+                                    rhs: rt,
+                                },
+                                span: *span,
+                            });
+                        } else {
+                            self.record_binary(*op, lt, rt, *span);
+                        }
                     }
                 },
                 Expr::ArithmeticChain { first, steps, .. } => {
@@ -1028,15 +1162,6 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                 Expr::Call {
                     callee, args, span, ..
                 } => {
-                    // Three-stage Call resolution:
-                    //   1. Constructor (vec_n / mat_n / scalar) by
-                    //      structural rule in `typing::constructor_result`.
-                    //   2. Built-in registry lookup against the §8 table.
-                    //   3. User-defined function in the scope stack
-                    //      (registered up-front by the forward-ref pre-pass).
-                    // If all three miss the diagnostic differentiates between
-                    // "name unknown" and "name known but no overload accepts
-                    // these args".
                     let arg_types: Option<Vec<TypeKind>> = args
                         .iter()
                         .map(|a| self.types.get(&a.span()).copied())
@@ -1084,11 +1209,19 @@ impl<'tree> Visitor<'tree> for TypeChecker {
 
                     // 2. Built-in registry.
                     match self.registry.lookup(callee, &arg_types) {
-                        LookupOutcome::Match(sig) => {
+                        LookupOutcome::Match(sig)
+                            if self.lookup(callee).is_none()
+                                && args
+                                    .iter()
+                                    .all(|arg| !self.arrays.contains_key(&arg.span())) =>
+                        {
                             self.types.insert(*span, sig.result);
                             return Walk::Continue;
                         },
-                        LookupOutcome::Mismatch(candidates) => {
+                        LookupOutcome::Match(_) => {},
+                        LookupOutcome::Mismatch(candidates)
+                            if !self.user_functions.contains_key(callee) =>
+                        {
                             self.diagnostics.push(TypeDiagnostic {
                                 kind: TypeDiagnosticKind::CallSignatureMismatch {
                                     name: callee.clone(),
@@ -1099,50 +1232,10 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                             });
                             return Walk::Continue;
                         },
-                        LookupOutcome::Unknown => {},
+                        LookupOutcome::Mismatch(_) | LookupOutcome::Unknown => {},
                     }
 
-                    // 3. User-defined function via the overload set.
-                    let overloads = self.user_functions.get(callee).cloned();
-                    match overloads {
-                        Some(sigs) => match sigs
-                            .iter()
-                            .find(|overload| overload.signature.matches(&arg_types))
-                        {
-                            Some(overload) => {
-                                self.types.insert(*span, overload.signature.result);
-                                self.uses.call(overload.declaration);
-                                self.check_output_args(callee, args, &overload.directions);
-                            },
-                            None => {
-                                self.diagnostics.push(TypeDiagnostic {
-                                    kind: TypeDiagnosticKind::CallSignatureMismatch {
-                                        name: callee.clone(),
-                                        candidates: sigs
-                                            .into_iter()
-                                            .map(|overload| overload.signature)
-                                            .collect(),
-                                        actual: arg_types,
-                                    },
-                                    span: *span,
-                                });
-                            },
-                        },
-                        None => {
-                            // Synthetic computed callee from a postfix
-                            // `(` on a non-ident base passes through
-                            // here too; don't emit a noisy diagnostic
-                            // for that case.
-                            if callee != "<computed>" {
-                                self.diagnostics.push(TypeDiagnostic {
-                                    kind: TypeDiagnosticKind::UnknownFunction {
-                                        name: callee.clone(),
-                                    },
-                                    span: *span,
-                                });
-                            }
-                        },
-                    }
+                    self.resolve_user_call(callee, args, &arg_types, *span);
                 },
                 Expr::Index { base, index, span } => {
                     let array = self.arrays.get(&base.span()).copied();

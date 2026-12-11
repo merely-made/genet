@@ -477,11 +477,11 @@ impl fmt::Display for WebGlDiagnostic {
 
 struct ValidatorVisitor<'tree> {
     stage: ShaderStage,
-    current_function: Option<&'tree str>,
-    /// `caller -> {callees}`. Built-ins reach here too; cycle detection
-    /// only considers edges where the target is also a key (i.e., a
-    /// user function defined in this translation unit).
-    call_graph: HashMap<String, HashSet<String>>,
+    current_function: Option<(&'tree str, Span)>,
+    /// Resolved definition spans keep overloaded functions distinct.
+    call_graph: HashMap<Span, HashSet<Span>>,
+    resolved_calls: HashMap<Span, Span>,
+    parameter_lengths: HashMap<Span, u32>,
     discard_sites: Vec<DiscardSite<'tree>>,
     main_info: Option<MainInfo>,
     /// (span, list of violation descriptions). Each `for` loop produces
@@ -572,7 +572,7 @@ struct ValidatorVisitor<'tree> {
     /// Map name -> first-seen (param types, span) for user
     /// function definitions. R18 fires when a second definition
     /// with the same name and same param types arrives.
-    function_signatures: HashMap<String, (Vec<TypeKind>, Span)>,
+    function_signatures: HashSet<(&'tree str, Vec<(TypeKind, Option<u32>)>)>,
     /// (function-def span, name) for redefined user functions.
     function_redefinition_sites: Vec<(Span, String)>,
     /// (global-decl span, name) for `attribute T x;` declared in a
@@ -635,6 +635,8 @@ impl<'tree> ValidatorVisitor<'tree> {
             stage,
             current_function: None,
             call_graph: HashMap::new(),
+            resolved_calls: checked.functions.calls.clone(),
+            parameter_lengths: checked.functions.param_lengths.clone(),
             discard_sites: Vec::new(),
             main_info: None,
             for_loop_violations: Vec::new(),
@@ -679,7 +681,7 @@ impl<'tree> ValidatorVisitor<'tree> {
             missing_return_sites: Vec::new(),
             current_return_ty: None,
             return_type_mismatch_sites: Vec::new(),
-            function_signatures: HashMap::new(),
+            function_signatures: HashSet::new(),
             function_redefinition_sites: Vec::new(),
             attribute_in_fragment_sites: Vec::new(),
         }
@@ -742,19 +744,25 @@ impl<'tree> ValidatorVisitor<'tree> {
 
         // R1: No recursion. Restrict the call graph to user-defined
         // functions (built-ins can't cycle), then DFS for back edges.
-        let user_fns: HashSet<String> = src
+        let user_fns: HashMap<Span, &str> = src
             .decls
             .iter()
             .filter_map(|d| match d {
-                ExternalDecl::Function(f) => Some(f.name.clone()),
+                ExternalDecl::Function(f) => Some((f.name_span, f.name.as_str())),
                 _ => None,
             })
             .collect();
-        let cycles = find_cycles(&self.call_graph, &user_fns);
+        let cycles = find_cycles(&self.call_graph);
         for cycle in cycles {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
-                kind: WebGlDiagnosticKind::Recursion { cycle },
+                kind: WebGlDiagnosticKind::Recursion {
+                    cycle: cycle
+                        .iter()
+                        .filter_map(|span| user_fns.get(span))
+                        .map(|name| (*name).to_owned())
+                        .collect(),
+                },
                 span: None,
             });
         }
@@ -845,7 +853,7 @@ impl<'tree> ValidatorVisitor<'tree> {
         // subgraph. Only meaningful when no R1 cycle was detected
         // (cycles produce infinite depth, but R1 already flagged them).
         if cycles_were_empty(&result) {
-            let depth = longest_user_call_depth(&self.call_graph, &user_fns);
+            let depth = longest_user_call_depth(&self.call_graph);
             if depth > MAX_CALL_STACK_DEPTH {
                 result.errors.push(WebGlDiagnostic {
                     severity: Severity::Error,
@@ -1084,21 +1092,37 @@ impl<'tree> ValidatorVisitor<'tree> {
 }
 
 impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
+    fn visit_function_prototype(
+        &mut self,
+        f: &'tree crate::ast::FunctionPrototype,
+        visit: Visit,
+    ) -> Walk {
+        if visit == Visit::Pre {
+            self.note_reserved_if_any(&f.name, f.name_span);
+            for param in f.params.iter().filter(|param| !param.name.is_empty()) {
+                self.note_reserved_if_any(&param.name, param.span);
+            }
+        }
+        Walk::Continue
+    }
+
     fn visit_function_def(&mut self, fd: &'tree FunctionDef, visit: Visit) -> Walk {
         match visit {
             Visit::Pre => {
-                self.current_function = Some(fd.name.as_str());
+                self.current_function = Some((fd.name.as_str(), fd.name_span));
                 if fd.name == "main" {
                     self.main_info = Some(MainInfo {
                         return_ty: fd.return_ty.kind,
                         param_count: fd.params.len(),
                     });
                 }
-                self.call_graph.entry(fd.name.clone()).or_default();
+                self.call_graph.entry(fd.name_span).or_default();
                 self.note_reserved_if_any(&fd.name, fd.name_span);
                 for p in &fd.params {
-                    self.note_reserved_if_any(&p.name, p.span);
-                    self.constant_bindings.bind_parameter(&p.name, p.is_const);
+                    if !p.name.is_empty() {
+                        self.note_reserved_if_any(&p.name, p.span);
+                        self.constant_bindings.bind_parameter(&p.name, p.is_const);
+                    }
                 }
                 // R16: non-void function must end with a return on
                 // every path. First-pass check is purely structural:
@@ -1110,18 +1134,15 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 // R17: track current return type so visit_stmt can
                 // gate `return <expr>;` against it.
                 self.current_return_ty = Some(fd.return_ty.kind);
-                // R18: redefinition. If this name + param types
-                // matches a previously-seen function, fire.
                 if fd.name != "main" {
-                    let param_kinds: Vec<TypeKind> = fd.params.iter().map(|p| p.ty.kind).collect();
-                    if let Some((existing_kinds, _)) = self.function_signatures.get(&fd.name) {
-                        if existing_kinds == &param_kinds {
-                            self.function_redefinition_sites
-                                .push((fd.span, fd.name.clone()));
-                        }
-                    } else {
-                        self.function_signatures
-                            .insert(fd.name.clone(), (param_kinds, fd.span));
+                    let params = fd
+                        .params
+                        .iter()
+                        .map(|p| (p.ty.kind, self.parameter_lengths.get(&p.span).copied()))
+                        .collect();
+                    if !self.function_signatures.insert((&fd.name, params)) {
+                        self.function_redefinition_sites
+                            .push((fd.span, fd.name.clone()));
                     }
                 }
             },
@@ -1238,11 +1259,13 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                     {
                         self.nonconstant_texel_offsets.push(offset.span());
                     }
-                    if let Some(caller) = self.current_function {
+                    if let Some((_, caller)) = self.current_function
+                        && let Some(&definition) = self.resolved_calls.get(&e.span())
+                    {
                         self.call_graph
-                            .entry(caller.to_string())
+                            .entry(caller)
                             .or_default()
-                            .insert(callee.clone());
+                            .insert(definition);
                     }
                 }
                 // R12: indirect array index. ESSL 1.00 Appendix A
@@ -1318,7 +1341,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
         match visit {
             Visit::Pre => match s {
                 Stmt::Discard { span } => {
-                    if let Some(fname) = self.current_function {
+                    if let Some((fname, _)) = self.current_function {
                         self.discard_sites.push(DiscardSite {
                             span: *span,
                             function: fname,
@@ -1549,41 +1572,35 @@ fn cycles_were_empty(r: &ValidationResult) -> bool {
         .any(|d| matches!(d.kind, WebGlDiagnosticKind::Recursion { .. }))
 }
 
-fn longest_user_call_depth(
-    graph: &HashMap<String, HashSet<String>>,
-    user_fns: &HashSet<String>,
-) -> usize {
-    let mut memo: HashMap<String, usize> = HashMap::new();
-    let mut max_depth = 0;
-    for n in user_fns {
-        let d = depth_of(n, graph, user_fns, &mut memo);
-        max_depth = max_depth.max(d);
-    }
-    max_depth
+fn longest_user_call_depth(graph: &HashMap<Span, HashSet<Span>>) -> usize {
+    let mut memo = HashMap::new();
+    graph
+        .keys()
+        .copied()
+        .map(|node| depth_of(node, graph, &mut memo))
+        .max()
+        .unwrap_or(0)
 }
 
 fn depth_of(
-    node: &str,
-    graph: &HashMap<String, HashSet<String>>,
-    user_fns: &HashSet<String>,
-    memo: &mut HashMap<String, usize>,
+    node: Span,
+    graph: &HashMap<Span, HashSet<Span>>,
+    memo: &mut HashMap<Span, usize>,
 ) -> usize {
-    if let Some(&d) = memo.get(node) {
-        return d;
+    if let Some(&depth) = memo.get(&node) {
+        return depth;
     }
-    let mut best_child = 0usize;
-    if let Some(callees) = graph.get(node) {
-        let snapshot: Vec<String> = callees.iter().cloned().collect();
-        for c in snapshot {
-            if user_fns.contains(&c) {
-                let d = depth_of(&c, graph, user_fns, memo);
-                best_child = best_child.max(d);
-            }
-        }
-    }
-    let d = 1 + best_child;
-    memo.insert(node.to_string(), d);
-    d
+    let best_child = graph
+        .get(&node)
+        .into_iter()
+        .flatten()
+        .copied()
+        .map(|child| depth_of(child, graph, memo))
+        .max()
+        .unwrap_or(0);
+    let depth = 1 + best_child;
+    memo.insert(node, depth);
+    depth
 }
 
 // ---------- R16: non-void function must return on every path --------
@@ -1715,84 +1732,42 @@ enum Color {
     Black,
 }
 
-fn find_cycles(
-    graph: &HashMap<String, HashSet<String>>,
-    user_fns: &HashSet<String>,
-) -> Vec<Vec<String>> {
-    let mut color: HashMap<String, Color> = HashMap::new();
-    let mut cycles: Vec<Vec<String>> = Vec::new();
-    let mut seen_cycle: HashSet<Vec<String>> = HashSet::new();
-    let nodes: Vec<String> = user_fns.iter().cloned().collect();
-    for start in &nodes {
-        if color.get(start).copied().unwrap_or(Color::White) != Color::White {
-            continue;
+fn find_cycles(graph: &HashMap<Span, HashSet<Span>>) -> Vec<Vec<Span>> {
+    let mut color = HashMap::new();
+    let mut cycles = Vec::new();
+    let mut path = Vec::new();
+    for start in graph.keys().copied() {
+        if color.get(&start).copied().unwrap_or(Color::White) == Color::White {
+            dfs(start, graph, &mut color, &mut path, &mut cycles);
         }
-        let mut path: Vec<String> = Vec::new();
-        dfs(
-            start,
-            graph,
-            user_fns,
-            &mut color,
-            &mut path,
-            &mut cycles,
-            &mut seen_cycle,
-        );
     }
     cycles
 }
 
 fn dfs(
-    node: &str,
-    graph: &HashMap<String, HashSet<String>>,
-    user_fns: &HashSet<String>,
-    color: &mut HashMap<String, Color>,
-    path: &mut Vec<String>,
-    cycles: &mut Vec<Vec<String>>,
-    seen: &mut HashSet<Vec<String>>,
+    node: Span,
+    graph: &HashMap<Span, HashSet<Span>>,
+    color: &mut HashMap<Span, Color>,
+    path: &mut Vec<Span>,
+    cycles: &mut Vec<Vec<Span>>,
 ) {
-    color.insert(node.to_string(), Color::Gray);
-    path.push(node.to_string());
-    if let Some(callees) = graph.get(node) {
-        let callees: Vec<String> = callees.iter().cloned().collect();
-        for callee in callees {
-            if !user_fns.contains(&callee) {
-                continue;
-            }
+    color.insert(node, Color::Gray);
+    path.push(node);
+    if let Some(callees) = graph.get(&node) {
+        for callee in callees.iter().copied() {
             match color.get(&callee).copied().unwrap_or(Color::White) {
                 Color::Gray => {
-                    if let Some(from) = path.iter().position(|n| n == &callee) {
-                        let mut cycle: Vec<String> = path[from..].to_vec();
-                        cycle.push(callee.clone());
-                        let canonical = canonicalize_cycle(&cycle);
-                        if seen.insert(canonical) {
-                            cycles.push(cycle);
-                        }
+                    if let Some(from) = path.iter().position(|n| *n == callee) {
+                        let mut cycle = path[from..].to_vec();
+                        cycle.push(callee);
+                        cycles.push(cycle);
                     }
                 },
-                Color::White => {
-                    dfs(&callee, graph, user_fns, color, path, cycles, seen);
-                },
+                Color::White => dfs(callee, graph, color, path, cycles),
                 Color::Black => {},
             }
         }
     }
     path.pop();
-    color.insert(node.to_string(), Color::Black);
-}
-
-fn canonicalize_cycle(cycle: &[String]) -> Vec<String> {
-    // Drop the duplicate trailing node, rotate so the smallest name
-    // leads. Lets `[f, g, f]` and `[g, f, g]` collapse to the same key.
-    if cycle.len() < 2 {
-        return cycle.to_vec();
-    }
-    let mut body: Vec<String> = cycle[..cycle.len() - 1].to_vec();
-    let min_pos = body
-        .iter()
-        .enumerate()
-        .min_by_key(|(_, n)| n.as_str())
-        .map(|(i, _)| i)
-        .unwrap_or(0);
-    body.rotate_left(min_pos);
-    body
+    color.insert(node, Color::Black);
 }

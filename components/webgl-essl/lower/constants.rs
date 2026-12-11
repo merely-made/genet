@@ -19,7 +19,7 @@ use crate::shader_constants::ShaderConstants;
 use crate::span::Span;
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
-use super::{Ctx, LoweringError, VariableBinding, spv_type_for_kind};
+use super::{Ctx, LoweringError, VariableBinding, logical_array_type, spv_type_for_kind};
 
 mod calls;
 mod types;
@@ -105,8 +105,7 @@ fn lower_private_variable(
     }
     let element_type = spv_type_for_kind(ctx, kind).ok_or_else(unsupported)?;
     let pointee_type = if let Some(count) = decl.array_length {
-        let length = ctx.b.constant_bit32(ctx.uint_types[0], count);
-        ctx.b.type_array(element_type, length)
+        logical_array_type(ctx, element_type, count)
     } else {
         element_type
     };
@@ -196,6 +195,16 @@ pub(super) fn interface_indices(
     visitor.indices
 }
 
+pub(crate) fn fold_call_array_lengths(
+    tu: &TranslationUnit,
+    types: &HashMap<Span, TypeKind>,
+    builtin_constants: ShaderConstants,
+) -> HashMap<Span, u32> {
+    let mut visitor = ScopedConstants::new(tu, types, builtin_constants, true);
+    walk_translation_unit(&mut visitor, tu);
+    visitor.array_lengths
+}
+
 pub(super) fn local_arrays(
     tu: &TranslationUnit,
     types: &HashMap<Span, TypeKind>,
@@ -223,6 +232,15 @@ struct ScopedConstants<'tree> {
 }
 
 impl<'tree> ScopedConstants<'tree> {
+    fn record_array_length(&mut self, length: Option<&Expr>) {
+        if self.record_lengths
+            && let Some(length) = length
+            && let Some(size) = self.folder.array_length(length)
+        {
+            self.array_lengths.insert(length.span(), size);
+        }
+    }
+
     fn new(
         tu: &'tree TranslationUnit,
         types: &'tree HashMap<Span, TypeKind>,
@@ -257,9 +275,32 @@ impl<'tree> Visitor<'tree> for ScopedConstants<'tree> {
         }
     }
 
+    fn visit_function_prototype(
+        &mut self,
+        prototype: &'tree crate::ast::FunctionPrototype,
+        visit: Visit,
+    ) -> Walk {
+        if visit == Visit::Pre {
+            for param in &prototype.params {
+                self.record_array_length(param.array_length.as_ref());
+            }
+        }
+        Walk::Continue
+    }
+
+    fn visit_struct_decl(&mut self, structure: &'tree StructDecl, visit: Visit) -> Walk {
+        if visit == Visit::Pre {
+            for field in &structure.fields {
+                self.record_array_length(field.array_length.as_ref());
+            }
+        }
+        Walk::Continue
+    }
+
     fn visit_function_def(&mut self, function: &'tree FunctionDef, visit: Visit) -> Walk {
         if visit == Visit::Pre {
             for parameter in &function.params {
+                self.record_array_length(parameter.array_length.as_ref());
                 self.bind(&parameter.name, None);
             }
         }
@@ -275,12 +316,7 @@ impl<'tree> Visitor<'tree> for ScopedConstants<'tree> {
 
     fn visit_local_decl(&mut self, declaration: &'tree LocalDecl, visit: Visit) -> Walk {
         if visit == Visit::Post {
-            if self.record_lengths
-                && let Some(length) = &declaration.array_length
-                && let Some(size) = self.folder.array_length(length)
-            {
-                self.array_lengths.insert(length.span(), size);
-            }
+            self.record_array_length(declaration.array_length.as_ref());
             self.bind(
                 &declaration.name,
                 declaration.init.as_ref().filter(|_| declaration.is_const),

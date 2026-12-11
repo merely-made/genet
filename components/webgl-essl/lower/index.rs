@@ -279,6 +279,47 @@ fn lower_dynamic_matrix_column(
     Ok(selected)
 }
 
+/// Default uniforms use a physical padded/encoded array layout. An input
+/// argument receives ordinary ESSL values in the callee's logical array.
+pub(super) fn input_array_value(
+    ctx: &mut Ctx,
+    arg: &Expr,
+    logical: Word,
+    length: u32,
+) -> Result<Word, LoweringError> {
+    if let Expr::Ident { name, .. } = arg
+        && lookup_writable_variable(ctx, name).is_none()
+        && let Some(binding) = ctx.uniforms.get(name)
+        && let Some(array) = binding.array
+    {
+        let (member, element, kind) = (binding.member_index, binding.pointee_type, binding.kind);
+        if length != array.length || length as usize > crate::ast::MAX_EXPR_NODES {
+            return Err(LoweringError::UnsupportedShape {
+                what: format!(
+                    "uniform array {name} does not match the input parameter's supported size"
+                ),
+            });
+        }
+        let mut elements = Vec::with_capacity(length as usize);
+        for index in 0..length {
+            let value_index = int_constant(ctx, index as i32);
+            elements.push(load_uniform_value_at(
+                ctx,
+                member,
+                element,
+                kind,
+                array,
+                value_index,
+            )?);
+        }
+        return ctx
+            .b
+            .composite_construct(logical, None, elements)
+            .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")));
+    }
+    lower_expr(ctx, arg)
+}
+
 fn load_uniform_element(
     ctx: &mut Ctx,
     member: u32,
@@ -303,6 +344,17 @@ fn load_uniform_element(
         });
     }
     let value_index = lower_expr(ctx, index)?;
+    load_uniform_value_at(ctx, member, element_ty, kind, array, value_index)
+}
+
+fn load_uniform_value_at(
+    ctx: &mut Ctx,
+    member: u32,
+    element_ty: Word,
+    kind: TypeKind,
+    array: UniformArray,
+    value_index: Word,
+) -> Result<Word, LoweringError> {
     let member_index = int_constant(ctx, member as i32);
     let mut indices = vec![member_index, value_index];
     if array.padded {

@@ -82,6 +82,7 @@ struct PreparedShader {
     types: HashMap<Span, TypeKind>,
     reachable_globals: HashSet<Span>,
     call_outputs: HashSet<Span>,
+    functions: check::FunctionFacts,
     reachable_array_sizes: HashMap<Span, u32>,
     reachable_struct_fields: HashMap<Span, HashSet<Vec<u32>>>,
 }
@@ -156,7 +157,8 @@ pub fn compile_artifact_with_extensions(
             .map_err(CompileError::Parse)?;
     let version = tu.effective_version();
     let uniforms = uniforms.unwrap_or_else(|| validate::UniformVectorLimits::portable(version));
-    let checked = check::check_in_stage(&tu, stage);
+    let constants = ShaderConstants::new(version, locations, uniforms);
+    let checked = check::check_with_constants(&tu, Some(stage), constants);
     if !checked.diagnostics.is_empty() {
         return Err(CompileError::Check(checked.diagnostics));
     }
@@ -165,7 +167,6 @@ pub fn compile_artifact_with_extensions(
     if validation.num_errors() > 0 {
         return Err(CompileError::Validate(validation));
     }
-    let constants = ShaderConstants::new(version, locations, uniforms);
     let wgsl = lower::lower_to_wgsl_with_types(&tu, stage, &checked, None, constants)
         .map_err(CompileError::Lower)?;
     let info_log = tu.preprocessor_info.clone() + &validation.info_log;
@@ -179,6 +180,7 @@ pub fn compile_artifact_with_extensions(
             types: checked.types,
             reachable_globals: checked.reachable_globals,
             call_outputs: checked.call_outputs,
+            functions: checked.functions,
             reachable_array_sizes: checked.reachable_array_sizes,
             reachable_struct_fields: checked.reachable_struct_fields,
         },
@@ -239,6 +241,7 @@ pub fn compile_linked(
         types: vertex_checked.types,
         reachable_globals: vertex_checked.reachable_globals,
         call_outputs: vertex_checked.call_outputs,
+        functions: vertex_checked.functions,
         reachable_array_sizes: vertex_checked.reachable_array_sizes,
         reachable_struct_fields: vertex_checked.reachable_struct_fields,
     };
@@ -251,6 +254,7 @@ pub fn compile_linked(
         types: fragment_checked.types,
         reachable_globals: fragment_checked.reachable_globals,
         call_outputs: fragment_checked.call_outputs,
+        functions: fragment_checked.functions,
         reachable_array_sizes: fragment_checked.reachable_array_sizes,
         reachable_struct_fields: fragment_checked.reachable_struct_fields,
     };

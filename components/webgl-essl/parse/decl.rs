@@ -6,7 +6,7 @@
 //! that recognize types / storage qualifiers / precision qualifiers.
 
 use crate::ast::{
-    ExternalDecl, FunctionDef, GlobalDecl, Param, ParamDirection, PrecisionDecl,
+    ExternalDecl, FunctionDef, FunctionPrototype, GlobalDecl, Param, ParamDirection, PrecisionDecl,
     PrecisionQualifier, StorageQualifier, StructField, TypeKind, TypeSpec,
 };
 use crate::error::{Error, ErrorKind};
@@ -284,7 +284,7 @@ impl Parser {
         let ty = self.type_spec()?;
         let mut name = self.expect_ident("function or variable name")?;
         if matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::LParen))) {
-            declarations.push(self.function_def_tail(ty, name.0, name.1)?);
+            declarations.push(self.function_tail(ty, precision, name.0, name.1)?);
             return Ok(());
         }
         let mut first_span = start;
@@ -316,9 +316,10 @@ impl Parser {
         }
     }
 
-    fn function_def_tail(
+    fn function_tail(
         &mut self,
         return_ty: TypeSpec,
+        precision: Option<PrecisionQualifier>,
         name: String,
         name_span: Span,
     ) -> Result<ExternalDecl, Error> {
@@ -326,10 +327,21 @@ impl Parser {
         self.expect_punct(Punct::LParen, "`(`")?;
         let params = self.parse_params()?;
         self.expect_punct(Punct::RParen, "`)`")?;
+        if let Some(end) = self.eat_punct(Punct::Semi) {
+            return Ok(ExternalDecl::FunctionPrototype(FunctionPrototype {
+                return_ty,
+                precision,
+                name,
+                name_span,
+                params,
+                span: start.merge(end),
+            }));
+        }
         let body = self.block()?;
         let body_span = body.span;
         Ok(ExternalDecl::Function(FunctionDef {
             return_ty,
+            precision,
             name,
             name_span,
             params,
@@ -381,15 +393,32 @@ impl Parser {
                     start,
                 ));
             }
-            self.maybe_precision_qualifier();
+            let precision = self.maybe_precision_qualifier();
             let ty = self.type_spec()?;
-            let (name, name_span) = self.expect_ident("parameter name")?;
+            if ty.kind == TypeKind::Void {
+                return Err(Error::new(
+                    ErrorKind::Unsupported {
+                        what: "void parameter",
+                    },
+                    ty.span,
+                ));
+            }
+            let (name, name_span) = if matches!(self.peek_kind(), Some(TokenKind::Ident(_))) {
+                self.expect_ident("parameter name")?
+            } else {
+                (String::new(), ty.span)
+            };
+            let (array_length, end) = self
+                .optional_array_length()?
+                .map_or((None, name_span), |(length, span)| (Some(length), span));
             params.push(Param {
                 ty,
                 name,
+                precision,
+                array_length,
                 direction,
                 is_const,
-                span: start.merge(name_span),
+                span: start.merge(end),
             });
             match self.peek_kind() {
                 Some(TokenKind::Punct(Punct::Comma)) => {

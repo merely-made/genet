@@ -101,7 +101,7 @@ pub(super) fn build_capture_body(
     let spirv = build_spirv(
         &shader.tu,
         ShaderStage::Vertex,
-        &shader.types,
+        (&shader.types, &shader.functions),
         Some(linked),
         Some(CaptureLocations {
             position,

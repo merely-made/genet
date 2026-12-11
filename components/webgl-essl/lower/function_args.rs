@@ -6,10 +6,7 @@ use rspirv::spirv::{Op, StorageClass, Word};
 
 use crate::ast::{Expr, ParamDirection, TypeKind};
 
-use super::{
-    Ctx, LoweringError, UserFnBinding, assignment::Place, function_ptr_for, lower_expr,
-    spv_type_for_kind,
-};
+use super::{Ctx, LoweringError, UserFnBinding, assignment::Place, lower_expr, spv_type_for_kind};
 
 pub(super) fn call(
     ctx: &mut Ctx,
@@ -19,13 +16,14 @@ pub(super) fn call(
 ) -> Result<Word, LoweringError> {
     let mut values = Vec::with_capacity(args.len());
     let mut writebacks = Vec::new();
-    for ((arg, &kind), &direction) in args
-        .iter()
-        .zip(&overload.param_types)
-        .zip(&overload.directions)
-    {
-        if direction == ParamDirection::In {
-            values.push(lower_expr(ctx, arg)?);
+    for (arg, formal) in args.iter().zip(&overload.arguments) {
+        let value_ty = formal.value_type;
+        if formal.direction == ParamDirection::In {
+            let value = match formal.array_length {
+                Some(length) => super::index::input_array_value(ctx, arg, value_ty, length)?,
+                None => lower_expr(ctx, arg)?,
+            };
+            values.push(value);
             continue;
         }
 
@@ -33,18 +31,13 @@ pub(super) fn call(
         // as ordinary value arguments. Even overlapping actual arguments get
         // independent temporary storage inside the call.
         let place = Place::resolve(ctx, arg, None)?;
-        let value_ty =
-            spv_type_for_kind(ctx, kind).ok_or_else(|| LoweringError::UnsupportedShape {
-                what: format!("output argument to {name} has an unsupported type {kind:?}"),
-            })?;
-        let value = match direction {
+        let value = match formal.direction {
             ParamDirection::InOut => place.load(ctx, arg)?,
             // Reinitialize the scratch on each call, including in loops.
             // An out argument never reads through the caller's location.
             _ => ctx.b.constant_null(value_ty),
         };
-        let pointer_ty = function_ptr_for(ctx, kind)?;
-        let scratch = scratch_variable(ctx, pointer_ty)?;
+        let scratch = scratch_variable(ctx, formal.pointer_type)?;
         ctx.b.store(scratch, value, None, []).map_err(build_error)?;
         values.push(scratch);
         writebacks.push((place, value_ty, scratch));

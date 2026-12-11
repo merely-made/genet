@@ -38,6 +38,7 @@ use crate::ast::{
     BinOp, Expr, ExternalDecl, ForInit, FunctionDef, LocalDecl, ParamDirection, Stmt,
     TranslationUnit, TypeKind, UnaryOp,
 };
+use crate::check::FunctionFacts;
 use crate::constructors::{matrix_product, numeric_constructor};
 use crate::shader_constants::ShaderConstants;
 use crate::span::Span;
@@ -46,9 +47,11 @@ use crate::validate::{ShaderStage, StageLocationLimits, UniformVectorLimits};
 mod capture;
 mod capture_compute;
 mod constants;
+pub(crate) use constants::fold_call_array_lengths;
 pub(crate) use constants::fold_interface_dimensions;
 mod assignment;
 mod constructors;
+mod equality;
 mod fragment_depth;
 mod fragment_window;
 mod function_args;
@@ -132,6 +135,10 @@ pub(crate) fn lower_to_wgsl_with_plan(
         matches!(
             diagnostic.kind,
             crate::check::TypeDiagnosticKind::InvalidOutputArgument { .. }
+                | crate::check::TypeDiagnosticKind::InvalidFunctionDeclaration { .. }
+                | crate::check::TypeDiagnosticKind::MissingFunctionDefinition { .. }
+                | crate::check::TypeDiagnosticKind::UnknownFunction { .. }
+                | crate::check::TypeDiagnosticKind::CallSignatureMismatch { .. }
         )
     }) {
         return Err(LoweringError::UnsupportedShape {
@@ -157,7 +164,14 @@ pub(crate) fn lower_to_wgsl_with_types(
 ) -> Result<String, LoweringError> {
     let depth = FragmentDepth::for_shader(tu, stage, &checked.call_outputs);
     naga_pipeline(
-        serialize_spirv(tu, stage, &checked.types, plan, depth, builtin_constants)?,
+        serialize_spirv(
+            tu,
+            stage,
+            (&checked.types, &checked.functions),
+            plan,
+            depth,
+            builtin_constants,
+        )?,
         false,
     )
 }
@@ -169,7 +183,7 @@ pub(crate) fn lower_linked_vertex(
     let bytes = serialize_spirv(
         &shader.tu,
         shader.stage,
-        &shader.types,
+        (&shader.types, &shader.functions),
         Some(plan),
         FragmentDepth::Unused,
         shader.constants,
@@ -189,7 +203,7 @@ pub(crate) fn lower_linked_fragment(
             serialize_spirv(
                 &shader.tu,
                 shader.stage,
-                &shader.types,
+                (&shader.types, &shader.functions),
                 Some(plan),
                 mode,
                 shader.constants,
@@ -209,12 +223,12 @@ pub(crate) fn lower_linked_fragment(
 fn serialize_spirv(
     tu: &TranslationUnit,
     stage: ShaderStage,
-    types: &HashMap<Span, TypeKind>,
+    checked: (&HashMap<Span, TypeKind>, &FunctionFacts),
     plan: Option<&crate::reflect::LinkedProgramPlan>,
     depth: FragmentDepth,
     builtin_constants: ShaderConstants,
 ) -> Result<Vec<u8>, LoweringError> {
-    let spirv = build_spirv(tu, stage, types, plan, None, depth, builtin_constants)?;
+    let spirv = build_spirv(tu, stage, checked, plan, None, depth, builtin_constants)?;
     if std::env::var("WEBGL_ESSL_DUMP_SPIRV").is_ok() {
         use rspirv::binary::Disassemble;
         eprintln!("--- SPIR-V ---\n{}\n", spirv.disassemble());
@@ -488,7 +502,8 @@ struct Ctx<'a> {
     /// `Vec` entry is a distinct (name, param-kinds) signature so
     /// ESSL Â§6.1.1 overloads dispatch to the matching SPIR-V
     /// function id at the call site.
-    user_fns: HashMap<String, Vec<UserFnBinding>>,
+    user_fns: HashMap<Span, UserFnBinding>,
+    functions: &'a FunctionFacts,
     /// While lowering a user function's body, parameter names map to
     /// read-only OpFunctionParameter values. Mutable inputs have local storage.
     fn_params: HashMap<String, Word>,
@@ -618,11 +633,17 @@ struct UniformArray {
 struct UserFnBinding {
     /// SPIR-V Word for the OpFunction (the callable id).
     func_id: Word,
-    /// Parameter types in source order.
-    param_types: Vec<TypeKind>,
-    directions: Vec<ParamDirection>,
+    arguments: Vec<UserFnArgument>,
     /// Return type.
     result: TypeKind,
+}
+
+#[derive(Clone, Copy)]
+struct UserFnArgument {
+    value_type: Word,
+    pointer_type: Word,
+    direction: ParamDirection,
+    array_length: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -642,7 +663,7 @@ struct VariableBinding {
 fn build_spirv(
     tu: &TranslationUnit,
     stage: ShaderStage,
-    types: &HashMap<Span, TypeKind>,
+    (types, functions): (&HashMap<Span, TypeKind>, &FunctionFacts),
     plan: Option<&crate::reflect::LinkedProgramPlan>,
     capture: Option<CaptureLocations>,
     depth: FragmentDepth,
@@ -851,6 +872,7 @@ fn build_spirv(
         global_constants: HashMap::new(),
         private_globals,
         user_fns: HashMap::new(),
+        functions,
         fn_params: HashMap::new(),
         locals: HashMap::new(),
         scope_stack: Vec::new(),
@@ -1078,6 +1100,9 @@ fn lower_main_body(
             walk_result = Err(e);
             break;
         }
+        if ctx.b.selected_block().is_none() {
+            break;
+        }
     }
     ctx.scope_stack.pop();
     walk_result
@@ -1151,8 +1176,7 @@ fn allocate_local(ctx: &mut Ctx, d: &crate::ast::LocalDecl) -> Result<(), Loweri
                     ),
                 }
             })?;
-            let length_id = ctx.b.constant_bit32(ctx.uint_types[0], size);
-            let array_type = ctx.b.type_array(element_type, length_id);
+            let array_type = logical_array_type(ctx, element_type, size);
             let pointer = ctx.b.type_pointer(None, StorageClass::Function, array_type);
             (pointer, array_type, Some(size))
         } else {
@@ -1330,6 +1354,9 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
                     walk_result = Err(e);
                     break;
                 }
+                if ctx.b.selected_block().is_none() {
+                    break;
+                }
             }
             ctx.scope_stack.pop();
             walk_result
@@ -1368,8 +1395,8 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
             }
 
+            let else_terminates = else_.as_deref().is_some_and(stmt_definitely_terminates);
             if let Some(else_stmt) = else_ {
-                let else_terminates = stmt_definitely_terminates(else_stmt);
                 ctx.b
                     .begin_block(Some(else_label))
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
@@ -1384,6 +1411,11 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
             ctx.b
                 .begin_block(Some(merge_label))
                 .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
+            if then_terminates && else_terminates {
+                ctx.b
+                    .unreachable()
+                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
+            }
             Ok(())
         },
         Stmt::For {
@@ -1696,11 +1728,8 @@ fn emit_loop_cfg(
     Ok(())
 }
 
-/// Two-pass emit: every non-main user function's id and signature
-/// is allocated and recorded in `ctx.user_fns` before any body is
-/// emitted, so a body can `OpFunctionCall` any other function
-/// regardless of source order. ESSL Â§6.1 permits forward
-/// references at file scope; this pre-pass makes that work.
+/// Allocate one SPIR-V function ID per definition before emitting any
+/// body. Checked calls may refer forward only through a visible prototype.
 fn emit_user_functions(ctx: &mut Ctx, tu: &TranslationUnit) -> Result<(), LoweringError> {
     let mut prototypes: Vec<(&FunctionDef, FnPrototype)> = Vec::new();
     for d in &tu.decls {
@@ -1711,15 +1740,26 @@ fn emit_user_functions(ctx: &mut Ctx, tu: &TranslationUnit) -> Result<(), Loweri
             continue;
         }
         let proto = build_user_fn_prototype(ctx, f)?;
-        ctx.user_fns
-            .entry(f.name.clone())
-            .or_default()
-            .push(UserFnBinding {
+        let arguments = f
+            .params
+            .iter()
+            .zip(&proto.param_types_spv)
+            .zip(&proto.parameter_pointers)
+            .map(|((param, &value_type), &pointer_type)| UserFnArgument {
+                value_type,
+                pointer_type,
+                direction: param.direction,
+                array_length: ctx.functions.param_lengths.get(&param.span).copied(),
+            })
+            .collect();
+        ctx.user_fns.insert(
+            f.name_span,
+            UserFnBinding {
                 func_id: proto.func_id,
-                param_types: proto.param_kinds.clone(),
-                directions: f.params.iter().map(|param| param.direction).collect(),
+                arguments,
                 result: proto.return_kind,
-            });
+            },
+        );
         prototypes.push((f, proto));
     }
     for (f, proto) in prototypes {
@@ -1736,7 +1776,7 @@ struct FnPrototype {
     fn_type: Word,
     return_ty: Word,
     return_kind: TypeKind,
-    param_kinds: Vec<TypeKind>,
+    parameter_pointers: Vec<Word>,
     param_types_spv: Vec<Word>,
     arguments_abi: Vec<Word>,
 }
@@ -1754,7 +1794,7 @@ fn build_user_fn_prototype(ctx: &mut Ctx, f: &FunctionDef) -> Result<FnPrototype
         })?
     };
     let mut param_types_spv: Vec<Word> = Vec::new();
-    let mut param_kinds: Vec<TypeKind> = Vec::new();
+    let mut parameter_pointers = Vec::new();
     let mut arguments_abi = Vec::new();
     for p in &f.params {
         let pt =
@@ -1764,14 +1804,18 @@ fn build_user_fn_prototype(ctx: &mut Ctx, f: &FunctionDef) -> Result<FnPrototype
                     f.name, p.name, p.ty.kind,
                 ),
             })?;
-        param_types_spv.push(pt);
-        param_kinds.push(p.ty.kind);
-        let abi = if p.direction.writes() {
-            function_ptr_for(ctx, p.ty.kind)?
+        let (pt, pointer) = if let Some(&length) = ctx.functions.param_lengths.get(&p.span) {
+            let array = logical_array_type(ctx, pt, length);
+            (
+                array,
+                ctx.b.type_pointer(None, StorageClass::Function, array),
+            )
         } else {
-            pt
+            (pt, function_ptr_for(ctx, p.ty.kind)?)
         };
-        arguments_abi.push(abi);
+        param_types_spv.push(pt);
+        parameter_pointers.push(pointer);
+        arguments_abi.push(if p.direction.writes() { pointer } else { pt });
     }
     let fn_type = ctx.b.type_function(return_ty, arguments_abi.clone());
     let func_id = ctx.b.id();
@@ -1780,7 +1824,7 @@ fn build_user_fn_prototype(ctx: &mut Ctx, f: &FunctionDef) -> Result<FnPrototype
         fn_type,
         return_ty,
         return_kind,
-        param_kinds,
+        parameter_pointers,
         param_types_spv,
         arguments_abi,
     })
@@ -1835,10 +1879,18 @@ fn lower_user_body(
     // Only private caller scratch is passed as a pointer. The mutable
     // input-only form still uses an independent callee-local copy.
     let mut initializers = Vec::new();
-    for ((param, &argument), &pointee_type) in
-        f.params.iter().zip(arguments).zip(&proto.param_types_spv)
+    for (((param, &argument), &pointee_type), &pointer) in f
+        .params
+        .iter()
+        .zip(arguments)
+        .zip(&proto.param_types_spv)
+        .zip(&proto.parameter_pointers)
     {
-        if param.is_const {
+        if param.name.is_empty() {
+            continue;
+        }
+        let array_length = ctx.functions.param_lengths.get(&param.span).copied();
+        if param.is_const && array_length.is_none() {
             ctx.fn_params.insert(param.name.clone(), argument);
             continue;
         }
@@ -1846,7 +1898,6 @@ fn lower_user_body(
         let var = if param.direction.writes() {
             argument
         } else {
-            let pointer = function_ptr_for(ctx, kind)?;
             let var = ctx.b.variable(pointer, None, StorageClass::Function, None);
             initializers.push((var, argument));
             var
@@ -1857,7 +1908,7 @@ fn lower_user_body(
                 var,
                 pointee_type,
                 kind,
-                array_length: None,
+                array_length,
                 storage: StorageClass::Function,
             },
         );
@@ -1872,8 +1923,11 @@ fn lower_user_body(
     }
     for s in &f.body.stmts {
         lower_stmt(ctx, s, None)?;
+        if ctx.b.selected_block().is_none() {
+            break;
+        }
     }
-    if !last_stmt_is_return(&f.body.stmts) {
+    if ctx.b.selected_block().is_some() {
         let return_kind = proto.return_kind;
         if return_kind == TypeKind::Void {
             ctx.b
@@ -1889,14 +1943,6 @@ fn lower_user_body(
         }
     }
     Ok(())
-}
-
-fn last_stmt_is_return(stmts: &[Stmt]) -> bool {
-    match stmts.last() {
-        Some(Stmt::Return { .. }) => true,
-        Some(Stmt::Block(b)) => last_stmt_is_return(&b.stmts),
-        _ => false,
-    }
 }
 
 /// True when `s` is guaranteed to leave its block via a SPIR-V
@@ -2753,6 +2799,15 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
         Expr::Call {
             callee, args, span, ..
         } => {
+            if let Some(overload) = ctx
+                .functions
+                .calls
+                .get(span)
+                .and_then(|definition| ctx.user_fns.get(definition))
+                .cloned()
+            {
+                return function_args::call(ctx, callee, &overload, args);
+            }
             // ESSL Â§8 built-ins (sin/cos/dot/...) dispatch first.
             // Most map to GLSL.std.450 OpExtInst; `dot` is the one
             // that uses a core SPIR-V opcode (OpDot). User-defined
@@ -2901,29 +2956,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .b
                     .ext_inst(result_ty, None, set_id, opcode, operands)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-            }
-            if ctx.user_fns.contains_key(callee) {
-                // Classify args first so we can pick the matching
-                // overload. The typecheck already validated the
-                // call shape; classify_arg_kind reads its types
-                // map.
-                let arg_kinds: Vec<TypeKind> = args
-                    .iter()
-                    .map(|a| classify_arg_kind(ctx, a))
-                    .collect::<Option<Vec<_>>>()
-                    .ok_or_else(|| LoweringError::UnsupportedShape {
-                        what: format!("could not classify arguments to `{callee}`"),
-                    })?;
-                let overload = ctx
-                    .user_fns
-                    .get(callee)
-                    .and_then(|sigs| sigs.iter().find(|s| s.param_types == arg_kinds).cloned())
-                    .ok_or_else(|| LoweringError::UnsupportedShape {
-                        what: format!(
-                            "no overload of `{callee}` matches argument types {arg_kinds:?}"
-                        ),
-                    })?;
-                return function_args::call(ctx, callee, &overload, args);
             }
             // Struct constructor `Foo(args)`. Each arg is
             // lowered in order and `OpCompositeConstruct`
@@ -3156,23 +3188,16 @@ fn lower_binary(
     let rhs_kind = classify_arg_kind(ctx, rhs).ok_or_else(|| LoweringError::UnsupportedShape {
         what: format!("could not classify rhs of binary `{op:?}`"),
     })?;
-    if lhs_kind == TypeKind::Bool && rhs_kind == TypeKind::Bool {
-        match op {
-            BinOp::LogAnd | BinOp::LogOr => {
-                return logic::lower_short_circuit(ctx, op == BinOp::LogAnd, lhs, rhs);
-            },
-            BinOp::Eq | BinOp::Ne => {
-                let lhs = lower_expr(ctx, lhs)?;
-                let rhs = lower_expr(ctx, rhs)?;
-                let result = if op == BinOp::Eq {
-                    ctx.b.logical_equal(ctx.type_bool, None, lhs, rhs)
-                } else {
-                    ctx.b.logical_not_equal(ctx.type_bool, None, lhs, rhs)
-                };
-                return result.map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
-            },
-            _ => {},
-        }
+    if lhs_kind == TypeKind::Bool
+        && rhs_kind == TypeKind::Bool
+        && matches!(op, BinOp::LogAnd | BinOp::LogOr)
+    {
+        return logic::lower_short_circuit(ctx, op == BinOp::LogAnd, lhs, rhs);
+    }
+    if matches!(op, BinOp::Eq | BinOp::Ne) && lhs_kind == rhs_kind {
+        let left = lower_expr(ctx, lhs)?;
+        let right = lower_expr(ctx, rhs)?;
+        return equality::compare(ctx, lhs_kind, left, right, op == BinOp::Eq);
     }
     let product_kind = matrix_product(lhs_kind, rhs_kind);
     let result_kind = ctx.types.get(&span).copied().or_else(|| {

@@ -714,3 +714,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   checks. The nine primary Khronos transform-feedback pages finish all 459
   checks per engine. The larger dEQP capture and occlusion tests still hit
   authored harness timeouts without reporting a finish.
+- 2026-12-11: ESSL resolves prototypes and fixed-size array parameters
+  against checked definitions, lowers functions that return from all branches,
+  and compares supported composite values component by component. All nine
+  previously stopped OGLES groups now finish on both engines in both
+  profiles: 36 completed runs and 596 authored checks. Separate GPU controls
+  verify array copy-back, overload selection and structure equality.

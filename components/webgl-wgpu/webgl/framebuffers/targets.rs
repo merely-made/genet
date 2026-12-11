@@ -3,6 +3,24 @@
 
 use super::*;
 
+pub(super) struct DepthStencilImage<'a> {
+    pub texture: &'a wgpu::Texture,
+    pub size: (u32, u32),
+    pub level: u32,
+    pub layer: u32,
+    pub depth: bool,
+    pub stencil: bool,
+    attachment_view: Option<&'a wgpu::TextureView>,
+}
+
+impl DepthStencilImage<'_> {
+    pub(super) fn view(&self) -> wgpu::TextureView {
+        self.attachment_view.cloned().unwrap_or_else(|| {
+            image_view(self.texture, self.level, self.layer, wgpu::TextureAspect::All)
+        })
+    }
+}
+
 impl WebGlContext {
     pub(super) fn framebuffer_status(
         &self,
@@ -184,11 +202,28 @@ impl WebGlContext {
     }
 
     pub(in crate::webgl) fn current_depth_stencil_target(&self) -> Option<DepthStencilTarget> {
-        let Some(id) = self.bound_framebuffer else {
-            return Some(DepthStencilTarget {
-                view: self.canvas.depth_view()?.clone(),
-                format: self.canvas.depth_format()?,
+        let image = self.depth_stencil_image(self.bound_framebuffer)?;
+        Some(DepthStencilTarget {
+            view: image.view(),
+            format: image.texture.format(),
+            size: image.size,
+            depth: image.depth,
+            stencil: image.stencil,
+        })
+    }
+
+    pub(super) fn depth_stencil_image(
+        &self,
+        framebuffer: Option<WebGlFramebufferId>,
+    ) -> Option<DepthStencilImage<'_>> {
+        let Some(id) = framebuffer else {
+            let image = self.canvas.depth.as_ref()?;
+            return Some(DepthStencilImage {
+                texture: &image.texture,
+                attachment_view: Some(&image.view),
                 size: self.canvas.output.size,
+                level: 0,
+                layer: 0,
                 depth: self.canvas.has_depth(),
                 stencil: self.canvas.has_stencil(),
             });
@@ -196,32 +231,27 @@ impl WebGlContext {
         let fbo = self.framebuffers.get(&id)?;
         let depth = fbo.depth.or(fbo.combined);
         let stencil = fbo.stencil.or(fbo.combined);
-        let (view, format, size) = match depth.or(stencil)? {
+        let (texture, size, level, layer, attachment_view) = match depth.or(stencil)? {
             FramebufferAttachment::Renderbuffer(id) => {
                 let image = self.renderbuffer_image(id)?;
-                (image.backing.as_ref()?.1.clone(), image.format.storage, image.size)
+                let (texture, view) = image.backing.as_ref()?;
+                (texture, image.size, 0, 0, Some(view))
             },
             FramebufferAttachment::Texture(attachment) => {
                 let image = self.texture_attachment(attachment)?;
-                let format = image.texture.format();
-                if !format.is_depth_stencil_format() {
+                if !image.texture.format().is_depth_stencil_format() {
                     return None;
                 }
-                let view = image.texture.create_view(&wgpu::TextureViewDescriptor {
-                    dimension: Some(wgpu::TextureViewDimension::D2),
-                    base_mip_level: image.level,
-                    mip_level_count: Some(1),
-                    base_array_layer: image.layer,
-                    array_layer_count: Some(1),
-                    ..Default::default()
-                });
-                (view, format, image.size)
+                (image.texture, image.size, image.level, image.layer, None)
             },
         };
-        Some(DepthStencilTarget {
-            view,
-            format,
+        let format = texture.format();
+        Some(DepthStencilImage {
+            texture,
+            attachment_view,
             size,
+            level,
+            layer,
             depth: depth.is_some() && format.has_depth_aspect(),
             stencil: stencil.is_some() && format.has_stencil_aspect(),
         })

@@ -5,6 +5,7 @@ use super::formats::FormatRow;
 use super::*;
 use webgl_api::{Command, RenderbufferCommand, Reply};
 
+mod blit;
 mod buffers;
 mod parameters;
 mod targets;
@@ -74,27 +75,37 @@ pub(super) struct ColorAttachment<'a> {
 
 impl ColorAttachment<'_> {
     fn view(&self) -> ColorTarget {
-        let volume = self.texture.dimension() == wgpu::TextureDimension::D3;
-        let view = self.texture.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(if volume {
-                wgpu::TextureViewDimension::D3
-            } else {
-                wgpu::TextureViewDimension::D2
-            }),
-            base_mip_level: self.level,
-            mip_level_count: Some(1),
-            base_array_layer: if volume { 0 } else { self.layer },
-            array_layer_count: (!volume).then_some(1),
-            ..Default::default()
-        });
         ColorTarget {
-            view,
+            view: image_view(self.texture, self.level, self.layer, wgpu::TextureAspect::All),
             format: self.texture.format(),
             size: self.size,
-            depth_slice: volume.then_some(self.layer),
+            depth_slice: (self.texture.dimension() == wgpu::TextureDimension::D3)
+                .then_some(self.layer),
             implicit_alpha: self.implicit_alpha,
         }
     }
+}
+
+fn image_view(
+    texture: &wgpu::Texture,
+    level: u32,
+    layer: u32,
+    aspect: wgpu::TextureAspect,
+) -> wgpu::TextureView {
+    let volume = texture.dimension() == wgpu::TextureDimension::D3;
+    texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(if volume {
+            wgpu::TextureViewDimension::D3
+        } else {
+            wgpu::TextureViewDimension::D2
+        }),
+        aspect,
+        base_mip_level: level,
+        mip_level_count: Some(1),
+        base_array_layer: if volume { 0 } else { layer },
+        array_layer_count: (!volume).then_some(1),
+        ..Default::default()
+    })
 }
 
 pub(super) struct ColorTarget {

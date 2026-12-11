@@ -38,6 +38,12 @@ pub(super) fn decode<E: ScriptEngine>(
             ColorBufferCommand::DrawBuffers(typed_words::<E, u32>(cx, 2, u32::from_ne_bytes)?)
         },
         "readBuffer" => ColorBufferCommand::ReadBuffer(n(cx, 2)? as u32),
+        "blitFramebuffer" => ColorBufferCommand::BlitFramebuffer {
+            source: [n(cx, 2)? as i32, n(cx, 3)? as i32, n(cx, 4)? as i32, n(cx, 5)? as i32],
+            destination: [n(cx, 6)? as i32, n(cx, 7)? as i32, n(cx, 8)? as i32, n(cx, 9)? as i32],
+            mask: n(cx, 10)? as u32,
+            filter: n(cx, 11)? as u32,
+        },
         _ => ColorBufferCommand::ClearBuffer {
             buffer: n(cx, 2)? as u32,
             draw_buffer: n(cx, 3)? as i32,

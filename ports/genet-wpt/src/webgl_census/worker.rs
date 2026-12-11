@@ -78,6 +78,17 @@ onmessage = function(e) {
   gl2.readPixels(0, 0, 1, 1, gl2.RGBA_INTEGER, gl2.UNSIGNED_INT, integerPixel);
   check(gl2.getError() === gl2.NO_ERROR && integerPixel.join(',') === '7,9,11,13',
         'worker selected integer color attachment');
+  const blitImage = gl2.createTexture(), blitTarget = gl2.createFramebuffer();
+  gl2.bindTexture(gl2.TEXTURE_2D, blitImage);
+  gl2.texStorage2D(gl2.TEXTURE_2D, 1, gl2.RGBA8UI, 2, 2);
+  gl2.bindFramebuffer(gl2.DRAW_FRAMEBUFFER, blitTarget);
+  gl2.framebufferTexture2D(gl2.DRAW_FRAMEBUFFER, gl2.COLOR_ATTACHMENT0, gl2.TEXTURE_2D, blitImage, 0);
+  gl2.blitFramebuffer(0, 0, 1, 1, 0, 0, 2, 2, gl2.COLOR_BUFFER_BIT, gl2.NEAREST);
+  gl2.bindFramebuffer(gl2.READ_FRAMEBUFFER, blitTarget);
+  integerPixel.fill(0);
+  gl2.readPixels(1, 1, 1, 1, gl2.RGBA_INTEGER, gl2.UNSIGNED_INT, integerPixel);
+  check(gl2.getError() === gl2.NO_ERROR && integerPixel.join(',') === '7,9,11,13',
+        'worker scaled blit from selected integer attachment');
   gl2.bindFramebuffer(gl2.FRAMEBUFFER, null);
 
   const shader = gl2.createShader(gl2.VERTEX_SHADER), program = gl2.createProgram();

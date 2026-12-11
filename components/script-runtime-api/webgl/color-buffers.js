@@ -27,6 +27,15 @@ colorBufferPrototype.readBuffer = function(buffer) {
   if (arguments.length === 0) throw new TypeError('Read buffer is required');
   send(ctx, 'readBuffer', u32(buffer));
 };
+colorBufferPrototype.blitFramebuffer = function(
+  srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter
+) {
+  var ctx = colorBufferContext(this);
+  if (ctx.lost) return;
+  if (arguments.length < 10) throw new TypeError('Blit rectangles, mask, and filter are required');
+  send(ctx, 'blitFramebuffer', i32(srcX0), i32(srcY0), i32(srcX1), i32(srcY1),
+    i32(dstX0), i32(dstY0), i32(dstX1), i32(dstY1), u32(mask), u32(filter));
+};
 function typedClearBuffer(method, type, name) {
   return function(buffer, drawBuffer, values, srcOffset = 0) {
     var ctx = colorBufferContext(this);

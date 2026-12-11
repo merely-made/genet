@@ -12,6 +12,12 @@ pub enum ColorBufferCommand {
         draw_buffer: i32,
         value: ClearBufferValue,
     },
+    BlitFramebuffer {
+        source: [i32; 4],
+        destination: [i32; 4],
+        mask: u32,
+        filter: u32,
+    },
 }
 
 #[derive(Debug, PartialEq)]

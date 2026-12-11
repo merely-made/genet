@@ -284,6 +284,13 @@ fn create_canvas_depth(
     exposes_depth: bool,
     stencil: bool,
 ) -> CanvasDepthAttachment {
+    let format = if stencil {
+        wgpu::TextureFormat::Depth24PlusStencil8
+    } else {
+        CANVAS_DEPTH_FORMAT
+    };
+    let sample_usage = format.guaranteed_format_features(device.features()).allowed_usages
+        & wgpu::TextureUsages::TEXTURE_BINDING;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("webgl-wgpu canvas depth attachment"),
         size: wgpu::Extent3d {
@@ -294,12 +301,8 @@ fn create_canvas_depth(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: if stencil {
-            wgpu::TextureFormat::Depth24PlusStencil8
-        } else {
-            CANVAS_DEPTH_FORMAT
-        },
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | sample_usage,
         view_formats: &[],
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());

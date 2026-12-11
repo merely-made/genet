@@ -7,7 +7,7 @@ use std::cell::RefCell;
 
 use crate::HostState;
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
-use webgl_api::{Command, ContextRequest, Reply};
+use webgl_api::{ColorBufferCommand, Command, ContextRequest, Reply};
 
 mod commands;
 mod offscreen;
@@ -49,7 +49,9 @@ impl ContextSlot {
             command,
             Command::Clear(_) | Command::DrawArrays { .. } | Command::DrawArraysInstanced { .. }
                 | Command::DrawElements { .. } | Command::DrawElementsInstanced { .. } | Command::Resize { .. }
-                | Command::ColorBuffers(webgl_api::ColorBufferCommand::ClearBuffer { .. })
+                | Command::ColorBuffers(
+                    ColorBufferCommand::ClearBuffer { .. } | ColorBufferCommand::BlitFramebuffer { .. }
+                )
         );
         let reply = self.handler.dispatch(command);
         if let Some(frame) = &mut self.offscreen {

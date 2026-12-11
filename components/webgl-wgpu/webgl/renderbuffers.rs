@@ -255,14 +255,14 @@ fn create_backing(
         } else {
             U::empty()
         };
-    if !format
+    let allowed = format
         .storage
         .guaranteed_format_features(device.features())
-        .allowed_usages
-        .contains(usage)
-    {
+        .allowed_usages;
+    if !allowed.contains(usage) {
         return Err(WebGlError::InvalidOperation);
     }
+    let usage = usage | (allowed & U::TEXTURE_BINDING);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("WebGL renderbuffer"),
         size: wgpu::Extent3d {

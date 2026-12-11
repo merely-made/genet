@@ -1,6 +1,6 @@
 # WebGL conformance plan (2026-12-10)
 
-**Status (2026-12-10): in progress.** D1 to D6 remain the acceptance gates.
+**Status (2026-12-11): in progress.** D1 to D6 remain the acceptance gates.
 
 Carries Genet's WebGL from the first census
 ([2026-12-10_webgl_conformance_census.md](2026-12-10_webgl_conformance_census.md):
@@ -626,3 +626,13 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   and retain the too-many-uniforms rejection at 5/5. GPU controls verify
   floating-point grouping, side-effect order and lazy branches in both
   ESSL profiles. The compiler passes 583 checks.
+- 2026-12-11: WebGL 2 framebuffer blits move selected single-sample color,
+  depth and stencil images on the GPU. Color copies honor scissor, filtering
+  and the read/draw buffer selections; depth and stencil copies preserve the
+  unselected aspect. The three unchanged scissor, color-mask and stencil
+  pages finish 55 checks per engine. Physical controls verify signed and
+  unsigned color, array and volume layers, and the crossing between GL FBO
+  rows and top-first Canvas2D presentation. The mixed blit page passes 17
+  checks before reaching the unimplemented multisample query. A protocol 16
+  worker on each engine scales a selected unsigned color attachment into a
+  second framebuffer, then reads back the exact integer pixel.

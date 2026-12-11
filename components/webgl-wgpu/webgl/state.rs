@@ -85,7 +85,7 @@ impl WebGlContext {
         if self.scissor_test_enabled {
             self.clear_scissored_depth(target, self.depth.clear);
         } else {
-            self.clear_entire_depth_stencil(target.view, Some(self.depth.clear), None);
+            self.clear_entire_depth_stencil(&target.view, Some(self.depth.clear), None);
         }
         self.finished = false;
     }

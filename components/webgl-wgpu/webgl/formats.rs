@@ -25,6 +25,7 @@ const UINT_5_9_9_9: u32 = 0x8c3e;
 const RGB_565: u32 = 0x8363;
 const RGBA_4444: u32 = 0x8033;
 const RGBA_5551: u32 = 0x8034;
+const UINT_24_8: u32 = 0x84fa;
 
 #[derive(Clone, Copy)]
 enum Packing {
@@ -65,7 +66,9 @@ impl FormatRow {
             SHORT => PixelArrayKind::SignedShort,
             USHORT | HALF_FLOAT | RGB_565 | RGBA_4444 | RGBA_5551 => PixelArrayKind::UnsignedShort,
             INT => PixelArrayKind::SignedInt,
-            UINT | UINT_2_10_10_10 | UINT_10F_11F_11F | UINT_5_9_9_9 => PixelArrayKind::UnsignedInt,
+            UINT | UINT_2_10_10_10 | UINT_10F_11F_11F | UINT_5_9_9_9 | UINT_24_8 => {
+                PixelArrayKind::UnsignedInt
+            },
             FLOAT => PixelArrayKind::Float32,
             _ => PixelArrayKind::Other,
         }
@@ -87,6 +90,14 @@ impl FormatRow {
         self.source_bytes_per_pixel as usize
     }
 
+    pub(super) fn unpacked_pixel_width(self) -> Option<u32> {
+        if self.is_depth() {
+            Some(self.source_bytes_per_pixel)
+        } else {
+            self.storage.block_copy_size(None)
+        }
+    }
+
     pub(super) fn same_cube_format(self, other: Self) -> bool {
         self.internal == other.internal
             && self.storage == other.storage
@@ -98,15 +109,25 @@ impl FormatRow {
         device: &wgpu::Device,
     ) -> Result<wgpu::TextureUsages, WebGlError> {
         use wgpu::TextureUsages as U;
+        if self.storage == wgpu::TextureFormat::Depth32FloatStencil8
+            && !device.features().contains(wgpu::Features::DEPTH32FLOAT_STENCIL8)
+        {
+            return Err(WebGlError::InvalidOperation);
+        }
         let allowed = self
             .storage
             .guaranteed_format_features(device.features())
             .allowed_usages;
-        let required = U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST;
+        let required = if self.is_depth() {
+            U::TEXTURE_BINDING | U::RENDER_ATTACHMENT
+        } else {
+            U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST
+        };
         if !allowed.contains(required) {
             return Err(WebGlError::InvalidOperation);
         }
         Ok(required
+            | (allowed & (U::COPY_SRC | U::COPY_DST))
             | if self.renderable {
                 allowed & U::RENDER_ATTACHMENT
             } else {
@@ -138,11 +159,28 @@ impl FormatRow {
         self.renderable = false;
         self
     }
+
+    pub(super) fn is_depth(self) -> bool {
+        self.storage.has_depth_aspect()
+    }
+
+    pub(super) fn depth_stencil_bits(self) -> [u8; 2] {
+        use wgpu::TextureFormat::*;
+        match self.storage {
+            Depth16Unorm => [16, 0],
+            Depth24Plus => [24, 0],
+            Depth32Float => [32, 0],
+            Depth24PlusStencil8 => [24, 8],
+            Depth32FloatStencil8 => [32, 8],
+            _ => [0, 0],
+        }
+    }
 }
 
 use Packing::*;
 use wgpu::TextureFormat::{R8Unorm, Rg8Unorm, Rgba8Unorm, Rgba8UnormSrgb};
 
+mod depth_formats;
 mod float_formats;
 mod integer_formats;
 mod pack;
@@ -256,6 +294,7 @@ fn rows() -> impl Iterator<Item = FormatRow> {
         .iter()
         .chain(float_formats::ROWS)
         .chain(integer_formats::ROWS)
+        .chain(depth_formats::ROWS)
         .copied()
 }
 
@@ -274,7 +313,7 @@ pub(super) fn upload_format(
 }
 
 pub(super) fn sized_format(internal: u32) -> Option<FormatRow> {
-    rows().find(|row| row.webgl2_only && row.internal == internal)
+    rows().find(|row| row.internal != row.external && row.internal == internal)
 }
 
 pub(super) fn upload_format_error(
@@ -404,9 +443,8 @@ impl FormatRow {
             .get(starting_byte..required)
             .ok_or(WebGlError::InvalidOperation)?;
         let channels = self
-            .storage
-            .block_copy_size(None)
-            .expect("known color format") as usize;
+            .unpacked_pixel_width()
+            .ok_or(WebGlError::InvalidOperation)? as usize;
         let premultiply_alpha =
             layout.premultiply_alpha && matches!(self.storage, Rgba8Unorm | Rgba8UnormSrgb);
         if !layout.flip_y
@@ -525,76 +563,4 @@ fn to_byte(value: u16, max: u16) -> u8 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rgb_unpack_reads_aligned_rows_and_expands_opaque_alpha() {
-        let format = upload_format(Profile::WebGl1, RGB, RGB, UBYTE).unwrap();
-        let bytes = [16, 32, 64, 91, 128, 250, 255];
-        let image = format.unpack(&bytes, 1, 2, 4, true, false).unwrap();
-        assert_eq!(&*image, &[128, 250, 255, 255, 16, 32, 64, 255]);
-        assert_eq!(
-            format.unpack(&bytes[..6], 1, 2, 4, false, false),
-            Err(WebGlError::InvalidOperation)
-        );
-    }
-
-    #[test]
-    fn packed_color_words_preserve_channels() {
-        let format = upload_format(Profile::WebGl1, RGB, RGB, RGB_565).unwrap();
-        let source = 0x07ffu16.to_ne_bytes();
-        let image = format.unpack(&source, 1, 1, 1, false, false).unwrap();
-        assert_eq!(&*image, &[0, 255, 255, 255]);
-        assert_eq!(format.view_kind(), PixelArrayKind::UnsignedShort);
-    }
-
-    #[test]
-    fn rg8_attachment_reads_as_rgba() {
-        use webgl_api::{Command, PixelSource, ReadDestination, Reply};
-
-        let mut context = super::super::test_support::make_context(4, 4);
-        context.profile = Profile::WebGl2;
-        let texture = context.create_texture();
-        context.bind_texture_2d(Some(texture));
-        assert_eq!(
-            context.dispatch(Command::TexImage2D {
-                target: 0x0de1,
-                level: 0,
-                internal_format: 0x822b,
-                width: 1,
-                height: 1,
-                border: 0,
-                format: RG,
-                ty: UBYTE,
-                pixels: Some(PixelSource {
-                    src_offset: 0,
-                    kind: PixelArrayKind::Byte,
-                    bytes: vec![32, 191]
-                }),
-            }),
-            Reply::None,
-        );
-        let framebuffer = context.create_framebuffer();
-        context.bind_framebuffer(Some(framebuffer));
-        context.framebuffer_texture_2d(Some(texture));
-        assert_eq!(
-            context.dispatch(Command::ReadPixels {
-                x: 0,
-                y: 0,
-                width: 1,
-                height: 1,
-                format: RGBA,
-                ty: UBYTE,
-                destination: ReadDestination::Bytes(4),
-            }),
-            Reply::PixelRows {
-                x: 0,
-                y: 0,
-                row_bytes: 4,
-                destination_stride: 4,
-                bytes: vec![32, 191, 0, 255]
-            },
-        );
-    }
-}
+mod tests;

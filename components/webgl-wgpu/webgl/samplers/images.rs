@@ -157,7 +157,7 @@ impl WebGlContext {
         }
     }
 
-    fn mutable_level_images(
+    pub(super) fn mutable_level_images(
         &self,
         id: WebGlTextureId,
         kind: TextureKind,

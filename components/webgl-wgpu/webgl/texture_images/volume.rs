@@ -176,16 +176,13 @@ impl WebGlContext {
             .transpose()?;
         let image = self.allocate_volume(row, kind, size, 0, pixels.is_none())?;
         if let (Some(bytes), Some(gpu)) = (pixels.as_deref(), &image.gpu) {
-            write_volume(
-                &self.canvas.queue,
+            self.write_layered_pixels(
+                row,
                 &gpu.texture,
                 0,
-                Box3d {
-                    offset: [0; 3],
-                    size,
-                },
+                Box3d { offset: [0; 3], size },
                 bytes,
-            );
+            )?;
         }
         if level == 0 {
             self.textures.insert(id, image);
@@ -304,13 +301,7 @@ impl WebGlContext {
                 .gpu
                 .as_ref()
                 .ok_or(WebGlError::InvalidOperation)?;
-            write_volume(
-                &self.canvas.queue,
-                &gpu.texture,
-                image.gpu_level,
-                region,
-                &bytes,
-            );
+            self.write_layered_pixels(row, &gpu.texture, image.gpu_level, region, &bytes)?;
         }
         Ok(())
     }
@@ -373,6 +364,9 @@ impl WebGlContext {
         immutable_levels: u32,
         initialize: bool,
     ) -> Result<TextureObject, WebGlError> {
+        if row.is_depth() && kind == TextureKind::Texture3D {
+            return Err(WebGlError::InvalidOperation);
+        }
         let [width, height, depth] = size;
         let usage = row.storage_usage(&self.canvas.device)?;
         let gpu = if size.contains(&0) {
@@ -436,6 +430,33 @@ impl WebGlContext {
             renderable: usage.contains(wgpu::TextureUsages::RENDER_ATTACHMENT),
             immutable_levels,
         })
+    }
+
+    fn write_layered_pixels(
+        &self,
+        row: FormatRow,
+        texture: &wgpu::Texture,
+        level: u32,
+        region: Box3d,
+        bytes: &[u8],
+    ) -> Result<(), WebGlError> {
+        if !row.is_depth() {
+            write_volume(&self.canvas.queue, texture, level, region, bytes);
+            return Ok(());
+        }
+        let [x, y, z] = region.offset;
+        let [width, height, layers] = region.size;
+        let plane = bytes.len() / layers as usize;
+        for (layer, pixels) in bytes.chunks_exact(plane).enumerate() {
+            self.write_image_pixels(
+                row,
+                texture,
+                [level, z + layer as u32],
+                Region { offset: [x, y], size: [width, height] },
+                pixels,
+            )?;
+        }
+        Ok(())
     }
 }
 

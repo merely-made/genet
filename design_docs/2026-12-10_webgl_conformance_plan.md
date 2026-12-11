@@ -542,3 +542,12 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   also verify exact GPU pixels for chained and overlapping masks, matrix
   and array increments, and a dynamic write index evaluated once before
   the right-hand side. The compiler passes 572 checks.
+- 2026-12-10: WebGL 2 depth and depth-stencil textures use native
+  attachment storage. Typed and unpack-buffer uploads, depth and stencil
+  writes, ordinary and comparison sampling, and mip/layer feedback checks
+  share that storage. Native tests verify asymmetric rows, packed stencil,
+  depth-only raster and subsequent sampling. Both engines finish the
+  unchanged attachment, depth/stencil feedback and ordinary depth pages
+  at 243/243, 10/10 and 26/26. WebGL 1 still does not advertise the depth
+  texture extension. The measured production device does not yet enable
+  D32F+S8, even though the RTX adapter reports that feature.

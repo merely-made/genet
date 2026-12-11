@@ -116,8 +116,8 @@ impl ColorTarget {
     }
 }
 
-pub(super) struct DepthStencilTarget<'a> {
-    pub(super) view: &'a wgpu::TextureView,
+pub(super) struct DepthStencilTarget {
+    pub(super) view: wgpu::TextureView,
     pub(super) format: wgpu::TextureFormat,
     pub(super) size: (u32, u32),
     pub(super) depth: bool,

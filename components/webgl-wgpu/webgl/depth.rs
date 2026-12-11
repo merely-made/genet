@@ -75,7 +75,7 @@ impl WebGlContext {
 
     pub(super) fn clear_scissored_depth(
         &self,
-        target: framebuffers::DepthStencilTarget<'_>,
+        target: framebuffers::DepthStencilTarget,
         value: f32,
     ) {
         let [x, y, width, height] = self.draw_scissor(target.size);
@@ -141,7 +141,7 @@ impl WebGlContext {
                 label: Some("WebGL scissored depth clear"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: target.view,
+                    view: &target.view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,

@@ -49,13 +49,19 @@ impl WebGlContext {
                 continue;
             };
             let size = match attachment {
-                FramebufferAttachment::Texture(texture) if !depth && !stencil => {
+                FramebufferAttachment::Texture(texture) => {
                     let Some(image) = self.texture_attachment(texture) else {
                         return IncompleteAttachment;
                     };
+                    let format = image.texture.format();
+                    if (depth && !format.has_depth_aspect())
+                        || (stencil && !format.has_stencil_aspect())
+                        || (!depth && !stencil && format.is_depth_stencil_format())
+                    {
+                        return IncompleteAttachment;
+                    }
                     image.size
                 },
-                FramebufferAttachment::Texture(_) => return IncompleteAttachment,
                 FramebufferAttachment::Renderbuffer(id) => {
                     let Some(image) = self
                         .renderbuffer_image(id)
@@ -108,7 +114,9 @@ impl WebGlContext {
             });
         };
         match self.framebuffers.get(&framebuffer)?.color? {
-            FramebufferAttachment::Texture(attachment) => self.texture_attachment(attachment),
+            FramebufferAttachment::Texture(attachment) => self
+                .texture_attachment(attachment)
+                .filter(|image| !image.texture.format().is_depth_stencil_format()),
             FramebufferAttachment::Renderbuffer(id) => {
                 let renderbuffer = self.renderbuffer_image(id)?;
                 let (texture, _) = renderbuffer.backing.as_ref()?;
@@ -129,10 +137,10 @@ impl WebGlContext {
             .map(|color| color.view())
     }
 
-    pub(in crate::webgl) fn current_depth_stencil_target(&self) -> Option<DepthStencilTarget<'_>> {
+    pub(in crate::webgl) fn current_depth_stencil_target(&self) -> Option<DepthStencilTarget> {
         let Some(id) = self.bound_framebuffer else {
             return Some(DepthStencilTarget {
-                view: self.canvas.depth_view()?,
+                view: self.canvas.depth_view()?.clone(),
                 format: self.canvas.depth_format()?,
                 size: self.canvas.output.size,
                 depth: self.canvas.has_depth(),
@@ -142,16 +150,34 @@ impl WebGlContext {
         let fbo = self.framebuffers.get(&id)?;
         let depth = fbo.depth.or(fbo.combined);
         let stencil = fbo.stencil.or(fbo.combined);
-        let FramebufferAttachment::Renderbuffer(id) = depth.or(stencil)? else {
-            return None;
+        let (view, format, size) = match depth.or(stencil)? {
+            FramebufferAttachment::Renderbuffer(id) => {
+                let image = self.renderbuffer_image(id)?;
+                (image.backing.as_ref()?.1.clone(), image.format.storage, image.size)
+            },
+            FramebufferAttachment::Texture(attachment) => {
+                let image = self.texture_attachment(attachment)?;
+                let format = image.texture.format();
+                if !format.is_depth_stencil_format() {
+                    return None;
+                }
+                let view = image.texture.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_mip_level: image.level,
+                    mip_level_count: Some(1),
+                    base_array_layer: image.layer,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                });
+                (view, format, image.size)
+            },
         };
-        let image = self.renderbuffer_image(id)?;
         Some(DepthStencilTarget {
-            view: &image.backing.as_ref()?.1,
-            format: image.format.storage,
-            size: image.size,
-            depth: depth.is_some() && image.format.has_depth(),
-            stencil: stencil.is_some() && image.format.has_stencil(),
+            view,
+            format,
+            size,
+            depth: depth.is_some() && format.has_depth_aspect(),
+            stencil: stencil.is_some() && format.has_stencil_aspect(),
         })
     }
 }

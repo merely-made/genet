@@ -299,17 +299,7 @@ pub(super) fn build_group_zero_bind_group(
                     },
                 ));
             }
-            SamplerCompanion::Native(device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("webgl-wgpu sampler"),
-                mag_filter: wgpu::FilterMode::Nearest,
-                min_filter: wgpu::FilterMode::Nearest,
-                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-                address_mode_u: wgpu::AddressMode::ClampToEdge,
-                address_mode_v: wgpu::AddressMode::ClampToEdge,
-                address_mode_w: wgpu::AddressMode::ClampToEdge,
-                compare: view.compare,
-                ..Default::default()
-            }))
+            SamplerCompanion::Native(device.create_sampler(&view.native_sampler))
         })
         .collect();
     let mut entries: Vec<wgpu::BindGroupEntry> = Vec::new();

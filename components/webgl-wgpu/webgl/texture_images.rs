@@ -15,6 +15,7 @@ mod catalog_tests;
 mod compressed;
 mod copy;
 mod cube;
+mod depth_upload;
 mod image_io;
 pub(super) use image_io::image_target;
 use image_io::write_region;
@@ -270,17 +271,16 @@ impl WebGlContext {
         self.require_mutable_texture(id)?;
         let image = self.allocate_image(row, TextureKind::Texture2D, size, 0, pixels.is_none())?;
         if let (Some(pixels), Some(gpu)) = (pixels, &image.gpu) {
-            write_region(
-                &self.canvas.queue,
+            self.write_image_pixels(
+                row,
                 &gpu.texture,
-                0,
-                0,
+                [0, 0],
                 Region {
                     offset: [0, 0],
                     size,
                 },
                 pixels,
-            );
+            )?;
         }
         if address.level == 0 && address.face.is_none() {
             self.textures.insert(id, image);
@@ -380,14 +380,13 @@ impl WebGlContext {
                 .gpu
                 .as_ref()
                 .ok_or(WebGlError::InvalidOperation)?;
-            write_region(
-                &self.canvas.queue,
+            self.write_image_pixels(
+                row,
                 &gpu.texture,
-                image.gpu_level,
-                image.gpu_layer,
+                [image.gpu_level, image.gpu_layer],
                 region,
                 &pixels,
-            );
+            )?;
         }
         self.refresh_mutable_cube_base(
             id,
@@ -551,7 +550,7 @@ impl WebGlContext {
         };
         Ok(TextureObject {
             renderable: gpu.is_some()
-                && kind == TextureKind::Texture2D
+                && (kind == TextureKind::Texture2D || row.is_depth())
                 && usage.contains(wgpu::TextureUsages::RENDER_ATTACHMENT),
             row,
             gpu,

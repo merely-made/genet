@@ -92,6 +92,8 @@ fn run_in_top<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) {
 
 #[path = "webgl_binding/depth_state.rs"]
 mod depth_state;
+#[path = "webgl_binding/depth_textures.rs"]
+mod depth_textures;
 #[path = "webgl_binding/framebuffers.rs"]
 mod framebuffers;
 #[path = "webgl_binding/queries.rs"]

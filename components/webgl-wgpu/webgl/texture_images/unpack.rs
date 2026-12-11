@@ -82,6 +82,11 @@ impl WebGlContext {
         if self.bound_pixel_unpack_buffer.is_some() {
             return Err(WebGlError::InvalidOperation);
         }
+        if row.is_depth()
+            && (row.source_type() == 0x8dad || matches!(source.kind, PixelArrayKind::DomRgba8 { .. }))
+        {
+            return Err(WebGlError::InvalidOperation);
+        }
         if source.kind == PixelArrayKind::UnavailableDom {
             return Err(WebGlError::InvalidValue);
         }
@@ -174,9 +179,10 @@ fn unpack_buffer_texture(
 ) -> Result<Vec<u8>, WebGlError> {
     let invalid = WebGlError::InvalidOperation;
     let offset = u64::try_from(offset).map_err(|_| WebGlError::InvalidValue)?;
+    let element_width = if row.source_type() == 0x8dad { 8 } else { unpack_element_width(row.view_kind())? };
     if layout.flip_y
         || layout.premultiply_alpha
-        || offset % unpack_element_width(row.view_kind())? != 0
+        || offset % element_width != 0
     {
         return Err(invalid);
     }
@@ -241,7 +247,7 @@ fn unpack_buffer_texture(
     if let Some(bytes) = row.zero_pixels(width, rows)? {
         return Ok(bytes);
     }
-    let pixel_bytes = row.storage.block_copy_size(None).ok_or(invalid)?;
+    let pixel_bytes = row.unpacked_pixel_width().ok_or(invalid)?;
     let mut bytes = reserve_volume_bytes([width, height, depth], pixel_bytes)?;
     bytes.resize(width as usize * rows as usize * pixel_bytes as usize, 0);
     Ok(bytes)
@@ -297,7 +303,7 @@ fn unpack_typed_volume(
         let rows = height.checked_mul(depth).ok_or(invalid)?;
         return row.unpack_strided(bytes, [width, rows], layout);
     }
-    let pixel_bytes = row.storage.block_copy_size(None).ok_or(invalid)?;
+    let pixel_bytes = row.unpacked_pixel_width().ok_or(invalid)?;
     let mut output = reserve_volume_bytes([width, height, depth], pixel_bytes)?;
     for slice in 0..depth {
         layout.skip[1] = first_row + slice * image_height;

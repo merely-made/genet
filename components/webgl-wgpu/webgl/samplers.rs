@@ -12,6 +12,7 @@ const NEAREST_MIPMAP_NEAREST: u32 = 0x2700;
 const NEAREST_MIPMAP_LINEAR: u32 = 0x2702;
 const REPEAT: u32 = 0x2901;
 
+mod depth_images;
 mod images;
 
 #[derive(Clone, Copy)]
@@ -129,7 +130,7 @@ pub(super) struct SamplerView {
     pub(super) image_binding: u32,
     pub(super) sampler_binding: u32,
     pub(super) view: wgpu::TextureView,
-    pub(super) compare: Option<wgpu::CompareFunction>,
+    pub(super) native_sampler: wgpu::SamplerDescriptor<'static>,
     pub(super) integer_state: Option<[u32; 8]>,
 }
 
@@ -240,13 +241,16 @@ impl WebGlContext {
                 .and_then(|texture| texture.gpu.as_ref())
                 .filter(|_| active);
             let integer = integer_class(sampler.kind.class);
+            let depth = active && id.is_some_and(|id| self.depth_sampling_base(id, kind, sampling));
             let mutable_float_mips = sampler.kind.class == SamplerClass::Float
                 && matches!(kind, TextureKind::Texture2D | TextureKind::TextureCube)
                 && sampling.uses_mipmaps()
                 && texture.is_some_and(|texture| texture.row.storage.block_dimensions() == (1, 1))
                 && id.and_then(|id| self.texture_levels.get(&id))
                     .is_some_and(|images| images.keys().any(|address| address.level > sampling.base_level));
-            let view = if active && (integer || mutable_float_mips) {
+            let view = if depth {
+                self.depth_sampler_view(id.expect("active depth texture"), kind, sampler.kind, sampling)?
+            } else if active && (integer || mutable_float_mips) {
                 match id {
                     Some(id) => self.mip_sampler_view(id, kind, sampler.kind, sampling)?,
                     None => None,
@@ -269,6 +273,7 @@ impl WebGlContext {
             } else {
                 None
             };
+            let complete = view.is_some();
             let view = view.unwrap_or_else(|| {
                 self.incomplete_textures
                     .entry(sampler.kind)
@@ -277,16 +282,21 @@ impl WebGlContext {
                     })
                     .clone()
             });
-            let compare = (sampler.kind.class == SamplerClass::Depth).then_some(if gpu.is_some() {
-                wgpu::CompareFunction::LessEqual
+            let shadow = sampler.kind.class == SamplerClass::Depth;
+            let native_sampler = if depth {
+                sampling.depth_sampler(shadow, complete)
             } else {
-                wgpu::CompareFunction::Never
-            });
+                wgpu::SamplerDescriptor {
+                    label: Some("WebGL native sampler"),
+                    compare: shadow.then_some(wgpu::CompareFunction::Never),
+                    ..Default::default()
+                }
+            };
             views.push(SamplerView {
                 image_binding: sampler.image_binding,
                 sampler_binding: sampler.sampler_binding,
                 view,
-                compare,
+                native_sampler,
                 integer_state: integer.then(|| sampling.integer_binding()),
             });
         }

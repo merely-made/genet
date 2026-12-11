@@ -85,6 +85,9 @@ impl WebGlContext {
                 if pname == COMPONENT_TYPE && attachment == DEPTH_STENCIL_ATTACHMENT {
                     return Err(WebGlError::InvalidOperation);
                 }
+                if pname == COMPONENT_TYPE && attachment == STENCIL_ATTACHMENT && bits[5] != 0 {
+                    return Ok(Reply::Int(0x1405));
+                }
                 attachment_scalar(pname, format, bits)
             },
             _ => Err(WebGlError::InvalidEnum),
@@ -156,6 +159,10 @@ impl WebGlContext {
             Some(FramebufferAttachment::Renderbuffer(id)) => self
                 .renderbuffer_image(id)
                 .map_or(0, |image| image.format.bits[if depth { 4 } else { 5 }]),
+            Some(FramebufferAttachment::Texture(texture)) => self
+                .texture_attachment(texture)
+                .and_then(|image| image.row)
+                .map_or(0, |row| row.depth_stencil_bits()[usize::from(!depth)]),
             _ => 0,
         }
     }
@@ -168,6 +175,9 @@ impl WebGlContext {
 impl ColorAttachment<'_> {
     fn color_bits(&self) -> [u8; 6] {
         let mut bits = color_bits(self.texture.format());
+        if let Some(row) = self.row.filter(|row| row.is_depth()) {
+            bits[4..].copy_from_slice(&row.depth_stencil_bits());
+        }
         if self.row.is_some_and(|row| matches!(row.external_format(), 0x1907 | 0x8d98)) {
             bits[3] = 0;
         }

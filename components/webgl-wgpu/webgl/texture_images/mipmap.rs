@@ -27,7 +27,8 @@ impl WebGlContext {
         let row = first.object.row;
         let device = &self.canvas.device;
         let features = row.storage.guaranteed_format_features(device.features());
-        if size.contains(&0)
+        if row.is_depth()
+            || size.contains(&0)
             || (self.profile == Profile::WebGl1 && !size.iter().all(|n| n.is_power_of_two()))
             || (layers == 6 && size[0] != size[1])
             || max < base

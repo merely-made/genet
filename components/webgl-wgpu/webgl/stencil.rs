@@ -74,7 +74,7 @@ impl WebGlContext {
             },
             reference,
             size: target.size,
-            view: target.view.clone(),
+            view: target.view,
             depth: depth || (depth_stencil_only && target.depth),
             stencil: stencil_enabled || (depth_stencil_only && target.stencil),
         }))
@@ -105,7 +105,7 @@ impl WebGlContext {
                 label: Some("WebGL stencil clear"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: target.view,
+                    view: &target.view,
                     depth_ops: None,
                     stencil_ops: Some(wgpu::Operations {
                         load: if full_clear {

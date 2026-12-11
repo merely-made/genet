@@ -30,6 +30,12 @@ impl WebGlContext {
             return Ok(());
         };
         let first = faces[0];
+        if first.row.is_depth() {
+            // Depth faces remain authoritative when rendered through an FBO;
+            // resolve their entire sample view at draw time instead.
+            self.textures.remove(&id);
+            return Ok(());
+        }
         if faces
             .iter()
             .any(|face| !matches_cube_base(face, first) || face.gpu.is_none())

@@ -8,9 +8,16 @@ use crate::ast::{Expr, ExternalDecl, TranslationUnit, TypeKind, UnaryOp};
 use crate::constructors::numeric_constructor;
 use crate::span::Span;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BindingKind {
+    Runtime,
+    ReadOnlyParameter,
+    Constant,
+}
+
 pub(super) struct ConstantBindings<'tree> {
     version: u32,
-    scopes: Vec<HashMap<&'tree str, bool>>,
+    scopes: Vec<HashMap<&'tree str, BindingKind>>,
     struct_names: HashSet<&'tree str>,
 }
 
@@ -25,7 +32,7 @@ impl<'tree> ConstantBindings<'tree> {
             scopes: vec![
                 crate::shader_constants::NAMES
                     .into_iter()
-                    .map(|name| (name, true))
+                    .map(|name| (name, BindingKind::Constant))
                     .collect(),
             ],
             struct_names: struct_names.collect(),
@@ -41,18 +48,46 @@ impl<'tree> ConstantBindings<'tree> {
     }
 
     pub(super) fn bind(&mut self, name: &'tree str, is_const: bool) {
+        let kind = if is_const {
+            BindingKind::Constant
+        } else {
+            BindingKind::Runtime
+        };
+        self.bind_kind(name, kind);
+    }
+
+    pub(super) fn bind_parameter(&mut self, name: &'tree str, is_const: bool) {
+        let kind = if is_const {
+            BindingKind::ReadOnlyParameter
+        } else {
+            BindingKind::Runtime
+        };
+        self.bind_kind(name, kind);
+    }
+
+    fn bind_kind(&mut self, name: &'tree str, kind: BindingKind) {
         self.scopes
             .last_mut()
             .expect("binding scope")
-            .insert(name, is_const);
+            .insert(name, kind);
     }
 
-    pub(super) fn contains(&self, name: &str) -> bool {
+    fn lookup(&self, name: &str) -> Option<BindingKind> {
         self.scopes
             .iter()
             .rev()
             .find_map(|scope| scope.get(name).copied())
-            .unwrap_or(false)
+    }
+
+    pub(super) fn contains(&self, name: &str) -> bool {
+        self.lookup(name) == Some(BindingKind::Constant)
+    }
+
+    pub(super) fn is_read_only(&self, name: &str) -> bool {
+        matches!(
+            self.lookup(name),
+            Some(BindingKind::Constant | BindingKind::ReadOnlyParameter)
+        )
     }
 
     pub(super) fn shadows_global(&self, name: &str) -> bool {

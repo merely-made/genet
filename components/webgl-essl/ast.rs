@@ -131,6 +131,9 @@ pub struct FunctionDef {
 pub struct Param {
     pub ty: TypeSpec,
     pub name: String,
+    /// Both explicitly `in` and default parameters are value inputs.
+    /// A const input has no writable local copy.
+    pub is_const: bool,
     pub span: Span,
 }
 

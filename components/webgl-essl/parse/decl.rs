@@ -352,13 +352,22 @@ impl Parser {
         }
         let mut params = Vec::new();
         loop {
+            let start = self.peek_span();
+            let is_const = matches!(self.peek_kind(), Some(TokenKind::Keyword(Keyword::Const)));
+            if is_const {
+                self.bump();
+            }
+            if matches!(self.peek_kind(), Some(TokenKind::Keyword(Keyword::In))) {
+                self.bump();
+            }
+            self.maybe_precision_qualifier();
             let ty = self.type_spec()?;
             let (name, name_span) = self.expect_ident("parameter name")?;
-            let ty_span = ty.span;
             params.push(Param {
                 ty,
                 name,
-                span: ty_span.merge(name_span),
+                is_const,
+                span: start.merge(name_span),
             });
             match self.peek_kind() {
                 Some(TokenKind::Punct(Punct::Comma)) => {

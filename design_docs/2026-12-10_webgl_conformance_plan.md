@@ -686,3 +686,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   attachment rendering and blending remain unqualified. Separate DOM-source
   wrapper pages stop before testing textures because their declarative body
   load handler does not run.
+- 2026-12-11: ESSL input parameters accept explicit `in` and `const in`.
+  Mutable parameters get separate local copies, preserving caller values
+  and sequential evaluation. Exactly eleven previously stopped OGLES pages
+  finish in both profiles on both engines: 44 completed runs and 620
+  authored checks. Independent GPU controls verify copy-in, aliasing and no
+  caller writeback. Wrong WebIDL types still throw; a real resource from
+  another context still reaches GL validation. `out` and `inout` remain open.

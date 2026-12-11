@@ -480,8 +480,8 @@ struct Ctx<'a> {
     /// function id at the call site.
     user_fns: HashMap<String, Vec<UserFnBinding>>,
     /// While lowering a user function's body, parameter names map to
-    /// their OpFunctionParameter Words. Cleared on function exit.
-    fn_params: HashMap<String, FnParamBinding>,
+    /// read-only OpFunctionParameter values. Mutable inputs have local storage.
+    fn_params: HashMap<String, Word>,
     /// Function-scope local variables in the body currently being
     /// lowered. Keyed by the declaration's `Span` so two distinct
     /// `int i` declarations in nested loops each get their own
@@ -612,12 +612,6 @@ struct UserFnBinding {
     param_types: Vec<TypeKind>,
     /// Return type.
     result: TypeKind,
-}
-
-struct FnParamBinding {
-    /// SPIR-V Word for the OpFunctionParameter (the SSA value, not a
-    /// pointer; function-parameter storage is Function class).
-    value_id: Word,
 }
 
 #[derive(Clone, Copy)]
@@ -1785,25 +1779,18 @@ fn emit_user_function_body(
         )
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
 
-    let mut fn_params: HashMap<String, FnParamBinding> = HashMap::new();
-    for (p, pt) in f.params.iter().zip(proto.param_types_spv.iter()) {
-        let pid = ctx
-            .b
-            .function_parameter(*pt)
-            .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-        fn_params.insert(p.name.clone(), FnParamBinding { value_id: pid });
+    let build_error = |error| LoweringError::SpirvBuild(format!("{error:?}"));
+    let mut arguments = Vec::with_capacity(f.params.len());
+    for &ty in &proto.param_types_spv {
+        arguments.push(ctx.b.function_parameter(ty).map_err(build_error)?);
     }
 
-    ctx.b
-        .begin_block(None)
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
+    ctx.b.begin_block(None).map_err(build_error)?;
 
     let saved_params = std::mem::take(&mut ctx.fn_params);
     let saved_locals = std::mem::take(&mut ctx.locals);
-    let saved_scopes = std::mem::take(&mut ctx.scope_stack);
-    ctx.fn_params = fn_params;
-    ctx.scope_stack = vec![HashMap::new()];
-    let body_result = lower_user_body(ctx, f, proto.return_kind);
+    let saved_scopes = std::mem::replace(&mut ctx.scope_stack, vec![HashMap::new()]);
+    let body_result = lower_user_body(ctx, f, proto, &arguments);
     ctx.fn_params = saved_params;
     ctx.locals = saved_locals;
     ctx.scope_stack = saved_scopes;
@@ -1821,13 +1808,47 @@ fn emit_user_function_body(
 fn lower_user_body(
     ctx: &mut Ctx,
     f: &FunctionDef,
-    return_kind: TypeKind,
+    proto: &FnPrototype,
+    arguments: &[Word],
 ) -> Result<(), LoweringError> {
+    // ESSL input directions never copy back. Mutable parameters are
+    // independent function-local copies of the values at call time.
+    let mut initializers = Vec::new();
+    for ((param, &argument), &pointee_type) in
+        f.params.iter().zip(arguments).zip(&proto.param_types_spv)
+    {
+        if param.is_const {
+            ctx.fn_params.insert(param.name.clone(), argument);
+            continue;
+        }
+        let kind = param.ty.kind;
+        let pointer = function_ptr_for(ctx, kind)?;
+        let var = ctx.b.variable(pointer, None, StorageClass::Function, None);
+        ctx.locals.insert(
+            param.span,
+            VariableBinding {
+                var,
+                pointee_type,
+                kind,
+                array_length: None,
+                storage: StorageClass::Function,
+            },
+        );
+        ctx.scope_stack[0].insert(param.name.clone(), param.span);
+        initializers.push((var, argument));
+    }
+    // SPIR-V requires every local variable declaration ahead of stores.
     pre_allocate_locals(ctx, &f.body.stmts)?;
+    for (var, argument) in initializers {
+        ctx.b
+            .store(var, argument, None, [])
+            .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
+    }
     for s in &f.body.stmts {
         lower_stmt(ctx, s, None)?;
     }
     if !last_stmt_is_return(&f.body.stmts) {
+        let return_kind = proto.return_kind;
         if return_kind == TypeKind::Void {
             ctx.b
                 .ret()
@@ -2244,6 +2265,9 @@ fn resolve_lhs_target(ctx: &Ctx, name: &str, main_ctx: Option<&MainCtx>) -> Opti
             storage: variable.storage,
         });
     }
+    if ctx.fn_params.contains_key(name) {
+        return None;
+    }
     if let Some(out) = ctx.outputs.get(name) {
         // LHS-swizzle on matrix outputs would need per-column
         // OpAccessChain plumbing; not yet supported. Fall back to
@@ -2638,8 +2662,8 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .load(variable.pointee_type, None, variable.var, None, [])
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
-            if let Some(p) = ctx.fn_params.get(name) {
-                return Ok(p.value_id);
+            if let Some(&value) = ctx.fn_params.get(name) {
+                return Ok(value);
             }
             if let Some(value) = ctx.builtin_constants.get(name) {
                 return Ok(int_constant(ctx, value));

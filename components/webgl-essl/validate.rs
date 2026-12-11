@@ -306,7 +306,7 @@ pub enum WebGlDiagnosticKind {
     ConstInitNotConstant {
         name: String,
     },
-    /// Assignment whose LHS targets a `const`-qualified local.
+    /// Assignment whose LHS targets a constant or a read-only input parameter.
     ConstAssignment {
         name: String,
     },
@@ -1092,7 +1092,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 self.note_reserved_if_any(&fd.name, fd.name_span);
                 for p in &fd.params {
                     self.note_reserved_if_any(&p.name, p.span);
-                    self.constant_bindings.bind(&p.name, false);
+                    self.constant_bindings.bind_parameter(&p.name, p.is_const);
                 }
                 // R16: non-void function must end with a return on
                 // every path. First-pass check is purely structural:
@@ -1278,7 +1278,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                     }
                 }
                 if let Some(name) = modified_name(e) {
-                    if self.constant_bindings.contains(name) {
+                    if self.constant_bindings.is_read_only(name) {
                         self.const_assignment_sites.push((e.span(), name.into()));
                     }
                     match name {

@@ -593,7 +593,7 @@ impl TypeChecker {
             entry.writable = writable;
             this.define_in_current(name, entry);
         };
-        for name in crate::shader_constants::NAMES {
+        for name in crate::shader_constants::names(self.version) {
             seed(self, name, TypeKind::Int, false);
         }
         let vertex = self.stage != Some(ShaderStage::Fragment);

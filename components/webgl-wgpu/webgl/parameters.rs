@@ -196,7 +196,8 @@ impl WebGlContext {
             0x0d33 | 0x84e8 | 0x851c => Reply::Int(i64::from(
                 self.canvas.device.limits().max_texture_dimension_2d,
             )),
-            0x8869 => Reply::Int(MAX_VERTEX_ATTRIBS as i64),
+            0x8869 => Reply::Int(i64::from(self.max_vertex_attribs())),
+            0x8dfc => Reply::Int(i64::from(self.shader_limits().varying_vectors)),
             0x8dfb | 0x8dfd => {
                 let limits = uniform_buffers::default_uniform_limits(&self.canvas.device.limits());
                 Reply::Int(i64::from(if name == 0x8dfb {
@@ -252,7 +253,14 @@ impl WebGlContext {
             0x85b5 if self.has_vertex_arrays() => {
                 self.bound_vertex_array.map_or(Reply::Null, Reply::Object)
             },
-            0x8872 | 0x8b4d => Reply::Int(MAX_TEXTURE_IMAGE_UNITS as i64),
+            0x8872 | 0x8b4c | 0x8b4d => {
+                let limits = self.shader_limits().textures;
+                Reply::Int(i64::from(match name {
+                    0x8872 => limits.fragment,
+                    0x8b4c => limits.vertex,
+                    _ => limits.combined,
+                }))
+            },
             0x8b9a => Reply::Int(0x1401),
             0x8b9b => Reply::Int(0x1908),
             0x0b44 | 0x0b71 | 0x0bd0 | 0x0be2 | 0x0c11 | stencil::STENCIL_TEST

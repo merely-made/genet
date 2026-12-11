@@ -30,8 +30,7 @@ impl<'tree> ConstantBindings<'tree> {
         Self {
             version: tu.effective_version(),
             scopes: vec![
-                crate::shader_constants::NAMES
-                    .into_iter()
+                crate::shader_constants::names(tu.effective_version())
                     .map(|name| (name, BindingKind::Constant))
                     .chain(
                         [crate::ast::DEPTH_RANGE, crate::ast::FRONT_FACING]

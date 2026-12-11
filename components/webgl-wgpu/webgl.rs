@@ -429,6 +429,7 @@ mod queries;
 mod readback;
 mod renderbuffers;
 mod samplers;
+mod shader_limits;
 mod state;
 mod stencil;
 mod sync;

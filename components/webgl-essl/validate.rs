@@ -39,12 +39,6 @@ use crate::ast::{
     PrecisionDecl, Stmt, TranslationUnit, TypeKind, UnaryOp,
 };
 
-/// WebGL 1 §6.4 minimum-guaranteed packing limits. Real
-/// implementations may support more; these are the floors a shader
-/// must respect to be portable.
-const MAX_VERTEX_ATTRIBS: u32 = 8;
-const MAX_VARYING_VECTORS: u32 = 8;
-
 /// Slot count for a single declaration of the given type, with no
 /// inter-decl packing. Conservative: scalars and vec_n cost one vec4
 /// slot each, matrices cost their column count, samplers and void
@@ -166,8 +160,12 @@ pub(crate) fn validate_with_types(
         source,
         stage,
         checked,
-        StageLocationLimits::default(),
-        UniformVectorLimits::portable(tu.effective_version()),
+        crate::shader_constants::ShaderConstants::new(
+            tu.effective_version(),
+            StageLocationLimits::default(),
+            UniformVectorLimits::portable(tu.effective_version()),
+        )
+        .limits,
     )
 }
 
@@ -176,12 +174,11 @@ pub(crate) fn validate_with_limits(
     source: &str,
     stage: ShaderStage,
     checked: &crate::check::CheckResult,
-    locations: StageLocationLimits,
-    uniforms: UniformVectorLimits,
+    limits: crate::ContextShaderLimits,
 ) -> ValidationResult {
     let mut v = ValidatorVisitor::new(stage, checked, tu);
     walk_translation_unit(&mut v, tu);
-    v.finalize(tu, source, locations, uniforms)
+    v.finalize(tu, source, limits)
 }
 
 #[derive(Debug, Default)]
@@ -727,11 +724,10 @@ impl<'tree> ValidatorVisitor<'tree> {
         self,
         src: &TranslationUnit,
         source_text: &str,
-        location_limits: StageLocationLimits,
-        uniform_limits: UniformVectorLimits,
+        limits: crate::ContextShaderLimits,
     ) -> ValidationResult {
         let mut result = ValidationResult::default();
-        stage_locations::check(src, self.stage, location_limits, &mut result.errors);
+        stage_locations::check(src, self.stage, limits.locations, &mut result.errors);
         for span in self.nonconstant_output_indices {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -1035,7 +1031,7 @@ impl<'tree> ValidatorVisitor<'tree> {
             }
         }
         if src.effective_version() == 100
-            && attr_slots > MAX_VERTEX_ATTRIBS
+            && attr_slots > limits.legacy_attribute_streams
             && self.stage == ShaderStage::Vertex
         {
             result.errors.push(WebGlDiagnostic {
@@ -1043,18 +1039,18 @@ impl<'tree> ValidatorVisitor<'tree> {
                 kind: WebGlDiagnosticKind::PackingLimitExceeded {
                     class: "attribute",
                     used: attr_slots,
-                    limit: MAX_VERTEX_ATTRIBS,
+                    limit: limits.legacy_attribute_streams,
                 },
                 span: first_attr,
             });
         }
-        if varying_slots > MAX_VARYING_VECTORS {
+        if varying_slots > limits.varying_vectors {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
                 kind: WebGlDiagnosticKind::PackingLimitExceeded {
                     class: "varying",
                     used: varying_slots,
-                    limit: MAX_VARYING_VECTORS,
+                    limit: limits.varying_vectors,
                 },
                 span: first_varying,
             });
@@ -1062,7 +1058,7 @@ impl<'tree> ValidatorVisitor<'tree> {
         result.errors.extend(uniform_packing::check(
             src,
             self.stage,
-            uniform_limits.for_stage(self.stage),
+            limits.uniforms.for_stage(self.stage),
         ));
 
         // Render info_log. ANGLE / Chrome shape: one line per

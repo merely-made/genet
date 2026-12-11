@@ -544,7 +544,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }
-        if value < 0 || value as usize >= MAX_TEXTURE_IMAGE_UNITS {
+        if value < 0 || value as u32 >= self.texture_image_units() {
             self.record_error(WebGlError::InvalidValue);
             return;
         }

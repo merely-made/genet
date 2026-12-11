@@ -50,6 +50,7 @@ pub mod visit;
 
 pub use ast::TranslationUnit;
 pub use error::{Error, ErrorKind};
+pub use shader_constants::{ContextShaderLimits, TextureUnitLimits};
 pub use span::Span;
 
 use std::collections::{HashMap, HashSet};
@@ -152,18 +153,39 @@ pub fn compile_artifact_with_extensions(
     uniforms: Option<validate::UniformVectorLimits>,
     extensions: ShaderExtensions,
 ) -> Result<CompiledShader, CompileError> {
+    compile_artifact_configured(source, stage, extensions, |version| {
+        let uniforms = uniforms.unwrap_or_else(|| validate::UniformVectorLimits::portable(version));
+        ShaderConstants::new(version, locations, uniforms)
+    })
+}
+
+/// Compile using the effective limits selected by the context that owns this shader.
+pub fn compile_artifact_for_context(
+    source: &str,
+    stage: validate::ShaderStage,
+    limits: ContextShaderLimits,
+    extensions: ShaderExtensions,
+) -> Result<CompiledShader, CompileError> {
+    compile_artifact_configured(source, stage, extensions, |version| {
+        ShaderConstants::for_context(version, limits)
+    })
+}
+
+fn compile_artifact_configured(
+    source: &str,
+    stage: validate::ShaderStage,
+    extensions: ShaderExtensions,
+    constants: impl FnOnce(u32) -> ShaderConstants,
+) -> Result<CompiledShader, CompileError> {
     let tu =
         parse_source_with_options(source, stage == validate::ShaderStage::Fragment, extensions)
             .map_err(CompileError::Parse)?;
-    let version = tu.effective_version();
-    let uniforms = uniforms.unwrap_or_else(|| validate::UniformVectorLimits::portable(version));
-    let constants = ShaderConstants::new(version, locations, uniforms);
+    let constants = constants(tu.effective_version());
     let checked = check::check_with_constants(&tu, Some(stage), constants);
     if !checked.diagnostics.is_empty() {
         return Err(CompileError::Check(checked.diagnostics));
     }
-    let validation =
-        validate::validate_with_limits(&tu, source, stage, &checked, locations, uniforms);
+    let validation = validate::validate_with_limits(&tu, source, stage, &checked, constants.limits);
     if validation.num_errors() > 0 {
         return Err(CompileError::Validate(validation));
     }
@@ -288,6 +310,7 @@ fn plan_link(
             "shader language version mismatch: vertex ESSL {vertex_version}, fragment ESSL {fragment_version}"
         )));
     }
+    shader_constants::validate_texture_use(vertex, fragment).map_err(LinkedCompileError::Link)?;
     let blocks = |shader: &PreparedShader| {
         reflect::std140::blocks(&shader.tu, shader.stage, &shader.types, shader.constants)
             .map_err(LinkedCompileError::Lower)

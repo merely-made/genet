@@ -7,6 +7,64 @@ use super::*;
 use crate::{CANONICAL_TRIANGLE_FRAGMENT_SHADER, CANONICAL_TRIANGLE_VERTEX_SHADER};
 
 #[test]
+fn identical_shader_sources_link_against_each_owning_device_limit() {
+    const VERTEX: &str = "#version 300 es
+        layout(location=7) in vec2 p;
+        void main() { gl_Position = vec4(p,0.,1.); }";
+    const FRAGMENT: &str = "#version 300 es
+        precision highp float;
+        out vec4 color;
+        void main() { color = vec4(float(gl_MaxVertexAttribs) / 16., 0., 0., 1.); }";
+    let mut contexts = [8, 16].map(|attribute_limit| {
+        let (device, queue) = super::test_support::make_device_with_limits(
+            wgpu::Features::empty(),
+            wgpu::Limits {
+                max_vertex_attributes: attribute_limit,
+                ..wgpu::Limits::downlevel_defaults()
+            },
+        );
+        let mut context =
+            WebGlContext::from_wgpu_handles(device, queue, WebGlCanvasDescriptor::new(4, 4))
+                .unwrap();
+        context.profile = Profile::WebGl2;
+        let vertices = context.create_buffer();
+        context.bind_buffer(BufferTarget::ArrayBuffer, Some(vertices));
+        context.buffer_data_f32(
+            BufferTarget::ArrayBuffer,
+            &[-1., -1., 3., -1., -1., 3.],
+            BufferUsage::StaticDraw,
+        );
+        context.enable_vertex_attrib_array(7);
+        context.vertex_attrib_pointer_f32(7, 2, false, 0, 0);
+        context
+    });
+    for _ in 0..2 {
+        for (context, expected) in contexts.iter_mut().zip([128, 255]) {
+            let program = context.create_program_from_essl(VERTEX, FRAGMENT).unwrap();
+            context.use_program(Some(program));
+            context.draw_arrays(PrimitiveMode::Triangles, 0, 3);
+            let pixel = context.read_pixels(1, 1, 1, 1).unwrap();
+            assert_eq!(&pixel[..4], &[expected, 0, 0, 255]);
+            assert_eq!(context.translated_programs.len(), 1);
+            assert_eq!(context.get_error(), WebGlError::NoError);
+        }
+    }
+
+    let sparse = VERTEX.replace("location=7", "location=15");
+    let [low, high] = &mut contexts;
+    let program = high.create_program_from_essl(&sparse, FRAGMENT).unwrap();
+    high.use_program(Some(program));
+    high.enable_vertex_attrib_array(15);
+    high.vertex_attrib_pointer_f32(15, 2, false, 0, 0);
+    high.draw_arrays(PrimitiveMode::Triangles, 0, 3);
+    assert_eq!(high.get_error(), WebGlError::NoError);
+    assert!(low.create_program_from_essl(&sparse, FRAGMENT).is_none());
+    assert_eq!(low.get_error(), WebGlError::InvalidOperation);
+    low.enable_vertex_attrib_array(15);
+    assert_eq!(low.get_error(), WebGlError::InvalidValue);
+}
+
+#[test]
 fn webgl_context_clear_triangle_read_pixels_and_get_error() {
     let mut context = make_context(32, 32);
     assert_eq!(

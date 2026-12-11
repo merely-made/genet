@@ -106,12 +106,8 @@ impl WebGlContext {
                 self.get_vertex_attrib_offset(index, pname)?
             },
             VertexAttribDivisor { index, divisor } => {
-                let attrib = self
-                    .vertex_array_mut()
-                    .attribs
-                    .get_mut(index as usize)
-                    .ok_or(WebGlError::InvalidValue)?;
-                attrib.divisor = divisor;
+                let index = self.vertex_attrib_index(index)?;
+                self.vertex_array_mut().attribs[index].divisor = divisor;
                 Reply::None
             },
             VertexAttribPointer {
@@ -260,12 +256,8 @@ impl WebGlContext {
         index: u32,
         enabled: bool,
     ) -> Result<(), WebGlError> {
-        let attrib = self
-            .vertex_array_mut()
-            .attribs
-            .get_mut(index as usize)
-            .ok_or(WebGlError::InvalidValue)?;
-        attrib.enabled = enabled;
+        let index = self.vertex_attrib_index(index)?;
+        self.vertex_array_mut().attribs[index].enabled = enabled;
         Ok(())
     }
 
@@ -274,11 +266,8 @@ impl WebGlContext {
         index: u32,
         values: GenericVertexAttrib,
     ) -> Result<(), WebGlError> {
-        let attrib = self
-            .generic_attribs
-            .get_mut(index as usize)
-            .ok_or(WebGlError::InvalidValue)?;
-        *attrib = values;
+        let index = self.vertex_attrib_index(index)?;
+        self.generic_attribs[index] = values;
         Ok(())
     }
 
@@ -307,17 +296,14 @@ impl WebGlContext {
     }
 
     pub(super) fn get_vertex_attrib(&self, index: u32, pname: u32) -> Result<Reply, WebGlError> {
-        let attrib = self
-            .vertex_array()
-            .attribs
-            .get(index as usize)
-            .ok_or(WebGlError::InvalidValue)?;
+        let index = self.vertex_attrib_index(index)?;
+        let attrib = &self.vertex_array().attribs[index];
         Ok(match pname {
             0x8622 => Reply::Bool(attrib.enabled),
             0x8623 => Reply::Int(i64::from(attrib.size)),
             0x8624 => Reply::Int(attrib.stride as i64),
             0x8625 => Reply::Int(i64::from(attrib.ty)),
-            0x8626 => match self.generic_attribs[index as usize] {
+            0x8626 => match self.generic_attribs[index] {
                 GenericVertexAttrib::Float(value) => Reply::Float4(value),
                 GenericVertexAttrib::Sint(value) => {
                     Reply::Uniform(UniformValue::Int(value.to_vec()))
@@ -339,11 +325,8 @@ impl WebGlContext {
         index: u32,
         pname: u32,
     ) -> Result<Reply, WebGlError> {
-        let attrib = self
-            .vertex_array()
-            .attribs
-            .get(index as usize)
-            .ok_or(WebGlError::InvalidValue)?;
+        let index = self.vertex_attrib_index(index)?;
+        let attrib = &self.vertex_array().attribs[index];
         if pname != 0x8645 {
             return Err(WebGlError::InvalidEnum);
         }
@@ -369,11 +352,8 @@ impl WebGlContext {
         if buffer.is_none() && pointer.offset != 0 {
             return Err(WebGlError::InvalidOperation);
         }
-        let attrib = self
-            .vertex_array_mut()
-            .attribs
-            .get_mut(index as usize)
-            .ok_or(WebGlError::InvalidValue)?;
+        let index = self.vertex_attrib_index(index)?;
+        let attrib = &mut self.vertex_array_mut().attribs[index];
         *attrib = VertexAttribState {
             enabled: attrib.enabled,
             divisor: attrib.divisor,

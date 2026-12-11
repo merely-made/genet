@@ -56,7 +56,7 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        let fragment_outputs = self.color_slot_limit() as u32;
+        let limits = self.shader_limits();
         let Some(shader) = self.shaders.get_mut(&shader) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
@@ -70,27 +70,13 @@ impl WebGlContext {
             ShaderStage::Vertex => webgl_essl::validate::ShaderStage::Vertex,
             ShaderStage::Fragment => webgl_essl::validate::ShaderStage::Fragment,
         };
-        let device_limits = self.canvas.device.limits();
-        let location_limits = webgl_essl::validate::StageLocationLimits {
-            vertex_attributes: device_limits
-                .max_vertex_attributes
-                .min(MAX_VERTEX_ATTRIBS as u32),
-            fragment_outputs,
-        };
-        let uniform_limits = uniform_buffers::default_uniform_limits(&device_limits);
         let extensions = webgl_essl::ShaderExtensions {
             ext_frag_depth: self.profile == Profile::WebGl1
                 && self.extensions.has(super::extensions::FRAG_DEPTH),
             oes_standard_derivatives: self.profile == Profile::WebGl1
                 && self.extensions.has(super::extensions::STANDARD_DERIVATIVES),
         };
-        match compile_canonical_source(
-            &shader.source,
-            stage,
-            location_limits,
-            uniform_limits,
-            extensions,
-        ) {
+        match compile_canonical_source(&shader.source, stage, limits, extensions) {
             Ok(compiled) if self.profile == Profile::WebGl1 && compiled.version() != 100 => {
                 shader.info_log = "WebGL 1 requires GLSL ES 1.00".into();
             },
@@ -276,18 +262,23 @@ impl WebGlContext {
             .or_insert_with(|| translated.clone());
         let reflection = translated.reflection.clone();
         if let Err(message) =
-            uniform_buffers::validate_uniform_blocks(&self.canvas.device, &reflection)
+            shader_limits::validate_sample_bindings(&self.canvas.device, &reflection).and_then(
+                |()| uniform_buffers::validate_uniform_blocks(&self.canvas.device, &reflection),
+            )
         {
             self.set_program_link_failure(program, message);
             return;
         }
+        let max_vertex_attribs = self.max_vertex_attribs() as usize;
         let Some(program_object) = self.programs.get_mut(&program) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let Some(attribute_locations) =
-            assign_attribute_locations(&reflection, &program_object.requested_attribute_locations)
-        else {
+        let Some(attribute_locations) = assign_attribute_locations(
+            &reflection,
+            &program_object.requested_attribute_locations,
+            max_vertex_attribs,
+        ) else {
             self.set_program_link_failure(
                 program,
                 "program link failed: conflicting vertex attribute locations",
@@ -418,7 +409,7 @@ impl WebGlContext {
         index: u32,
         name: String,
     ) -> Result<(), WebGlError> {
-        if index as usize >= MAX_VERTEX_ATTRIBS || name.len() > 256 {
+        if index >= self.max_vertex_attribs() || name.len() > 256 {
             return Err(WebGlError::InvalidValue);
         }
         if name.starts_with("gl_") || name.starts_with("webgl_") || name.starts_with("_webgl_") {
@@ -551,10 +542,12 @@ impl WebGlContext {
 fn assign_attribute_locations(
     reflection: &ProgramReflection,
     requested: &HashMap<String, u32>,
+    max_vertex_attribs: usize,
 ) -> Option<Vec<Option<u32>>> {
-    let mut occupied = [false; MAX_VERTEX_ATTRIBS];
+    let mut occupied_slots = [false; MAX_VERTEX_ATTRIBS];
+    let occupied = &mut occupied_slots[..max_vertex_attribs];
     let mut active_slots = [(false, None); MAX_VERTEX_ATTRIBS];
-    if reflection.attributes.len() > active_slots.len() {
+    if reflection.attributes.len() > max_vertex_attribs {
         return None;
     }
     for (slot, attribute) in active_slots.iter_mut().zip(&reflection.attributes) {

@@ -131,7 +131,7 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        if unit as usize >= MAX_TEXTURE_IMAGE_UNITS {
+        if unit >= self.texture_image_units() {
             self.record_error(WebGlError::InvalidEnum);
             return;
         }

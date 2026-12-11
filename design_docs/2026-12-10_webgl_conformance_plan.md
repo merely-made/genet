@@ -777,3 +777,12 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   Bole and 99.3% on Vano. Even removing all measured non-comparison phases
   would not close the observed gap. The diagnostic does not qualify the
   generated pages or measure every cause of their deadlines.
+- 2026-12-11: Shader resource constants and context queries use the same
+  selected attribute, varying and texture-unit capacities without changing
+  valid sparse attribute locations. Two unchanged OGLES constant pages
+  finish eight runs and 136 checks across both engines and profiles.
+  Physical controls verify that location 15 works on the 16-location device.
+  Eight simultaneous attributes draw on
+  the selected renderer; nine link but fail to draw because it still uses
+  one native vertex stream per attribute under an eight-buffer limit.
+  That simultaneous-stream limit remains a release gap.

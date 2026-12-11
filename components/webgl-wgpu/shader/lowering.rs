@@ -52,18 +52,10 @@ pub(crate) fn translate_compiled_essl_pair(
 pub(crate) fn compile_canonical_source(
     source: &str,
     stage: EsslStage,
-    locations: webgl_essl::validate::StageLocationLimits,
-    uniforms: webgl_essl::validate::UniformVectorLimits,
+    limits: webgl_essl::ContextShaderLimits,
     extensions: webgl_essl::ShaderExtensions,
 ) -> Result<webgl_essl::CompiledShader, ShaderTranslationError> {
-    webgl_essl::compile_artifact_with_extensions(
-        source,
-        stage,
-        locations,
-        Some(uniforms),
-        extensions,
-    )
-    .map_err(Into::into)
+    webgl_essl::compile_artifact_for_context(source, stage, limits, extensions).map_err(Into::into)
 }
 
 pub(crate) fn validate_canonical_vertex_source(

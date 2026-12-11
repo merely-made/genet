@@ -771,3 +771,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   queryable without writable uniform locations. Both engines pass all
   12 runs of the three unchanged OGLES pages and seven independent GPU
   controls per engine.
+- 2026-12-11: An AMD Vulkan diagnostic reproduced the generated capture
+  timeout and timed ten real 128-by-128 image pairs with the original JS
+  pixel comparator. That comparator used 97.5% of measured phase time on
+  Bole and 99.3% on Vano. Even removing all measured non-comparison phases
+  would not close the observed gap. The diagnostic does not qualify the
+  generated pages or measure every cause of their deadlines.

@@ -202,6 +202,14 @@ external package name, version, source, and checksum entries. The
 published stack can continue changing without altering these frozen
 journals; later source revisions have separate runs.
 
+Both pre-dispatch Genet journals are sealed at all 3,823 keys. Each
+engine records 194 raw all-pass pages out of 966 in WebGL 1.0.4, and
+13 out of 2,857 in WebGL 2.0.1. Within the joint reference passes, the
+WebGL 1.0.4 baseline has 171 ordinary passes, one empty extension
+catalog, 21 shorter but unresolved assertion counts, and 744 gaps.
+The WebGL 2.0.1 baseline has 13 ordinary passes and 2,581 gaps. The
+frozen after-run is not yet sealed.
+
 Comparison keeps raw page outcomes separate from assertion coverage.
 An explicit fixture report that an extension was absent is not an
 ordinary full-coverage pass. The pinned extension enumerator can cover

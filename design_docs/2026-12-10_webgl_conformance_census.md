@@ -207,8 +207,7 @@ engine records 194 raw all-pass pages out of 966 in WebGL 1.0.4, and
 13 out of 2,857 in WebGL 2.0.1. Within the joint reference passes, the
 WebGL 1.0.4 baseline has 171 ordinary passes, one empty extension
 catalog, 21 shorter but unresolved assertion counts, and 744 gaps.
-The WebGL 2.0.1 baseline has 13 ordinary passes and 2,581 gaps. The
-frozen after-run is not yet sealed.
+The WebGL 2.0.1 baseline has 13 ordinary passes and 2,581 gaps.
 
 Comparison keeps raw page outcomes separate from assertion coverage.
 An explicit fixture report that an extension was absent is not an
@@ -220,13 +219,21 @@ regressions against joint browser passes and separates stop classes
 such as invalid resources and noncallable methods. The old frozen runs
 are read without rewriting their journals.
 
-At the 21:47 ET checkpoint, frozen after-Bole had recorded all 966 WebGL 1
-cases and part of WebGL 2. Its 412 raw WebGL 1 passes include 410 of the 937
-joint reference passes: 378 ordinary, one explicit extension absence, one
-empty extension catalog, and 30 with fewer assertions for an unresolved
-reason. There are seven joint-reference regressions in this checkpoint.
-All seven pass on both engines in later focused runs, which do not change
-the frozen counts. The whole matched after-pair is still running.
+Frozen after-Bole sealed at 23:56:51 ET with all 3,823 keys once and in
+manifest order. The coverage columns below count only the pages that both
+reference browsers passed. After-Vano is running on the same frozen setup.
+
+| Profile | Raw passes | Joint reference passes reached | Ordinary | Explicit extension absence | Empty catalog | Unresolved shorter |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| WebGL 1.0.4 | 412/966 | 410/937 | 378 | 1 | 1 | 30 |
+| WebGL 2.0.1 | 861/2,857 | 846/2,594 | 809 | 0 | 1 | 36 |
+
+Against the matched baseline and the joint browser passes, Bole gained
+224 WebGL 1 pages and 833 WebGL 2 pages. All seven regressions are in
+WebGL 1. Those seven pass on both engines in later focused runs, which
+do not change the frozen counts. The Bole shard and paired delta audits
+are in `matched-after/sealed-bole-audit.json` and
+`matched-after/bole-shard-paired-audit.json` in the evidence directory.
 
 The anonymous noncallable stops cannot all be assigned to missing GL
 methods. In targeted runs of unchanged dEQP `conditionals.html` on the

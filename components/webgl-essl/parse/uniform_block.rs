@@ -12,7 +12,7 @@ use crate::token::{Keyword, Punct, TokenKind};
 use super::Parser;
 
 impl Parser {
-    fn eat_punct(&mut self, punct: Punct) -> Option<Span> {
+    pub(super) fn eat_punct(&mut self, punct: Punct) -> Option<Span> {
         if self.peek_kind() != Some(&TokenKind::Punct(punct)) {
             return None;
         }

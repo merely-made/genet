@@ -523,3 +523,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   capability and preprocessor macro agree (3/3). Both pages finish in
   both engines and profiles. The matching protocol 13 worker verifies
   the query and invalid-enum result through the production GPU route.
+- 2026-12-10: File-scope inline struct declarations retain their named
+  instances and individual array lengths. Both engines now pass the two
+  struct pairs and all three positive macro pairs in the unchanged OGLES
+  build group. The group advances to 10 authored passes before a separate
+  local declarator error. The compiler passes 566 checks. This does not
+  qualify struct uniform arrays, struct varyings, or local type scopes.

@@ -24,6 +24,7 @@ use crate::token::{Keyword, Punct, Token, TokenKind};
 mod decl;
 mod expr;
 mod stmt;
+mod struct_def;
 mod uniform_block;
 
 pub fn parse(tokens: Vec<Token>, src_len: usize) -> Result<TranslationUnit, Error> {
@@ -48,12 +49,15 @@ fn parse_with_fragment_output_alias(
         src_len,
         fragment_output_alias,
         struct_indices: std::collections::HashMap::new(),
+        next_struct_index: 0,
         uniform_matrix_order: MatrixOrder::default(),
     };
     let start = p.peek_span().start;
     let mut decls = Vec::new();
     while !p.at_end() {
-        decls.push(p.external_decl()?);
+        if !p.file_scope_struct(&mut decls)? {
+            decls.push(p.external_decl()?);
+        }
     }
     Ok(TranslationUnit {
         decls,
@@ -77,6 +81,7 @@ struct Parser {
     /// registry (assigned in source order). `type_spec` accepts
     /// any identifier in this map as a user-named struct type.
     struct_indices: std::collections::HashMap<String, u32>,
+    next_struct_index: u32,
 }
 
 impl Parser {

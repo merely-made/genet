@@ -7,7 +7,7 @@
 
 use crate::ast::{
     ExternalDecl, FunctionDef, GlobalDecl, Param, PrecisionDecl, PrecisionQualifier,
-    StorageQualifier, StructDecl, StructField, TypeKind, TypeSpec,
+    StorageQualifier, StructField, TypeKind, TypeSpec,
 };
 use crate::error::{Error, ErrorKind};
 use crate::span::Span;
@@ -19,9 +19,6 @@ impl Parser {
     pub(super) fn external_decl(&mut self) -> Result<ExternalDecl, Error> {
         if let Some(start) = self.eat_keyword(Keyword::Precision) {
             return self.precision_decl(start);
-        }
-        if let Some(start) = self.eat_keyword(Keyword::Struct) {
-            return self.struct_decl(start);
         }
         if let Some(start) = self.eat_keyword(Keyword::Layout) {
             self.expect_punct(Punct::LParen, "`(` after layout")?;
@@ -46,41 +43,6 @@ impl Parser {
         // without a storage qualifier. The next-after-name token picks:
         // `(` => function, `;` => global.
         self.type_starting_decl()
-    }
-
-    fn struct_decl(&mut self, start: Span) -> Result<ExternalDecl, Error> {
-        let (name, name_span) = match self.peek_kind() {
-            Some(TokenKind::Ident(_)) => {
-                let (n, s) = self.expect_ident("struct name")?;
-                (Some(n), Some(s))
-            },
-            _ => (None, None),
-        };
-        // Register the name in the parser's struct-index map so
-        // subsequent `type_spec` calls accept it as a user type.
-        // The index matches the order this StructDecl will appear
-        // in the translation unit's decls list (counting only
-        // Struct ExternalDecls).
-        if let Some(n) = &name {
-            let idx = self.struct_indices.len() as u32;
-            self.struct_indices.insert(n.clone(), idx);
-        }
-        self.expect_punct(Punct::LBrace, "`{` (struct body)")?;
-        let mut fields = Vec::new();
-        loop {
-            match self.peek_kind() {
-                Some(TokenKind::Punct(Punct::RBrace)) | None => break,
-                _ => self.struct_field_line(&mut fields)?,
-            }
-        }
-        self.expect_punct(Punct::RBrace, "`}` (struct body)")?;
-        let semi = self.expect_punct(Punct::Semi, "`;` after struct")?;
-        Ok(ExternalDecl::Struct(StructDecl {
-            name,
-            name_span,
-            fields,
-            span: start.merge(semi),
-        }))
     }
 
     pub(super) fn struct_field_line(&mut self, fields: &mut Vec<StructField>) -> Result<(), Error> {
@@ -264,25 +226,8 @@ impl Parser {
         let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
         let (name, name_span) = self.expect_ident("variable name")?;
-        let array_length = if matches!(sq, StorageQualifier::Uniform | StorageQualifier::Out)
-            && matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::LBracket)))
-        {
-            self.bump();
-            let length = self.expr()?;
-            let elements = length
-                .integer_literal()
-                .and_then(|value| u32::try_from(value).ok())
-                .filter(|&value| value > 0)
-                .ok_or_else(|| {
-                    Error::new(
-                        ErrorKind::Unsupported {
-                            what: "global array bounds other than positive integer literals",
-                        },
-                        length.span(),
-                    )
-                })?;
-            self.expect_punct(Punct::RBracket, "`]`")?;
-            Some(elements)
+        let array_length = if matches!(sq, StorageQualifier::Uniform | StorageQualifier::Out) {
+            self.global_array_length()?
         } else {
             None
         };
@@ -307,6 +252,25 @@ impl Parser {
             init,
             span: start_span.merge(semi),
         }))
+    }
+
+    pub(super) fn global_array_length(&mut self) -> Result<Option<u32>, Error> {
+        let Some((length, _)) = self.optional_array_length()? else {
+            return Ok(None);
+        };
+        let elements = length
+            .integer_literal()
+            .and_then(|value| u32::try_from(value).ok())
+            .filter(|&value| value > 0)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorKind::Unsupported {
+                        what: "global array bounds other than positive integer literals",
+                    },
+                    length.span(),
+                )
+            })?;
+        Ok(Some(elements))
     }
 
     fn type_starting_decl(&mut self) -> Result<ExternalDecl, Error> {

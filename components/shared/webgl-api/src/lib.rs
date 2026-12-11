@@ -17,6 +17,18 @@ pub use pixels::{PixelArrayKind, PixelSource, ReadDestination};
 pub use query::QueryCommand;
 pub use reply::{Reply, UniformValue};
 
+/// Plain declarations used by the host's separately versioned worker codec.
+#[doc(hidden)]
+pub const WIRE_DECLARATIONS: &[&str] = &[
+    include_str!("lib.rs"),
+    include_str!("compressed.rs"),
+    include_str!("context.rs"),
+    include_str!("feedback.rs"),
+    include_str!("pixels.rs"),
+    include_str!("query.rs"),
+    include_str!("reply.rs"),
+];
+
 /// A handle issued by one context. Zero is the WebIDL null object.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct ObjectId(pub u64);

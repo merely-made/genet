@@ -48,6 +48,10 @@ use crate::attachments::{Attachments, envelope_token};
 use crate::canvas::FrameSlots;
 use crate::{FetchHandler, FetchOutcome, FetchRequest, HostState, Runtime, SharedHost, js_str};
 
+mod webgl;
+
+pub(crate) use webgl::device_transition as webgl_device_transition;
+
 /// A host must explicitly accept cooperative shutdown for trusted scripts.
 /// The default requires an explicitly configured native helper process so
 /// running VM work and its nested worker tree can be killed and reaped.
@@ -142,6 +146,8 @@ pub(crate) enum ToWorker {
     Idb(u64, Vec<u16>),
     /// IndexedDB events wait for the worker; it polls for them.
     IdbEvents,
+    WebGl(u64, Attachments),
+    WebGlDevice(webgl::DeviceTransition),
     Terminate,
 }
 
@@ -162,6 +168,7 @@ pub(crate) enum FromWorker {
     Resource(u64, Box<FetchRequest>),
     /// An IndexedDB command, run by the owner (`indexeddb::serve_worker`).
     Idb(u64, Vec<u16>),
+    WebGl(u64, Attachments),
     /// "I have consumed n messages and have nothing left to do." The count is
     /// what makes it safe: the page only believes it if `n` matches everything
     /// it has sent, so a report that crossed a later message in flight is
@@ -251,6 +258,7 @@ pub(crate) struct WorkerBoot {
 pub(crate) struct WorkerHandle {
     tx: WorkerSender<ToWorker>,
     rx: Receiver<FromWorker>,
+    webgl: webgl::OwnedContexts,
     /// Frames the worker committed to placeholders, latest per placeholder.
     frames: FrameSlots,
     join: Option<std::thread::JoinHandle<()>>,
@@ -293,6 +301,8 @@ pub(crate) struct WorkerLink {
     script_url: String,
     /// The owner said IndexedDB events wait (`ToWorker::IdbEvents`).
     idb_wanted: bool,
+    webgl_transitions: VecDeque<webgl::DeviceTransition>,
+    webgl_generation: u64,
 }
 
 impl WorkerLink {
@@ -307,6 +317,8 @@ impl WorkerLink {
     fn receive(&mut self, msg: ToWorker) {
         if matches!(msg, ToWorker::IdbEvents) {
             self.idb_wanted = true;
+        } else if let ToWorker::WebGlDevice(transition) = msg {
+            self.webgl_transitions.push_back(transition);
         } else if let Some(e) = Self::envelope(msg) {
             self.inbox.push_back(e);
         }
@@ -651,6 +663,8 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         terminated: false,
         script_url: url.clone(),
         idb_wanted: false,
+        webgl_transitions: VecDeque::new(),
+        webgl_generation: 0,
         resource_timeout: match policy {
             WorkerPolicy::TrustedCooperative {
                 resource_timeout, ..
@@ -669,6 +683,7 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         },
     };
     rt.set_worker_policy(policy);
+    rt.set_webgl_factory(webgl::proxy_factory(link.clone()));
     rt.host().borrow_mut().worker_link = Some(link.clone());
     if let Some(store) = blob_urls {
         rt.host().borrow_mut().blob_urls = store;
@@ -740,6 +755,7 @@ fn run_worker_loop<E: ScriptEngine>(
             break;
         }
         let mut work = 0usize;
+        work += webgl::apply_device_transitions(rt, link);
         if !link.borrow().inbox.is_empty() {
             idle_sent = false;
             let _ = {
@@ -802,7 +818,12 @@ fn run_worker_loop<E: ScriptEngine>(
 
 /// Send this worker's placeholder-bound canvases that changed this turn.
 fn commit_canvas_frames(host: &SharedHost, link: &Rc<RefCell<WorkerLink>>) {
-    let frames = host.borrow_mut().canvas.commit_frames();
+    let frames = {
+        let mut host = host.borrow_mut();
+        let mut frames = host.canvas.commit_frames();
+        frames.extend(host.take_webgl_frames());
+        frames
+    };
     if frames.is_empty() {
         return;
     }
@@ -1017,6 +1038,7 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
             h.workers.push(WorkerHandle {
                 tx: tx_to,
                 rx: rx_from,
+                webgl: webgl::OwnedContexts::default(),
                 frames,
                 join,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -1077,6 +1099,7 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerTerminate {
         let id: usize = arg_string::<E>(cx, 0)?.parse().unwrap_or(usize::MAX);
         with_host::<E, _>(cx, |h| {
             if let Some(w) = h.workers.get_mut(id) {
+                w.webgl.clear();
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(process) = w.process.as_mut() {
                     // Process termination bypasses a full data queue.
@@ -1357,6 +1380,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
     let mut work = 0usize;
     let mut requests: Vec<(usize, u64, Box<FetchRequest>)> = Vec::new();
     let mut idb_requests: Vec<(usize, u64, Vec<u16>)> = Vec::new();
+    let mut webgl_requests = Vec::new();
     {
         let mut h = host.borrow_mut();
         for i in 0..h.workers.len() {
@@ -1369,6 +1393,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                 let w = &mut h.workers[i];
                 w.alive = false;
                 w.idle = true;
+                w.webgl.clear();
                 if let Some(process) = w.process.as_mut() {
                     let _ = process.shutdown(true);
                 }
@@ -1399,6 +1424,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                     Err(TryRecvError::Disconnected) => {
                         h.workers[i].alive = false;
                         h.workers[i].idle = true;
+                        h.workers[i].webgl.clear();
                         #[cfg(not(target_arch = "wasm32"))]
                         if let Some(process) = h.workers[i].process.as_mut() {
                             let _ = process.shutdown(true);
@@ -1415,6 +1441,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                     FromWorker::Closed => {
                         h.workers[i].alive = false;
                         h.workers[i].idle = true;
+                        h.workers[i].webgl.clear();
                         #[cfg(not(target_arch = "wasm32"))]
                         if let Some(process) = h.workers[i].process.as_mut() {
                             let _ = process.shutdown(false);
@@ -1462,6 +1489,10 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                     FromWorker::Idb(id, command) => {
                         h.workers[i].idle = false;
                         idb_requests.push((i, id, command));
+                    },
+                    FromWorker::WebGl(id, packet) => {
+                        h.workers[i].idle = false;
+                        webgl_requests.push((i, id, packet));
                     },
                 }
             }
@@ -1527,6 +1558,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
         work += 1;
     }
     work += serve_indexeddb(&host, idb_requests);
+    work += webgl::serve(&host, webgl_requests);
     let queued = host.borrow().worker_events.len();
     if queued > 0 {
         let task = crate::checkpoint::EventTask::enter(&rt.agent);
@@ -1618,6 +1650,7 @@ pub(crate) fn shutdown(host: &SharedHost) -> WorkerShutdownReport {
                     w.sent.fetch_sub(1, Ordering::Release);
                 }
                 w.alive = false;
+                w.webgl.clear();
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     (
@@ -1953,6 +1986,7 @@ mod shutdown_tests {
         host.borrow_mut().workers.push(WorkerHandle {
             tx: WorkerSender::Thread(tx),
             rx: reply_rx,
+            webgl: Default::default(),
             join: Some(join),
             #[cfg(not(target_arch = "wasm32"))]
             process: None,
@@ -2006,6 +2040,7 @@ mod shutdown_tests {
             nested.borrow_mut().workers.push(WorkerHandle {
                 tx: WorkerSender::Thread(nested_tx),
                 rx: reply_rx,
+                webgl: Default::default(),
                 join: Some(inner),
                 #[cfg(not(target_arch = "wasm32"))]
                 process: None,
@@ -2028,6 +2063,7 @@ mod shutdown_tests {
         parent.borrow_mut().workers.push(WorkerHandle {
             tx: WorkerSender::Thread(outer_tx),
             rx: reply_rx,
+            webgl: Default::default(),
             join: Some(outer),
             #[cfg(not(target_arch = "wasm32"))]
             process: None,

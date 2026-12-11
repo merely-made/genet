@@ -1,0 +1,175 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+use std::time::{Duration, Instant};
+
+use script_engine_api::ScriptEngine;
+use script_runtime_api::{NoScriptLoader, Runtime, ScriptResourceLoader};
+
+use super::webgl_factory;
+
+struct Probe;
+
+impl ScriptResourceLoader for Probe {
+    fn load(&self, url: &str) -> Option<String> {
+        url.ends_with("/probe.js").then(|| WORKER.to_owned())
+    }
+}
+
+const WORKER: &str = r#"
+function check(ok, message) { if (!ok) throw Error(message); }
+function pixel(gl) {
+  var data = new Uint8Array(4);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  return data.join(',');
+}
+onmessage = function(e) {
+  if (e.data === 'denied') {
+    const candidate = new OffscreenCanvas(4, 4);
+    check(candidate.getContext('webgl') === null && candidate.getContext('webgl2') === null &&
+          candidate.getContext('2d') !== null, 'owner refusal must not claim the context mode');
+    postMessage('denied');
+    return;
+  }
+  function clear(gl, r, g, b) {
+    gl.clearColor(r, g, b, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+  const a = e.data, b = new OffscreenCanvas(5, 5);
+  const gl = a.getContext('webgl'), gl2 = b.getContext('webgl2');
+  check(gl instanceof WebGLRenderingContext && gl2 instanceof WebGL2RenderingContext, 'profiles');
+  check(gl.canvas === a && gl2.canvas === b && a.getContext('webgl') === gl &&
+        a.getContext('webgl2') === null && b.getContext('2d') === null, 'canvas identity and mode');
+  a.width = 6;
+  check(gl.drawingBufferWidth === 6 && gl2.drawingBufferWidth === 5, 'independent size');
+  clear(gl, 1, 0, 0);
+  clear(gl2, 0, 0, 1);
+  check(pixel(gl) === '255,0,0,255' && pixel(gl2) === '0,0,255,255', 'independent GPU pixels');
+  gl.clear(0x80000000);
+  check(gl.getError() === gl.INVALID_VALUE, 'backend rejection');
+  const buffer = gl2.createBuffer();
+  gl2.bindBuffer(gl2.ARRAY_BUFFER, buffer);
+  gl2.bufferData(gl2.ARRAY_BUFFER, new Uint8Array([0, 255, 128, 1]), gl2.STATIC_DRAW);
+  const restored = new Uint8Array(4);
+  gl2.getBufferSubData(gl2.ARRAY_BUFFER, 0, restored);
+  check(restored.join(',') === '0,255,128,1', 'binary round trip');
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  check(gl.getError() === gl.INVALID_OPERATION, 'foreign resource');
+  const image = b.transferToImageBitmap(), read = new OffscreenCanvas(5, 5).getContext('2d');
+  read.drawImage(image, 0, 0);
+  check(read.getImageData(0, 0, 1, 1).data.join(',') === '0,0,255,255' &&
+        pixel(gl2) === '0,0,0,0', 'bitmap transfer and drawing buffer replacement');
+  const fence = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl2.finish();
+  check(gl2.getSyncParameter(fence, gl2.SYNC_STATUS) === gl2.UNSIGNALED, 'same-task fence');
+  setTimeout(() => {
+    check(gl2.getSyncParameter(fence, gl2.SYNC_STATUS) === gl2.SIGNALED, 'next-task fence');
+    postMessage('ready');
+  }, 0);
+  a.addEventListener('webglcontextlost', e => {
+    check(e.isTrusted && e.target === a && e.cancelable && gl.isContextLost() && gl2.isContextLost() &&
+          gl.getError() === gl.CONTEXT_LOST_WEBGL && gl.getError() === gl.NO_ERROR, 'device loss');
+    e.preventDefault();
+    postMessage('lost');
+  });
+  a.addEventListener('webglcontextrestored', e => {
+    check(e.isTrusted && a.getContext('webgl') === gl && gl.canvas === a && !gl.isContextLost() &&
+          gl2.isContextLost() && !gl2.isBuffer(buffer), 'canceled loss restored in place');
+    clear(gl, 0, 1, 0);
+    check(pixel(gl) === '0,255,0,255', 'restored drawing buffer');
+    postMessage('restored');
+  });
+};
+"#;
+
+fn receive<E: ScriptEngine>(runtime: &mut Runtime<E>, expected: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        runtime.pump_workers();
+        let value = runtime.eval("error || seen").unwrap();
+        let message = runtime.value_to_string(&value).unwrap();
+        if message == expected && !runtime.has_worker_work() {
+            return;
+        }
+        assert!(!message.starts_with("error:"), "{expected}: {message}");
+        assert!(
+            Instant::now() < deadline,
+            "expected {expected}, observed {message}"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn assert_placeholder<E: ScriptEngine>(runtime: &mut Runtime<E>, expected: &str) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        runtime.pump_workers();
+        let value = eval(
+            runtime,
+            "reader.drawImage(element, 0, 0); reader.getImageData(0,0,1,1).data.join(',')",
+        );
+        let pixel = runtime.value_to_string(&value).unwrap();
+        if pixel == expected {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "expected placeholder {expected}, got {pixel}"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn eval<E: ScriptEngine>(runtime: &mut Runtime<E>, code: &str) -> E::Value {
+    runtime
+        .eval(code)
+        .unwrap_or_else(|error| panic!("{}\n{code}", runtime.describe_error(&error)))
+}
+
+fn control<E: ScriptEngine>() {
+    let mut runtime = Runtime::<E>::new().unwrap();
+    runtime.set_base_url("https://worker.test/page").unwrap();
+    runtime.parse_document_interleaved(
+        "<canvas id='placeholder' width='4' height='4'></canvas>",
+        &NoScriptLoader,
+    );
+    runtime.set_script_resource_loader(Box::new(Probe));
+    runtime.set_worker_process_launcher(
+        crate::worker_helper::launcher::<E>()
+            .expect("set GENET_WORKER_HELPER to the matching genet-worker-process binary"),
+    );
+    eval(
+        &mut runtime,
+        r#"
+        var error = '', seen = '', owner = new Worker('probe.js');
+        owner.onmessage = e => { seen = e.data; };
+        owner.onerror = e => { error = 'error:' + e.message; };
+        owner.postMessage('denied');
+    "#,
+    );
+    receive(&mut runtime, "denied");
+    runtime.set_webgl_factory(webgl_factory());
+    eval(
+        &mut runtime,
+        r#"
+        var element = document.getElementById('placeholder');
+        var offscreen = element.transferControlToOffscreen();
+        var reader = new OffscreenCanvas(8, 8).getContext('2d');
+        owner.postMessage(offscreen, [offscreen]);
+    "#,
+    );
+    receive(&mut runtime, "ready");
+    assert_placeholder(&mut runtime, "255,0,0,255");
+    runtime.webgl_device_lost().unwrap();
+    receive(&mut runtime, "lost");
+    runtime.webgl_device_restored().unwrap();
+    receive(&mut runtime, "restored");
+    assert_placeholder(&mut runtime, "0,255,0,255");
+}
+
+#[test]
+#[ignore = "requires the matching native worker helper; set GENET_WORKER_HELPER"]
+fn worker_webgl_uses_the_production_gpu_and_frame_route() {
+    control::<script_engine_boa::BoaEngine>();
+    control::<script_engine_nova::NovaEngine>();
+}

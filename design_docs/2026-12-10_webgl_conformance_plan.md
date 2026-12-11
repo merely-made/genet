@@ -422,3 +422,11 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   Canvas 2D. The unchanged default-framebuffer scissor page now completes
   without failures in both profiles on both engines. The separate scissor
   and viewport pages pass 197 and 165 assertions per occurrence.
+- 2026-12-10: Dedicated-worker OffscreenCanvas WebGL uses the owning
+  process's production GPU device and typed commands over worker protocol
+  6. Both engines finish the unchanged context-creation and ImageBitmap
+  pages (twelve engine/profile occurrences, two assertions in each).
+  Native controls also verify independent pixels, binary buffer replies,
+  cross-context rejection, task-boundary fences, transferred frames and
+  restoration on the same WebGL object. This does not close the whole
+  OffscreenCanvas catalog or qualify the context-loss extension.

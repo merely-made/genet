@@ -20,6 +20,7 @@ use script_runtime_api::WebGlFactory;
 use serde_json::{Value, json};
 
 mod reporting;
+mod worker;
 use reporting::{CaseReports, record};
 
 use crate::harness::{

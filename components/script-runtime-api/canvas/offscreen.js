@@ -10,6 +10,8 @@
   var agent = globalThis.__agentTimers || {};
   var c2d = agent.canvas2d;
   delete agent.canvas2d;
+  var webgl = agent.webglOffscreen;
+  delete agent.webglOffscreen;
   var FormOps = globalThis.__formsPrivate;
   var NativePromise = Promise, U8 = Uint8Array, F64 = Float64Array, U8C = Uint8ClampedArray;
   var fromCharCode = String.fromCharCode, btoa = globalThis.btoa;
@@ -108,12 +110,21 @@
   });
   O.setPrototypeOf(OffscreenCanvas, EventTargetCtor);
   function contextRecord(slot) { return slot.mode === '2d' ? get(c2d.records, slot.context) : null; }
+  function isWebGL(slot) { return slot.mode === 'webgl' || slot.mode === 'webgl2'; }
+  function webglImage(slot, replace) {
+    if (!slot.width || !slot.height) return null;
+    var pixels = webgl.snapshot(slot.context, replace);
+    if (!pixels) return null;
+    var id = imageOp(IMG.FROM_DATA, pixels.bytes, pixels.width, pixels.height, pixels.premultiplied ? 1 : 0);
+    return id === null ? null : { id: +id, width: pixels.width, height: pixels.height, temp: true, clean: true };
+  }
   ['width', 'height'].forEach(function(name) {
     attribute(OffscreenCanvas.prototype, name, function() { return canvasSlot(this)[name]; }, function(v) {
       var slot = liveSlot(this);
       slot[name] = enforceRange(v, MAX_LONG_LONG, name);
       var rec = contextRecord(slot);
       if (rec) c2d.resize(rec, slot.width, slot.height);
+      else if (isWebGL(slot)) webgl.resize(slot.context, slot.width, slot.height);
     });
   });
   method(OffscreenCanvas.prototype, 'getContext', function getContext(contextId) {
@@ -122,17 +133,25 @@
     var kind = enumValue(contextId, CONTEXT_IDS, 'OffscreenRenderingContextId');
     if (slot.detached) throw domError('InvalidStateError', 'The OffscreenCanvas has been detached.');
     if (slot.mode !== 'none') return slot.mode === kind ? slot.context : null;
-    if (kind !== '2d') return null;
-    var attributes = c2d.attributes(arguments[1]);
-    var context = c2d.makeContext(c2d.OffscreenContext, this, null, [slot.width, slot.height], attributes, slot.placeholder);
+    var context;
+    if (kind === '2d') {
+      var attributes = c2d.attributes(arguments[1]);
+      context = c2d.makeContext(c2d.OffscreenContext, this, null, [slot.width, slot.height], attributes, slot.placeholder);
+    } else if (kind === 'webgl' || kind === 'webgl2') {
+      context = webgl.make(this, slot.width, slot.height, kind === 'webgl2' ? 2 : 1, arguments[1], slot.placeholder);
+    } else return null;
     if (!context) return null;
-    slot.mode = '2d';
+    slot.mode = kind;
     slot.context = context;
     return context;
   });
   method(OffscreenCanvas.prototype, 'transferToImageBitmap', function transferToImageBitmap() {
     var slot = liveSlot(this);
     if (slot.mode === 'none') throw domError('InvalidStateError', 'The OffscreenCanvas has no rendering context.');
+    if (isWebGL(slot)) {
+      var image = webglImage(slot, true);
+      return image ? makeBitmap(image.id, image.width, image.height, true) : makeBitmap(-1, slot.width, slot.height);
+    }
     var rec = contextRecord(slot);
     if (!rec || !slot.width || !slot.height) return makeBitmap(-1, slot.width, slot.height);
     var id = c2d.query(rec, Q.SNAPSHOT);
@@ -148,7 +167,8 @@
       if (!slot.width || !slot.height) throw domError('IndexSizeError', 'The canvas has no pixels.');
       var rec = contextRecord(slot);
       if (rec && rec.tainted) throw domError('SecurityError', 'The canvas has been tainted by cross-origin data.');
-      var image = canvasImage(rec, slot.width, slot.height);
+      var snapshot = isWebGL(slot) ? webglImage(slot, false) : null;
+      var image = snapshot ? snapshot.id : canvasImage(rec, slot.width, slot.height);
       var blob = encodeBlob(image, type, quality);
       if (!blob) throw domError('EncodingError', 'The image could not be encoded.');
       setTimer(function() { resolve(blob); }, 0);
@@ -177,6 +197,7 @@
     var slot = get(canvases, image);
     if (!slot) return undefined;
     if (slot.detached) throw domError('InvalidStateError', 'The OffscreenCanvas has been detached.');
+    if (isWebGL(slot)) return webglImage(slot, false);
     return c2d.snapshot(contextRecord(slot), slot.width, slot.height);
   });
 

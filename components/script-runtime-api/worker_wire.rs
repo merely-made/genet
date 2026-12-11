@@ -1,7 +1,7 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
-//! Worker helper framing, protocol 5 (plan R6). A frame is a big-endian
+//! Worker helper framing, protocol 6 (plan R6). A frame is a big-endian
 //! `u32` length, then a kind byte and its body:
 //!
 //! - `JSON`: the message as JSON.
@@ -36,6 +36,7 @@ const TAG_BYTES: u8 = 1;
 
 /// Largest single binary section: one maximal canvas bitmap.
 const MAX_SECTION: usize = (MAX_PIXELS * 4) as usize;
+pub(crate) const MAX_WEBGL_PACKET_BYTES: usize = MAX_SECTION;
 /// Largest binary total in one frame.
 const MAX_BINARY: usize = 256 * 1024 * 1024;
 
@@ -54,12 +55,12 @@ pub(crate) trait Attached {
 impl Attached for ToWorker {
     fn take_attachments(&mut self) -> Attachments {
         match self {
-            Self::Message(_, a) | Self::PortMessage(_, _, a) => std::mem::take(a),
+            Self::Message(_, a) | Self::PortMessage(_, _, a) | Self::WebGl(_, a) => std::mem::take(a),
             _ => Attachments::default(),
         }
     }
     fn put_attachments(&mut self, attachments: Attachments) {
-        if let Self::Message(_, a) | Self::PortMessage(_, _, a) = self {
+        if let Self::Message(_, a) | Self::PortMessage(_, _, a) | Self::WebGl(_, a) = self {
             *a = attachments;
         }
     }
@@ -68,12 +69,12 @@ impl Attached for ToWorker {
 impl Attached for FromWorker {
     fn take_attachments(&mut self) -> Attachments {
         match self {
-            Self::Message(_, a) | Self::PortMessage(_, _, a) => std::mem::take(a),
+            Self::Message(_, a) | Self::PortMessage(_, _, a) | Self::WebGl(_, a) => std::mem::take(a),
             _ => Attachments::default(),
         }
     }
     fn put_attachments(&mut self, attachments: Attachments) {
-        if let Self::Message(_, a) | Self::PortMessage(_, _, a) = self {
+        if let Self::Message(_, a) | Self::PortMessage(_, _, a) | Self::WebGl(_, a) = self {
             *a = attachments;
         }
     }

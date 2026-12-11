@@ -68,8 +68,9 @@
       if (key) setContentAttribute(canvas, 'data-genet-external-texture-key', key);
       else moRemoveAttribute(canvas.__ref, 'data-genet-external-texture-key');
     },
-    event: function(canvas, type) {
+    event: function(canvas, type, offscreen) {
       var ev = webglContextEvent(type, false, true, false, true, '');
+      if (offscreen) return eventCore.dispatch(canvas, undefined, ev, '', false);
       return applyDOMBrand(dispatchNodeEvent, canvas, [ev]);
     }
   };

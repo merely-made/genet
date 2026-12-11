@@ -529,48 +529,6 @@
     get: function() { var ctx = contextState(this); return ctx.lost ? 0 : ctx.width; } });
   define(P, 'drawingBufferHeight', { enumerable: true, configurable: true,
     get: function() { var ctx = contextState(this); return ctx.lost ? 0 : ctx.height; } });
-  canvasBridge.bind = function(context, canvas) {
-    if (has(contexts, context)) {
-      var state = get(contexts, context);
-      state.canvas = canvas;
-      set(canvasContexts, canvas, state);
-    }
-  };
-  canvasBridge.profile = function(context) { return contextState(context).profile; };
-  globalThis.__webglDeviceTransition = function(phase) {
-    var count = 0;
-    for (var i = 0, length = instances.length; i < length; i++) {
-      var context = Weak ? apply(deref, instances[i], []) : instances[i];
-      if (!context) continue;
-      instances[count++] = instances[i];
-      var state = get(contexts, context);
-      if (!state.life.live) continue;
-      if (phase === 'mark-lost' && !state.lost) {
-        state.lost = true;
-        state.generation++;
-        state.queryWrappers = create(null);
-        state.pendingError = K.CONTEXT_LOST_WEBGL;
-        state.externalTextureKey = '';
-        state.notify = true;
-        if (state.canvas) canvasBridge.update(state.canvas, '');
-      } else if (phase === 'notify-lost' && state.notify) {
-        state.notify = false;
-        state.eligible = !!state.canvas && !canvasBridge.event(state.canvas, 'webglcontextlost');
-      } else if (phase === 'restore' && state.lost && state.eligible) {
-        if (restoreContext(S(state.id), state.width, state.height, state.profile, state.attributes[0], state.attributes[1]) !== '1') continue;
-        state.lost = false;
-        state.eligible = false;
-        state.pendingError = K.NO_ERROR;
-        setDrawingBuffer(state, send(state, 'drawingBuffer'));
-        canvasBridge.update(state.canvas, state.externalTextureKey);
-        canvasBridge.event(state.canvas, 'webglcontextrestored');
-      }
-    }
-    // A restored listener may already have created additional canvases.
-    for (var j = length; j < instances.length; j++) instances[count++] = instances[j];
-    instances.length = count;
-  };
-
   // Constructors on the global so tests can `instanceof` them.
   globalThis.WebGLRenderingContext = WebGLRenderingContext;
   globalThis.WebGL2RenderingContext = WebGL2RenderingContext;
@@ -586,7 +544,7 @@
   // Host / test helper: a bare context at the given drawing-buffer size
   // (defaults to the HTML canvas 300x150). A missing or refusing factory
   // returns null without constructing a JS context.
-  globalThis.__createWebGLContext = function(width, height, profile = 1, options = undefined) {
+  function makeWebGLContext(width, height, profile = 1, options = undefined) {
     lifetime();
     // A canvas resize can deliberately pass zero, which the host clamps to
     // one pixel. Keep the same dimensions for bare and canvas contexts.
@@ -597,4 +555,5 @@
     if (contextId === null) return null;
     var constructor = profile === 2 ? WebGL2RenderingContext : WebGLRenderingContext;
     return new constructor(constructionToken, contextId, w, h, attributes);
-  };
+  }
+  globalThis.__createWebGLContext = makeWebGLContext;

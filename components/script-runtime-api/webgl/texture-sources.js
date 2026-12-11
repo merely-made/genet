@@ -15,7 +15,7 @@
   c2d.sourceHooks.unshift(function(value) {
     var snapshot = snapshotWebGlCanvas(value);
     if (!snapshot) return snapshot;
-    var id = c2d.imageOp(FROM_DATA, snapshot.data, snapshot.width, snapshot.height, +snapshot.premultiplied);
+    var id = c2d.imageOp(FROM_DATA, snapshot.bytes, snapshot.width, snapshot.height, +snapshot.premultiplied);
     if (!id) return null;
     return { id: +id, width: snapshot.width, height: snapshot.height, temp: true, clean: true };
   });

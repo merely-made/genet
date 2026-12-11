@@ -8,7 +8,7 @@ use super::feedback_gpu::{CapturePipeline, CaptureTarget};
 use super::pipeline::program_binding_layout;
 use super::samplers::SamplerView;
 use super::vertex_arrays::{packed_type, scalar_size};
-use super::vertex_inputs::{float_component, integer_component};
+use super::vertex_inputs::float_components;
 use super::*;
 use webgl_essl::lower::{CAPTURE_WORKGROUP_SIZE, CaptureShader};
 
@@ -60,6 +60,9 @@ impl WebGlContext {
         let mut outputs = Vec::with_capacity(strides.len());
         for (slot, words) in self.feedback.bound().outputs.iter().zip(strides) {
             let slot = slot.ok_or(WebGlError::InvalidOperation)?;
+            if self.feedback_buffer_conflicts(slot.buffer) {
+                return Err(WebGlError::InvalidOperation);
+            }
             let buffer = self
                 .buffers
                 .get(&slot.buffer)
@@ -230,33 +233,23 @@ impl WebGlContext {
                 } else {
                     array.stride as usize
                 };
-                let end = array.offset
-                    + u64::from(first + draws_per_instance - 1) * array_stride as u64
-                    + array_width as u64;
+                let last_element = array.element_index(
+                    u64::from(first + draws_per_instance - 1),
+                    (records.end - 1) / u64::from(draws_per_instance),
+                );
+                let end = array.offset + last_element * array_stride as u64 + array_width as u64;
                 let storage = buffer.cpu_bytes(&self.canvas, array.offset..end)?;
                 let zeros = [0; 16];
-                for (destination, (vertex, _)) in bytes.chunks_exact_mut(stride).zip(vertices()) {
-                    let start = vertex as usize * array_stride;
+                for (destination, (vertex, instance)) in
+                    bytes.chunks_exact_mut(stride).zip(vertices())
+                {
+                    let start = array.element_index(u64::from(vertex), u64::from(instance))
+                        as usize
+                        * array_stride;
                     let source = storage.as_ref().map_or(&zeros[..array_width], |storage| {
                         &storage[start..start + array_width]
                     });
-                    let mut value = [0.0, 0.0, 0.0, 1.0];
-                    if packed {
-                        let word = u32::from_ne_bytes(source.try_into().expect("packed attribute"));
-                        for (index, (shift, bits)) in [(0, 10), (10, 10), (20, 10), (30, 2)]
-                            .into_iter()
-                            .enumerate()
-                        {
-                            let raw = (word >> shift) & ((1 << bits) - 1);
-                            value[index] =
-                                integer_component(raw, bits, array.ty == 0x8d9f, array.normalized);
-                        }
-                    } else {
-                        for (component, source) in value.iter_mut().zip(source.chunks_exact(scalar))
-                        {
-                            *component = float_component(source, array.ty, array.normalized);
-                        }
-                    }
+                    let value = float_components(source, array, scalar);
                     write_attribute(&mut destination[offset..offset + width], value);
                 }
             } else {

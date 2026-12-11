@@ -325,6 +325,10 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             index: n!(2, u32),
             pname: n!(3, u32),
         },
+        "vertexAttribDivisor" => VertexAttribDivisor {
+            index: n!(2, u32),
+            divisor: n!(3, u32),
+        },
         "createVertexArray" => CreateVertexArray,
         "bindVertexArray" => BindVertexArray(id!(2)),
         "vertexAttribPointer" => VertexAttribPointer {

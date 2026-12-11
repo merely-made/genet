@@ -96,6 +96,7 @@ impl WebGlContext {
             ObjectKind::Buffer => {
                 let id = WebGlBufferId(object.0);
                 if self.bound_array_buffer == Some(id)
+                    || self.feedback.references_buffer(id)
                     || self.bound_pixel_unpack_buffer == Some(id)
                     || self.default_vertex_array.references(id)
                     || self.vertex_arrays.values().any(|vao| vao.references(id))

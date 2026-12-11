@@ -4,6 +4,42 @@
 use super::*;
 use webgl_api::{Command, Reply};
 
+#[derive(Clone, Copy)]
+pub(super) struct VertexAttribState {
+    pub(super) enabled: bool,
+    pub(super) buffer: Option<WebGlBufferId>,
+    pub(super) size: u32,
+    pub(super) ty: u32,
+    pub(super) normalized: bool,
+    pub(super) stride: u64,
+    pub(super) offset: u64,
+    pub(super) divisor: u32,
+}
+
+impl Default for VertexAttribState {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            buffer: None,
+            size: 4,
+            ty: 0x1406,
+            normalized: false,
+            stride: 0,
+            offset: 0,
+            divisor: 0,
+        }
+    }
+}
+
+impl VertexAttribState {
+    pub(super) fn element_index(self, vertex: u64, instance: u64) -> u64 {
+        match self.divisor {
+            0 => vertex,
+            divisor => instance / u64::from(divisor),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct VertexArrayState {
     pub(super) attribs: [VertexAttribState; MAX_VERTEX_ATTRIBS],
@@ -52,6 +88,15 @@ impl WebGlContext {
             GetVertexAttrib { index, pname } => self.get_vertex_attrib(index, pname)?,
             GetVertexAttribOffset { index, pname } => {
                 self.get_vertex_attrib_offset(index, pname)?
+            },
+            VertexAttribDivisor { index, divisor } => {
+                let attrib = self
+                    .vertex_array_mut()
+                    .attribs
+                    .get_mut(index as usize)
+                    .ok_or(WebGlError::InvalidValue)?;
+                attrib.divisor = divisor;
+                Reply::None
             },
             VertexAttribPointer {
                 index,
@@ -195,13 +240,8 @@ impl WebGlContext {
             0x8626 => Reply::Float4(self.generic_attribs[index as usize]),
             0x886a => Reply::Bool(attrib.normalized),
             0x889f => buffer_binding(attrib.buffer),
-            0x88fd | 0x88fe if self.profile == Profile::WebGl2 => {
-                if pname == 0x88fd {
-                    Reply::Bool(false)
-                } else {
-                    Reply::Int(0)
-                }
-            },
+            0x88fd if self.profile == Profile::WebGl2 => Reply::Bool(false),
+            0x88fe if self.profile == Profile::WebGl2 => Reply::Int(i64::from(attrib.divisor)),
             _ => return Err(WebGlError::InvalidEnum),
         })
     }
@@ -248,6 +288,7 @@ impl WebGlContext {
             .ok_or(WebGlError::InvalidValue)?;
         *attrib = VertexAttribState {
             enabled: attrib.enabled,
+            divisor: attrib.divisor,
             buffer,
             ..pointer
         };

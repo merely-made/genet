@@ -174,17 +174,27 @@ impl FeedbackState {
             .any(|slot| slot.buffer == id)
     }
 
+    pub(super) fn references_buffer(&self, id: WebGlBufferId) -> bool {
+        std::iter::once(&self.default)
+            .chain(self.objects.values())
+            .any(|object| {
+                object
+                    .outputs
+                    .iter()
+                    .flatten()
+                    .any(|slot| slot.buffer == id)
+            })
+    }
+
     pub(super) fn detach_buffer(&mut self, id: WebGlBufferId) {
         for binding in [&mut self.buffer, &mut self.copy_read, &mut self.copy_write] {
             if *binding == Some(id) {
                 *binding = None;
             }
         }
-        for object in std::iter::once(&mut self.default).chain(self.objects.values_mut()) {
-            for slot in &mut object.outputs {
-                if slot.is_some_and(|slot| slot.buffer == id) {
-                    *slot = None;
-                }
+        for slot in &mut self.bound_mut().outputs {
+            if slot.is_some_and(|slot| slot.buffer == id) {
+                *slot = None;
             }
         }
     }
@@ -238,6 +248,17 @@ pub(super) fn is_parameter(name: u32) -> bool {
 }
 
 impl WebGlContext {
+    pub(super) fn feedback_buffer_conflicts(&self, buffer: WebGlBufferId) -> bool {
+        self.vertex_array().references(buffer)
+            || [
+                self.bound_array_buffer,
+                self.bound_pixel_unpack_buffer,
+                self.feedback.copy_read,
+                self.feedback.copy_write,
+            ]
+            .contains(&Some(buffer))
+    }
+
     pub(super) fn execute_feedback(
         &mut self,
         command: TransformFeedbackCommand,
@@ -412,22 +433,22 @@ impl WebGlContext {
         let program = self.current_program.ok_or(WebGlError::InvalidOperation)?;
         let state = &self.programs[&program].feedback;
         let shader = state.shader.as_ref().ok_or(WebGlError::InvalidOperation)?;
-        let slots = if state.separate() {
-            shader.varyings.len()
-        } else {
-            1
-        };
+        let separate = state.separate();
+        let slots = if separate { shader.varyings.len() } else { 1 };
         let object = self.feedback.bound_mut();
         if object.active.is_some() || object.outputs[..slots].iter().any(Option::is_none) {
             return Err(WebGlError::InvalidOperation);
         }
-        for (index, binding) in object.outputs[..slots].iter().flatten().enumerate() {
-            if object.outputs[..index]
-                .iter()
-                .flatten()
-                .any(|other| other.buffer == binding.buffer)
-            {
-                return Err(WebGlError::InvalidOperation);
+        if separate {
+            for (index, binding) in object.outputs.iter().enumerate() {
+                if let Some(binding) = binding
+                    && object.outputs[..index]
+                        .iter()
+                        .flatten()
+                        .any(|other| other.buffer == binding.buffer)
+                {
+                    return Err(WebGlError::InvalidOperation);
+                }
             }
         }
         object.active = Some(ActiveFeedback {

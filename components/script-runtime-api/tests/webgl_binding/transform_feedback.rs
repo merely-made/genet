@@ -63,6 +63,7 @@ fn verify_feedback<E: ScriptEngine>() {
         check(gl.getProgramParameter(p, gl.TRANSFORM_FEEDBACK_BUFFER_MODE) === gl.SEPARATE_ATTRIBS, 'layout mode');
         check(gl.getTransformFeedbackVarying(p, 1).name === 'second', 'varying order');
         gl.useProgram(p);
+        check(gl.getParameter(gl.CURRENT_PROGRAM) === p, 'current program wrapper identity');
         var source = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, source);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([3,4, 5,6, 7,8, 9,10]), gl.STATIC_DRAW);
@@ -99,6 +100,27 @@ fn verify_feedback<E: ScriptEngine>() {
         read(b, Uint32Array, 8, '1,0,2,0,2,0,2,1');
         read(c, Int32Array, 4, '-1,-2,-2,-2');
         read(d, Float32Array, 4, '1.75,1.75,1.75,1.75');
+        gl.bindBuffer(gl.COPY_READ_BUFFER, a);
+        gl.beginTransformFeedback(gl.POINTS);
+        error(gl.INVALID_OPERATION, () => gl.drawArrays(gl.POINTS, 0, 1));
+        gl.endTransformFeedback();
+        gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+        read(a, Float32Array, 9, '0,10,12,14,16,14,16,14,16');
+        gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, a);
+        gl.vertexAttribDivisor(loc, 2);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        check(gl.getVertexAttrib(loc, gl.VERTEX_ATTRIB_ARRAY_DIVISOR) === 2, 'pointer reset the divisor');
+        gl.beginTransformFeedback(gl.POINTS);
+        gl.drawArraysInstanced(gl.POINTS, 0, 1, 4);
+        gl.endTransformFeedback();
+        read(a, Float32Array, 8, '6,8,6,8,10,12,10,12');
+        gl.vertexAttribDivisor(loc, 0);
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+        gl.deleteBuffer(a);
+        check(!gl.isBuffer(a), 'deleted output buffer still has a valid name');
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, object);
+        check(gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) === a,
+          'a noncurrent feedback object lost its retained buffer');
         var interleaved = program(gl.INTERLEAVED_ATTRIBS, ['gl_Position', 'second']);
         check(gl.getProgramParameter(interleaved, gl.LINK_STATUS), gl.getProgramInfoLog(interleaved));
         gl.deleteTransformFeedback(object);

@@ -340,7 +340,9 @@ impl WebGlContext {
             .bound_buffer_for_target(target)
             .ok_or(WebGlError::InvalidOperation)?;
         if self.feedback.output_bound(id)
-            || (target != BufferTarget::TransformFeedbackBuffer && self.feedback.bound_output(id))
+            || (self.feedback.bound_output(id)
+                && (target != BufferTarget::TransformFeedbackBuffer
+                    || self.feedback_buffer_conflicts(id)))
         {
             return Err(WebGlError::InvalidOperation);
         }

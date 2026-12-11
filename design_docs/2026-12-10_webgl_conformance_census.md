@@ -195,6 +195,13 @@ result leaves the case unscored. The agreement and disagreement ledgers
 retain the individual cases. Exact-pin Genet results are separate and
 not yet complete.
 
+The first matched Genet pair uses pre-dispatch `2d831ad2493` and
+post-dispatch `9a7e86910fb`, with identical serving and reporting code.
+Both release builds use Netrender 0.3.1 at `d1ef7b4c` and match all 924
+external package name, version, source, and checksum entries. The
+published stack can continue changing without altering these frozen
+journals; later source revisions have separate runs.
+
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1
 cases. There are 884 shared URLs, for 2,939 unique URLs and 3,823
 profile-page cases. Do not compare the WebGL-2-only URL count of 1,973

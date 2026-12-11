@@ -186,31 +186,6 @@ impl Default for WebGlContextAttributes {
     }
 }
 
-#[derive(Clone, Copy)]
-struct VertexAttribState {
-    enabled: bool,
-    buffer: Option<WebGlBufferId>,
-    size: u32,
-    ty: u32,
-    normalized: bool,
-    stride: u64,
-    offset: u64,
-}
-
-impl Default for VertexAttribState {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            buffer: None,
-            size: 4,
-            ty: 0x1406,
-            normalized: false,
-            stride: 0,
-            offset: 0,
-        }
-    }
-}
-
 struct BufferObject {
     buffer: wgpu::Buffer,
     byte_len: u64,
@@ -277,7 +252,7 @@ struct AttributeBufferLayout {
     format: VertexAttributeKind,
     stride: u64,
     offset: u64,
-    constant: bool,
+    per_instance: bool,
 }
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
@@ -454,6 +429,7 @@ mod sync;
 mod texture_images;
 mod uniforms;
 mod vertex_arrays;
+use vertex_arrays::VertexAttribState;
 mod vertex_inputs;
 
 #[cfg(test)]

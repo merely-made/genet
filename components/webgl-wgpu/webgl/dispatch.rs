@@ -99,6 +99,7 @@ impl WebGlContext {
                     | TransformFeedback(_)
                     | GetBufferSubData { .. }
                     | DrawArraysInstanced { .. }
+                    | VertexAttribDivisor { .. }
                     | FenceSync { .. }
                     | ClientWaitSync { .. }
                     | WaitSync { .. }
@@ -412,6 +413,7 @@ impl WebGlContext {
             | VertexAttribList { .. }
             | GetVertexAttrib { .. }
             | GetVertexAttribOffset { .. }
+            | VertexAttribDivisor { .. }
             | VertexAttribPointer { .. }) => self.execute_vertex_attrib_command(command)?,
             command @ (Uniform1f { .. }
             | Uniform2f { .. }

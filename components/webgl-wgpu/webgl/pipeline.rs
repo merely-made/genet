@@ -75,7 +75,7 @@ pub(super) fn build_render_pipeline(
         .map(|(attrs, layout)| {
             Some(wgpu::VertexBufferLayout {
                 array_stride: layout.stride,
-                step_mode: if layout.constant {
+                step_mode: if layout.per_instance {
                     wgpu::VertexStepMode::Instance
                 } else {
                     wgpu::VertexStepMode::Vertex

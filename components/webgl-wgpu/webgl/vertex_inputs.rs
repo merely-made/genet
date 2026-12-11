@@ -54,7 +54,7 @@ impl WebGlContext {
         for (attribute, location) in reflection.attributes.iter().zip(locations) {
             let (layout, input) = match location.map(|location| location as usize) {
                 Some(index) if vao.attribs[index].enabled => {
-                    self.array_input(vao.attribs[index], max_vertex)?
+                    self.array_input(vao.attribs[index], max_vertex, instances)?
                 },
                 index => {
                     let value =
@@ -68,7 +68,7 @@ impl WebGlContext {
                         format: attribute.kind,
                         stride: 16,
                         offset: 0,
-                        constant: true,
+                        per_instance: true,
                     };
                     (
                         layout,
@@ -86,6 +86,7 @@ impl WebGlContext {
         &self,
         attrib: VertexAttribState,
         max_vertex: u64,
+        instances: u32,
     ) -> Result<(AttributeBufferLayout, VertexInput), WebGlError> {
         let id = attrib.buffer.ok_or(WebGlError::InvalidOperation)?;
         if self.feedback.bound_output(id) {
@@ -104,7 +105,14 @@ impl WebGlContext {
         } else {
             attrib.stride
         };
-        let required = max_vertex
+        let per_instance = attrib.divisor != 0;
+        let max_element = attrib.element_index(max_vertex, u64::from(instances - 1));
+        let records = if per_instance {
+            u64::from(instances)
+        } else {
+            max_vertex + 1
+        };
+        let required = max_element
             .checked_mul(stride)
             .and_then(|last| attrib.offset.checked_add(last))
             .and_then(|last| last.checked_add(width))
@@ -120,14 +128,15 @@ impl WebGlContext {
             _ => return Err(WebGlError::InvalidOperation),
         };
         if attrib.ty == 0x1406
+            && attrib.divisor <= 1
             && attrib.offset + width <= stride
-            && (max_vertex + 1) * stride <= buffer.byte_len
+            && records * stride <= buffer.byte_len
         {
             let layout = AttributeBufferLayout {
                 format,
                 stride,
                 offset: attrib.offset,
-                constant: false,
+                per_instance,
             };
             let input = VertexInput {
                 buffer: buffer.buffer.clone(),
@@ -139,7 +148,7 @@ impl WebGlContext {
         // unsigned byte, or a stride narrower than the fetched value).
         // Repack from the buffer's byte storage without changing VAO state.
         let packed_stride = vertex_stride(format);
-        let size = (max_vertex + 1)
+        let size = records
             .checked_mul(packed_stride)
             .ok_or(WebGlError::InvalidOperation)?;
         if size > self.canvas.device.limits().max_buffer_size {
@@ -149,27 +158,17 @@ impl WebGlContext {
             format,
             stride: packed_stride,
             offset: 0,
-            constant: false,
+            per_instance,
         };
-        let input = if let Some(bytes) = buffer.cpu_bytes(&self.canvas, 0..buffer.byte_len)? {
+        let input = if let Some(bytes) = buffer.cpu_bytes(&self.canvas, attrib.offset..required)? {
             let mut converted = Vec::with_capacity(size as usize);
-            for index in 0..=max_vertex {
-                let offset = (attrib.offset + index * stride) as usize;
+            for record in 0..records {
+                let index = attrib.element_index(record, record);
+                let offset = (index * stride) as usize;
                 let source = &bytes[offset..offset + width as usize];
-                if packed {
-                    let word =
-                        u32::from_ne_bytes(source.try_into().expect("packed type is four bytes"));
-                    for (shift, bits) in [(0, 10), (10, 10), (20, 10), (30, 2)] {
-                        let raw = (word >> shift) & ((1 << bits) - 1);
-                        let value =
-                            integer_component(raw, bits, attrib.ty == 0x8d9f, attrib.normalized);
-                        converted.extend_from_slice(&value.to_ne_bytes());
-                    }
-                } else {
-                    for component in source.chunks_exact(scalar as usize) {
-                        let value = float_component(component, attrib.ty, attrib.normalized);
-                        converted.extend_from_slice(&value.to_ne_bytes());
-                    }
+                let values = float_components(source, attrib, scalar as usize);
+                for value in &values[..attrib.size as usize] {
+                    converted.extend_from_slice(&value.to_ne_bytes());
                 }
             }
             self.upload_vertex_input("WebGL converted vertex attributes", &converted)
@@ -346,7 +345,30 @@ fn append_index(bytes: &mut Vec<u8>, index: u32, format: wgpu::IndexFormat) {
     }
 }
 
-pub(super) fn float_component(bytes: &[u8], ty: u32, normalized: bool) -> f32 {
+pub(super) fn float_components(
+    source: &[u8],
+    attrib: VertexAttribState,
+    scalar: usize,
+) -> [f32; 4] {
+    let mut values = [0.0, 0.0, 0.0, 1.0];
+    if packed_type(attrib.ty) {
+        let word = u32::from_ne_bytes(source.try_into().expect("packed type is four bytes"));
+        for (value, (shift, bits)) in values
+            .iter_mut()
+            .zip([(0, 10), (10, 10), (20, 10), (30, 2)])
+        {
+            let raw = (word >> shift) & ((1 << bits) - 1);
+            *value = integer_component(raw, bits, attrib.ty == 0x8d9f, attrib.normalized);
+        }
+    } else {
+        for (value, bytes) in values.iter_mut().zip(source.chunks_exact(scalar)) {
+            *value = float_component(bytes, attrib.ty, attrib.normalized);
+        }
+    }
+    values
+}
+
+fn float_component(bytes: &[u8], ty: u32, normalized: bool) -> f32 {
     match ty {
         0x1400 | 0x1401 => integer_component(u32::from(bytes[0]), 8, ty == 0x1400, normalized),
         0x1402 | 0x1403 => {
@@ -363,7 +385,7 @@ pub(super) fn float_component(bytes: &[u8], ty: u32, normalized: bool) -> f32 {
     }
 }
 
-pub(super) fn integer_component(raw: u32, bits: u32, signed: bool, normalized: bool) -> f32 {
+fn integer_component(raw: u32, bits: u32, signed: bool, normalized: bool) -> f32 {
     if signed {
         let shift = 32 - bits;
         let value = ((raw << shift) as i32 >> shift) as f32;

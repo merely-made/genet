@@ -81,6 +81,7 @@
     ARRAY_BUFFER: 0x8892, ELEMENT_ARRAY_BUFFER: 0x8893,
     ARRAY_BUFFER_BINDING: 0x8894, ELEMENT_ARRAY_BUFFER_BINDING: 0x8895,
     FRAMEBUFFER_BINDING: 0x8CA6, FRAMEBUFFER: 0x8D40, COLOR_ATTACHMENT0: 0x8CE0,
+    CURRENT_PROGRAM: 0x8B8D,
     FRAMEBUFFER_COMPLETE: 0x8CD5, FRAMEBUFFER_INCOMPLETE_ATTACHMENT: 0x8CD6,
     FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT: 0x8CD7,
     VERTEX_ATTRIB_ARRAY_ENABLED: 0x8622, VERTEX_ATTRIB_ARRAY_SIZE: 0x8623,
@@ -178,7 +179,7 @@
     var value = create(constructor.prototype);
     set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id });
     if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'framebuffer' ||
-        kind === 'texture' || kind === 'transformFeedback' || kind === 'query')) {
+        kind === 'texture' || kind === 'transformFeedback' || kind === 'query' || kind === 'program')) {
       var cache = ctx.queryWrappers;
       var entry = cache[id] = Weak ? new Weak(value) : value;
       if (registry) apply(register, registry, [value, { cache: cache, id: id, entry: entry }]);
@@ -442,7 +443,7 @@
   // Extensions are not exposed yet.
   P.getExtension = function(name) { contextState(this); return null; };
   P.getSupportedExtensions = function() { contextState(this); return []; };
-  var queryConstructors = { buffer: WebGLBuffer, vertexArray: WebGLVertexArrayObject,
+  var queryConstructors = { buffer: WebGLBuffer, vertexArray: WebGLVertexArrayObject, program: WebGLProgram,
     framebuffer: WebGLFramebuffer, texture: WebGLTexture };
   function wrapQueryResult(ctx, kind, id) {
     if (id === null) return null;
@@ -465,6 +466,7 @@
     var ctx = contextState(this), name = u32(pname);
     var kind = 'buffer';
     if (name === core2.VERTEX_ARRAY_BINDING) kind = 'vertexArray';
+    else if (name === K.CURRENT_PROGRAM) kind = 'program';
     else if (name === K.FRAMEBUFFER_BINDING || name === core2.READ_FRAMEBUFFER_BINDING) kind = 'framebuffer';
     else if (feedbackConstants && name === feedbackConstants.TRANSFORM_FEEDBACK_BINDING) kind = 'transformFeedback';
     else if (name === core2.TEXTURE_BINDING_3D || name === core2.TEXTURE_BINDING_2D_ARRAY) kind = 'texture';

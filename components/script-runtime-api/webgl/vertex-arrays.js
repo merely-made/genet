@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
   function installVertexArrays(P) {
+    var divisorName = 'VERTEX_ATTRIB_ARRAY_DIVISOR';
+    define(WebGL2RenderingContext, divisorName, { value: 0x88FE, enumerable: true });
+    define(WebGL2RenderingContext.prototype, divisorName, { value: 0x88FE, enumerable: true });
     P.enableVertexAttribArray = function(index) {
       var ctx = contextState(this);
       send(ctx, 'enableVertexAttribArray', u32(index));
@@ -38,6 +41,11 @@
       if (ctx.profile !== 2) throw new TypeError('WebGL2RenderingContext required');
       return ctx;
     }
+    WebGL2RenderingContext.prototype.vertexAttribDivisor = function(index, divisor) {
+      var ctx = vertexArrayContext(this);
+      if (arguments.length < 2) throw new TypeError('Vertex attribute index and divisor required');
+      send(ctx, 'vertexAttribDivisor', u32(index), u32(divisor));
+    };
     WebGL2RenderingContext.prototype.createVertexArray = function() {
       var ctx = vertexArrayContext(this);
       return ctx.lost ? null : ctx.wrapQueryResult(ctx, 'vertexArray', send(ctx, 'createVertexArray'));

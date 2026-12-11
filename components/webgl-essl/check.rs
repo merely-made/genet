@@ -51,6 +51,9 @@ pub fn check(tu: &TranslationUnit) -> CheckResult {
     let mut tc = TypeChecker::new(tu.effective_version());
     walk_translation_unit(&mut tc, tu);
     let uses = tc.uses.reachable_globals();
+    for diagnostic in &mut tc.diagnostics {
+        diagnostic.span = tu.source_map.original(diagnostic.span);
+    }
     CheckResult {
         types: tc.types,
         diagnostics: tc.diagnostics,

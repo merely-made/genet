@@ -508,3 +508,12 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   and copy command. The matching helper packs a green FBO pixel, copies it
   and returns its exact bytes on Bole and Vano. This does not extend the
   set of readable pixel formats.
+- 2026-12-10: The ESSL preprocessor expands object and function macros,
+  evaluates conditional directives, and retains authored diagnostic origins.
+  The compiler passed 563 checks. On both engines the unchanged comments,
+  whitespace, undefined-symbol and two negative OGLES sets complete at
+  23/23, 3/3, 2/2 and 9/9 each. Three exact positive OGLES fragments also
+  compile and link independently; the original group still stops earlier
+  at an inline struct declarator. The stock dEQP preprocessor pages are not
+  qualified: mutable globals in independent generated shaders still fail
+  lowering and the pages do not complete successfully.

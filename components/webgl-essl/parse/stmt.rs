@@ -61,6 +61,13 @@ impl Parser {
                 let b = self.block()?;
                 return Ok(Stmt::Block(b));
             },
+            Some(TokenKind::Punct(Punct::Semi)) => {
+                let span = self.expect_punct(Punct::Semi, "semicolon")?;
+                return Ok(Stmt::Block(Block {
+                    stmts: Vec::new(),
+                    span,
+                }));
+            },
             _ => {},
         }
         if self.peek_starts_local_decl() {

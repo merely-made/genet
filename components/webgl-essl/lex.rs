@@ -175,15 +175,15 @@ fn integer_token(
     }
     let digits_start = start + if radix == 16 { 2 } else { 0 };
     let digits = &src[digits_start..digits_end];
+    let radix = if radix == 10 && digits.starts_with('0') {
+        8
+    } else {
+        radix
+    };
     let kind = if unsigned {
-        let radix = if radix == 10 && digits.starts_with('0') {
-            8
-        } else {
-            radix
-        };
         TokenKind::UintLit(u32::from_str_radix(digits, radix).map_err(|_| malformed())?)
-    } else if radix == 16 {
-        let bits = u32::from_str_radix(digits, 16).map_err(|_| malformed())?;
+    } else if radix != 10 {
+        let bits = u32::from_str_radix(digits, radix).map_err(|_| malformed())?;
         TokenKind::IntLit(i64::from(bits as i32))
     } else {
         TokenKind::IntLit(digits.parse().map_err(|_| malformed())?)
@@ -191,7 +191,7 @@ fn integer_token(
     Ok((kind, end))
 }
 
-fn match_punct(bytes: &[u8], i: usize) -> Option<(Punct, usize)> {
+pub(crate) fn match_punct(bytes: &[u8], i: usize) -> Option<(Punct, usize)> {
     let b = bytes[i];
     let b2 = bytes.get(i + 1).copied();
     // Two-byte matches first.

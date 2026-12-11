@@ -436,13 +436,17 @@ impl WebGlDiagnostic {
     /// (Chrome/ANGLE) format, since web authors mostly care about the
     /// line number.
     pub fn render_log_line(&self, src: &str) -> String {
-        let (severity, _) = match self.severity {
-            Severity::Error => ("ERROR", true),
-            Severity::Warning => ("WARNING", false),
-        };
         let line = self.span.map(|s| line_column(src, s.start).0).unwrap_or(0);
+        self.render_log_at(0, line)
+    }
+
+    fn render_log_at(&self, file: u32, line: u32) -> String {
+        let severity = match self.severity {
+            Severity::Error => "ERROR",
+            Severity::Warning => "WARNING",
+        };
         format!(
-            "{severity}: 0:{line}: {message}",
+            "{severity}: {file}:{line}: {message}",
             message = self.kind.message()
         )
     }
@@ -1067,9 +1071,18 @@ impl<'tree> ValidatorVisitor<'tree> {
         // resolves spans to 1-based line numbers.
         let mut lines: Vec<String> = result
             .errors
-            .iter()
-            .chain(result.warnings.iter())
-            .map(|d| d.render_log_line(source_text))
+            .iter_mut()
+            .chain(result.warnings.iter_mut())
+            .map(|diagnostic| {
+                let location = diagnostic
+                    .span
+                    .and_then(|span| src.source_map.location(span.start));
+                diagnostic.span = diagnostic.span.map(|span| src.source_map.original(span));
+                match location {
+                    Some(at) => diagnostic.render_log_at(at.file, at.line),
+                    None => diagnostic.render_log_line(source_text),
+                }
+            })
             .collect();
         if !lines.is_empty() {
             lines.push(String::new());

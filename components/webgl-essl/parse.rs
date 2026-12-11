@@ -62,6 +62,7 @@ fn parse_with_fragment_output_alias(
         // raw text carried a `#version` directive; the byte-level
         // parser itself does not see that directive.
         version: None,
+        source_map: Default::default(),
     })
 }
 

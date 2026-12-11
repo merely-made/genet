@@ -32,6 +32,7 @@ pub struct TranslationUnit {
     /// when no directive is present (caller's stage / spec default
     /// applies).
     pub version: Option<u32>,
+    pub(crate) source_map: crate::preprocess::SourceMap,
 }
 
 impl TranslationUnit {

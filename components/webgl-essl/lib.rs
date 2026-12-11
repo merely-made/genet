@@ -353,8 +353,8 @@ impl std::fmt::Display for CompileError {
 /// calling [`lex::lex`] and [`parse::parse`] separately.
 ///
 /// A leading version directive and conditional branches are processed
-/// before tokenization. The selected version is retained on the tree,
-/// and blanked source keeps the original diagnostic byte offsets.
+/// before parsing. The tree retains the language version and maps rewritten
+/// compiler spans back to their authored source for diagnostics.
 pub fn parse_source(source: &str) -> Result<TranslationUnit, Error> {
     parse_source_with_fragment_output_alias(source, false)
 }
@@ -370,15 +370,18 @@ fn parse_source_with_fragment_output_alias(
     source: &str,
     fragment_output_alias: bool,
 ) -> Result<TranslationUnit, Error> {
-    let (version, active_source) = preprocess::prepare(source)?;
-    let language = version.unwrap_or(100);
-    let mut tokens = lex::lex_version(&active_source, language)?;
-    preprocess::expand_predefined(&mut tokens, language);
+    let prepared = preprocess::prepare(source)?;
+    let language = prepared.version.unwrap_or(100);
     let mut tu = if fragment_output_alias && language == 100 {
-        parse::parse_fragment(tokens, active_source.len())?
+        parse::parse_fragment(prepared.tokens, prepared.length)
     } else {
-        parse::parse(tokens, active_source.len())?
-    };
-    tu.version = version;
+        parse::parse(prepared.tokens, prepared.length)
+    }
+    .map_err(|mut error| {
+        error.span = prepared.source_map.original(error.span);
+        error
+    })?;
+    tu.version = prepared.version;
+    tu.source_map = prepared.source_map;
     Ok(tu)
 }

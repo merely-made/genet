@@ -202,9 +202,10 @@ fn populate(r: &mut Registry, version: u32) {
             r.register(name, vec![v, v], bv);
         }
     }
-    // Reduction: any/all collapse a bvec to a scalar bool; not
-    // negates component-wise.
-    for &(_, bv) in &vec_to_bvec {
+    for bv in [Bvec2, Bvec3, Bvec4] {
+        r.register("equal", vec![bv, bv], bv);
+        r.register("notEqual", vec![bv, bv], bv);
+        // any/all reduce; not preserves the width.
         r.register("any", vec![bv], Bool);
         r.register("all", vec![bv], Bool);
         r.register("not", vec![bv], bv);

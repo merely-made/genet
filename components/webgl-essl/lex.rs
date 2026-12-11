@@ -203,6 +203,7 @@ pub(crate) fn match_punct(bytes: &[u8], i: usize) -> Option<(Punct, usize)> {
             (b'<', b'=') => Some(Punct::Le),
             (b'>', b'=') => Some(Punct::Ge),
             (b'&', b'&') => Some(Punct::AndAnd),
+            (b'^', b'^') => Some(Punct::CaretCaret),
             (b'|', b'|') => Some(Punct::OrOr),
             (b'+', b'+') => Some(Punct::PlusPlus),
             (b'-', b'-') => Some(Punct::MinusMinus),

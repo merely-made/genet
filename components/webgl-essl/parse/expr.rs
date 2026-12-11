@@ -363,6 +363,7 @@ fn infix_bp(p: Punct) -> Option<(u8, u8)> {
     Some(match p {
         Punct::Assign | Punct::PlusEq | Punct::MinusEq | Punct::StarEq | Punct::SlashEq => (2, 1),
         Punct::OrOr => (5, 6),
+        Punct::CaretCaret => (6, 7),
         Punct::AndAnd => (7, 8),
         Punct::Pipe => (9, 10),
         Punct::Caret => (11, 12),
@@ -423,6 +424,7 @@ fn make_infix(p: Punct, lhs: ParsedExpr, rhs: ParsedExpr) -> Result<ParsedExpr, 
     let op = match p {
         Punct::OrOr => BinOp::LogOr,
         Punct::AndAnd => BinOp::LogAnd,
+        Punct::CaretCaret => BinOp::LogXor,
         Punct::Pipe => BinOp::BitOr,
         Punct::Caret => BinOp::BitXor,
         Punct::Amp => BinOp::BitAnd,

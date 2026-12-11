@@ -34,7 +34,7 @@ pub(super) fn binary_result(op: BinOp, lhs: TypeKind, rhs: TypeKind) -> Option<T
                 None
             }
         },
-        LogAnd | LogOr => {
+        LogAnd | LogXor | LogOr => {
             if lhs == Bool && rhs == Bool {
                 Some(Bool)
             } else {

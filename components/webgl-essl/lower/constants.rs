@@ -505,6 +505,10 @@ impl<'tree> Folder<'tree> {
         }
 
         let right = self.fold(rhs)?;
+        if op == BinOp::LogXor {
+            let distinct = self.boolean(left)? != self.boolean(right)?;
+            return self.append(Expression::Literal(Literal::Bool(distinct)));
+        }
         self.fold_binary_values(op, left, right, lhs.span())
     }
 

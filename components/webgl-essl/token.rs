@@ -256,6 +256,7 @@ pub enum Punct {
     Ge,
     // Logical
     AndAnd,
+    CaretCaret,
     OrOr,
     Bang,
     // Bitwise / shift (ESSL 3.00; tokenized but the spike parser rejects

@@ -34,6 +34,11 @@ impl Folder<'_> {
         if !crate::check::is_constant_builtin(name, &types, self.version) {
             return Err(format!("`{name}` is not a constant built-in"));
         }
+        if types.first() == Some(&TypeKind::Float)
+            && super::super::geometric::needs_scalar_formula(name)
+        {
+            return self.fold_scalar_geometry(name, &values);
+        }
         match (name, values.as_slice()) {
             ("all" | "any", &[argument]) => {
                 let fun = if name == "all" {
@@ -98,14 +103,60 @@ impl Folder<'_> {
                 let scaled = self.binary(BinaryOperator::Multiply, right, floor)?;
                 return self.binary(BinaryOperator::Subtract, left, scaled);
             },
-            ("dot", &[left, right]) if types[0] == TypeKind::Float => {
-                return self.binary(BinaryOperator::Multiply, left, right);
-            },
             _ => {},
         }
         let fun =
             math_function(name, values.len()).ok_or_else(|| format!("`{name}` is not folded"))?;
         self.math(fun, &values)
+    }
+
+    fn fold_scalar_geometry(&mut self, name: &str, values: &[Folded]) -> FoldResult {
+        use BinaryOperator::{Add, Less, Multiply, Subtract};
+        match (name, values) {
+            ("dot", &[a, b]) => self.binary(Multiply, a, b),
+            ("normalize", &[value]) => self.math(MathFunction::Sign, &[value]),
+            ("faceforward", &[normal, incident, reference]) => {
+                let dot = self.binary(Multiply, reference, incident)?;
+                let zero = self.append(Expression::Literal(Literal::F32(0.0)))?;
+                let below = self.binary(Less, dot, zero)?;
+                if self.boolean(below)? {
+                    Ok(normal)
+                } else {
+                    self.append(Expression::Unary {
+                        op: UnaryOperator::Negate,
+                        expr: normal,
+                    })
+                }
+            },
+            ("reflect", &[incident, normal]) => {
+                let dot = self.binary(Multiply, normal, incident)?;
+                let two = self.append(Expression::Literal(Literal::F32(2.0)))?;
+                let twice_dot = self.binary(Multiply, two, dot)?;
+                let correction = self.binary(Multiply, twice_dot, normal)?;
+                self.binary(Subtract, incident, correction)
+            },
+            ("refract", &[incident, normal, eta]) => {
+                let one = self.append(Expression::Literal(Literal::F32(1.0)))?;
+                let zero = self.append(Expression::Literal(Literal::F32(0.0)))?;
+                let dot = self.binary(Multiply, normal, incident)?;
+                let dot_squared = self.binary(Multiply, dot, dot)?;
+                let eta_squared = self.binary(Multiply, eta, eta)?;
+                let complement = self.binary(Subtract, one, dot_squared)?;
+                let product = self.binary(Multiply, eta_squared, complement)?;
+                let discriminant = self.binary(Subtract, one, product)?;
+                let internal = self.binary(Less, discriminant, zero)?;
+                if self.boolean(internal)? {
+                    return Ok(zero);
+                }
+                let root = self.math(MathFunction::Sqrt, &[discriminant])?;
+                let eta_dot = self.binary(Multiply, eta, dot)?;
+                let factor = self.binary(Add, eta_dot, root)?;
+                let correction = self.binary(Multiply, factor, normal)?;
+                let scaled_incident = self.binary(Multiply, eta, incident)?;
+                self.binary(Subtract, scaled_incident, correction)
+            },
+            _ => Err(format!("invalid scalar overload of {name}")),
+        }
     }
 
     fn math(&mut self, fun: MathFunction, args: &[Folded]) -> FoldResult {

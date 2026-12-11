@@ -139,6 +139,7 @@ pub enum BinOp {
     Gt,
     Ge,
     LogAnd,
+    LogXor,
     LogOr,
     /// `<<` — left shift. ESSL 3.00 only.
     Shl,

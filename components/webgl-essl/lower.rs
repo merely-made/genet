@@ -55,6 +55,7 @@ mod equality;
 mod fragment_depth;
 mod fragment_window;
 mod function_args;
+mod geometric;
 mod index;
 mod integers;
 mod logic;
@@ -2339,7 +2340,14 @@ fn lower_vector_relational(
                 arg_kind,
                 TypeKind::Ivec2 | TypeKind::Ivec3 | TypeKind::Ivec4
             );
+            // Boolean vectors support equality only, with one result per lane.
+            let boolean = matches!(
+                arg_kind,
+                TypeKind::Bvec2 | TypeKind::Bvec3 | TypeKind::Bvec4
+            );
             let r = match (callee, is_int_vec) {
+                ("equal", _) if boolean => ctx.b.logical_equal(result_ty, None, lhs, rhs),
+                ("notEqual", _) if boolean => ctx.b.logical_not_equal(result_ty, None, lhs, rhs),
                 ("lessThan", false) => ctx.b.f_ord_less_than(result_ty, None, lhs, rhs),
                 ("lessThan", true) => ctx.b.s_less_than(result_ty, None, lhs, rhs),
                 ("lessThanEqual", false) => ctx.b.f_ord_less_than_equal(result_ty, None, lhs, rhs),
@@ -2845,6 +2853,11 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             {
                 return fragment_window::derivative(ctx, callee, args, *span);
             }
+            if geometric::needs_scalar_formula(callee)
+                && args.first().and_then(|arg| classify_arg_kind(ctx, arg)) == Some(TypeKind::Float)
+            {
+                return geometric::lower_scalar(ctx, callee, args);
+            }
             if callee == "dot" {
                 if args.len() != 2 {
                     return Err(LoweringError::UnsupportedShape {
@@ -3208,11 +3221,21 @@ fn lower_binary(
     let rhs_kind = classify_arg_kind(ctx, rhs).ok_or_else(|| LoweringError::UnsupportedShape {
         what: format!("could not classify rhs of binary `{op:?}`"),
     })?;
-    if lhs_kind == TypeKind::Bool
-        && rhs_kind == TypeKind::Bool
-        && matches!(op, BinOp::LogAnd | BinOp::LogOr)
-    {
-        return logic::lower_short_circuit(ctx, op == BinOp::LogAnd, lhs, rhs);
+    if lhs_kind == TypeKind::Bool && rhs_kind == TypeKind::Bool {
+        match op {
+            BinOp::LogAnd | BinOp::LogOr => {
+                return logic::lower_short_circuit(ctx, op == BinOp::LogAnd, lhs, rhs);
+            },
+            BinOp::LogXor => {
+                let left = lower_expr(ctx, lhs)?;
+                let right = lower_expr(ctx, rhs)?;
+                return ctx
+                    .b
+                    .logical_not_equal(ctx.type_bool, None, left, right)
+                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
+            },
+            _ => {},
+        }
     }
     if matches!(op, BinOp::Eq | BinOp::Ne) && lhs_kind == rhs_kind {
         let left = lower_expr(ctx, lhs)?;

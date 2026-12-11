@@ -736,3 +736,16 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   original generated selected-element case advances past the old array
   compile failure; Bole reaches 167 checks without a Khronos failure and
   Vano hits the outer watchdog without a result. Neither page qualifies.
+- 2026-12-11: The full pinned transform-feedback manifest was measured on
+  both engines before the varying-array fix. Each finishes the nine core
+  Khronos pages, with the optional multiview page on its absence path.
+  Twelve generated pages finish with the same stage-array compile failures;
+  the remaining 17 report zero Khronos failures but hit a harness or driver
+  deadline without a finish. The later varying-array controls establish
+  correct pixels and capture data, not completion of the generated suite.
+- 2026-12-11: ESSL lowers scalar geometric built-ins, Boolean vector
+  comparisons and logical XOR. Thirty-nine of 40 runs of ten previously
+  stopped stock shader pages now finish, with 487 passing checks and no
+  resource stops. The remaining Vano WebGL 2 page panics in the native JS
+  heap; it is not counted as a pass. Both engines pass eight separate GPU
+  and language controls.

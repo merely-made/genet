@@ -53,6 +53,22 @@ impl WebGlContext {
             GetShaderSource(shader) => {
                 Reply::Text(self.shaders[&self.shader_name(shader)?].source.clone())
             },
+            GetShaderPrecisionFormat([stage, format]) => {
+                if !matches!(stage, 0x8b31 | 0x8b30) {
+                    return Err(WebGlError::InvalidEnum);
+                }
+                // ESSL precision qualifiers do not narrow the WGSL scalar types.
+                let (range_min, range_max, precision) = match format {
+                    0x8df0..=0x8df2 => (127, 127, 23),
+                    0x8df3..=0x8df5 => (31, 30, 0),
+                    _ => return Err(WebGlError::InvalidEnum),
+                };
+                Reply::ShaderPrecisionFormat {
+                    range_min,
+                    range_max,
+                    precision,
+                }
+            },
             CreateProgram => Reply::Object(ObjectId(self.create_program().0)),
             AttachShader { program, shader } => {
                 let p = self.program_name(program)?;

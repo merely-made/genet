@@ -76,6 +76,11 @@ onmessage = function(e) {
   check(gl2.getShaderSource(shader) === source && gl2.getAttachedShaders(program)[0] === shader, 'shader schema');
   gl2.detachShader(program, shader);
   check(gl2.getAttachedShaders(program).length === 0, 'worker shader detach');
+  const precision = gl2.getShaderPrecisionFormat(gl2.FRAGMENT_SHADER, gl2.HIGH_FLOAT);
+  check(precision instanceof WebGLShaderPrecisionFormat && precision.rangeMin === 127 &&
+        precision.rangeMax === 127 && precision.precision === 23, 'worker shader precision');
+  check(gl2.getShaderPrecisionFormat(gl2.HIGH_FLOAT, gl2.FRAGMENT_SHADER) === null &&
+        gl2.getError() === gl2.INVALID_ENUM, 'worker shader precision invalid enum');
   const uniforms = gl2.createBuffer();
   gl2.bindBuffer(gl2.UNIFORM_BUFFER, uniforms);
   gl2.bufferData(gl2.UNIFORM_BUFFER, new Float32Array([0, 1, 0, 1]), gl2.STATIC_DRAW);

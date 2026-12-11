@@ -327,6 +327,7 @@ impl WebGlContext {
             | GetShaderParameter { .. }
             | GetShaderInfoLog(_)
             | GetShaderSource(_)
+            | GetShaderPrecisionFormat(_)
             | CreateProgram
             | AttachShader { .. }
             | DetachShader { .. }

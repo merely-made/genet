@@ -29,6 +29,11 @@ pub enum Reply {
         size: u32,
         ty: u32,
     },
+    ShaderPrecisionFormat {
+        range_min: i32,
+        range_max: i32,
+        precision: i32,
+    },
     DrawingBuffer {
         width: u32,
         height: u32,

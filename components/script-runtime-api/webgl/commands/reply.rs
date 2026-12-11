@@ -63,6 +63,11 @@ pub(super) fn encode<E: ScriptEngine>(
             UniformValue::Bool(values) => serde_json::json!(["b", values]).to_string(),
         },
         Reply::ActiveInfo { name, size, ty } => serde_json::json!([name, size, ty]).to_string(),
+        Reply::ShaderPrecisionFormat {
+            range_min,
+            range_max,
+            precision,
+        } => serde_json::json!([range_min, range_max, precision]).to_string(),
         Reply::Attributes(value) => {
             let power = match value.power_preference {
                 PowerPreference::Default => "default",

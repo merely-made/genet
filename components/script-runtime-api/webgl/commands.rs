@@ -291,6 +291,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         },
         "getShaderInfoLog" => GetShaderInfoLog(id!(2)),
         "getShaderSource" => GetShaderSource(id!(2)),
+        "getShaderPrecisionFormat" => GetShaderPrecisionFormat([n!(2, u32), n!(3, u32)]),
         "createProgram" => CreateProgram,
         "attachShader" => AttachShader {
             program: id!(2),

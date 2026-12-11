@@ -199,6 +199,7 @@ pub enum Command {
     },
     GetShaderInfoLog(ObjectId),
     GetShaderSource(ObjectId),
+    GetShaderPrecisionFormat([u32; 2]),
     CreateProgram,
     AttachShader {
         program: ObjectId,

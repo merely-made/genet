@@ -517,3 +517,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   at an inline struct declarator. The stock dEQP preprocessor pages are not
   qualified: mutable globals in independent generated shaders still fail
   lowering and the pages do not complete successfully.
+- 2026-12-10: `getShaderPrecisionFormat` reports the full-width scalar
+  formats used by ESSL lowering. The unchanged precision page verifies
+  the branded result, errors, and GPU output (61/61). The highp
+  capability and preprocessor macro agree (3/3). Both pages finish in
+  both engines and profiles. The matching protocol 13 worker verifies
+  the query and invalid-enum result through the production GPU route.

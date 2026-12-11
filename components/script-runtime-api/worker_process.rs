@@ -24,8 +24,8 @@ use crate::canvas::FrameSlots;
 use crate::worker::{FromWorker, ToWorker, WorkerBoot, WorkerPolicy, worker_main};
 use crate::worker_wire::{Frame, read_frame, read_json, write_canvas, write_json, write_message};
 
-/// 8: the WebGL shader lifecycle adds commands and an object-list reply.
-const PROTOCOL_VERSION: u32 = 8;
+/// 9: the WebGL schema includes indexed instanced draws.
+const PROTOCOL_VERSION: u32 = 9;
 
 /// Concrete engine built into the selected helper executable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

@@ -578,6 +578,13 @@ pub enum Command {
         ty: u32,
         offset: i64,
     },
+    DrawElementsInstanced {
+        mode: u32,
+        count: i32,
+        ty: u32,
+        offset: i64,
+        instances: i32,
+    },
     ReadPixels {
         x: i32,
         y: i32,

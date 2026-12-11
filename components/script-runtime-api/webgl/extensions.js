@@ -4,7 +4,7 @@
   define(P, 'COMPRESSED_TEXTURE_FORMATS', { value: 0x86A3, enumerable: true });
   define(WebGLRenderingContext, 'COMPRESSED_TEXTURE_FORMATS', { value: 0x86A3, enumerable: true });
   define(WebGL2RenderingContext, 'COMPRESSED_TEXTURE_FORMATS', { value: 0x86A3, enumerable: true });
-  var privateExtensions = new W();
+  var privateExtensions = agent.webglExtensions || (agent.webglExtensions = new W());
   P.getSupportedExtensions = function() {
     var ctx = contextState(this);
     var reply = ctx.lost ? null : send(ctx, 'getSupportedExtensions');
@@ -23,7 +23,7 @@
       set(privateExtensions, ctx, registry);
     }
     if (registry.objects[canonical]) return registry.objects[canonical];
-    var extension = {};
+    var extension = ctx.makeVertexExtension(ctx, canonical) || {};
     for (var i = 0; i < constants.length; ++i) {
       define(extension, constants[i][0], { value: constants[i][1], enumerable: true });
     }

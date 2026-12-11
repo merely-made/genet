@@ -48,7 +48,7 @@ impl ContextSlot {
         let writes_frame = matches!(
             command,
             Command::Clear(_) | Command::DrawArrays { .. } | Command::DrawArraysInstanced { .. }
-                | Command::DrawElements { .. } | Command::Resize { .. }
+                | Command::DrawElements { .. } | Command::DrawElementsInstanced { .. } | Command::Resize { .. }
         );
         let reply = self.handler.dispatch(command);
         if let Some(frame) = &mut self.offscreen {
@@ -150,6 +150,7 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
         include_str!("stencil.js"),
         include_str!("textures.js"),
         include_str!("vertex-arrays.js"),
+        include_str!("vertex-extensions.js"),
         include_str!("sync.js"),
         include_str!("feedback.js"),
         include_str!("queries.js"),

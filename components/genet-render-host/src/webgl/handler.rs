@@ -32,7 +32,9 @@ impl WebGlHandler for NativeWebGl {
             Command::Resize { .. }
                 | Command::Clear(_)
                 | Command::DrawArrays { .. }
+                | Command::DrawArraysInstanced { .. }
                 | Command::DrawElements { .. }
+                | Command::DrawElementsInstanced { .. }
         );
         let mut context = self.context.lock().expect("WebGL context lock");
         let mut reply = context.dispatch(command);

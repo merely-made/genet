@@ -96,6 +96,7 @@ fn private_webgl_identity_nova() {
 
 fn borrowed_webgl_method_uses_receiver_realm<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
     rt.parse_document_interleaved("<body></body>", &NoScriptLoader);
     run_in_top(
         &mut rt,
@@ -123,6 +124,15 @@ fn borrowed_webgl_method_uses_receiver_realm<E: ScriptEngine>() {
       var pixel = (p => (heldGl.readPixels(0, 0, 1, 1, heldGl.RGBA, heldGl.UNSIGNED_BYTE, p), p))(new Uint8Array(4));
       if (pixel[0] !== 0 || pixel[1] !== 255 || pixel[2] !== 0)
         throw new Error('borrowed method missed child host');
+      var topGl = __createWebGLContext(4, 4);
+      var topOes = topGl.getExtension('OES_vertex_array_object');
+      var childOes = WebGLRenderingContext.prototype.getExtension.call(heldGl, 'OES_vertex_array_object');
+      var childVao = topOes.createVertexArrayOES.call(childOes);
+      topOes.bindVertexArrayOES.call(childOes, childVao);
+      if (childOes !== heldGl.getExtension('OES_vertex_array_object') || childOes === topOes ||
+          heldGl.getParameter(childOes.VERTEX_ARRAY_BINDING_OES) !== childVao ||
+          !topOes.isVertexArrayOES.call(childOes, childVao) || topOes.isVertexArrayOES(childVao))
+        throw new Error('borrowed extension method did not use its receiver realm');
       frame.remove();
     "#,
     );
@@ -134,6 +144,10 @@ fn borrowed_webgl_method_uses_receiver_realm<E: ScriptEngine>() {
       try { WebGLRenderingContext.prototype.clear.call(heldGl, heldGl.COLOR_BUFFER_BIT); }
       catch (error) { refused = error instanceof TypeError; }
       if (!refused) throw new Error('held child context remained live after teardown');
+      refused = false;
+      try { topOes.isVertexArrayOES.call(childOes, childVao); }
+      catch (error) { refused = error instanceof TypeError; }
+      if (!refused) throw new Error('held child extension remained live after teardown');
       refused = false;
       try { heldCreator(4, 4); }
       catch (error) { refused = error instanceof heldChildTypeError; }

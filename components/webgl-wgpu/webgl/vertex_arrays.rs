@@ -241,7 +241,7 @@ impl WebGlContext {
             0x886a => Reply::Bool(attrib.normalized),
             0x889f => buffer_binding(attrib.buffer),
             0x88fd if self.profile == Profile::WebGl2 => Reply::Bool(false),
-            0x88fe if self.profile == Profile::WebGl2 => Reply::Int(i64::from(attrib.divisor)),
+            0x88fe if self.has_instancing() => Reply::Int(i64::from(attrib.divisor)),
             _ => return Err(WebGlError::InvalidEnum),
         })
     }

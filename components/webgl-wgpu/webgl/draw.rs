@@ -4,62 +4,10 @@
 
 use super::pipeline::{build_group_zero_bind_group, build_render_pipeline};
 use super::*;
-use webgl_api::{Command, Reply};
+
+mod commands;
 
 impl WebGlContext {
-    pub(super) fn execute_draw_command(&mut self, command: Command) -> Result<Reply, WebGlError> {
-        use Command::*;
-        let reply = match command {
-            DrawArrays { mode, first, count } => {
-                let mode = primitive(mode)?;
-                if first < 0 || count < 0 {
-                    return Err(WebGlError::InvalidValue);
-                }
-                self.draw_arrays(mode, first as u32, count as u32);
-                Reply::None
-            },
-            DrawArraysInstanced {
-                mode,
-                first,
-                count,
-                instances,
-            } => {
-                let mode = primitive(mode)?;
-                if first < 0 || count < 0 || instances < 0 {
-                    return Err(WebGlError::InvalidValue);
-                }
-                self.draw_array_instances(mode, first as u32, count as u32, instances as u32);
-                Reply::None
-            },
-            DrawElements {
-                mode,
-                count,
-                ty,
-                offset,
-            } => {
-                let mode = primitive(mode)?;
-                let index_type = match ty {
-                    0x1401 => IndexType::UnsignedByte,
-                    0x1403 => IndexType::UnsignedShort,
-                    0x1405
-                        if self.profile == Profile::WebGl2
-                            || self.extensions.has(extensions::INDEX_UINT) =>
-                    {
-                        IndexType::UnsignedInt
-                    },
-                    _ => return Err(WebGlError::InvalidEnum),
-                };
-                if count < 0 || offset < 0 {
-                    return Err(WebGlError::InvalidValue);
-                }
-                self.draw_elements(mode, count as u32, index_type, offset as u64);
-                Reply::None
-            },
-            _ => unreachable!("only this command family reaches the dispatcher"),
-        };
-        Ok(reply)
-    }
-
     fn draw_color_mask(&self, color: Option<&framebuffers::ColorTarget>) -> u8 {
         let mut mask = self.color_mask;
         if color.is_some_and(|target| target.implicit_alpha) {
@@ -192,6 +140,18 @@ impl WebGlContext {
         if self.feedback.discard {
             return;
         }
+        let expanded = if mode.needs_index_expansion() {
+            match self.expand_indices(mode, count, (first..end).map(Some)) {
+                Ok(Some(input)) => Some(input),
+                Ok(None) => return,
+                Err(error) => {
+                    self.record_error(error);
+                    return;
+                },
+            }
+        } else {
+            None
+        };
 
         let needs_pipeline = self.programs.get(&program_id).map_or(true, |program| {
             !program.pipelines.contains_key(&pipeline_key)
@@ -264,7 +224,11 @@ impl WebGlContext {
             if query.is_some() {
                 pass.begin_occlusion_query(0);
             }
-            pass.draw(first..end, 0..instances);
+            if let Some(input) = &expanded {
+                input.draw(&mut pass, instances);
+            } else {
+                pass.draw(first..end, 0..instances);
+            }
             if query.is_some() {
                 pass.end_occlusion_query();
             }
@@ -283,6 +247,17 @@ impl WebGlContext {
         index_type: IndexType,
         offset: u64,
     ) {
+        self.draw_element_instances(mode, count, index_type, offset, 1);
+    }
+
+    fn draw_element_instances(
+        &mut self,
+        mode: PrimitiveMode,
+        count: u32,
+        index_type: IndexType,
+        offset: u64,
+        instances: u32,
+    ) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
@@ -298,7 +273,7 @@ impl WebGlContext {
                 return;
             },
         };
-        if count == 0 {
+        if count == 0 || instances == 0 {
             return;
         }
         let Some(program_id) = self.current_program else {
@@ -331,7 +306,7 @@ impl WebGlContext {
             &reflection,
             &program.attribute_locations,
             index_input.max_vertex,
-            1,
+            instances,
         ) {
             Ok(inputs) => inputs,
             Err(error) => {
@@ -467,7 +442,7 @@ impl WebGlContext {
             if query.is_some() {
                 pass.begin_occlusion_query(0);
             }
-            index_input.draw(&mut pass);
+            index_input.draw(&mut pass, instances);
             if query.is_some() {
                 pass.end_occlusion_query();
             }
@@ -500,24 +475,13 @@ fn compatible_fragment_output(
     }
 }
 
-fn primitive(mode: u32) -> Result<PrimitiveMode, WebGlError> {
-    match mode {
-        0x0000 => Ok(PrimitiveMode::Points),
-        0x0001 => Ok(PrimitiveMode::Lines),
-        0x0003 => Ok(PrimitiveMode::LineStrip),
-        0x0004 => Ok(PrimitiveMode::Triangles),
-        0x0005 => Ok(PrimitiveMode::TriangleStrip),
-        _ => Err(WebGlError::InvalidEnum),
-    }
-}
-
 impl PrimitiveMode {
     fn topology(self) -> wgpu::PrimitiveTopology {
         match self {
             Self::Points => wgpu::PrimitiveTopology::PointList,
-            Self::Lines => wgpu::PrimitiveTopology::LineList,
+            Self::Lines | Self::LineLoop => wgpu::PrimitiveTopology::LineList,
             Self::LineStrip => wgpu::PrimitiveTopology::LineStrip,
-            Self::Triangles => wgpu::PrimitiveTopology::TriangleList,
+            Self::Triangles | Self::TriangleFan => wgpu::PrimitiveTopology::TriangleList,
             Self::TriangleStrip => wgpu::PrimitiveTopology::TriangleStrip,
         }
     }

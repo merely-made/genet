@@ -197,7 +197,7 @@ impl WebGlContext {
             0x8caa if self.profile == Profile::WebGl2 => self
                 .read_framebuffer
                 .map_or(Reply::Null, |id| Reply::Object(ObjectId(id.0))),
-            0x85b5 if self.profile == Profile::WebGl2 => {
+            0x85b5 if self.has_vertex_arrays() => {
                 self.bound_vertex_array.map_or(Reply::Null, Reply::Object)
             },
             0x8872 | 0x8b4d => Reply::Int(MAX_TEXTURE_IMAGE_UNITS as i64),

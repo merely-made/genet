@@ -460,6 +460,13 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             ty: n!(4, u32),
             offset: n!(5, i64),
         },
+        "drawElementsInstanced" => DrawElementsInstanced {
+            mode: n!(2, u32),
+            count: n!(3, i32),
+            ty: n!(4, u32),
+            offset: n!(5, i64),
+            instances: n!(6, i32),
+        },
         "readPixels" => ReadPixels {
             x: n!(2, i32),
             y: n!(3, i32),

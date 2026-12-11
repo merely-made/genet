@@ -81,9 +81,11 @@ pub enum BufferUsage {
 pub enum PrimitiveMode {
     Points,
     Lines,
+    LineLoop,
     LineStrip,
     Triangles,
     TriangleStrip,
+    TriangleFan,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]

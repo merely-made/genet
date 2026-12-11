@@ -90,30 +90,34 @@ impl WebGlContext {
 
     fn execute(&mut self, command: Command) -> Result<Reply, WebGlError> {
         use Command::*;
+        match &command {
+            CreateVertexArray | BindVertexArray(_)
+            | Delete { kind: ObjectKind::VertexArray, .. }
+            | IsObject { kind: ObjectKind::VertexArray, .. } if !self.has_vertex_arrays() => {
+                return Err(WebGlError::InvalidOperation);
+            },
+            DrawArraysInstanced { .. } | DrawElementsInstanced { .. } | VertexAttribDivisor { .. }
+                if !self.has_instancing() => return Err(WebGlError::InvalidOperation),
+            _ => {},
+        }
         if self.profile != Profile::WebGl2
             && matches!(
                 command,
-                CreateVertexArray
-                    | BindVertexArray(_)
-                    | TransformFeedback(_)
+                TransformFeedback(_)
                     | GetBufferSubData { .. }
-                    | DrawArraysInstanced { .. }
-                    | VertexAttribDivisor { .. }
                     | FenceSync { .. }
                     | ClientWaitSync { .. }
                     | WaitSync { .. }
                     | GetSyncParameter { .. }
                     | Query(_)
                     | Delete {
-                        kind: ObjectKind::VertexArray
-                            | ObjectKind::Sync
+                        kind: ObjectKind::Sync
                             | ObjectKind::TransformFeedback
                             | ObjectKind::Query,
                         ..
                     }
                     | IsObject {
-                        kind: ObjectKind::VertexArray
-                            | ObjectKind::Sync
+                        kind: ObjectKind::Sync
                             | ObjectKind::TransformFeedback
                             | ObjectKind::Query,
                         ..
@@ -481,7 +485,8 @@ impl WebGlContext {
                 self.pending_uploads = true;
                 self.volume_texture_command(command)?
             },
-            command @ (DrawArrays { .. } | DrawArraysInstanced { .. } | DrawElements { .. }) => {
+            command @ (DrawArrays { .. } | DrawArraysInstanced { .. } | DrawElements { .. }
+                | DrawElementsInstanced { .. }) => {
                 self.execute_draw_command(command)?
             },
             ReadPixels {

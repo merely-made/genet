@@ -9,6 +9,8 @@ use wgpu::Features as F;
 use wgpu::TextureFormat as Tf;
 
 pub(super) const INDEX_UINT: &str = "OES_element_index_uint";
+pub(super) const ANGLE_INSTANCING: &str = "ANGLE_instanced_arrays";
+pub(super) const OES_VERTEX_ARRAY: &str = "OES_vertex_array_object";
 const DEBUG_RENDERER: &str = "WEBGL_debug_renderer_info";
 
 #[derive(Clone, Copy)]
@@ -109,6 +111,7 @@ enum Semantics {
     Missing,
     IndexUint,
     DebugRenderer,
+    Constants(&'static [(&'static str, u32)]),
     Compressed(&'static [BlockFormat]),
 }
 
@@ -120,6 +123,10 @@ struct Entry {
 }
 
 impl Entry {
+    const fn webgl1_core(name: &'static str, constants: &'static [(&'static str, u32)]) -> Self {
+        Self { name, profile: One, requires: Core, semantics: Semantics::Constants(constants) }
+    }
+
     const fn missing(name: &'static str, profile: ProfileRange, requires: Requires) -> Self {
         Self {
             name,
@@ -143,7 +150,7 @@ impl Entry {
 // feature is only a prerequisite: entries without complete Genet semantics
 // stay in this catalog without becoming capabilities.
 const CATALOG: &[Entry] = &[
-    Entry::missing("ANGLE_instanced_arrays", One, Core),
+    Entry::webgl1_core(ANGLE_INSTANCING, &[("VERTEX_ATTRIB_ARRAY_DIVISOR_ANGLE", 0x88fe)]),
     Entry::missing("EXT_blend_minmax", One, Core),
     Entry::missing("EXT_clip_control", Both, Core),
     Entry::missing(
@@ -220,7 +227,7 @@ const CATALOG: &[Entry] = &[
     ),
     Entry::missing("OES_texture_half_float", One, Core),
     Entry::missing("OES_texture_half_float_linear", One, Core),
-    Entry::missing("OES_vertex_array_object", One, Core),
+    Entry::webgl1_core(OES_VERTEX_ARRAY, &[("VERTEX_ARRAY_BINDING_OES", 0x85b5)]),
     Entry::missing("OVR_multiview2", Two, Multiview),
     Entry::missing(
         "WEBGL_blend_func_extended",
@@ -425,11 +432,20 @@ impl WebGlContext {
                 ("UNMASKED_RENDERER_WEBGL".to_owned(), 0x9246),
             ],
             Semantics::IndexUint => Vec::new(),
+            Semantics::Constants(constants) => constants.iter().map(|&(name, value)| (name.to_owned(), value)).collect(),
             Semantics::Missing => unreachable!(),
         };
         Reply::Extension {
             name: entry.name.to_owned(),
             constants,
         }
+    }
+
+    pub(super) fn has_vertex_arrays(&self) -> bool {
+        self.profile == Profile::WebGl2 || self.extensions.has(OES_VERTEX_ARRAY)
+    }
+
+    pub(super) fn has_instancing(&self) -> bool {
+        self.profile == Profile::WebGl2 || self.extensions.has(ANGLE_INSTANCING)
     }
 }

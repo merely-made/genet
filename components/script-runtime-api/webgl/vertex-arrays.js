@@ -46,6 +46,11 @@
       if (arguments.length < 2) throw new TypeError('Vertex attribute index and divisor required');
       send(ctx, 'vertexAttribDivisor', u32(index), u32(divisor));
     };
+    WebGL2RenderingContext.prototype.drawElementsInstanced = function(mode, count, type, offset, instances) {
+      var ctx = vertexArrayContext(this);
+      if (arguments.length < 5) throw new TypeError('Indexed instanced draw requires five arguments');
+      if (!ctx.lost) send(ctx, 'drawElementsInstanced', u32(mode), i32(count), u32(type), number(offset), i32(instances));
+    };
     WebGL2RenderingContext.prototype.createVertexArray = function() {
       var ctx = vertexArrayContext(this);
       return ctx.lost ? null : ctx.wrapQueryResult(ctx, 'vertexArray', send(ctx, 'createVertexArray'));

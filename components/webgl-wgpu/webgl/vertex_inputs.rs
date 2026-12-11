@@ -7,6 +7,8 @@ use super::vertex_arrays::{packed_type, scalar_size};
 use super::*;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 
+mod expansion;
+
 pub(super) struct VertexInput {
     buffer: wgpu::Buffer,
 }
@@ -26,9 +28,9 @@ pub(super) struct IndexedInput {
 }
 
 impl IndexedInput {
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: u32) {
         pass.set_index_buffer(self.buffer.slice(self.offset..), self.format);
-        pass.draw_indexed(0..self.count, 0, 0..1);
+        pass.draw_indexed(0..self.count, 0, 0..instances);
     }
 }
 
@@ -242,6 +244,12 @@ impl WebGlContext {
             IndexType::UnsignedInt => u32::MAX,
         };
         let restart_enabled = self.profile == Profile::WebGl2;
+        if mode.needs_index_expansion() {
+            let indices = indices
+                .map(|index| (!restart_enabled || index != restart).then_some(index))
+                .chain(std::iter::repeat_n(Some(0), if bytes.is_none() { count as usize } else { 0 }));
+            return self.expand_indices(mode, count, indices);
+        }
         let max_vertex = indices
             .clone()
             .filter(|&index| !restart_enabled || index != restart)

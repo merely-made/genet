@@ -181,7 +181,7 @@
     if (id == null) return null;
     var value = create(constructor.prototype);
     set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id });
-    if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'framebuffer' ||
+    if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'vertexArrayOES' || kind === 'framebuffer' ||
         kind === 'texture' || kind === 'transformFeedback' || kind === 'query' || kind === 'program' || kind === 'shader')) {
       var cache = ctx.queryWrappers;
       var entry = cache[id] = Weak ? new Weak(value) : value;
@@ -208,7 +208,7 @@
     var state = { id: id, life: lifetime(), generation: 0, lost: false,
       notify: false, eligible: false, pendingError: 0, canvas: null, width: width, height: height,
       profile: profile, attributes: attributes, externalTextureKey: '', dispatch: nativeDispatch,
-      queryWrappers: create(null), wrapQueryResult: wrapQueryResult };
+      queryWrappers: create(null), wrapQueryResult: wrapQueryResult, makeVertexExtension: makeVertexExtension };
     instances[instances.length] = Weak ? new Weak(self) : self;
     set(contexts, self, state);
     setDrawingBuffer(state, send(state, 'drawingBuffer'));
@@ -488,7 +488,7 @@
   P.getParameter = function(pname) {
     var ctx = contextState(this), name = u32(pname);
     var kind = 'buffer';
-    if (name === core2.VERTEX_ARRAY_BINDING) kind = 'vertexArray';
+    if (name === core2.VERTEX_ARRAY_BINDING) kind = ctx.profile === 2 ? 'vertexArray' : 'vertexArrayOES';
     else if (name === K.CURRENT_PROGRAM) kind = 'program';
     else if (name === K.FRAMEBUFFER_BINDING || name === core2.READ_FRAMEBUFFER_BINDING) kind = 'framebuffer';
     else if (name === renderbufferEnums.RENDERBUFFER_BINDING) kind = 'renderbuffer';

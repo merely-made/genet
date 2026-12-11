@@ -29,7 +29,7 @@ impl WebGlContext {
         }
         match kind {
             ObjectKind::TransformFeedback => self.feedback.prepare_delete(object)?,
-            ObjectKind::Buffer if self.profile == Profile::WebGl2 => {
+            ObjectKind::Buffer if self.has_vertex_arrays() => {
                 let id = WebGlBufferId(object.0);
                 if self.feedback.output_bound(id) {
                     return Err(WebGlError::InvalidOperation);

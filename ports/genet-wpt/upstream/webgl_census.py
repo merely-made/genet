@@ -251,7 +251,7 @@ def reference_classification(chromium, firefox):
     return "reference-joint-pass" if chromium == "pass" else "reference-joint-failure"
 
 
-ABSENT_EXTENSION = re.compile(r"No ([A-Za-z0-9_]+) support -- this is legal\.?$")
+ABSENT_EXTENSION = re.compile(r"No ((?:ANGLE|EXT|KHR|NV|OES|OVR|WEBGL)_[A-Za-z0-9_]+) support -- this is legal\.?$")
 
 # The frozen reporter retained only the last assertion (usually the JS-test
 # epilogue). In this pinned WebGL 1 fixture only the no-ANGLE branch passes with

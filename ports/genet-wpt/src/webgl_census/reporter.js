@@ -10,7 +10,7 @@
     const messageLimit = 300;
     const failures = [];
     const absentExtensions = [];
-    const absentExtension = /^No ([A-Za-z0-9_]+) support -- this is legal\.?$/;
+    const absentExtension = /^No ((?:ANGLE|EXT|KHR|NV|OES|OVR|WEBGL)_[A-Za-z0-9_]+) support -- this is legal\.?$/;
     let pass = 0;
     let fail = 0;
     let skip = 0;

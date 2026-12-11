@@ -28,6 +28,7 @@ impl WebGlContext {
         let device = &self.canvas.device;
         let features = row.storage.guaranteed_format_features(device.features());
         if row.is_depth()
+            || row.is_legacy_float()
             || size.contains(&0)
             || (self.profile == Profile::WebGl1 && !size.iter().all(|n| n.is_power_of_two()))
             || (layers == 6 && size[0] != size[1])

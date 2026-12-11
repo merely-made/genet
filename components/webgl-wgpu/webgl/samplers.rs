@@ -1,6 +1,7 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
+use super::formats::FloatPrecision;
 use super::*;
 use webgl_api::Reply;
 use webgl_essl::ast::{SamplerClass, SamplerDimension, SamplerType};
@@ -13,6 +14,8 @@ const NEAREST_MIPMAP_LINEAR: u32 = 0x2702;
 const REPEAT: u32 = 0x2901;
 
 mod depth_images;
+#[cfg(test)]
+mod float_tests;
 mod images;
 
 #[derive(Clone, Copy)]
@@ -120,6 +123,53 @@ impl TextureSampling {
         self.magnification == NEAREST
             && matches!(self.minification, NEAREST | NEAREST_MIPMAP_NEAREST)
     }
+
+    fn webgl1_npot_complete(self, [width, height]: [u32; 2]) -> bool {
+        (width.is_power_of_two() && height.is_power_of_two())
+            || (!self.uses_mipmaps() && self.wrap[..2] == [0x812f; 2])
+    }
+
+    fn clamped_lod(self) -> [f32; 2] {
+        let min = self.lod[0].max(0.0).min(32.0);
+        [min, self.lod[1].max(min).min(32.0)]
+    }
+
+    fn configured_sampler(
+        self,
+        compare: Option<wgpu::CompareFunction>,
+        linear: bool,
+        [min, max]: [f32; 2],
+    ) -> wgpu::SamplerDescriptor<'static> {
+        let filter = |requested| {
+            if linear && requested {
+                wgpu::FilterMode::Linear
+            } else {
+                wgpu::FilterMode::Nearest
+            }
+        };
+        let address = |mode| match mode {
+            REPEAT => wgpu::AddressMode::Repeat,
+            0x8370 => wgpu::AddressMode::MirrorRepeat,
+            _ => wgpu::AddressMode::ClampToEdge,
+        };
+        wgpu::SamplerDescriptor {
+            label: Some("WebGL configured texture sampler"),
+            compare,
+            mag_filter: filter(self.magnification == LINEAR),
+            min_filter: filter(matches!(self.minification, LINEAR | 0x2701 | 0x2703)),
+            mipmap_filter: if linear && matches!(self.minification, 0x2702 | 0x2703) {
+                wgpu::MipmapFilterMode::Linear
+            } else {
+                wgpu::MipmapFilterMode::Nearest
+            },
+            address_mode_u: address(self.wrap[0]),
+            address_mode_v: address(self.wrap[1]),
+            address_mode_w: address(self.wrap[2]),
+            lod_min_clamp: min,
+            lod_max_clamp: max,
+            ..Default::default()
+        }
+    }
 }
 
 fn wrap_mode(value: u32) -> bool {
@@ -132,6 +182,16 @@ pub(super) struct SamplerView {
     pub(super) view: wgpu::TextureView,
     pub(super) native_sampler: wgpu::SamplerDescriptor<'static>,
     pub(super) integer_state: Option<[u32; 8]>,
+}
+
+impl SamplerView {
+    pub(super) fn uses_filtering(&self) -> bool {
+        let sampler = &self.native_sampler;
+        sampler.compare.is_none()
+            && (sampler.min_filter == wgpu::FilterMode::Linear
+                || sampler.mag_filter == wgpu::FilterMode::Linear
+                || sampler.mipmap_filter == wgpu::MipmapFilterMode::Linear)
+    }
 }
 
 pub(super) fn integer_class(class: SamplerClass) -> bool {
@@ -242,6 +302,19 @@ impl WebGlContext {
                 .filter(|_| active);
             let integer = integer_class(sampler.kind.class);
             let depth = active && id.is_some_and(|id| self.depth_sampling_base(id, kind, sampling));
+            let color_float = id
+                .filter(|_| active && sampler.kind.class == SamplerClass::Float)
+                .and_then(|id| {
+                    let image = texture
+                        .filter(|texture| sampling.base_level == 0 || texture.immutable_levels != 0)
+                        .or_else(|| {
+                            self.mutable_level_images(id, kind, sampling.base_level)
+                                .map(|images| images[0])
+                        })?;
+                    let precision = FloatPrecision::for_storage(image.row.storage)?;
+                    let linear = self.has_float_filtering(precision);
+                    Some((id, [image.size.0, image.size.1], linear))
+                });
             let mutable_float_mips = sampler.kind.class == SamplerClass::Float
                 && matches!(kind, TextureKind::Texture2D | TextureKind::TextureCube)
                 && sampling.uses_mipmaps()
@@ -250,6 +323,14 @@ impl WebGlContext {
                     .is_some_and(|images| images.keys().any(|address| address.level > sampling.base_level));
             let view = if depth {
                 self.depth_sampler_view(id.expect("active depth texture"), kind, sampler.kind, sampling)?
+            } else if let Some((id, size, linear)) = color_float {
+                let complete = (linear || sampling.integer_filters_complete())
+                    && (self.profile == Profile::WebGl2 || sampling.webgl1_npot_complete(size));
+                if complete {
+                    self.mip_sampler_view(id, kind, sampler.kind, sampling)?
+                } else {
+                    None
+                }
             } else if active && (integer || mutable_float_mips) {
                 match id {
                     Some(id) => self.mip_sampler_view(id, kind, sampler.kind, sampling)?,
@@ -300,6 +381,8 @@ impl WebGlContext {
             let shadow = sampler.kind.class == SamplerClass::Depth;
             let native_sampler = if depth {
                 sampling.depth_sampler(shadow, complete, self.has_legacy_depth_textures())
+            } else if let Some((_, _, linear)) = color_float.filter(|_| complete) {
+                sampling.configured_sampler(None, linear, sampling.clamped_lod())
             } else {
                 wgpu::SamplerDescriptor {
                     label: Some("WebGL native sampler"),

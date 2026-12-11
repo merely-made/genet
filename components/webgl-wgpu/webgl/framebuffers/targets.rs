@@ -82,6 +82,11 @@ impl WebGlContext {
                         return IncompleteAttachment;
                     };
                     let format = image.texture.format();
+                    if super::super::formats::FloatPrecision::for_storage(format).is_some()
+                        && !image.texture.usage().contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+                    {
+                        return IncompleteAttachment;
+                    }
                     if (depth && !format.has_depth_aspect())
                         || (stencil && !format.has_stencil_aspect())
                         || (!depth && !stencil && format.is_depth_stencil_format())

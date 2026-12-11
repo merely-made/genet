@@ -524,6 +524,18 @@ fn framebuffer_copy_clips_outside_pixels_and_preserves_gl_row_order() {
 fn nearest_sampling_can_draw_an_rgba32f_texture() {
     let mut context = webgl2();
     allocate(&mut context, TEXTURE_2D);
+    // The default LINEAR magnifier is incomplete for a 32-bit texture
+    // until OES_texture_float_linear is acquired.
+    for pname in [0x2800, 0x2801] {
+        ok(
+            &mut context,
+            Command::SetTexParameter {
+                target: TEXTURE_2D,
+                pname,
+                value: f64::from(0x2600),
+            },
+        );
+    }
     let bytes = [0.25f32, 0.5, 1.0, 1.0]
         .into_iter()
         .flat_map(f32::to_ne_bytes)

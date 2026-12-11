@@ -261,7 +261,7 @@ struct VertexPipelineKey {
     multisample: wgpu::MultisampleState,
     image_rows: bool,
     fragment_window_height: Option<u32>,
-    filterable_float: bool,
+    filterable_samplers: Vec<bool>,
     topology: wgpu::PrimitiveTopology,
     strip_index_format: Option<wgpu::IndexFormat>,
     /// One entry per declared vertex attribute, in declaration

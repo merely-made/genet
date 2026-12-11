@@ -27,47 +27,14 @@ impl TextureSampling {
                 wgpu::CompareFunction::Never
             }
         });
-        let filter = |linear| {
-            if (shadow || filterable_float) && linear {
-                wgpu::FilterMode::Linear
-            } else {
-                wgpu::FilterMode::Nearest
-            }
-        };
-        let address = |mode| match mode {
-            0x2901 => wgpu::AddressMode::Repeat,
-            0x8370 => wgpu::AddressMode::MirrorRepeat,
-            _ => wgpu::AddressMode::ClampToEdge,
-        };
         // Legacy images have no additional mip levels. Leave native LOD
         // unclamped so the hardware still distinguishes min from mag.
-        let [min, max] = if filterable_float {
-            [0.0, 32.0]
-        } else if self.uses_mipmaps() {
-            let min = self.lod[0].max(0.0).min(32.0);
-            [min, self.lod[1].max(min).min(32.0)]
+        let lod = if filterable_float || self.uses_mipmaps() {
+            self.clamped_lod()
         } else {
             [0.0, 0.0]
         };
-        wgpu::SamplerDescriptor {
-            label: Some("WebGL depth texture sampler"),
-            compare,
-            mag_filter: filter(self.magnification == LINEAR),
-            min_filter: filter(matches!(self.minification, LINEAR | 0x2701 | 0x2703)),
-            mipmap_filter: if (shadow || filterable_float)
-                && matches!(self.minification, 0x2702 | 0x2703)
-            {
-                wgpu::MipmapFilterMode::Linear
-            } else {
-                wgpu::MipmapFilterMode::Nearest
-            },
-            address_mode_u: address(self.wrap[0]),
-            address_mode_v: address(self.wrap[1]),
-            address_mode_w: address(self.wrap[2]),
-            lod_min_clamp: min,
-            lod_max_clamp: max,
-            ..Default::default()
-        }
+        self.configured_sampler(compare, shadow || filterable_float, lod)
     }
 }
 
@@ -119,8 +86,7 @@ impl WebGlContext {
         let shadow = sampler.class == SamplerClass::Depth;
         let comparing = sampling.compare_mode != 0;
         if self.has_legacy_depth_textures() {
-            let power_of_two = images.size.0.is_power_of_two() && images.size.1.is_power_of_two();
-            if !power_of_two && (sampling.uses_mipmaps() || sampling.wrap[..2] != [0x812f; 2]) {
+            if !sampling.webgl1_npot_complete([images.size.0, images.size.1]) {
                 return Ok(None);
             }
         } else if !comparing && !sampling.integer_filters_complete() {

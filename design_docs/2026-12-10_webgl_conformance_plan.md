@@ -677,3 +677,12 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   filtering, NPOT completeness, packed stencil and asymmetric rows. The
   extension is withheld without enabled full-precision float filtering or
   the required native depth attachment formats.
+- 2026-12-11: WebGL 1 float and half-float textures use native storage and
+  per-sampler filtering, with separate linear-filter extension gates.
+  Both engines finish the unchanged float, half-float, float-linear and
+  half-float-linear pages with 32, 74, 65 and 65 checks. The WebGL 2
+  float-linear page finishes 129 checks on each. The feature-off device
+  retains half-float linear filtering and full-float nearest. Float color
+  attachment rendering and blending remain unqualified. Separate DOM-source
+  wrapper pages stop before testing textures because their declarative body
+  load handler does not run.

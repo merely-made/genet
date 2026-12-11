@@ -89,6 +89,13 @@ impl WebGlContext {
                 return;
             },
         };
+        let sampler_views = match self.resolve_sampler_views(&reflection, &sampler_texture_units) {
+            Ok(views) => views,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
         let pipeline_key = VertexPipelineKey {
             color_targets: colors.states.clone(),
             multisample: colors.multisample,
@@ -96,7 +103,7 @@ impl WebGlContext {
             fragment_window_height: (translated.fragment_window.y_bias
                 && self.bound_framebuffer.is_none())
             .then_some(self.canvas.output.size.1),
-            filterable_float: self.has_legacy_depth_textures(),
+            filterable_samplers: sampler_views.iter().map(|view| view.uses_filtering()).collect(),
             topology: mode.topology(),
             strip_index_format: None,
             attribute_layouts: attribute_layouts.clone(),
@@ -110,13 +117,6 @@ impl WebGlContext {
             },
         };
 
-        let sampler_views = match self.resolve_sampler_views(&reflection, &sampler_texture_units) {
-            Ok(v) => v,
-            Err(error) => {
-                self.record_error(error);
-                return;
-            },
-        };
         let resources = GroupZeroResources {
             default_uniforms: &uniform_block_bytes,
             samplers: &sampler_views,
@@ -320,6 +320,13 @@ impl WebGlContext {
                 return;
             },
         };
+        let sampler_views = match self.resolve_sampler_views(&reflection, &sampler_texture_units) {
+            Ok(views) => views,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
         let pipeline_key = VertexPipelineKey {
             color_targets: colors.states.clone(),
             multisample: colors.multisample,
@@ -327,7 +334,7 @@ impl WebGlContext {
             fragment_window_height: (translated.fragment_window.y_bias
                 && self.bound_framebuffer.is_none())
             .then_some(self.canvas.output.size.1),
-            filterable_float: self.has_legacy_depth_textures(),
+            filterable_samplers: sampler_views.iter().map(|view| view.uses_filtering()).collect(),
             topology,
             strip_index_format: matches!(
                 mode,
@@ -342,14 +349,6 @@ impl WebGlContext {
                 self.cull_face
             } else {
                 None
-            },
-        };
-
-        let sampler_views = match self.resolve_sampler_views(&reflection, &sampler_texture_units) {
-            Ok(v) => v,
-            Err(error) => {
-                self.record_error(error);
-                return;
             },
         };
 

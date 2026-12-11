@@ -103,24 +103,34 @@ impl WebGlContext {
             .reflection
             .as_ref()
             .ok_or(WebGlError::InvalidOperation)?;
-        if program.feedback.pipeline.is_none() {
+        let filterable_samplers: Vec<_> = resources
+            .samplers
+            .iter()
+            .map(|view| view.uses_filtering())
+            .collect();
+        if !program
+            .feedback
+            .pipeline
+            .as_ref()
+            .is_some_and(|(key, _)| *key == filterable_samplers)
+        {
             let resources = program_binding_layout(
                 &self.canvas.device,
                 reflection,
                 wgpu::ShaderStages::COMPUTE,
-                false,
+                &filterable_samplers,
             );
             let pipeline = CapturePipeline::new(&self.canvas.device, shader, resources);
             self.programs
                 .get_mut(&active.program)
                 .expect("linked")
                 .feedback
-                .pipeline = Some(pipeline);
+                .pipeline = Some((filterable_samplers, pipeline));
         }
         let program = &self.programs[&active.program];
         let feedback = &program.feedback;
         let shader = feedback.shader.as_ref().expect("capture remains linked");
-        let pipeline = feedback
+        let (_, pipeline) = feedback
             .pipeline
             .as_ref()
             .expect("capture pipeline was created");

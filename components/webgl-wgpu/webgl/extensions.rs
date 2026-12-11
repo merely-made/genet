@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use super::formats::{FloatPrecision, HALF_FLOAT_OES};
 use super::*;
 use webgl_api::Reply;
 use wgpu::Features as F;
@@ -15,6 +16,10 @@ pub(super) const BLEND_MINMAX: &str = "EXT_blend_minmax";
 pub(super) const FRAG_DEPTH: &str = "EXT_frag_depth";
 pub(super) const STANDARD_DERIVATIVES: &str = "OES_standard_derivatives";
 pub(super) const DEPTH_TEXTURE: &str = "WEBGL_depth_texture";
+pub(super) const FLOAT_TEXTURE: &str = "OES_texture_float";
+pub(super) const HALF_FLOAT_TEXTURE: &str = "OES_texture_half_float";
+const FLOAT_TEXTURE_LINEAR: &str = "OES_texture_float_linear";
+const HALF_FLOAT_TEXTURE_LINEAR: &str = "OES_texture_half_float_linear";
 const DEBUG_RENDERER: &str = "WEBGL_debug_renderer_info";
 
 #[derive(Clone, Copy)]
@@ -116,6 +121,8 @@ enum Semantics {
     IndexUint,
     DebugRenderer,
     DepthTexture,
+    FloatTexture(FloatPrecision),
+    FloatTextureLinear(FloatPrecision),
     Constants(&'static [(&'static str, u32)]),
     Compressed(&'static [BlockFormat]),
 }
@@ -231,14 +238,30 @@ const CATALOG: &[Entry] = &[
             super::hints::DERIVATIVE,
         )],
     ),
-    Entry::missing("OES_texture_float", One, Core),
-    Entry::missing(
-        "OES_texture_float_linear",
-        Both,
-        Features(F::FLOAT32_FILTERABLE),
-    ),
-    Entry::missing("OES_texture_half_float", One, Core),
-    Entry::missing("OES_texture_half_float_linear", One, Core),
+    Entry {
+        name: FLOAT_TEXTURE,
+        profile: One,
+        requires: Core,
+        semantics: Semantics::FloatTexture(FloatPrecision::Full),
+    },
+    Entry {
+        name: FLOAT_TEXTURE_LINEAR,
+        profile: Both,
+        requires: Features(F::FLOAT32_FILTERABLE),
+        semantics: Semantics::FloatTextureLinear(FloatPrecision::Full),
+    },
+    Entry {
+        name: HALF_FLOAT_TEXTURE,
+        profile: One,
+        requires: Core,
+        semantics: Semantics::FloatTexture(FloatPrecision::Half),
+    },
+    Entry {
+        name: HALF_FLOAT_TEXTURE_LINEAR,
+        profile: One,
+        requires: Core,
+        semantics: Semantics::FloatTextureLinear(FloatPrecision::Half),
+    },
     Entry::webgl1_core(OES_VERTEX_ARRAY, &[("VERTEX_ARRAY_BINDING_OES", 0x85b5)]),
     Entry::missing("OVR_multiview2", Two, Multiview),
     Entry::missing(
@@ -335,6 +358,12 @@ impl ExtensionState {
         match entry.semantics {
             Semantics::Missing => return false,
             Semantics::DebugRenderer if self.unmasked_renderer.is_none() => return false,
+            Semantics::FloatTexture(precision) if !precision.supported(profile, device, false) => {
+                return false;
+            },
+            Semantics::FloatTextureLinear(precision) if !precision.supported(profile, device, true) => {
+                return false;
+            },
             _ => {},
         }
         match entry.requires {
@@ -436,6 +465,15 @@ impl WebGlContext {
         self.profile == Profile::WebGl1 && self.extensions.has(DEPTH_TEXTURE)
     }
 
+    pub(super) fn has_float_filtering(&self, precision: FloatPrecision) -> bool {
+        match precision {
+            FloatPrecision::Full => self.extensions.has(FLOAT_TEXTURE_LINEAR),
+            FloatPrecision::Half => {
+                self.profile == Profile::WebGl2 || self.extensions.has(HALF_FLOAT_TEXTURE_LINEAR)
+            },
+        }
+    }
+
     pub(super) fn enable_extension(&mut self, name: &str) -> Reply {
         let Some(entry) = CATALOG.iter().find(|entry| {
             name.eq_ignore_ascii_case(entry.name)
@@ -457,6 +495,12 @@ impl WebGlContext {
             ],
             Semantics::IndexUint => Vec::new(),
             Semantics::DepthTexture => vec![("UNSIGNED_INT_24_8_WEBGL".to_owned(), 0x84fa)],
+            Semantics::FloatTexture(FloatPrecision::Half) => {
+                vec![("HALF_FLOAT_OES".to_owned(), HALF_FLOAT_OES)]
+            },
+            Semantics::FloatTexture(FloatPrecision::Full) | Semantics::FloatTextureLinear(_) => {
+                Vec::new()
+            },
             Semantics::Constants(constants) => constants.iter().map(|&(name, value)| (name.to_owned(), value)).collect(),
             Semantics::Missing => unreachable!(),
         };

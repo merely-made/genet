@@ -14,6 +14,7 @@ impl WebGlContext {
     ) -> Result<Option<wgpu::TextureView>, WebGlError> {
         let dimension = view_dimension(sampler);
         let filters_complete = !integer_class(sampler.class) || sampling.integer_filters_complete();
+        let only_base = sampler.class == SamplerClass::Float && !sampling.uses_mipmaps();
         if let Some(texture) = self
             .textures
             .get(&id)
@@ -28,7 +29,11 @@ impl WebGlContext {
             }
             let last = texture.immutable_levels - 1;
             let base = sampling.base_level.min(last);
-            let max = sampling.max_level.max(base).min(last);
+            let max = if only_base {
+                base
+            } else {
+                sampling.max_level.max(base).min(last)
+            };
             if self.framebuffer_samples_image(id, base..=max) {
                 return Err(WebGlError::InvalidOperation);
             }
@@ -65,7 +70,11 @@ impl WebGlContext {
         } else {
             extent.width.max(extent.height)
         };
-        let max = sampling.max_level.max(base).min(base + largest.ilog2());
+        let max = if only_base {
+            base
+        } else {
+            sampling.max_level.max(base).min(base + largest.ilog2())
+        };
         let mut levels = Vec::with_capacity((max - base + 1) as usize);
         for level in base..=max {
             let expected = sampling_extent(image, kind, level - base);

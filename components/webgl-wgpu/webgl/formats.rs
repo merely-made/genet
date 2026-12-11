@@ -19,6 +19,7 @@ const INT: u32 = 0x1404;
 const UINT: u32 = 0x1405;
 const FLOAT: u32 = 0x1406;
 const HALF_FLOAT: u32 = 0x140b;
+pub(super) const HALF_FLOAT_OES: u32 = 0x8d61;
 const UINT_2_10_10_10: u32 = 0x8368;
 const UINT_10F_11F_11F: u32 = 0x8c3b;
 const UINT_5_9_9_9: u32 = 0x8c3e;
@@ -38,6 +39,7 @@ enum Packing {
     PackedWord([u8; 4]),
     ExpandRgb { component_bytes: u8, one: u32 },
     FloatToHalf { channels: u8 },
+    LegacyFloat,
     PackedFloat { shared_exponent: bool },
     Rgb5A1From1010102,
 }
@@ -76,7 +78,9 @@ impl FormatRow {
             BYTE => PixelArrayKind::SignedByte,
             UBYTE => PixelArrayKind::Byte,
             SHORT => PixelArrayKind::SignedShort,
-            USHORT | HALF_FLOAT | RGB_565 | RGBA_4444 | RGBA_5551 => PixelArrayKind::UnsignedShort,
+            USHORT | HALF_FLOAT | HALF_FLOAT_OES | RGB_565 | RGBA_4444 | RGBA_5551 => {
+                PixelArrayKind::UnsignedShort
+            },
             INT => PixelArrayKind::SignedInt,
             UINT | UINT_2_10_10_10 | UINT_10F_11F_11F | UINT_5_9_9_9 | UINT_24_8 => {
                 PixelArrayKind::UnsignedInt
@@ -194,6 +198,7 @@ use wgpu::TextureFormat::{R8Unorm, Rg8Unorm, Rgba8Unorm, Rgba8UnormSrgb};
 
 mod depth_formats;
 mod float_formats;
+pub(super) use float_formats::FloatPrecision;
 mod integer_formats;
 mod pack;
 pub(super) use pack::half_to_float;
@@ -371,7 +376,9 @@ impl FormatRow {
     pub(super) fn accepts_normalized_copy(self, source: Self, profile: Profile) -> bool {
         let unorm_byte =
             |format| matches!(format, R8Unorm | Rg8Unorm | Rgba8Unorm | Rgba8UnormSrgb);
-        if !unorm_byte(source.storage) || !unorm_byte(self.storage) {
+        let normalized_destination = unorm_byte(self.storage)
+            || (profile == Profile::WebGl1 && self.is_legacy_float());
+        if !unorm_byte(source.storage) || !normalized_destination {
             return false;
         }
         if profile == Profile::WebGl2 && self.webgl2_only && self.is_expanded_packed() {
@@ -462,10 +469,14 @@ impl FormatRow {
         let channels = self
             .unpacked_pixel_width()
             .ok_or(WebGlError::InvalidOperation)? as usize;
-        let premultiply_alpha =
+        let premultiply_rgba8 =
             layout.premultiply_alpha && matches!(self.storage, Rgba8Unorm | Rgba8UnormSrgb);
+        let premultiply_float = layout.premultiply_alpha
+            && self.is_legacy_float()
+            && matches!(self.external, RGBA | LUMINANCE_ALPHA);
         if !layout.flip_y
-            && !premultiply_alpha
+            && !premultiply_rgba8
+            && !premultiply_float
             && row_bytes == row_stride
             && matches!(self.packing, Copy)
         {
@@ -495,13 +506,16 @@ impl FormatRow {
                 }
             }
         }
-        if premultiply_alpha {
+        if premultiply_rgba8 {
             for pixel in output.chunks_exact_mut(4) {
                 let alpha = u16::from(pixel[3]);
                 for channel in &mut pixel[..3] {
                     *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
                 }
             }
+        }
+        if premultiply_float {
+            self.premultiply_unpacked_float(&mut output);
         }
         Ok(Cow::Owned(output))
     }
@@ -532,6 +546,7 @@ impl FormatRow {
             Copy
             | ExpandRgb { .. }
             | FloatToHalf { .. }
+            | LegacyFloat
             | PackedFloat { .. }
             | Rgb5A1From1010102 => {
                 unreachable!("encodings which do not use RGBA8 have their own packer")

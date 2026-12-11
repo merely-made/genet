@@ -29,6 +29,27 @@ impl FormatRow {
                     out.extend_from_slice(&0x3c00u16.to_ne_bytes());
                 }
             },
+            LegacyFloat => {
+                let half_one = 0x3c00u16.to_ne_bytes();
+                let float_one = 1.0f32.to_ne_bytes();
+                let one: &[u8] = if self.ty == HALF_FLOAT_OES {
+                    &half_one
+                } else {
+                    &float_one
+                };
+                let component = one.len();
+                let zero = [0; 4];
+                let luma = &pixel[..component];
+                let channels = match self.external {
+                    ALPHA => [&zero[..component], &zero[..component], &zero[..component], luma],
+                    LUMINANCE => [luma, luma, luma, one],
+                    LUMINANCE_ALPHA => [luma, luma, luma, &pixel[component..]],
+                    _ => unreachable!("legacy single- and dual-channel float formats"),
+                };
+                for channel in channels {
+                    out.extend_from_slice(channel);
+                }
+            },
             PackedFloat { shared_exponent } => {
                 let mut rgb = [0.0; 3];
                 if self.ty == HALF_FLOAT {
@@ -93,7 +114,7 @@ impl FormatRow {
                     dst.copy_from_slice(&(f32::from(*src) / 255.0).to_ne_bytes());
                 }
             },
-            HALF_FLOAT => {
+            HALF_FLOAT | HALF_FLOAT_OES => {
                 for (src, dst) in selected.iter().zip(pixel.chunks_exact_mut(2)) {
                     let half = float_bits(f32::from(*src) / 255.0, 10, true) as u16;
                     dst.copy_from_slice(&half.to_ne_bytes());
@@ -133,6 +154,27 @@ impl FormatRow {
         }
         self.pack_pixel(&pixel[..self.source_bytes_per_pixel as usize], out);
         Ok(())
+    }
+
+    pub(super) fn premultiply_unpacked_float(self, bytes: &mut [u8]) {
+        if self.ty == FLOAT {
+            for pixel in bytes.chunks_exact_mut(16) {
+                let alpha = f32::from_ne_bytes(pixel[12..].try_into().expect("four alpha bytes"));
+                for component in pixel[..12].chunks_exact_mut(4) {
+                    let value = f32::from_ne_bytes((*component).try_into().expect("four color bytes"));
+                    component.copy_from_slice(&(value * alpha).to_ne_bytes());
+                }
+            }
+        } else {
+            for pixel in bytes.chunks_exact_mut(8) {
+                let alpha = half_to_float(u16::from_ne_bytes([pixel[6], pixel[7]]));
+                for component in pixel[..6].chunks_exact_mut(2) {
+                    let value = half_to_float(u16::from_ne_bytes([component[0], component[1]]));
+                    let half = float_bits(value * alpha, 10, true) as u16;
+                    component.copy_from_slice(&half.to_ne_bytes());
+                }
+            }
+        }
     }
 }
 

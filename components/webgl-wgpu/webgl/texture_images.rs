@@ -244,11 +244,10 @@ impl WebGlContext {
         if self.extensions.block_format(internal_format).is_some() {
             return Err(WebGlError::InvalidOperation);
         }
-        let row = legacy_depth
-            .or_else(|| formats::upload_format(self.profile, internal_format, format, ty))
-            .ok_or_else(|| {
-                formats::upload_format_error(self.profile, internal_format, format, ty)
-            })?;
+        let row = match legacy_depth {
+            Some(row) => row,
+            None => self.image_upload_format(internal_format, format, ty)?,
+        };
         self.validate_unpacked_null(pixels)?;
         let pixels = pixels
             .map(|source| self.unpack_texture(row, size, source))
@@ -373,21 +372,10 @@ impl WebGlContext {
         if self.profile == Profile::WebGl1 && ty != image.object.row.source_type() {
             return Err(WebGlError::InvalidOperation);
         }
-        let row = formats::upload_format(
-            self.profile,
-            image.object.row.internal_format(),
-            external,
-            ty,
-        )
-        .filter(|row| row.storage == image.object.row.storage)
-        .ok_or_else(|| {
-            formats::upload_format_error(
-                self.profile,
-                image.object.row.internal_format(),
-                external,
-                ty,
-            )
-        })?;
+        let row = self.image_upload_format(image.object.row.internal_format(), external, ty)?;
+        if row.storage != image.object.row.storage {
+            return Err(WebGlError::InvalidOperation);
+        }
         self.validate_unpacked_null(pixels)?;
         let source = pixels.ok_or(WebGlError::InvalidValue)?;
         let pixels = self.unpack_texture(row, region.size, source)?;

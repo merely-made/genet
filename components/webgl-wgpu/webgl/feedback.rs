@@ -28,7 +28,7 @@ pub(super) struct ProgramFeedback {
     requested_mode: u32,
     pub(super) linked_mode: u32,
     pub(super) shader: Option<CaptureShader>,
-    pub(super) pipeline: Option<CapturePipeline>,
+    pub(super) pipeline: Option<(Vec<bool>, CapturePipeline)>,
 }
 
 impl Default for ProgramFeedback {

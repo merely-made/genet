@@ -60,12 +60,7 @@ impl Parser {
         loop {
             let (name, name_span) = self.expect_ident("variable name after struct")?;
             let array_length = self.global_array_length()?;
-            let init =
-                if storage == StorageQualifier::Const && self.eat_punct(Punct::Assign).is_some() {
-                    Some(self.expr()?)
-                } else {
-                    None
-                };
+            let init = self.global_initializer(storage)?;
             let comma = self.eat_punct(Punct::Comma);
             let end = match comma {
                 Some(span) => span,

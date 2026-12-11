@@ -557,3 +557,10 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   upload packed depth/stencil words and read exact pixels from a draw that
   depends on both tests. The separate feature-off device still rejects
   that format rather than substituting lower precision.
+- 2026-12-10: Mutable ESSL file-scope globals use shader-private storage.
+  Both engines verify initialized values and invocation isolation in the
+  raster output and four GPU transform-feedback captures. The compiler
+  passes 575 checks. With the original dEQP preprocessor pages filtered
+  to `null_directive`, Bole finishes 59/59 in both profiles. Vano reaches
+  all 59 authored passes in each case but times out without a finish;
+  that result is not a page pass.

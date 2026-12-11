@@ -56,7 +56,7 @@ fn parse_with_fragment_output_alias(
     let mut decls = Vec::new();
     while !p.at_end() {
         if !p.file_scope_struct(&mut decls)? {
-            decls.push(p.external_decl()?);
+            p.external_decl(&mut decls)?;
         }
     }
     Ok(TranslationUnit {

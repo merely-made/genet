@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use naga::proc::{ConstantEvaluator, ExpressionKindTracker, Layouter};
 use naga::{BinaryOperator, Expression, Handle, Literal, Module, Span as NagaSpan, UnaryOperator};
-use rspirv::spirv::Word;
+use rspirv::spirv::{StorageClass, Word};
 
 use crate::ast::{
     BinOp, Expr, ExternalDecl, FunctionDef, GlobalDecl, LocalDecl, StorageQualifier, StructDecl,
@@ -18,7 +18,7 @@ use crate::ast::{
 use crate::span::Span;
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
-use super::{Ctx, LoweringError, spv_type_for_kind};
+use super::{Ctx, LoweringError, VariableBinding, spv_type_for_kind};
 
 mod calls;
 mod types;
@@ -36,36 +36,95 @@ struct Folder<'tree> {
     version: u32,
 }
 
-pub(super) fn lower_globals(
-    ctx: &mut Ctx,
-    tu: &TranslationUnit,
-) -> Result<HashMap<String, Word>, LoweringError> {
-    let mut values = HashMap::new();
+pub(super) fn lower_globals(ctx: &mut Ctx, tu: &TranslationUnit) -> Result<(), LoweringError> {
     let mut folder = Folder::new(tu, ctx.types);
     for decl in &tu.decls {
         let ExternalDecl::Global(decl) = decl else {
             continue;
         };
-        if decl.storage != StorageQualifier::Const {
+        if !matches!(
+            decl.storage,
+            StorageQualifier::None | StorageQualifier::Const
+        ) {
             continue;
         }
-        let emit = || LoweringError::UnsupportedShape {
-            what: format!("constant `{}` needs a compile-time initializer", decl.name),
-        };
-        let expr = decl.init.as_ref().ok_or_else(emit)?;
-        let value = folder
-            .fold(expr)
-            .and_then(|folded| {
-                let constant = folder.emit(ctx, folded, decl.ty.kind)?;
-                folder.bindings.insert(&decl.name, folded);
-                Ok(constant)
-            })
-            .map_err(|message| LoweringError::UnsupportedShape {
-                what: format!("could not evaluate constant `{}`: {message}", decl.name),
+        let initializer = if let Some(expr) = &decl.init {
+            if decl.array_length.is_some() {
+                return Err(LoweringError::UnsupportedShape {
+                    what: format!(
+                        "initializer for global array `{}` is not lowered",
+                        decl.name
+                    ),
+                });
+            }
+            let folded = folder
+                .fold(expr)
+                .map_err(|message| LoweringError::UnsupportedShape {
+                    what: format!(
+                        "could not evaluate initializer for `{}`: {message}",
+                        decl.name
+                    ),
+                })?;
+            let value = folder.emit(ctx, folded, decl.ty.kind).map_err(|message| {
+                LoweringError::UnsupportedShape {
+                    what: format!("could not emit initializer for `{}`: {message}", decl.name),
+                }
             })?;
-        values.insert(decl.name.clone(), value);
+            if decl.storage == StorageQualifier::Const {
+                folder.bindings.insert(&decl.name, folded);
+            }
+            Some(value)
+        } else {
+            None
+        };
+        if decl.storage == StorageQualifier::Const {
+            let value = initializer.ok_or_else(|| LoweringError::UnsupportedShape {
+                what: format!("constant `{}` needs a compile-time initializer", decl.name),
+            })?;
+            ctx.global_constants.insert(decl.name.clone(), value);
+        } else {
+            lower_private_variable(ctx, decl, initializer)?;
+        }
     }
-    Ok(values)
+    Ok(())
+}
+
+fn lower_private_variable(
+    ctx: &mut Ctx,
+    decl: &GlobalDecl,
+    initializer: Option<Word>,
+) -> Result<(), LoweringError> {
+    let kind = decl.ty.kind;
+    let unsupported = || LoweringError::UnsupportedShape {
+        what: format!("private variable `{}` cannot have type {kind:?}", decl.name),
+    };
+    if kind == TypeKind::Void || kind.sampler_type().is_some() {
+        return Err(unsupported());
+    }
+    let element_type = spv_type_for_kind(ctx, kind).ok_or_else(unsupported)?;
+    let pointee_type = if let Some(count) = decl.array_length {
+        let length = ctx.b.constant_bit32(ctx.uint_types[0], count);
+        ctx.b.type_array(element_type, length)
+    } else {
+        element_type
+    };
+    // Private storage belongs to one vertex, fragment or compute invocation.
+    // In capture compute, each invocation runs exactly one vertex body.
+    let storage = StorageClass::Private;
+    let pointer = ctx.b.type_pointer(None, storage, pointee_type);
+    let var = ctx.b.variable(pointer, None, storage, initializer);
+    ctx.b.name(var, &decl.name);
+    ctx.private_globals.insert(
+        decl.name.clone(),
+        VariableBinding {
+            var,
+            pointee_type,
+            kind,
+            array_length: decl.array_length,
+            storage,
+        },
+    );
+    Ok(())
 }
 
 /// Resolve GLSL constant expressions before assigning byte offsets or

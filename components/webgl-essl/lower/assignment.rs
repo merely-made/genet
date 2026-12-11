@@ -5,15 +5,16 @@
 //! Evaluate writable locations once and use the same stores for both
 //! statement and expression forms of assignment.
 
-use rspirv::spirv::{StorageClass, Word};
+use rspirv::spirv::Word;
 
 use crate::ast::{AssignOp, BinOp, Expr, TypeKind, UnaryOp};
 use crate::constructors::ConstructorShape;
 
 use super::{
     Ctx, LhsTarget, LoweringError, MainCtx, OutputBinding, build_struct_access_chain,
-    classify_arg_kind, emit_typed_binary, index, int_constant, lookup_local, lower_expr,
-    parse_swizzle_indices, resolve_lhs_target, spv_type_for_kind, stage_io, store_to_output,
+    classify_arg_kind, emit_typed_binary, index, int_constant, lookup_writable_variable,
+    lower_expr, parse_swizzle_indices, resolve_lhs_target, spv_type_for_kind, stage_io,
+    store_to_output,
 };
 
 pub(super) fn assign(
@@ -106,15 +107,15 @@ impl<'a> Place<'a> {
     ) -> Result<Self, LoweringError> {
         match expr {
             Expr::Ident { name, .. } => {
-                if let Some(local) = lookup_local(ctx, name) {
+                if let Some(variable) = lookup_writable_variable(ctx, name) {
                     let target = LhsTarget {
-                        var: local.var,
-                        kind: local.kind,
-                        storage: StorageClass::Function,
+                        var: variable.var,
+                        kind: variable.kind,
+                        storage: variable.storage,
                     };
                     return Ok(Self::Pointer {
                         target,
-                        pointee: local.pointee_type,
+                        pointee: variable.pointee_type,
                     });
                 }
                 if !ctx.fn_params.contains_key(name) {
@@ -197,12 +198,7 @@ impl<'a> Place<'a> {
             },
             Expr::Member { base, field, .. } => {
                 if let Some(TypeKind::Struct(index)) = classify_arg_kind(ctx, base) {
-                    let (var, kind) = build_struct_access_chain(ctx, base, field, index)?;
-                    let target = LhsTarget {
-                        var,
-                        kind,
-                        storage: StorageClass::Function,
-                    };
+                    let target = build_struct_access_chain(ctx, base, field, index)?;
                     return Self::pointer(ctx, target);
                 }
                 Self::swizzle(ctx, expr, base, field, main)

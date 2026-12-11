@@ -419,7 +419,8 @@ impl TypeChecker {
                 && (matches!(
                     entry.kind,
                     SymbolKind::Var | SymbolKind::Param | SymbolKind::BlockUniform
-                ) || previous.kind == SymbolKind::BlockUniform)
+                ) || previous.kind == SymbolKind::BlockUniform
+                    || (entry.kind == SymbolKind::Global && previous.kind == SymbolKind::Global))
             {
                 self.diagnostics.push(TypeDiagnostic {
                     kind: TypeDiagnosticKind::RedeclaredLocal {

@@ -10,7 +10,8 @@ use crate::constructors::ConstructorShape;
 
 use super::{
     Ctx, LhsTarget, LoweringError, MainCtx, UniformArray, classify_arg_kind, int_constant,
-    lookup_local, lower_expr, resolve_lhs_target, spv_type_for_kind,
+    known_array_constants, lookup_writable_variable, lower_expr, resolve_lhs_target,
+    spv_type_for_kind,
 };
 
 pub(super) fn writable_index(
@@ -26,7 +27,7 @@ pub(super) fn writable_index(
             };
             (
                 target,
-                lookup_local(ctx, name).and_then(|local| local.array_length),
+                lookup_writable_variable(ctx, name).and_then(|variable| variable.array_length),
             )
         },
         Expr::Index { base, index, .. } => {
@@ -59,8 +60,7 @@ pub(super) fn writable_index(
     }
     let literal = index.integer_literal().or_else(|| {
         array_length?;
-        ctx.local_arrays
-            .as_ref()?
+        known_array_constants(ctx)
             .indices
             .get(&index.span())
             .copied()
@@ -93,7 +93,8 @@ pub(super) fn lower_index_rhs(
     index: &Expr,
 ) -> Result<Word, LoweringError> {
     if let Expr::Ident { name, .. } = base
-        && lookup_local(ctx, name).is_some_and(|local| local.array_length.is_some())
+        && lookup_writable_variable(ctx, name)
+            .is_some_and(|variable| variable.array_length.is_some())
         && let Some((target, ty)) = writable_index(ctx, base, index, None)?
     {
         return ctx
@@ -110,7 +111,7 @@ pub(super) fn lower_index_rhs(
     }
     if let Expr::Ident { name, .. } = base
         && !ctx.fn_params.contains_key(name)
-        && super::lookup_local(ctx, name).is_none()
+        && lookup_writable_variable(ctx, name).is_none()
         && let Some(binding) = ctx.uniforms.get(name)
         && let Some(array) = binding.array
     {
@@ -188,7 +189,7 @@ pub(super) fn lower_index_rhs(
             });
         if kind.matrix_column().is_some()
             && !ctx.fn_params.contains_key(name)
-            && super::lookup_local(ctx, name).is_none()
+            && lookup_writable_variable(ctx, name).is_none()
             && let Some(&variable) = variable
         {
             return ctx

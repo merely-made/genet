@@ -414,6 +414,7 @@ struct Ctx<'a> {
     /// Cached `OpConstant int <i>` words for OpAccessChain indices.
     int_constants: HashMap<i32, Word>,
     global_constants: HashMap<String, Word>,
+    private_globals: HashMap<String, VariableBinding>,
     /// User-defined function name -> list of overload bindings.
     /// Populated by the pre-pass before main is lowered. Each
     /// `Vec` entry is a distinct (name, param-kinds) signature so
@@ -429,7 +430,7 @@ struct Ctx<'a> {
     /// `OpVariable` (and the runtime semantics stay correct under
     /// shadowing). The pre-pass populates this map; the main pass
     /// reads it via `lookup_local`. Cleared on function exit.
-    locals: HashMap<Span, LocalBinding>,
+    locals: HashMap<Span, VariableBinding>,
     /// Stack of name resolution scopes. Each scope maps an
     /// identifier name to the `Span` of the declaration it resolves
     /// to in the current lexical context. Pushed at every Block /
@@ -562,9 +563,8 @@ struct FnParamBinding {
 }
 
 #[derive(Clone, Copy)]
-struct LocalBinding {
-    /// SPIR-V Word for the `OpVariable` allocating Function-scope
-    /// storage for this local.
+struct VariableBinding {
+    /// SPIR-V Word for the `OpVariable` allocating mutable storage.
     var: Word,
     /// SPIR-V Word for the pointee (value) type. Used when emitting
     /// `OpLoad` to read the local.
@@ -573,6 +573,7 @@ struct LocalBinding {
     /// LHS-swizzle lowering to dispatch on component count.
     kind: TypeKind,
     array_length: Option<u32>,
+    storage: StorageClass,
 }
 
 fn build_spirv(
@@ -765,6 +766,7 @@ fn build_spirv(
         uniform_block_var,
         int_constants: HashMap::new(),
         global_constants: HashMap::new(),
+        private_globals: HashMap::new(),
         user_fns: HashMap::new(),
         fn_params: HashMap::new(),
         locals: HashMap::new(),
@@ -832,7 +834,7 @@ fn build_spirv(
         });
     }
 
-    ctx.global_constants = constants::lower_globals(&mut ctx, tu)?;
+    constants::lower_globals(&mut ctx, tu)?;
 
     // Emit user function definitions before main, so OpFunctionCall
     // in main can reference them by id. ESSL allows forward
@@ -1053,9 +1055,7 @@ fn allocate_local(ctx: &mut Ctx, d: &crate::ast::LocalDecl) -> Result<(), Loweri
         })?;
     let (ptr_ty, pointee_type, array_length) =
         if let Some(length) = &d.array_length {
-            let arrays = ctx
-                .local_arrays
-                .get_or_insert_with(|| constants::local_arrays(ctx.translation, ctx.types));
+            let arrays = known_array_constants(ctx);
             let size = *arrays.lengths.get(&length.span()).ok_or_else(|| {
                 LoweringError::UnsupportedShape {
                     what: format!(
@@ -1074,11 +1074,12 @@ fn allocate_local(ctx: &mut Ctx, d: &crate::ast::LocalDecl) -> Result<(), Loweri
     let var = ctx.b.variable(ptr_ty, None, StorageClass::Function, None);
     ctx.locals.insert(
         d.span,
-        LocalBinding {
+        VariableBinding {
             var,
             pointee_type,
             kind: d.ty.kind,
             array_length,
+            storage: StorageClass::Function,
         },
     );
     Ok(())
@@ -1086,7 +1087,7 @@ fn allocate_local(ctx: &mut Ctx, d: &crate::ast::LocalDecl) -> Result<(), Loweri
 
 /// Resolve `name` against the active lexical scope stack, walking
 /// inner-out so a shadowing inner declaration hides any outer one.
-fn lookup_local(ctx: &Ctx, name: &str) -> Option<LocalBinding> {
+fn lookup_local(ctx: &Ctx, name: &str) -> Option<VariableBinding> {
     for scope in ctx.scope_stack.iter().rev() {
         if let Some(span) = scope.get(name) {
             if let Some(binding) = ctx.locals.get(span).copied() {
@@ -1095,6 +1096,20 @@ fn lookup_local(ctx: &Ctx, name: &str) -> Option<LocalBinding> {
         }
     }
     None
+}
+
+fn lookup_writable_variable(ctx: &Ctx, name: &str) -> Option<VariableBinding> {
+    lookup_local(ctx, name).or_else(|| {
+        if ctx.fn_params.contains_key(name) {
+            return None;
+        }
+        ctx.private_globals.get(name).copied()
+    })
+}
+
+fn known_array_constants<'ctx>(ctx: &'ctx mut Ctx<'_>) -> &'ctx constants::LocalArrays {
+    ctx.local_arrays
+        .get_or_insert_with(|| constants::local_arrays(ctx.translation, ctx.types))
 }
 
 fn lower_local_decl(ctx: &mut Ctx, decl: &LocalDecl) -> Result<(), LoweringError> {
@@ -2013,7 +2028,7 @@ fn is_float_vector(kind: TypeKind) -> bool {
 }
 
 /// Walk a (possibly nested) `Expr::Member` access into a
-/// struct-typed local, collecting member indices outermost-first
+/// struct-typed writable variable, collecting member indices outermost-first
 /// so an `OpAccessChain` can dive straight to the leaf. Returns
 /// the access-chain `Word` and the leaf's ESSL kind.
 ///
@@ -2026,7 +2041,7 @@ fn build_struct_access_chain(
     base: &Expr,
     field: &str,
     struct_idx: u32,
-) -> Result<(Word, TypeKind), LoweringError> {
+) -> Result<LhsTarget, LoweringError> {
     // Collect (field_name, parent_struct_idx) starting from the
     // outermost member. Walk the base inward; each Member node
     // adds another entry until we hit an Ident.
@@ -2063,8 +2078,10 @@ fn build_struct_access_chain(
             },
         }
     };
-    let local = lookup_local(ctx, root_name).ok_or_else(|| LoweringError::UnsupportedShape {
-        what: format!("struct base `{root_name}` is not a function-scope local"),
+    let binding = lookup_writable_variable(ctx, root_name).ok_or_else(|| {
+        LoweringError::UnsupportedShape {
+            what: format!("struct base `{root_name}` is not writable"),
+        }
     })?;
     // Path is inside-out; reverse to outermost-first for the
     // access chain (`s.inner.x` â†’ indices [inner_idx, x_idx]).
@@ -2091,12 +2108,16 @@ fn build_struct_access_chain(
         spv_type_for_kind(ctx, leaf_kind).ok_or_else(|| LoweringError::UnsupportedShape {
             what: format!("leaf field type {leaf_kind:?} not lowered"),
         })?;
-    let ptr_to_leaf = ctx.b.type_pointer(None, StorageClass::Function, leaf_ty);
+    let ptr_to_leaf = ctx.b.type_pointer(None, binding.storage, leaf_ty);
     let chain = ctx
         .b
-        .access_chain(ptr_to_leaf, None, local.var, indices)
+        .access_chain(ptr_to_leaf, None, binding.var, indices)
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-    Ok((chain, leaf_kind))
+    Ok(LhsTarget {
+        var: chain,
+        kind: leaf_kind,
+        storage: binding.storage,
+    })
 }
 
 /// Lower a struct field read: `s.x` (or nested `s.inner.x`).
@@ -2133,11 +2154,11 @@ struct LhsTarget {
 }
 
 fn resolve_lhs_target(ctx: &Ctx, name: &str, main_ctx: Option<&MainCtx>) -> Option<LhsTarget> {
-    if let Some(local) = lookup_local(ctx, name) {
+    if let Some(variable) = lookup_writable_variable(ctx, name) {
         return Some(LhsTarget {
-            var: local.var,
-            kind: local.kind,
-            storage: StorageClass::Function,
+            var: variable.var,
+            kind: variable.kind,
+            storage: variable.storage,
         });
     }
     if let Some(out) = ctx.outputs.get(name) {
@@ -2528,10 +2549,10 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
         Expr::UintLit { value, .. } => Ok(ctx.b.constant_bit32(ctx.uint_types[0], *value)),
         Expr::Ident { name, .. } => {
             // Inner lexical scopes can shadow a function parameter.
-            if let Some(local) = lookup_local(ctx, name) {
+            if let Some(variable) = lookup_writable_variable(ctx, name) {
                 return ctx
                     .b
-                    .load(local.pointee_type, None, local.var, None, [])
+                    .load(variable.pointee_type, None, variable.var, None, [])
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
             if let Some(p) = ctx.fn_params.get(name) {

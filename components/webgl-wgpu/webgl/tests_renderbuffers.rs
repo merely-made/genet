@@ -272,3 +272,29 @@ fn renderbuffer_aliases_dimensions_and_lifetime_are_profile_correct() {
         WebGlFramebufferStatus::Complete
     );
 }
+
+#[test]
+fn webgl2_texture_detachment_does_not_select_a_mip() {
+    let mut context = make_context(4, 4);
+    context.profile = Profile::WebGl2;
+    let texture = context.create_texture();
+    context.bind_texture_2d(Some(texture));
+    let fbo = context.create_framebuffer();
+    context.bind_framebuffer(Some(fbo));
+    let command = |texture, level| Command::FramebufferTexture2D {
+        target: FBO,
+        attachment: COLOR,
+        texture_target: 0x0de1,
+        texture,
+        level,
+    };
+    let texture = ObjectId(texture.0);
+    assert_eq!(context.dispatch(command(texture, 0)), Reply::None);
+    assert_eq!(attachment_name(&mut context, COLOR), Reply::Object(texture));
+    assert_eq!(context.dispatch(command(texture, 1000)), Reply::Null);
+    assert_eq!(context.get_error(), WebGlError::InvalidValue);
+    assert_eq!(attachment_name(&mut context, COLOR), Reply::Object(texture));
+    assert_eq!(context.dispatch(command(ObjectId::NULL, 1000)), Reply::None);
+    assert_eq!(attachment_name(&mut context, COLOR), Reply::Null);
+    assert_eq!(context.get_error(), WebGlError::NoError);
+}

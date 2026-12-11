@@ -169,7 +169,11 @@ impl WebGlContext {
             } => {
                 let target = self.framebuffer_target(target)?;
                 let (kind, layer) = texture_images::image_target(texture_target)?;
-                self.validate_attachment_level(kind, level)?;
+                // With no image being attached, WebGL 2 does not use the
+                // mip-level selector. Keep WebGL 1's level-zero restriction.
+                if texture != ObjectId::NULL || self.profile == Profile::WebGl1 {
+                    self.validate_attachment_level(kind, level)?;
+                }
                 let texture = self
                     .optional_object(texture, ObjectKind::Texture)?
                     .map(|id| TextureAttachment {

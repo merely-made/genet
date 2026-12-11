@@ -56,6 +56,14 @@ impl ProgramObject {
             self.pipelines
                 .retain(|old, _| old.depth_range == key.depth_range);
         }
+        // Keep unbiased pipelines, but only one page-selected bias per program.
+        if let Some(state) = key.depth_stencil.as_ref().filter(|state| state.bias.is_enabled()) {
+            self.pipelines.retain(|old, _| {
+                old.depth_stencil.as_ref().is_none_or(|old| {
+                    !old.bias.is_enabled() || old.bias == state.bias
+                })
+            });
+        }
         self.pipelines.insert(key.clone(), pipeline);
     }
 }

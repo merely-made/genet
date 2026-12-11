@@ -175,6 +175,13 @@ onmessage = function(e) {
   gl2.lineWidth(NaN);
   check(gl2.getError() === gl2.INVALID_VALUE && gl2.getParameter(gl2.LINE_WIDTH) === 2.125,
         'worker invalid width leaves state unchanged');
+  gl2.polygonOffset(0.5, -1.5);
+  gl2.enable(gl2.POLYGON_OFFSET_FILL);
+  check(gl2.getError() === gl2.NO_ERROR && gl2.isEnabled(gl2.POLYGON_OFFSET_FILL) &&
+        gl2.getParameter(gl2.POLYGON_OFFSET_FACTOR) === 0.5 &&
+        gl2.getParameter(gl2.POLYGON_OFFSET_UNITS) === -1.5,
+        'worker polygon offset state');
+  gl2.disable(gl2.POLYGON_OFFSET_FILL);
   gl.clear(0x80000000);
   check(gl.getError() === gl.INVALID_VALUE, 'backend rejection');
   const buffer = gl2.createBuffer();

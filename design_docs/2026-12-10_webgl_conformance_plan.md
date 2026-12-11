@@ -786,3 +786,12 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   the selected renderer; nine link but fail to draw because it still uses
   one native vertex stream per attribute under an eight-buffer limit.
   That simultaneous-stream limit remains a release gap.
+- 2026-12-11: `POLYGON_OFFSET_FILL` uses native depth bias on filled
+  triangles without affecting lines or points. The original polygon-offset
+  page finishes all ten checks in both profiles on both engines. Native
+  controls cover D16 and D32F writes, depth ordering and context restore.
+  Queries retain fractional units, while the native constant uses integer
+  depth units. Shader-visible offset without an active depth test remains
+  unqualified. Protocol 22 workers verify factor, units and enable state.
+  D2 also remains open because `DITHER` is queryable but neither draw nor
+  clear consumes its state.

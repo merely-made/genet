@@ -13,6 +13,11 @@
       if (arguments.length === 0) throw new TypeError('Depth write mask is required');
       send(ctx, 'depthMask', +!!enabled);
     };
+    prototype.polygonOffset = function(factor, units) {
+      var ctx = contextState(this);
+      if (arguments.length < 2) throw new TypeError('Polygon offset factor and units are required');
+      send(ctx, 'polygonOffset', number(factor), number(units));
+    };
     prototype.depthRange = function(near, far) {
       var ctx = contextState(this);
       if (arguments.length < 2) throw new TypeError('Near and far depths are required');

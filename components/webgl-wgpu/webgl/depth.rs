@@ -5,12 +5,16 @@ use super::*;
 use webgl_api::{Command, Reply};
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 
+pub(super) const POLYGON_OFFSET_FILL: u32 = 0x8037;
+
 pub(super) struct DepthState {
     pub(super) enabled: bool,
     pub(super) compare: DepthFunc,
     pub(super) clear: f32,
     pub(super) write: bool,
     pub(super) range: [f32; 2],
+    pub(super) polygon_offset_fill: bool,
+    pub(super) polygon_offset: [f32; 2],
 }
 
 impl Default for DepthState {
@@ -21,11 +25,33 @@ impl Default for DepthState {
             clear: 1.0,
             write: true,
             range: [0.0, 1.0],
+            polygon_offset_fill: false,
+            polygon_offset: [0.0, 0.0],
         }
     }
 }
 
 impl DepthState {
+    pub(super) fn polygon_bias(&self, mode: PrimitiveMode) -> wgpu::DepthBiasState {
+        if !self.polygon_offset_fill
+            || !matches!(
+                mode,
+                PrimitiveMode::Triangles
+                    | PrimitiveMode::TriangleStrip
+                    | PrimitiveMode::TriangleFan
+            )
+        {
+            return wgpu::DepthBiasState::default();
+        }
+        let [factor, units] = self.polygon_offset;
+        // WebGL stores a float, while wgpu accepts only whole native depth units.
+        wgpu::DepthBiasState {
+            constant: units.round() as i32,
+            slope_scale: if factor.is_finite() { factor } else { 0.0 },
+            clamp: 0.0,
+        }
+    }
+
     pub(super) fn override_key(&self, used: bool) -> Option<[u32; 2]> {
         used.then(|| self.range.map(f32::to_bits))
     }
@@ -62,6 +88,7 @@ impl WebGlContext {
             Command::DepthFunc(value) => self.set_depth_func(DepthFunc::from_enum(value)?),
             Command::DepthMask(enabled) => self.depth.write = enabled,
             Command::DepthRange(range) => self.set_depth_range(range)?,
+            Command::PolygonOffset(offset) => self.depth.polygon_offset = offset,
             _ => unreachable!("only depth commands enter this path"),
         }
         Ok(Reply::None)

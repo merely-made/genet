@@ -596,4 +596,5 @@ pub enum Command {
         destination: ReadDestination,
     },
     Hint([u32; 2]),
+    PolygonOffset([f32; 2]),
 }

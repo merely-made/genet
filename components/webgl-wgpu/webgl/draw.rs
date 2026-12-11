@@ -24,7 +24,7 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        let depth_stencil = match self.draw_depth_stencil() {
+        let depth_stencil = match self.draw_depth_stencil(mode) {
             Ok(state) => state,
             Err(error) => {
                 self.record_error(error);
@@ -255,7 +255,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }
-        let depth_stencil = match self.draw_depth_stencil() {
+        let depth_stencil = match self.draw_depth_stencil(mode) {
             Ok(state) => state,
             Err(error) => {
                 self.record_error(error);

@@ -25,7 +25,7 @@ use crate::worker::{FromWorker, ToWorker, WorkerBoot, WorkerPolicy, worker_main}
 use crate::worker_wire::{Frame, read_frame, read_json, write_canvas, write_json, write_message};
 
 /// 11: the WebGL schema includes indexed uniform buffers and block reflection.
-const PROTOCOL_VERSION: u32 = 21;
+const PROTOCOL_VERSION: u32 = 22;
 
 /// Concrete engine built into the selected helper executable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

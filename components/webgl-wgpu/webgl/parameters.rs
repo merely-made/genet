@@ -223,6 +223,8 @@ impl WebGlContext {
             0x0b72 => Reply::Bool(self.depth.write),
             0x0b73 => Reply::Float(self.depth.clear),
             0x0b74 => Reply::Int(self.depth.compare as i64),
+            0x8038 => Reply::Float(self.depth.polygon_offset[0]),
+            0x2a00 => Reply::Float(self.depth.polygon_offset[1]),
             0x0ba2 => Reply::Uniform(UniformValue::Int(self.viewport.to_vec())),
             0x0c22 => Reply::Float4(self.clear_color),
             0x0d52..=0x0d55 => {
@@ -264,7 +266,8 @@ impl WebGlContext {
             0x8b9a => Reply::Int(0x1401),
             0x8b9b => Reply::Int(0x1908),
             0x0b44 | 0x0b71 | 0x0bd0 | 0x0be2 | 0x0c11 | stencil::STENCIL_TEST
-            | multisample::SAMPLE_COVERAGE | multisample::SAMPLE_ALPHA_TO_COVERAGE => {
+            | depth::POLYGON_OFFSET_FILL | multisample::SAMPLE_COVERAGE
+            | multisample::SAMPLE_ALPHA_TO_COVERAGE => {
                 Reply::Bool(*self.capability(name)?)
             },
             0x80aa => Reply::Float(self.sample_coverage.value),

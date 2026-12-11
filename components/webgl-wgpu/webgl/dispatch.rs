@@ -211,9 +211,8 @@ impl WebGlContext {
                 self.clear_color = value.map(|channel| channel.clamp(0.0, 1.0));
                 Reply::None
             },
-            command @ (ClearDepth(_) | DepthFunc(_) | DepthMask(_) | DepthRange(_)) => {
-                self.depth_command(command)?
-            },
+            command @ (ClearDepth(_) | DepthFunc(_) | DepthMask(_) | DepthRange(_)
+            | PolygonOffset(_)) => self.depth_command(command)?,
             ColorBuffers(command) => self.color_buffer_command(command)?,
             Clear(mask) => {
                 self.clear_buffers(mask)?;
@@ -552,6 +551,7 @@ impl WebGlContext {
     pub(super) fn capability(&mut self, cap: u32) -> Result<&mut bool, WebGlError> {
         match cap {
             DEPTH_TEST => Ok(&mut self.depth.enabled),
+            depth::POLYGON_OFFSET_FILL => Ok(&mut self.depth.polygon_offset_fill),
             DITHER => Ok(&mut self.dither_enabled),
             SCISSOR_TEST => Ok(&mut self.scissor_test_enabled),
             CULL_FACE => Ok(&mut self.cull_enabled),

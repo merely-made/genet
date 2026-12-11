@@ -43,7 +43,10 @@ impl DepthStencilDraw {
 }
 
 impl WebGlContext {
-    pub(super) fn draw_depth_stencil(&self) -> Result<Option<DepthStencilDraw>, WebGlError> {
+    pub(super) fn draw_depth_stencil(
+        &self,
+        mode: PrimitiveMode,
+    ) -> Result<Option<DepthStencilDraw>, WebGlError> {
         let Some(target) = self.current_depth_stencil_target() else {
             return Ok(None);
         };
@@ -69,7 +72,11 @@ impl WebGlContext {
                     wgpu::CompareFunction::Always
                 }),
                 stencil,
-                bias: wgpu::DepthBiasState::default(),
+                bias: if depth {
+                    self.depth.polygon_bias(mode)
+                } else {
+                    wgpu::DepthBiasState::default()
+                },
             },
             reference,
             view: target.view,

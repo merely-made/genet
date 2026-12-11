@@ -224,6 +224,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         "depthFunc" => DepthFunc(n!(2, u32)),
         "depthMask" => DepthMask(n!(2, u32) != 0),
         "depthRange" => DepthRange([n!(2, f32), n!(3, f32)]),
+        "polygonOffset" => PolygonOffset([n!(2, f32), n!(3, f32)]),
         "clear" => Clear(n!(2, u32)),
         "enable" => Enable(n!(2, u32)),
         "disable" => Disable(n!(2, u32)),

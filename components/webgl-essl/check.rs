@@ -449,6 +449,25 @@ impl TypeChecker {
         self.scopes.iter().rev().find_map(|s| s.lookup(name))
     }
 
+    fn record_binary(
+        &mut self,
+        op: BinOp,
+        lhs: TypeKind,
+        rhs: TypeKind,
+        span: Span,
+    ) -> Option<TypeKind> {
+        let result = binary_result(op, lhs, rhs);
+        if let Some(result) = result {
+            self.types.insert(span, result);
+        } else {
+            self.diagnostics.push(TypeDiagnostic {
+                kind: TypeDiagnosticKind::BinaryOpMismatch { op, lhs, rhs },
+                span,
+            });
+        }
+        result
+    }
+
     /// Seed the global scope with the special variables every WebGL 1
     /// shader sees. Spec-faithful staging is a Step 4b refinement;
     /// today this just prevents spurious `UnknownIdentifier` noise.
@@ -748,21 +767,17 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     let lt = self.types.get(&lhs.span()).copied();
                     let rt = self.types.get(&rhs.span()).copied();
                     if let (Some(lt), Some(rt)) = (lt, rt) {
-                        match binary_result(*op, lt, rt) {
-                            Some(result) => {
-                                self.types.insert(*span, result);
-                            },
-                            None => {
-                                self.diagnostics.push(TypeDiagnostic {
-                                    kind: TypeDiagnosticKind::BinaryOpMismatch {
-                                        op: *op,
-                                        lhs: lt,
-                                        rhs: rt,
-                                    },
-                                    span: *span,
-                                });
-                            },
-                        }
+                        self.record_binary(*op, lt, rt, *span);
+                    }
+                },
+                Expr::ArithmeticChain { first, steps, .. } => {
+                    let mut result = self.types.get(&first.span()).copied();
+                    for step in steps {
+                        let rhs = self.types.get(&step.rhs.span()).copied();
+                        let (Some(lhs), Some(rhs)) = (result, rhs) else {
+                            break;
+                        };
+                        result = self.record_binary(step.op, lhs, rhs, step.span);
                     }
                 },
                 Expr::Unary { op, expr, span } => {

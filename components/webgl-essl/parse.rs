@@ -48,6 +48,7 @@ fn parse_with_fragment_output_alias(
         idx: 0,
         src_len,
         fragment_output_alias,
+        expression_recursion: 0,
         struct_indices: std::collections::HashMap::new(),
         next_struct_index: 0,
         uniform_matrix_order: MatrixOrder::default(),
@@ -75,6 +76,7 @@ struct Parser {
     idx: usize,
     src_len: usize,
     fragment_output_alias: bool,
+    expression_recursion: usize,
     uniform_matrix_order: MatrixOrder,
     /// User-defined struct names seen so far at file scope,
     /// mapped to their index in the translation unit's struct

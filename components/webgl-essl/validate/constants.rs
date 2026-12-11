@@ -75,6 +75,9 @@ impl<'tree> ConstantBindings<'tree> {
                 ..
             } => is_const(expr),
             Expr::Binary { lhs, rhs, .. } => is_const(lhs) && is_const(rhs),
+            Expr::ArithmeticChain { first, steps, .. } => {
+                is_const(first) && steps.iter().all(|step| is_const(&step.rhs))
+            },
             Expr::Ternary {
                 cond, then, else_, ..
             } => is_const(cond) && is_const(then) && is_const(else_),

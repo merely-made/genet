@@ -6,12 +6,13 @@
 //! depth cap, mirroring ANGLE's `limitExpressionComplexity` and
 //! `limitCallStackDepth` `CompileOptions` flags.
 //!
-//! The caps are hardcoded today (256 expression nodes, 16 call-chain
-//! depth). When `validate(tu, stage)` grows a `CompileOptions`-shaped
-//! parameter, both numbers move into it.
+//! Expression work and nesting are bounded independently; user function
+//! call chains retain their separate depth limit.
 
-use webgl_essl::parse_source;
-use webgl_essl::validate::{ShaderStage, WebGlDiagnosticKind, validate};
+use webgl_essl::validate::{
+    ShaderStage, StageLocationLimits, UniformVectorLimits, WebGlDiagnosticKind, validate,
+};
+use webgl_essl::{ErrorKind, compile, compile_artifact_with_limits, parse_source};
 
 fn validate_src(src: &str, stage: ShaderStage) -> webgl_essl::validate::ValidationResult {
     let tu = parse_source(src).unwrap_or_else(|e| panic!("parse: {}", e.display(src)));
@@ -49,7 +50,7 @@ void main() {
 
 #[test]
 fn moderate_expression_below_cap() {
-    // ~30 binary additions; total node count around 60, well under 256.
+    // About 60 operations and values, below the work cap.
     let body = std::iter::repeat("1.0")
         .take(30)
         .collect::<Vec<_>>()
@@ -64,19 +65,73 @@ fn moderate_expression_below_cap() {
 }
 
 #[test]
-fn expression_just_over_cap_triggers_diagnostic() {
-    // 130 float literals separated by `+`. Each lit is a node; each
-    // `+` is a Binary node combining the running sum with the next
-    // lit. 130 lits + 129 binaries = 259 nodes, just over the 256 cap.
-    let body = std::iter::repeat("1.0")
-        .take(130)
+fn flat_arithmetic_survives_constructor_heavy_uniform_work() {
+    let declarations = (0..2048)
+        .map(|i| format!("uniform int item{i};"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let body = (0..2048)
+        .map(|i| format!("float(item{i})"))
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let src = format!(
+        "#version 300 es\n precision highp float; {declarations}
+         out vec4 color; void main() {{ color = vec4({body}); }}"
+    );
+    compile_artifact_with_limits(
+        &src,
+        ShaderStage::Fragment,
+        StageLocationLimits::default(),
+        Some(UniformVectorLimits {
+            vertex: 512,
+            fragment: 512,
+        }),
+    )
+    .unwrap_or_else(|err| panic!("the context's declared uniform capacity must compile: {err:?}"));
+}
+
+#[test]
+fn a_flat_expression_still_has_a_total_node_budget() {
+    let body = std::iter::repeat_n("1.0", 4097)
         .collect::<Vec<_>>()
         .join(" + ");
     let src = format!("void main() {{ float x = {body}; }}");
-    let r = validate_src(&src, ShaderStage::Fragment);
-    let (count, limit) = complexity_count_and_limit(&r).expect("complexity diagnostic");
-    assert!(count > limit, "{count} should exceed {limit}");
-    assert_eq!(limit, 256);
+    assert!(matches!(
+        parse_source(&src).unwrap_err().kind,
+        ErrorKind::ExpressionLimit {
+            resource: "node count",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn groups_and_nested_lazy_branches_retain_depth_limits() {
+    let nested_groups = format!("{}1.0{}", "(".repeat(70), ")".repeat(70));
+    let nested_lvalue = format!("flag{}", ".x".repeat(70));
+    let lazy = std::iter::repeat_n("flag", 70)
+        .collect::<Vec<_>>()
+        .join(" && ");
+    for expr in [nested_groups, nested_lvalue, lazy] {
+        let src = format!("void main() {{ bool flag = true; {expr}; }}");
+        assert!(
+            matches!(
+                parse_source(&src).unwrap_err().kind,
+                ErrorKind::ExpressionLimit {
+                    resource: "syntax depth" | "nesting depth",
+                    ..
+                }
+            ),
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn bounded_arithmetic_still_rejects_legacy_modulo() {
+    let vertex = "void main() { gl_Position = vec4(float(3 + 9 % 2 % 1)); }";
+    assert!(compile(vertex, ShaderStage::Vertex).is_err());
+    assert!(compile(&format!("#version 300 es\n{vertex}"), ShaderStage::Vertex).is_ok());
 }
 
 #[test]

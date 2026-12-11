@@ -297,6 +297,13 @@ pub fn walk_expr<'tree, V: Visitor<'tree>>(v: &mut V, expr: &'tree Expr) {
             v.visit_expr(expr, Visit::In);
             walk_expr(v, rhs);
         },
+        Expr::ArithmeticChain { first, steps, .. } => {
+            walk_expr(v, first);
+            for step in steps {
+                v.visit_expr(expr, Visit::In);
+                walk_expr(v, &step.rhs);
+            }
+        },
         Expr::Unary { expr: inner, .. } => walk_expr(v, inner),
         Expr::Member { base, .. } => walk_expr(v, base),
         Expr::Index { base, index, .. } => {

@@ -58,6 +58,7 @@ mod raster_depth;
 mod stage_io;
 mod texture;
 mod uniforms;
+mod wgsl;
 
 use fragment_depth::FragmentDepth;
 use stage_io::{CaptureLocations, StageTypes};
@@ -314,14 +315,7 @@ fn run_naga(bytes: &[u8], image_rows: bool) -> Result<String, LoweringError> {
         .map_err(|e| LoweringError::NagaParse(format!("{e:?}")))?;
     raster_depth::map_clip_depth(&mut module)?;
     texture::complete_array_size_helpers(&mut module);
-    let info = naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::all(),
-    )
-    .validate(&module)
-    .map_err(|e| LoweringError::NagaValidate(format!("{e:?}")))?;
-    naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
-        .map_err(|e| LoweringError::WgslEmit(format!("{e:?}")))
+    wgsl::emit(&mut module)
 }
 
 fn panic_payload_msg(payload: Box<dyn std::any::Any + Send>) -> String {
@@ -2748,6 +2742,26 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             })
         },
         Expr::Binary { op, lhs, rhs, span } => lower_binary(ctx, *op, lhs, rhs, *span),
+        Expr::ArithmeticChain { first, steps, .. } => {
+            let shape = |span| LoweringError::UnsupportedShape {
+                what: format!("could not classify arithmetic at {span:?}"),
+            };
+            let mut kind = classify_arg_kind(ctx, first).ok_or_else(|| shape(first.span()))?;
+            let mut value = lower_expr(ctx, first)?;
+            for step in steps {
+                let rhs_kind =
+                    classify_arg_kind(ctx, &step.rhs).ok_or_else(|| shape(step.rhs.span()))?;
+                let rhs = lower_expr(ctx, &step.rhs)?;
+                let result = ctx
+                    .types
+                    .get(&step.span)
+                    .copied()
+                    .ok_or_else(|| shape(step.span))?;
+                value = emit_typed_binary(ctx, step.op, (kind, value), (rhs_kind, rhs), result)?;
+                kind = result;
+            }
+            Ok(value)
+        },
         Expr::Ternary {
             cond, then, else_, ..
         } => logic::lower_ternary(ctx, cond, then, else_),

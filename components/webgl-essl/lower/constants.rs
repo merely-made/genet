@@ -427,6 +427,16 @@ impl<'tree> Folder<'tree> {
                 self.append(Expression::Unary { op, expr: value })
             },
             Expr::Binary { op, lhs, rhs, .. } => self.fold_binary(*op, lhs, rhs),
+            Expr::ArithmeticChain { first, steps, .. } => {
+                let mut left = self.fold(first)?;
+                let mut left_span = first.span();
+                for step in steps {
+                    let right = self.fold(&step.rhs)?;
+                    left = self.fold_binary_values(step.op, left, right, left_span)?;
+                    left_span = step.span;
+                }
+                Ok(left)
+            },
             Expr::Ternary {
                 cond, then, else_, ..
             } => {
@@ -459,8 +469,24 @@ impl<'tree> Folder<'tree> {
         }
 
         let right = self.fold(rhs)?;
+        self.fold_binary_values(op, left, right, lhs.span())
+    }
+
+    fn fold_binary_values(
+        &mut self,
+        op: BinOp,
+        left: Folded,
+        right: Folded,
+        lhs: Span,
+    ) -> FoldResult {
+        let lhs_kind = || {
+            self.types
+                .get(&lhs)
+                .copied()
+                .ok_or_else(|| "missing type for constant operand".to_owned())
+        };
         if matches!(op, BinOp::Eq | BinOp::Ne) {
-            let equal = self.equal(left, right, self.kind(lhs)?)?;
+            let equal = self.equal(left, right, lhs_kind()?)?;
             return self.append(Expression::Literal(Literal::Bool(
                 equal == (op == BinOp::Eq),
             )));
@@ -475,9 +501,7 @@ impl<'tree> Folder<'tree> {
             BinOp::Le => B::LessEqual,
             BinOp::Gt => B::Greater,
             BinOp::Ge => B::GreaterEqual,
-            BinOp::Rem
-                if self.version == 300 && super::integers::width(self.kind(lhs)?).is_some() =>
-            {
+            BinOp::Rem if self.version == 300 && super::integers::width(lhs_kind()?).is_some() => {
                 B::Modulo
             },
             BinOp::BitAnd if self.version == 300 => B::And,

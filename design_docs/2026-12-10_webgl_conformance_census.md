@@ -126,9 +126,10 @@ needs several, so the counts overlap.
    objects, null uniform locations, non-finite numbers and non-`FLOAT` attrib
    types must be accepted or turned into a GL error, never a `TypeError`.
    `texImage2D` needs its other formats, types and source overloads.
-5. **`gl.canvas` in the harness route.** 117 `ogles` pages die on
-   `gl.canvas.width`. `bootstrap.js` defines the getter and binds the canvas
-   through `canvasBridge.bind`; why it is unset on this path is undiagnosed.
+5. **Disk-mode shader loading.** 117 `ogles` pages stopped during image
+   comparison. The served control below showed that shader fetches failed
+   in disk mode, leaving the comparison image undefined. The earlier
+   `gl.canvas` check had already succeeded.
 6. **Remaining uniform and attrib setters.** Integer and array forms
    (`uniform2i` to `uniform4iv`, `uniform1fv`, `uniformMatrix2fv`, about 57
    pages each), `vertexAttrib1f` to `4fv`, `disableVertexAttribArray` (60),

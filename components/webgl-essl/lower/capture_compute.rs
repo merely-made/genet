@@ -239,15 +239,7 @@ fn emit_capture(mut capture: CaptureBody) -> Result<CaptureShader, LoweringError
         task_payload: None,
         incoming_ray_payload: None,
     });
-    let info = naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::all(),
-    )
-    .validate(module)
-    .map_err(|err| LoweringError::NagaValidate(format!("{err:?}")))?;
-    let wgsl =
-        naga::back::wgsl::write_string(module, &info, naga::back::wgsl::WriterFlags::empty())
-            .map_err(|err| LoweringError::WgslEmit(format!("{err:?}")))?;
+    let wgsl = super::wgsl::emit(module)?;
     Ok(CaptureShader {
         wgsl,
         input_stride_words: capture.input_stride_words,

@@ -35,8 +35,8 @@ use constants::ConstantBindings;
 pub(crate) use constants::modified_name;
 
 use crate::ast::{
-    BinOp, Expr, ExternalDecl, ForInit, FunctionDef, GlobalDecl, LocalDecl, PrecisionDecl, Stmt,
-    TranslationUnit, TypeKind, UnaryOp,
+    BinOp, Expr, ExternalDecl, ForInit, FunctionDef, GlobalDecl, LocalDecl, MAX_EXPR_NODES,
+    PrecisionDecl, Stmt, TranslationUnit, TypeKind, UnaryOp,
 };
 
 /// WebGL 1 §6.4 minimum-guaranteed packing limits. Real
@@ -253,9 +253,7 @@ pub enum WebGlDiagnosticKind {
         name: String,
         reason: &'static str,
     },
-    /// Expression has more AST nodes than the per-expression complexity
-    /// cap allows. Mirrors ANGLE's `limitExpressionComplexity`
-    /// `CompileOptions` flag; the default cap is hardcoded today.
+    /// Expression has more operations than the per-expression work bound.
     ExpressionTooComplex {
         count: usize,
         limit: usize,
@@ -438,8 +436,6 @@ impl WebGlDiagnosticKind {
     }
 }
 
-/// Per-expression AST node count cap (matches ANGLE's default).
-const MAX_EXPR_COMPLEXITY: usize = 256;
 /// Maximum reachable call-chain depth from any user function
 /// (matches ANGLE's default).
 const MAX_CALL_STACK_DEPTH: usize = 16;
@@ -618,6 +614,12 @@ impl<'tree> ValidatorVisitor<'tree> {
             Expr::Unary { expr, .. } => self.is_constant_index_expr(expr),
             Expr::Binary { lhs, rhs, .. } => {
                 self.is_constant_index_expr(lhs) && self.is_constant_index_expr(rhs)
+            },
+            Expr::ArithmeticChain { first, steps, .. } => {
+                self.is_constant_index_expr(first)
+                    && steps
+                        .iter()
+                        .all(|step| self.is_constant_index_expr(&step.rhs))
             },
             _ => false,
         }
@@ -827,7 +829,7 @@ impl<'tree> ValidatorVisitor<'tree> {
                 severity: Severity::Error,
                 kind: WebGlDiagnosticKind::ExpressionTooComplex {
                     count,
-                    limit: MAX_EXPR_COMPLEXITY,
+                    limit: MAX_EXPR_NODES,
                 },
                 span: Some(span),
             });
@@ -1217,7 +1219,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 // descending.
                 if self.expr_depth == 0 {
                     let count = count_expr_nodes(e);
-                    if count > MAX_EXPR_COMPLEXITY {
+                    if count > MAX_EXPR_NODES {
                         self.expr_too_complex.push((e.span(), count));
                     }
                 }
@@ -1260,6 +1262,14 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                         }
                     ) {
                         self.integer_operator_sites.push(e.span());
+                    }
+                    if let Expr::ArithmeticChain { steps, .. } = e {
+                        self.integer_operator_sites.extend(
+                            steps
+                                .iter()
+                                .filter(|step| step.op == BinOp::Rem)
+                                .map(|step| step.span),
+                        );
                     }
                     if let Expr::Index { index, .. } = e {
                         if !self.is_constant_index_expr(index) {
@@ -1505,6 +1515,15 @@ fn count_expr_nodes(e: &Expr) -> usize {
         | Expr::Ident { .. } => 0,
         Expr::Binary { lhs, rhs, .. } | Expr::Assign { lhs, rhs, .. } => {
             count_expr_nodes(lhs) + count_expr_nodes(rhs)
+        },
+        Expr::ArithmeticChain { first, steps, .. } => {
+            count_expr_nodes(first)
+                + steps
+                    .iter()
+                    .map(|step| count_expr_nodes(&step.rhs))
+                    .sum::<usize>()
+                + steps.len()
+                - 1
         },
         Expr::Unary { expr, .. } => count_expr_nodes(expr),
         Expr::Member { base, .. } => count_expr_nodes(base),

@@ -620,3 +620,9 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   The unchanged too-many-uniforms page finishes 5/5 on both engines. The
   separate packing page finishes at 172 passes and 18 failures: required
   constructor-heavy expressions still encounter the compiler node limit.
+- 2026-12-11: The expression checker and emitter handle long arithmetic
+  chains in source order, with separate bounds for total work and nesting.
+  Both engines now finish the unchanged uniform-packing page at 181/181
+  and retain the too-many-uniforms rejection at 5/5. GPU controls verify
+  floating-point grouping, side-effect order and lazy branches in both
+  ESSL profiles. The compiler passes 583 checks.

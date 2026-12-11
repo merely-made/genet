@@ -6,8 +6,8 @@
 //! that recognize types / storage qualifiers / precision qualifiers.
 
 use crate::ast::{
-    ExternalDecl, FunctionDef, GlobalDecl, Param, PrecisionDecl, PrecisionQualifier,
-    StorageQualifier, StructField, TypeKind, TypeSpec,
+    ExternalDecl, FunctionDef, GlobalDecl, Param, ParamDirection, PrecisionDecl,
+    PrecisionQualifier, StorageQualifier, StructField, TypeKind, TypeSpec,
 };
 use crate::error::{Error, ErrorKind};
 use crate::span::Span;
@@ -357,8 +357,29 @@ impl Parser {
             if is_const {
                 self.bump();
             }
-            if matches!(self.peek_kind(), Some(TokenKind::Keyword(Keyword::In))) {
-                self.bump();
+            let direction = match self.peek_kind() {
+                Some(TokenKind::Keyword(Keyword::Out)) => {
+                    self.bump();
+                    ParamDirection::Out
+                },
+                Some(TokenKind::Keyword(Keyword::InOut)) => {
+                    self.bump();
+                    ParamDirection::InOut
+                },
+                Some(TokenKind::Keyword(Keyword::In)) => {
+                    self.bump();
+                    ParamDirection::In
+                },
+                _ => ParamDirection::In,
+            };
+            if is_const && direction.writes() {
+                return Err(Error::new(
+                    ErrorKind::Expected {
+                        wanted: "input direction for a const parameter",
+                        got: format!("{direction:?}"),
+                    },
+                    start,
+                ));
             }
             self.maybe_precision_qualifier();
             let ty = self.type_spec()?;
@@ -366,6 +387,7 @@ impl Parser {
             params.push(Param {
                 ty,
                 name,
+                direction,
                 is_const,
                 span: start.merge(name_span),
             });

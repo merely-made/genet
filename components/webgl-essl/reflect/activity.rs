@@ -126,24 +126,37 @@ impl LinkedProgramReflection {
             .filter(|output| active_outputs.contains(output.name.as_str()))
             .collect();
         if fragment.tu.effective_version() == 100 {
-            let mut legacy = LegacyColorOutput(false);
+            let mut legacy = LegacyColorOutput {
+                written: false,
+                call_outputs: &fragment.call_outputs,
+            };
             walk_translation_unit(&mut legacy, &fragment.tu);
-            self.legacy_color_output = legacy.0;
+            self.legacy_color_output = legacy.written;
         }
         Ok(())
     }
 }
 
-struct LegacyColorOutput(bool);
+struct LegacyColorOutput<'a> {
+    written: bool,
+    call_outputs: &'a HashSet<crate::Span>,
+}
 
-impl<'tree> Visitor<'tree> for LegacyColorOutput {
+impl<'tree> Visitor<'tree> for LegacyColorOutput<'_> {
     fn visit_expr(&mut self, expr: &'tree Expr, visit: Visit) -> Walk {
         if visit == Visit::Pre
-            && matches!(modified_name(expr), Some("gl_FragColor" | LEGACY_FRAG_DATA_ZERO))
+            && matches!(
+                modified_name(expr, self.call_outputs),
+                Some("gl_FragColor" | LEGACY_FRAG_DATA_ZERO)
+            )
         {
-            self.0 = true;
+            self.written = true;
         }
-        if self.0 { Walk::Skip } else { Walk::Continue }
+        if self.written {
+            Walk::Skip
+        } else {
+            Walk::Continue
+        }
     }
 }
 

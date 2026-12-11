@@ -140,7 +140,10 @@ impl<'tree> ConstantBindings<'tree> {
     }
 }
 
-pub(crate) fn modified_name(expr: &Expr) -> Option<&str> {
+pub(crate) fn modified_name<'a>(expr: &'a Expr, call_outputs: &HashSet<Span>) -> Option<&'a str> {
+    if call_outputs.contains(&expr.span()) {
+        return lvalue_name(expr);
+    }
     let target = match expr {
         Expr::Assign { lhs, .. } => lhs,
         Expr::Unary {
@@ -150,7 +153,10 @@ pub(crate) fn modified_name(expr: &Expr) -> Option<&str> {
         } => expr,
         _ => return None,
     };
-    let mut target = target.as_ref();
+    lvalue_name(target)
+}
+
+pub(crate) fn lvalue_name(mut target: &Expr) -> Option<&str> {
     loop {
         match target {
             Expr::Ident { name, .. } => return Some(name),

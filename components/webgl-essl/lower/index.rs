@@ -2,42 +2,22 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use rspirv::dr::{InsertPoint, Instruction, Operand};
-use rspirv::spirv::{Op, StorageClass, Word};
+use rspirv::spirv::{StorageClass, Word};
 
 use crate::ast::{Expr, TypeKind};
 use crate::constructors::ConstructorShape;
 
 use super::{
-    Ctx, LhsTarget, LoweringError, MainCtx, UniformArray, classify_arg_kind, int_constant,
-    known_array_constants, lookup_writable_variable, lower_expr, resolve_lhs_target,
-    spv_type_for_kind,
+    Ctx, LhsTarget, LoweringError, UniformArray, classify_arg_kind, int_constant,
+    known_array_constants, lookup_writable_variable, lower_expr, spv_type_for_kind,
 };
 
-pub(super) fn writable_index(
+pub(super) fn writable_element(
     ctx: &mut Ctx,
-    base: &Expr,
+    target: LhsTarget,
+    array_length: Option<u32>,
     index: &Expr,
-    main_ctx: Option<&MainCtx>,
-) -> Result<Option<(LhsTarget, Word)>, LoweringError> {
-    let (target, array_length) = match base {
-        Expr::Ident { name, .. } => {
-            let Some(target) = resolve_lhs_target(ctx, name, main_ctx) else {
-                return Ok(None);
-            };
-            (
-                target,
-                lookup_writable_variable(ctx, name).and_then(|variable| variable.array_length),
-            )
-        },
-        Expr::Index { base, index, .. } => {
-            let Some((target, _)) = writable_index(ctx, base, index, main_ctx)? else {
-                return Ok(None);
-            };
-            (target, None)
-        },
-        _ => return Ok(None),
-    };
+) -> Result<(LhsTarget, Word), LoweringError> {
     let (width, element) = if let Some(length) = array_length {
         (length, target.kind)
     } else {
@@ -47,7 +27,11 @@ pub(super) fn writable_index(
                 columns,
                 target.kind.matrix_column().expect("matrix column type"),
             ),
-            _ => return Ok(None),
+            _ => {
+                return Err(LoweringError::UnsupportedShape {
+                    what: format!("cannot subscript writable {:?}", target.kind),
+                });
+            },
         }
     };
     if !matches!(
@@ -77,14 +61,14 @@ pub(super) fn writable_index(
         .b
         .access_chain(pointer_ty, None, target.var, [index])
         .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
-    Ok(Some((
+    Ok((
         LhsTarget {
             var: chain,
             kind: element,
             storage: target.storage,
         },
         element_ty,
-    )))
+    ))
 }
 
 pub(super) fn lower_index_rhs(
@@ -93,10 +77,15 @@ pub(super) fn lower_index_rhs(
     index: &Expr,
 ) -> Result<Word, LoweringError> {
     if let Expr::Ident { name, .. } = base
-        && lookup_writable_variable(ctx, name)
-            .is_some_and(|variable| variable.array_length.is_some())
-        && let Some((target, ty)) = writable_index(ctx, base, index, None)?
+        && let Some(variable) = lookup_writable_variable(ctx, name)
+        && variable.array_length.is_some()
     {
+        let target = LhsTarget {
+            var: variable.var,
+            kind: variable.kind,
+            storage: variable.storage,
+        };
+        let (target, ty) = writable_element(ctx, target, variable.array_length, index)?;
         return ctx
             .b
             .load(ty, None, target.var, None, [])
@@ -232,21 +221,7 @@ fn lower_struct_array_element(
     // Function variable must be declared in the entry block, even when
     // the access itself is in a branch or loop.
     let array_pointer = ctx.b.type_pointer(None, StorageClass::Function, array_ty);
-    let scratch = ctx.b.id();
-    let current = ctx.b.selected_block();
-    ctx.b.select_block(Some(0)).map_err(build_error)?;
-    ctx.b
-        .insert_into_block(
-            InsertPoint::Begin,
-            Instruction::new(
-                Op::Variable,
-                Some(array_pointer),
-                Some(scratch),
-                vec![Operand::StorageClass(StorageClass::Function)],
-            ),
-        )
-        .map_err(build_error)?;
-    ctx.b.select_block(current).map_err(build_error)?;
+    let scratch = super::function_args::scratch_variable(ctx, array_pointer)?;
     ctx.b.store(scratch, value, None, []).map_err(build_error)?;
     let index = lower_expr(ctx, index)?;
     let pointer = ctx.b.type_pointer(None, StorageClass::Function, ty);

@@ -35,8 +35,8 @@ use rspirv::spirv::{
 
 use crate::PreparedShader;
 use crate::ast::{
-    BinOp, Expr, ExternalDecl, ForInit, FunctionDef, LocalDecl, Stmt, TranslationUnit, TypeKind,
-    UnaryOp,
+    BinOp, Expr, ExternalDecl, ForInit, FunctionDef, LocalDecl, ParamDirection, Stmt,
+    TranslationUnit, TypeKind, UnaryOp,
 };
 use crate::constructors::{matrix_product, numeric_constructor};
 use crate::shader_constants::ShaderConstants;
@@ -51,6 +51,7 @@ mod assignment;
 mod constructors;
 mod fragment_depth;
 mod fragment_window;
+mod function_args;
 mod index;
 mod integers;
 mod logic;
@@ -124,30 +125,39 @@ pub(crate) fn lower_to_wgsl_with_plan(
 ) -> Result<String, LoweringError> {
     // Run the typecheck pass so the lowering can consult the per-span
     // type annotations when emitting SPIR-V opcodes that depend on
-    // operand types (e.g. OpFMul vs OpVectorTimesScalar). Typecheck
-    // diagnostics are not surfaced here; the caller is expected to
-    // have run [`crate::check::check`] separately if they care.
-    let types = crate::check::check_in_stage(tu, stage).types;
+    // operand types (e.g. OpFMul vs OpVectorTimesScalar).
+    // Other type diagnostics remain the caller's responsibility.
+    let checked = crate::check::check_in_stage(tu, stage);
+    if let Some(diagnostic) = checked.diagnostics.iter().find(|diagnostic| {
+        matches!(
+            diagnostic.kind,
+            crate::check::TypeDiagnosticKind::InvalidOutputArgument { .. }
+        )
+    }) {
+        return Err(LoweringError::UnsupportedShape {
+            what: format!("{:?}", diagnostic.kind),
+        });
+    }
     let version = tu.effective_version();
     let constants = ShaderConstants::new(
         version,
         StageLocationLimits::default(),
         UniformVectorLimits::portable(version),
     );
-    lower_to_wgsl_with_types(tu, stage, &types, plan, constants)
+    lower_to_wgsl_with_types(tu, stage, &checked, plan, constants)
 }
 
 /// Lower with the compiler's checked types, without repeating the type pass.
 pub(crate) fn lower_to_wgsl_with_types(
     tu: &TranslationUnit,
     stage: ShaderStage,
-    types: &HashMap<Span, TypeKind>,
+    checked: &crate::check::CheckResult,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
     builtin_constants: ShaderConstants,
 ) -> Result<String, LoweringError> {
-    let depth = FragmentDepth::for_shader(tu, stage);
+    let depth = FragmentDepth::for_shader(tu, stage, &checked.call_outputs);
     naga_pipeline(
-        serialize_spirv(tu, stage, types, plan, depth, builtin_constants)?,
+        serialize_spirv(tu, stage, &checked.types, plan, depth, builtin_constants)?,
         false,
     )
 }
@@ -173,7 +183,7 @@ pub(crate) fn lower_linked_fragment(
     shader: &PreparedShader,
     plan: &crate::reflect::LinkedProgramPlan,
 ) -> Result<(String, Option<String>, crate::FragmentWindow), LoweringError> {
-    let depth = FragmentDepth::for_shader(&shader.tu, shader.stage);
+    let depth = FragmentDepth::for_shader(&shader.tu, shader.stage, &shader.call_outputs);
     let emit = |mode| {
         naga_pipeline_with_window(
             serialize_spirv(
@@ -610,6 +620,7 @@ struct UserFnBinding {
     func_id: Word,
     /// Parameter types in source order.
     param_types: Vec<TypeKind>,
+    directions: Vec<ParamDirection>,
     /// Return type.
     result: TypeKind,
 }
@@ -1706,6 +1717,7 @@ fn emit_user_functions(ctx: &mut Ctx, tu: &TranslationUnit) -> Result<(), Loweri
             .push(UserFnBinding {
                 func_id: proto.func_id,
                 param_types: proto.param_kinds.clone(),
+                directions: f.params.iter().map(|param| param.direction).collect(),
                 result: proto.return_kind,
             });
         prototypes.push((f, proto));
@@ -1726,6 +1738,7 @@ struct FnPrototype {
     return_kind: TypeKind,
     param_kinds: Vec<TypeKind>,
     param_types_spv: Vec<Word>,
+    arguments_abi: Vec<Word>,
 }
 
 fn build_user_fn_prototype(ctx: &mut Ctx, f: &FunctionDef) -> Result<FnPrototype, LoweringError> {
@@ -1742,6 +1755,7 @@ fn build_user_fn_prototype(ctx: &mut Ctx, f: &FunctionDef) -> Result<FnPrototype
     };
     let mut param_types_spv: Vec<Word> = Vec::new();
     let mut param_kinds: Vec<TypeKind> = Vec::new();
+    let mut arguments_abi = Vec::new();
     for p in &f.params {
         let pt =
             spv_type_for_kind(ctx, p.ty.kind).ok_or_else(|| LoweringError::UnsupportedShape {
@@ -1752,8 +1766,14 @@ fn build_user_fn_prototype(ctx: &mut Ctx, f: &FunctionDef) -> Result<FnPrototype
             })?;
         param_types_spv.push(pt);
         param_kinds.push(p.ty.kind);
+        let abi = if p.direction.writes() {
+            function_ptr_for(ctx, p.ty.kind)?
+        } else {
+            pt
+        };
+        arguments_abi.push(abi);
     }
-    let fn_type = ctx.b.type_function(return_ty, param_types_spv.clone());
+    let fn_type = ctx.b.type_function(return_ty, arguments_abi.clone());
     let func_id = ctx.b.id();
     Ok(FnPrototype {
         func_id,
@@ -1762,6 +1782,7 @@ fn build_user_fn_prototype(ctx: &mut Ctx, f: &FunctionDef) -> Result<FnPrototype
         return_kind,
         param_kinds,
         param_types_spv,
+        arguments_abi,
     })
 }
 
@@ -1781,7 +1802,7 @@ fn emit_user_function_body(
 
     let build_error = |error| LoweringError::SpirvBuild(format!("{error:?}"));
     let mut arguments = Vec::with_capacity(f.params.len());
-    for &ty in &proto.param_types_spv {
+    for &ty in &proto.arguments_abi {
         arguments.push(ctx.b.function_parameter(ty).map_err(build_error)?);
     }
 
@@ -1811,8 +1832,8 @@ fn lower_user_body(
     proto: &FnPrototype,
     arguments: &[Word],
 ) -> Result<(), LoweringError> {
-    // ESSL input directions never copy back. Mutable parameters are
-    // independent function-local copies of the values at call time.
+    // Only private caller scratch is passed as a pointer. The mutable
+    // input-only form still uses an independent callee-local copy.
     let mut initializers = Vec::new();
     for ((param, &argument), &pointee_type) in
         f.params.iter().zip(arguments).zip(&proto.param_types_spv)
@@ -1822,8 +1843,14 @@ fn lower_user_body(
             continue;
         }
         let kind = param.ty.kind;
-        let pointer = function_ptr_for(ctx, kind)?;
-        let var = ctx.b.variable(pointer, None, StorageClass::Function, None);
+        let var = if param.direction.writes() {
+            argument
+        } else {
+            let pointer = function_ptr_for(ctx, kind)?;
+            let var = ctx.b.variable(pointer, None, StorageClass::Function, None);
+            initializers.push((var, argument));
+            var
+        };
         ctx.locals.insert(
             param.span,
             VariableBinding {
@@ -1835,7 +1862,6 @@ fn lower_user_body(
             },
         );
         ctx.scope_stack[0].insert(param.name.clone(), param.span);
-        initializers.push((var, argument));
     }
     // SPIR-V requires every local variable declaration ahead of stores.
     pre_allocate_locals(ctx, &f.body.stmts)?;
@@ -2129,99 +2155,6 @@ fn emit_binary_on_values(
 
 fn is_float_vector(kind: TypeKind) -> bool {
     matches!(kind, TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4)
-}
-
-/// Walk a (possibly nested) `Expr::Member` access into a
-/// struct-typed writable variable, collecting member indices outermost-first
-/// so an `OpAccessChain` can dive straight to the leaf. Returns
-/// the access-chain `Word` and the leaf's ESSL kind.
-///
-/// `field` and `struct_idx` describe the *outermost* member
-/// access (the one currently being lowered); the function walks
-/// inward through any `Expr::Member` bases to find the root
-/// Ident.
-fn build_struct_access_chain(
-    ctx: &mut Ctx,
-    base: &Expr,
-    field: &str,
-    struct_idx: u32,
-) -> Result<LhsTarget, LoweringError> {
-    // Collect (field_name, parent_struct_idx) starting from the
-    // outermost member. Walk the base inward; each Member node
-    // adds another entry until we hit an Ident.
-    let mut path: Vec<(String, u32)> = vec![(field.to_string(), struct_idx)];
-    let mut current = base;
-    let root_name = loop {
-        match current {
-            Expr::Member {
-                base: inner_base,
-                field: inner_field,
-                ..
-            } => {
-                let inner_kind = classify_arg_kind(ctx, inner_base).ok_or_else(|| {
-                    LoweringError::UnsupportedShape {
-                        what: "nested struct access base has unknown type".into(),
-                    }
-                })?;
-                let inner_idx = match inner_kind {
-                    TypeKind::Struct(i) => i,
-                    other => {
-                        return Err(LoweringError::UnsupportedShape {
-                            what: format!("nested member access on non-struct base type {other:?}"),
-                        });
-                    },
-                };
-                path.push((inner_field.clone(), inner_idx));
-                current = inner_base;
-            },
-            Expr::Ident { name, .. } => break name.as_str(),
-            _ => {
-                return Err(LoweringError::UnsupportedShape {
-                    what: "struct access root must be a plain identifier".into(),
-                });
-            },
-        }
-    };
-    let binding = lookup_writable_variable(ctx, root_name).ok_or_else(|| {
-        LoweringError::UnsupportedShape {
-            what: format!("struct base `{root_name}` is not writable"),
-        }
-    })?;
-    // Path is inside-out; reverse to outermost-first for the
-    // access chain (`s.inner.x` â†’ indices [inner_idx, x_idx]).
-    path.reverse();
-    let mut indices: Vec<Word> = Vec::with_capacity(path.len());
-    let mut leaf_kind: TypeKind = TypeKind::Void;
-    for (field_name, parent_struct_idx) in &path {
-        let info = ctx
-            .struct_types
-            .get(*parent_struct_idx as usize)
-            .cloned()
-            .ok_or_else(|| LoweringError::UnsupportedShape {
-                what: format!("struct index {parent_struct_idx} not in registry"),
-            })?;
-        let (member_idx, field_kind) = info.fields.get(field_name).copied().ok_or_else(|| {
-            LoweringError::UnsupportedShape {
-                what: format!("struct field `{field_name}` not found"),
-            }
-        })?;
-        indices.push(int_constant(ctx, member_idx as i32));
-        leaf_kind = field_kind;
-    }
-    let leaf_ty =
-        spv_type_for_kind(ctx, leaf_kind).ok_or_else(|| LoweringError::UnsupportedShape {
-            what: format!("leaf field type {leaf_kind:?} not lowered"),
-        })?;
-    let ptr_to_leaf = ctx.b.type_pointer(None, binding.storage, leaf_ty);
-    let chain = ctx
-        .b
-        .access_chain(ptr_to_leaf, None, binding.var, indices)
-        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
-    Ok(LhsTarget {
-        var: chain,
-        kind: leaf_kind,
-        storage: binding.storage,
-    })
 }
 
 /// Lower a struct field read: `s.x` (or nested `s.inner.x`).
@@ -2990,26 +2923,7 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                             "no overload of `{callee}` matches argument types {arg_kinds:?}"
                         ),
                     })?;
-                let mut arg_ids = Vec::with_capacity(args.len());
-                for a in args {
-                    arg_ids.push(lower_expr(ctx, a)?);
-                }
-                let result_kind = overload.result;
-                let result_ty = if result_kind == TypeKind::Void {
-                    ctx.type_void
-                } else {
-                    spv_type_for_kind(ctx, result_kind).ok_or_else(|| {
-                        LoweringError::UnsupportedShape {
-                            what: format!(
-                                "call `{callee}` returns {result_kind:?} which is not lowered"
-                            ),
-                        }
-                    })?
-                };
-                return ctx
-                    .b
-                    .function_call(result_ty, None, overload.func_id, arg_ids)
-                    .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
+                return function_args::call(ctx, callee, &overload, args);
             }
             // Struct constructor `Foo(args)`. Each arg is
             // lowered in order and `OpCompositeConstruct`

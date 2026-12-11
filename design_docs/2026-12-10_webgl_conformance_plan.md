@@ -692,10 +692,16 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   finish in both profiles on both engines: 44 completed runs and 620
   authored checks. Independent GPU controls verify copy-in, aliasing and no
   caller writeback. Wrong WebIDL types still throw; a real resource from
-  another context still reaches GL validation. `out` and `inout` remain open.
+  another context still reaches GL validation.
 - 2026-12-11: Parsed HTML body and frameset load handlers now share the
   owning Window's IDL handler slot and obey the document's scripting and
   source-list policy. Both engines finish all six previously stopped
   float and half-float source pages, at 493 checks for Canvas, 123 for
   Image and 227 for ImageData per precision. The two video pages now reach
   the media capability check and fail because `canPlayType` is unavailable.
+- 2026-12-11: ESSL `out` and `inout` use independent function temporaries
+  and write back only the selected lanes after return. Both engines verify
+  side-effect order, nested dynamic indices, overlapping arguments, and
+  masks in real GPU output. Nine unchanged OGLES groups still stop in both
+  profiles, but each engine/profile executes four new passing checks before
+  the next blockers: function prototypes or whole-structure comparison.

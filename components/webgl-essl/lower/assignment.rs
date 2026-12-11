@@ -11,10 +11,9 @@ use crate::ast::{AssignOp, BinOp, Expr, TypeKind, UnaryOp};
 use crate::constructors::ConstructorShape;
 
 use super::{
-    Ctx, LhsTarget, LoweringError, MainCtx, OutputBinding, build_struct_access_chain,
-    classify_arg_kind, emit_typed_binary, index, int_constant, lookup_writable_variable,
-    lower_expr, parse_swizzle_indices, resolve_lhs_target, spv_type_for_kind, stage_io,
-    store_to_output,
+    Ctx, LhsTarget, LoweringError, MainCtx, OutputBinding, classify_arg_kind, emit_typed_binary,
+    index, int_constant, lookup_writable_variable, lower_expr, parse_swizzle_indices,
+    resolve_lhs_target, spv_type_for_kind, stage_io, store_to_output,
 };
 
 pub(super) fn assign(
@@ -82,10 +81,11 @@ pub(super) fn increment(ctx: &mut Ctx, op: UnaryOp, expr: &Expr) -> Result<Word,
     })
 }
 
-enum Place<'a> {
+pub(super) enum Place<'a> {
     Pointer {
         target: LhsTarget,
         pointee: Word,
+        array_length: Option<u32>,
     },
     Mask {
         target: LhsTarget,
@@ -100,7 +100,7 @@ enum Place<'a> {
 }
 
 impl<'a> Place<'a> {
-    fn resolve(
+    pub(super) fn resolve(
         ctx: &mut Ctx,
         expr: &'a Expr,
         main: Option<&MainCtx>,
@@ -116,6 +116,7 @@ impl<'a> Place<'a> {
                     return Ok(Self::Pointer {
                         target,
                         pointee: variable.pointee_type,
+                        array_length: variable.array_length,
                     });
                 }
                 if !ctx.fn_params.contains_key(name) {
@@ -135,71 +136,82 @@ impl<'a> Place<'a> {
                 index: subscript,
                 ..
             } => {
-                if let Some((target, pointee)) = index::writable_index(ctx, base, subscript, main)?
-                {
-                    return Ok(Self::Pointer { target, pointee });
-                }
                 if let Some(target) = stage_io::output_array_element(ctx, base, subscript)? {
                     return Self::pointer(ctx, target);
                 }
-                if matches!(base.as_ref(), Expr::Member { .. })
-                    && let Self::Mask {
+                match Self::resolve(ctx, base, main)? {
+                    Self::Pointer {
+                        target,
+                        array_length,
+                        ..
+                    } => {
+                        let (target, pointee) =
+                            index::writable_element(ctx, target, array_length, subscript)?;
+                        Ok(Self::Pointer {
+                            target,
+                            pointee,
+                            array_length: None,
+                        })
+                    },
+                    Self::Mask {
                         target,
                         lanes,
                         kind,
                         ..
-                    } = Self::resolve(ctx, base, main)?
-                {
-                    let element = ConstructorShape::of(kind)
-                        .expect("checked swizzle type")
-                        .element();
-                    let lane = if let Some(index) = subscript.integer_literal() {
-                        let lane = usize::try_from(index)
-                            .ok()
-                            .and_then(|i| lanes.get(i))
-                            .ok_or_else(|| unsupported("swizzled subscript is out of bounds"))?;
-                        int_constant(ctx, *lane as i32)
-                    } else {
-                        // The lookup contains component numbers, not values of
-                        // the vector being written. No data is read to find
-                        // the destination even when the index is dynamic.
-                        let map_type =
-                            [ctx.type_ivec2, ctx.type_ivec3, ctx.type_ivec4][lanes.len() - 2];
-                        let entries: Vec<_> = lanes
-                            .into_iter()
-                            .map(|lane| int_constant(ctx, lane as i32))
-                            .collect();
-                        let map = ctx.b.constant_composite(map_type, entries);
-                        let index = lower_expr(ctx, subscript)?;
-                        ctx.b
-                            .vector_extract_dynamic(ctx.type_int, None, map, index)
-                            .map_err(build_error)?
-                    };
-                    return Self::component(ctx, target, element, lane);
+                    } => {
+                        let element = ConstructorShape::of(kind)
+                            .expect("checked swizzle type")
+                            .element();
+                        let lane = if let Some(index) = subscript.integer_literal() {
+                            let lane = usize::try_from(index)
+                                .ok()
+                                .and_then(|i| lanes.get(i))
+                                .ok_or_else(|| {
+                                    unsupported("swizzled subscript is out of bounds")
+                                })?;
+                            int_constant(ctx, *lane as i32)
+                        } else {
+                            // The lookup holds component numbers, not values of
+                            // the vector. Selecting a destination need not load it.
+                            let map_type =
+                                [ctx.type_ivec2, ctx.type_ivec3, ctx.type_ivec4][lanes.len() - 2];
+                            let entries: Vec<_> = lanes
+                                .into_iter()
+                                .map(|lane| int_constant(ctx, lane as i32))
+                                .collect();
+                            let map = ctx.b.constant_composite(map_type, entries);
+                            let index = lower_expr(ctx, subscript)?;
+                            ctx.b
+                                .vector_extract_dynamic(ctx.type_int, None, map, index)
+                                .map_err(build_error)?
+                        };
+                        Self::component(ctx, target, element, lane)
+                    },
+                    Self::SplitOutput { binding, .. } => {
+                        if let Some(kind) = binding.kind.matrix_column()
+                            && let Some(column) = subscript
+                                .integer_literal()
+                                .and_then(|i| usize::try_from(i).ok())
+                            && let Some(&var) = binding.vars.get(column)
+                        {
+                            return Self::pointer(
+                                ctx,
+                                LhsTarget {
+                                    var,
+                                    kind,
+                                    storage: binding.storage,
+                                },
+                            );
+                        }
+                        Err(unsupported(
+                            "index does not select a writable split output column",
+                        ))
+                    },
                 }
-                if let Expr::Ident { name, .. } = base.as_ref()
-                    && let Some(out) = ctx.outputs.get(name)
-                    && let Some(kind) = out.kind.matrix_column()
-                    && let Some(column) = subscript
-                        .integer_literal()
-                        .and_then(|i| usize::try_from(i).ok())
-                    && let Some(&var) = out.vars.get(column)
-                {
-                    let target = LhsTarget {
-                        var,
-                        kind,
-                        storage: out.storage,
-                    };
-                    return Self::pointer(ctx, target);
-                }
-                Err(unsupported(
-                    "subscript does not address a writable component",
-                ))
             },
             Expr::Member { base, field, .. } => {
                 if let Some(TypeKind::Struct(index)) = classify_arg_kind(ctx, base) {
-                    let target = build_struct_access_chain(ctx, base, field, index)?;
-                    return Self::pointer(ctx, target);
+                    return Self::struct_field(ctx, base, index, field, main);
                 }
                 Self::swizzle(ctx, expr, base, field, main)
             },
@@ -210,7 +222,54 @@ impl<'a> Place<'a> {
     fn pointer(ctx: &Ctx, target: LhsTarget) -> Result<Self, LoweringError> {
         let pointee = spv_type_for_kind(ctx, target.kind)
             .ok_or_else(|| unsupported("assignment destination type is not lowered"))?;
-        Ok(Self::Pointer { target, pointee })
+        Ok(Self::Pointer {
+            target,
+            pointee,
+            array_length: None,
+        })
+    }
+
+    fn struct_field(
+        ctx: &mut Ctx,
+        base: &'a Expr,
+        structure: u32,
+        field: &str,
+        main: Option<&MainCtx>,
+    ) -> Result<Self, LoweringError> {
+        let Self::Pointer {
+            target,
+            array_length: None,
+            ..
+        } = Self::resolve(ctx, base, main)?
+        else {
+            return Err(unsupported("struct field does not have writable storage"));
+        };
+        let info = ctx
+            .struct_types
+            .get(structure as usize)
+            .ok_or_else(|| unsupported("writable structure type is not lowered"))?;
+        let (index, kind) = info
+            .fields
+            .get(field)
+            .copied()
+            .ok_or_else(|| unsupported(format!("struct field {field} not found")))?;
+        let pointee = info.field_value_types[index as usize];
+        let array_length = info.field_array_lengths[index as usize];
+        let member = int_constant(ctx, index as i32);
+        let pointer = ctx.b.type_pointer(None, target.storage, pointee);
+        let var = ctx
+            .b
+            .access_chain(pointer, None, target.var, [member])
+            .map_err(build_error)?;
+        Ok(Self::Pointer {
+            target: LhsTarget {
+                var,
+                kind,
+                storage: target.storage,
+            },
+            pointee,
+            array_length,
+        })
     }
 
     fn component(
@@ -232,6 +291,7 @@ impl<'a> Place<'a> {
                 storage: target.storage,
             },
             pointee: ty,
+            array_length: None,
         })
     }
 
@@ -252,7 +312,12 @@ impl<'a> Place<'a> {
         let mut lanes = parse_swizzle_indices(field, base_width)
             .ok_or_else(|| unsupported(format!("invalid destination swizzle `.{field}`")))?;
         let (target, width) = match place {
-            Self::Pointer { target, .. } => (target, base_width),
+            Self::Pointer {
+                target,
+                array_length: None,
+                ..
+            } => (target, base_width),
+            Self::Pointer { .. } => return Err(unsupported("swizzle on an array")),
             Self::Mask {
                 target,
                 lanes: base_lanes,
@@ -297,9 +362,11 @@ impl<'a> Place<'a> {
         }
     }
 
-    fn load(&self, ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
+    pub(super) fn load(&self, ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
         match self {
-            Self::Pointer { target, pointee } => ctx
+            Self::Pointer {
+                target, pointee, ..
+            } => ctx
                 .b
                 .load(*pointee, None, target.var, None, [])
                 .map_err(build_error),
@@ -323,7 +390,7 @@ impl<'a> Place<'a> {
         }
     }
 
-    fn store(self, ctx: &mut Ctx, value: Word) -> Result<(), LoweringError> {
+    pub(super) fn store(self, ctx: &mut Ctx, value: Word) -> Result<(), LoweringError> {
         match self {
             Self::Pointer { target, .. } => ctx
                 .b

@@ -32,7 +32,7 @@ mod stage_locations;
 mod uniform_packing;
 
 use constants::ConstantBindings;
-pub(crate) use constants::modified_name;
+pub(crate) use constants::{lvalue_name, modified_name};
 
 use crate::ast::{
     BinOp, Expr, ExternalDecl, ForInit, FunctionDef, GlobalDecl, LocalDecl, MAX_EXPR_NODES,
@@ -150,8 +150,8 @@ impl UniformVectorLimits {
 /// annotations; rules R9 / R10 use them to gate switch-discriminant
 /// and case-value typing.
 pub fn validate(tu: &TranslationUnit, source: &str, stage: ShaderStage) -> ValidationResult {
-    let check_result = crate::check::check(tu);
-    validate_with_types(tu, source, stage, &check_result.types)
+    let check_result = crate::check::check_in_stage(tu, stage);
+    validate_with_types(tu, source, stage, &check_result)
 }
 
 /// Validate using the type facts retained by the compiler's check phase.
@@ -159,13 +159,13 @@ pub(crate) fn validate_with_types(
     tu: &TranslationUnit,
     source: &str,
     stage: ShaderStage,
-    types: &std::collections::HashMap<Span, TypeKind>,
+    checked: &crate::check::CheckResult,
 ) -> ValidationResult {
     validate_with_limits(
         tu,
         source,
         stage,
-        types,
+        checked,
         StageLocationLimits::default(),
         UniformVectorLimits::portable(tu.effective_version()),
     )
@@ -175,11 +175,11 @@ pub(crate) fn validate_with_limits(
     tu: &TranslationUnit,
     source: &str,
     stage: ShaderStage,
-    types: &std::collections::HashMap<Span, TypeKind>,
+    checked: &crate::check::CheckResult,
     locations: StageLocationLimits,
     uniforms: UniformVectorLimits,
 ) -> ValidationResult {
-    let mut v = ValidatorVisitor::new(stage, types.clone(), tu);
+    let mut v = ValidatorVisitor::new(stage, checked, tu);
     walk_translation_unit(&mut v, tu);
     v.finalize(tu, source, locations, uniforms)
 }
@@ -513,6 +513,7 @@ struct ValidatorVisitor<'tree> {
     /// Per-span type annotations from [`crate::check`]. Consulted by
     /// R9 to gate the switch discriminant type.
     types: HashMap<Span, TypeKind>,
+    call_outputs: HashSet<Span>,
     /// (switch-stmt span, discriminant type) for switches whose
     /// discriminant did not resolve to `int`.
     switch_discriminant_bad: Vec<(Span, TypeKind)>,
@@ -625,7 +626,11 @@ impl<'tree> ValidatorVisitor<'tree> {
         }
     }
 
-    fn new(stage: ShaderStage, types: HashMap<Span, TypeKind>, tu: &'tree TranslationUnit) -> Self {
+    fn new(
+        stage: ShaderStage,
+        checked: &crate::check::CheckResult,
+        tu: &'tree TranslationUnit,
+    ) -> Self {
         Self {
             stage,
             current_function: None,
@@ -641,7 +646,8 @@ impl<'tree> ValidatorVisitor<'tree> {
             expr_too_complex: Vec::new(),
             float_default_set: false,
             precision_missing: Vec::new(),
-            types,
+            types: checked.types.clone(),
+            call_outputs: checked.call_outputs.clone(),
             switch_discriminant_bad: Vec::new(),
             case_value_not_constant: Vec::new(),
             case_duplicates: Vec::new(),
@@ -1277,7 +1283,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                         }
                     }
                 }
-                if let Some(name) = modified_name(e) {
+                if let Some(name) = modified_name(e, &self.call_outputs) {
                     if self.constant_bindings.is_read_only(name) {
                         self.const_assignment_sites.push((e.span(), name.into()));
                     }

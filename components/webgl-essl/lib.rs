@@ -81,6 +81,7 @@ struct PreparedShader {
     constants: ShaderConstants,
     types: HashMap<Span, TypeKind>,
     reachable_globals: HashSet<Span>,
+    call_outputs: HashSet<Span>,
     reachable_array_sizes: HashMap<Span, u32>,
     reachable_struct_fields: HashMap<Span, HashSet<Vec<u32>>>,
 }
@@ -160,12 +161,12 @@ pub fn compile_artifact_with_extensions(
         return Err(CompileError::Check(checked.diagnostics));
     }
     let validation =
-        validate::validate_with_limits(&tu, source, stage, &checked.types, locations, uniforms);
+        validate::validate_with_limits(&tu, source, stage, &checked, locations, uniforms);
     if validation.num_errors() > 0 {
         return Err(CompileError::Validate(validation));
     }
     let constants = ShaderConstants::new(version, locations, uniforms);
-    let wgsl = lower::lower_to_wgsl_with_types(&tu, stage, &checked.types, None, constants)
+    let wgsl = lower::lower_to_wgsl_with_types(&tu, stage, &checked, None, constants)
         .map_err(CompileError::Lower)?;
     let info_log = tu.preprocessor_info.clone() + &validation.info_log;
     Ok(CompiledShader {
@@ -177,6 +178,7 @@ pub fn compile_artifact_with_extensions(
             constants,
             types: checked.types,
             reachable_globals: checked.reachable_globals,
+            call_outputs: checked.call_outputs,
             reachable_array_sizes: checked.reachable_array_sizes,
             reachable_struct_fields: checked.reachable_struct_fields,
         },
@@ -205,13 +207,13 @@ pub fn compile_linked(
         &vertex,
         vertex_source,
         validate::ShaderStage::Vertex,
-        &vertex_checked.types,
+        &vertex_checked,
     );
     let fv = validate::validate_with_types(
         &fragment,
         fragment_source,
         validate::ShaderStage::Fragment,
-        &fragment_checked.types,
+        &fragment_checked,
     );
     if vv.num_errors() > 0 || fv.num_errors() > 0 {
         return Err(LinkedCompileError::Validate(format!(
@@ -236,6 +238,7 @@ pub fn compile_linked(
         extensions: ShaderExtensions::default(),
         types: vertex_checked.types,
         reachable_globals: vertex_checked.reachable_globals,
+        call_outputs: vertex_checked.call_outputs,
         reachable_array_sizes: vertex_checked.reachable_array_sizes,
         reachable_struct_fields: vertex_checked.reachable_struct_fields,
     };
@@ -247,6 +250,7 @@ pub fn compile_linked(
         extensions: ShaderExtensions::default(),
         types: fragment_checked.types,
         reachable_globals: fragment_checked.reachable_globals,
+        call_outputs: fragment_checked.call_outputs,
         reachable_array_sizes: fragment_checked.reachable_array_sizes,
         reachable_struct_fields: fragment_checked.reachable_struct_fields,
     };

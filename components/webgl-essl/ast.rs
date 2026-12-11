@@ -131,10 +131,23 @@ pub struct FunctionDef {
 pub struct Param {
     pub ty: TypeSpec,
     pub name: String,
-    /// Both explicitly `in` and default parameters are value inputs.
+    pub direction: ParamDirection,
     /// A const input has no writable local copy.
     pub is_const: bool,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum ParamDirection {
+    In,
+    Out,
+    InOut,
+}
+
+impl ParamDirection {
+    pub(crate) fn writes(self) -> bool {
+        self != Self::In
+    }
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]

@@ -2,6 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+use std::collections::HashSet;
+
+use crate::Span;
 use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{BuiltIn, Decoration, StorageClass, Word};
 
@@ -19,7 +22,11 @@ pub(super) enum FragmentDepth {
 }
 
 impl FragmentDepth {
-    pub(super) fn for_shader(tu: &TranslationUnit, stage: ShaderStage) -> Self {
+    pub(super) fn for_shader(
+        tu: &TranslationUnit,
+        stage: ShaderStage,
+        call_outputs: &HashSet<Span>,
+    ) -> Self {
         if stage != ShaderStage::Fragment {
             return Self::Unused;
         }
@@ -29,6 +36,7 @@ impl FragmentDepth {
         let mut usage = DepthUsage {
             name,
             mode: Self::Unused,
+            call_outputs,
         };
         walk_translation_unit(&mut usage, tu);
         usage.mode
@@ -65,18 +73,19 @@ impl FragmentDepth {
     }
 }
 
-struct DepthUsage {
+struct DepthUsage<'a> {
     name: &'static str,
     mode: FragmentDepth,
+    call_outputs: &'a HashSet<Span>,
 }
 
-impl<'tree> Visitor<'tree> for DepthUsage {
+impl<'tree> Visitor<'tree> for DepthUsage<'_> {
     fn visit_expr(&mut self, expr: &'tree Expr, visit: Visit) -> Walk {
         if self.mode == FragmentDepth::Export {
             return Walk::Skip;
         }
         if visit == Visit::Pre {
-            if modified_name(expr) == Some(self.name) {
+            if modified_name(expr, self.call_outputs) == Some(self.name) {
                 self.mode = FragmentDepth::Export;
                 return Walk::Skip;
             }

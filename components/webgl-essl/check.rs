@@ -16,12 +16,12 @@
 //! validator layer above this pass); the diagnostics this module emits
 //! are the parser-side equivalents.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::ast::*;
 use crate::span::{Span, line_column};
-use crate::validate::ShaderStage;
+use crate::validate::{ShaderStage, lvalue_name};
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
 mod registry;
@@ -69,6 +69,7 @@ fn check_with_stage(tu: &TranslationUnit, stage: Option<ShaderStage>) -> CheckRe
     CheckResult {
         types: tc.types,
         diagnostics: tc.diagnostics,
+        call_outputs: tc.call_outputs,
         reachable_globals: uses.globals,
         reachable_array_sizes: uses.array_sizes,
         reachable_struct_fields: uses.struct_fields,
@@ -84,6 +85,7 @@ pub struct CheckResult {
     /// will need to grow into a node id.
     pub types: HashMap<Span, TypeKind>,
     pub diagnostics: Vec<TypeDiagnostic>,
+    pub(crate) call_outputs: HashSet<Span>,
     pub(crate) reachable_globals: std::collections::HashSet<Span>,
     pub(crate) reachable_array_sizes: HashMap<Span, u32>,
     pub(crate) reachable_struct_fields: HashMap<Span, std::collections::HashSet<Vec<u32>>>,
@@ -127,6 +129,10 @@ pub enum TypeDiagnosticKind {
         rhs: TypeKind,
     },
     InvalidArrayAssignment,
+    InvalidOutputArgument {
+        name: String,
+        reason: &'static str,
+    },
     /// Ternary condition is not `bool`.
     TernaryCondNotBool {
         cond: TypeKind,
@@ -202,6 +208,9 @@ impl fmt::Display for DiagnosticDisplay<'_> {
                     f,
                     "{line}:{col}: whole-array assignment requires ESSL 300 and matching arrays"
                 )
+            },
+            TypeDiagnosticKind::InvalidOutputArgument { name, reason } => {
+                write!(f, "{line}:{col}: output argument to `{name}`: {reason}")
             },
             TypeDiagnosticKind::BinaryOpMismatch { op, lhs, rhs } => {
                 write!(
@@ -291,6 +300,7 @@ pub struct ScopeEntry {
     pub decl_span: Span,
     pub kind: SymbolKind,
     array: Option<ArrayExtent>,
+    writable: bool,
     /// Function signature when `kind` is `Function` or `Builtin`; None
     /// for vars / params / globals / scalar built-ins.
     pub signature: Option<Signature>,
@@ -303,6 +313,10 @@ impl ScopeEntry {
             decl_span,
             kind,
             array: None,
+            writable: matches!(
+                kind,
+                SymbolKind::Var | SymbolKind::Param | SymbolKind::Global
+            ),
             signature: None,
         }
     }
@@ -325,6 +339,13 @@ impl Scope {
 
 // ---------- the typechecker visitor -----------------------------------
 
+#[derive(Clone)]
+struct UserSignature {
+    signature: Signature,
+    declaration: Span,
+    directions: Vec<ParamDirection>,
+}
+
 struct TypeChecker {
     fragment_depth_name: Option<&'static str>,
     version: u32,
@@ -340,7 +361,9 @@ struct TypeChecker {
     /// entry so two `float helper(...)` declarations with
     /// distinct parameter types overload rather than overwriting
     /// each other.
-    user_functions: HashMap<String, Vec<(Signature, Span)>>,
+    user_functions: HashMap<String, Vec<UserSignature>>,
+    call_outputs: HashSet<Span>,
+    for_loop_counters: HashSet<Span>,
     /// User-defined struct registry. Index matches
     /// [`TypeKind::Struct`]'s index; each entry stores the field
     /// list in source order. Built at translation-unit Pre time
@@ -419,6 +442,8 @@ impl TypeChecker {
             registry: Registry::with_builtins(version),
             uses: ShaderUses::default(),
             user_functions: HashMap::new(),
+            call_outputs: HashSet::new(),
+            for_loop_counters: HashSet::new(),
             structs: Vec::new(),
             uniform_blocks: Vec::new(),
             struct_name_to_idx: HashMap::new(),
@@ -482,32 +507,34 @@ impl TypeChecker {
     /// today this just prevents spurious `UnknownIdentifier` noise.
     fn seed_global_builtins(&mut self) {
         let zero = Span::new(0, 0);
-        let seed = |this: &mut Self, name: &str, ty: TypeKind| {
-            this.define_in_current(name, ScopeEntry::var(ty, zero, SymbolKind::Builtin));
+        let seed = |this: &mut Self, name: &str, ty: TypeKind, writable: bool| {
+            let mut entry = ScopeEntry::var(ty, zero, SymbolKind::Builtin);
+            entry.writable = writable;
+            this.define_in_current(name, entry);
         };
         for name in crate::shader_constants::NAMES {
-            seed(self, name, TypeKind::Int);
+            seed(self, name, TypeKind::Int, false);
         }
-        // Vertex-only outputs (real spec gates these by stage; we don't yet).
-        seed(self, "gl_Position", TypeKind::Vec4);
-        seed(self, "gl_PointSize", TypeKind::Float);
-        seed(self, "gl_VertexID", TypeKind::Int);
-        seed(self, "gl_InstanceID", TypeKind::Int);
-        // Fragment-only outputs / inputs.
+        let vertex = self.stage != Some(ShaderStage::Fragment);
+        let fragment = self.stage != Some(ShaderStage::Vertex);
+        seed(self, "gl_Position", TypeKind::Vec4, vertex);
+        seed(self, "gl_PointSize", TypeKind::Float, vertex);
+        seed(self, "gl_VertexID", TypeKind::Int, false);
+        seed(self, "gl_InstanceID", TypeKind::Int, false);
         if self.version == 100 {
-            seed(self, "gl_FragColor", TypeKind::Vec4);
-            seed(self, LEGACY_FRAG_DATA_ZERO, TypeKind::Vec4);
+            seed(self, "gl_FragColor", TypeKind::Vec4, fragment);
+            seed(self, LEGACY_FRAG_DATA_ZERO, TypeKind::Vec4, fragment);
         }
         if let Some(name) = self.fragment_depth_name
-            && self.stage != Some(ShaderStage::Vertex)
+            && fragment
         {
-            seed(self, name, TypeKind::Float);
+            seed(self, name, TypeKind::Float, true);
         }
-        if self.stage != Some(ShaderStage::Vertex) {
-            seed(self, crate::ast::FRAG_COORD, TypeKind::Vec4);
+        if fragment {
+            seed(self, crate::ast::FRAG_COORD, TypeKind::Vec4, false);
         }
-        seed(self, "gl_PointCoord", TypeKind::Vec2);
-        seed(self, "gl_FrontFacing", TypeKind::Bool);
+        seed(self, "gl_PointCoord", TypeKind::Vec2, false);
+        seed(self, "gl_FrontFacing", TypeKind::Bool, false);
     }
 
     /// Pre-pass: build the typechecker's struct registry from
@@ -552,6 +579,33 @@ impl TypeChecker {
         }
     }
 
+    fn check_output_args(&mut self, name: &str, args: &[Expr], directions: &[ParamDirection]) {
+        for (arg, direction) in args.iter().zip(directions) {
+            if !direction.writes() {
+                continue;
+            }
+            let binding = lvalue_name(arg).and_then(|root| self.lookup(root));
+            let reason = match binding {
+                Some(binding) if self.for_loop_counters.contains(&binding.decl_span) => {
+                    Some("an ESSL 100 loop counter may not be an out or inout argument")
+                },
+                Some(binding) if binding.writable && !self.arrays.contains_key(&arg.span()) => None,
+                _ => Some("out and inout require a writable value location"),
+            };
+            if let Some(reason) = reason {
+                self.diagnostics.push(TypeDiagnostic {
+                    kind: TypeDiagnosticKind::InvalidOutputArgument {
+                        name: name.to_owned(),
+                        reason,
+                    },
+                    span: arg.span(),
+                });
+            } else {
+                self.call_outputs.insert(arg.span());
+            }
+        }
+    }
+
     /// Pre-pass run at translation-unit Pre to register every user
     /// function in the global scope, so forward references resolve.
     fn register_user_function_signatures(&mut self, tu: &TranslationUnit) {
@@ -570,7 +624,11 @@ impl TypeChecker {
                 self.user_functions
                     .entry(f.name.clone())
                     .or_default()
-                    .push((signature.clone(), f.name_span));
+                    .push(UserSignature {
+                        signature: signature.clone(),
+                        declaration: f.name_span,
+                        directions: f.params.iter().map(|param| param.direction).collect(),
+                    });
                 self.define_in_current(
                     &f.name,
                     ScopeEntry {
@@ -578,6 +636,7 @@ impl TypeChecker {
                         decl_span: f.name_span,
                         kind: SymbolKind::Function,
                         array: None,
+                        writable: false,
                         signature: Some(signature),
                     },
                 );
@@ -624,6 +683,11 @@ impl<'tree> Visitor<'tree> for TypeChecker {
             }
             let mut entry = ScopeEntry::var(g.ty.kind, g.name_span, SymbolKind::Global);
             entry.array = g.array_length.map(ArrayExtent::Fixed);
+            entry.writable = match g.storage {
+                StorageQualifier::None | StorageQualifier::Out => true,
+                StorageQualifier::Varying => self.stage != Some(ShaderStage::Fragment),
+                _ => false,
+            };
             self.define_in_current(&g.name, entry);
         }
         Walk::Continue
@@ -701,10 +765,9 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                 // pre-pass in visit_translation_unit; seed the parameters
                 // in the scope they share with the body.
                 for p in &fd.params {
-                    self.define_in_current(
-                        &p.name,
-                        ScopeEntry::var(p.ty.kind, p.span, SymbolKind::Param),
-                    );
+                    let mut entry = ScopeEntry::var(p.ty.kind, p.span, SymbolKind::Param);
+                    entry.writable = !p.is_const;
+                    self.define_in_current(&p.name, entry);
                 }
             },
             Visit::Post => {
@@ -728,8 +791,22 @@ impl<'tree> Visitor<'tree> for TypeChecker {
         // the new one. Following declarators see the new definition.
         if visit == Visit::Post {
             let mut entry = ScopeEntry::var(d.ty.kind, d.name_span, SymbolKind::Var);
+            entry.writable = !d.is_const;
             entry.array = ArrayExtent::from_length(d.array_length.as_ref());
             self.define_in_current(&d.name, entry);
+        }
+        Walk::Continue
+    }
+
+    fn visit_stmt(&mut self, stmt: &'tree Stmt, visit: Visit) -> Walk {
+        if self.version == 100
+            && visit == Visit::Pre
+            && let Stmt::For {
+                init: ForInit::Decl(counter),
+                ..
+            } = stmt
+        {
+            self.for_loop_counters.insert(counter.name_span);
         }
         Walk::Continue
     }
@@ -1028,10 +1105,14 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     // 3. User-defined function via the overload set.
                     let overloads = self.user_functions.get(callee).cloned();
                     match overloads {
-                        Some(sigs) => match sigs.iter().find(|(s, _)| s.matches(&arg_types)) {
-                            Some((sig, declaration)) => {
-                                self.types.insert(*span, sig.result);
-                                self.uses.call(*declaration);
+                        Some(sigs) => match sigs
+                            .iter()
+                            .find(|overload| overload.signature.matches(&arg_types))
+                        {
+                            Some(overload) => {
+                                self.types.insert(*span, overload.signature.result);
+                                self.uses.call(overload.declaration);
+                                self.check_output_args(callee, args, &overload.directions);
                             },
                             None => {
                                 self.diagnostics.push(TypeDiagnostic {
@@ -1039,7 +1120,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                                         name: callee.clone(),
                                         candidates: sigs
                                             .into_iter()
-                                            .map(|(signature, _)| signature)
+                                            .map(|overload| overload.signature)
                                             .collect(),
                                         actual: arg_types,
                                     },

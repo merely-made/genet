@@ -83,7 +83,7 @@ fn const_input_is_read_only_but_not_a_shader_constant() {
 }
 
 #[test]
-fn malformed_or_unimplemented_parameter_directions_are_not_treated_as_inputs() {
+fn malformed_const_and_input_qualifiers_are_rejected() {
     for qualifier in [
         "in in",
         "in const",

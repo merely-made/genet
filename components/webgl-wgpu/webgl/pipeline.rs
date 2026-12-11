@@ -128,6 +128,15 @@ pub(super) fn build_render_pipeline(
         bind_group_layouts: &bind_group_layouts,
         immediate_size: 0,
     });
+    let mut fragment_constants = Vec::new();
+    if translated.fragment_window.y_scale {
+        let y_scale = if pipeline_key.image_rows { 1.0 } else { -1.0 };
+        fragment_constants.push((webgl_essl::FragmentWindow::Y_SCALE_KEY, y_scale));
+    }
+    if translated.fragment_window.y_bias {
+        let y_bias = f64::from(pipeline_key.fragment_window_height.unwrap_or(0));
+        fragment_constants.push((webgl_essl::FragmentWindow::Y_BIAS_KEY, y_bias));
+    }
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("webgl-wgpu render pipeline"),
         layout: Some(&pipeline_layout),
@@ -140,7 +149,10 @@ pub(super) fn build_render_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: &fragment_shader,
             entry_point: Some("main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &fragment_constants,
+                ..Default::default()
+            },
             targets: &pipeline_key.color_targets,
         }),
         primitive: wgpu::PrimitiveState {

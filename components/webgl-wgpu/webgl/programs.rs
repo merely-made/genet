@@ -81,6 +81,8 @@ impl WebGlContext {
         let extensions = webgl_essl::ShaderExtensions {
             ext_frag_depth: self.profile == Profile::WebGl1
                 && self.extensions.has(super::extensions::FRAG_DEPTH),
+            oes_standard_derivatives: self.profile == Profile::WebGl1
+                && self.extensions.has(super::extensions::STANDARD_DERIVATIVES),
         };
         match compile_canonical_source(
             &shader.source,

@@ -131,6 +131,16 @@ impl WebGlContext {
         self.canvas.queue.submit([encoder.finish()]);
     }
 
+    pub(super) fn invalidate_fragment_window_pipelines(&mut self, previous_height: u32) {
+        if self.canvas.output.size.1 != previous_height {
+            for program in self.programs.values_mut() {
+                program
+                    .pipelines
+                    .retain(|key, _| key.fragment_window_height.is_none());
+            }
+        }
+    }
+
     pub fn lose_context(&mut self) {
         self.lost = true;
         self.extensions.reset();
@@ -156,6 +166,7 @@ impl WebGlContext {
         self.objects.clear();
         self.retired_objects.clear();
         self.extensions.reset();
+        self.hints = hints::Hints::default();
         self.pending_syncs.clear();
         self.pending_uploads = false;
         self.finished = false;

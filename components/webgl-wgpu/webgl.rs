@@ -260,6 +260,7 @@ struct VertexPipelineKey {
     color_targets: Vec<Option<wgpu::ColorTargetState>>,
     multisample: wgpu::MultisampleState,
     image_rows: bool,
+    fragment_window_height: Option<u32>,
     topology: wgpu::PrimitiveTopology,
     strip_index_format: Option<wgpu::IndexFormat>,
     /// One entry per declared vertex attribute, in declaration
@@ -336,6 +337,7 @@ pub struct WebGlContext {
     uniform_buffers: uniform_buffers::UniformBuffers,
     queries: queries::QueryState,
     extensions: extensions::ExtensionState,
+    hints: hints::Hints,
     bound_vertex_array: Option<ObjectId>,
     generic_attribs: [[f32; 4]; MAX_VERTEX_ATTRIBS],
     bound_array_buffer: Option<WebGlBufferId>,
@@ -412,6 +414,7 @@ mod feedback_draw;
 mod feedback_gpu;
 mod formats;
 mod framebuffers;
+mod hints;
 mod lifetime;
 mod multisample;
 mod objects;
@@ -501,6 +504,7 @@ impl WebGlContext {
             feedback: feedback::FeedbackState::default(),
             queries: queries::QueryState::default(),
             extensions: extensions::ExtensionState::default(),
+            hints: hints::Hints::default(),
             bound_vertex_array: None,
             generic_attribs: [[0.0, 0.0, 0.0, 1.0]; MAX_VERTEX_ATTRIBS],
             bound_array_buffer: None,
@@ -578,7 +582,9 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return Ok(());
         }
+        let previous_height = self.canvas.output.size.1;
         self.canvas.resize(width, height)?;
+        self.invalidate_fragment_window_pipelines(previous_height);
         self.initialize_drawing_buffer();
         self.readback = None;
         self.finished = false;

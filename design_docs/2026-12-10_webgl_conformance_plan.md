@@ -660,3 +660,12 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   A separate WebGL canvas source page still passes all 706 checks. The worker
   protocol distinguishes straight byte attachments from older unmarked
   premultiplied records, which the runtime continues to decode.
+- 2026-12-11: Native fragment derivatives and `gl_FragCoord` follow GL
+  window coordinates for both the top-first canvas and bottom-first
+  texture framebuffers. The WebGL 1 derivative extension and WebGL 2 core
+  hint share the same backend state. Each engine passes 79 assertions on
+  the enabled derivative page, 502 and 252 on the two hint profiles, and
+  66 and 11 on the fragment-coordinate pages. Physical controls cover X/Y,
+  depth, reciprocal W, derivative sign and resize without extra bindings.
+  Protocol 19 workers verify independent WebGL 1 and 2 hint state. The
+  separate dEQP derivative groups still hit the watchdog.

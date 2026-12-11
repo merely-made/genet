@@ -55,14 +55,19 @@ pub(super) struct CaptureLocations {
     pub(super) point_size: u32,
 }
 
-pub(super) fn builtin_input(b: &mut Builder, builtin: BuiltIn, ty: Word) -> InputBinding {
+pub(super) fn builtin_input(
+    b: &mut Builder,
+    builtin: BuiltIn,
+    ty: Word,
+    kind: TypeKind,
+) -> InputBinding {
     let ptr = b.type_pointer(None, StorageClass::Input, ty);
     let var = b.variable(ptr, None, StorageClass::Input, None);
     b.decorate(var, Decoration::BuiltIn, [Operand::BuiltIn(builtin)]);
     InputBinding {
         vars: vec![var],
         pointee_type: ty,
-        kind: TypeKind::Int,
+        kind,
         storage: StorageClass::Input,
     }
 }

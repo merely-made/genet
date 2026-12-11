@@ -127,7 +127,7 @@ fn extension_macro_is_context_scoped_but_naming_depth_needs_the_directive() {
         "#extension GL_EXT_frag_depth : enable\n#extension all : disable\n",
         "#extension GL_EXT_frag_depth : disable\n",
         "#version 300 es\n#extension GL_EXT_frag_depth : enable\n",
-        "precision mediump float;\n#extension GL_EXT_frag_depth : enable\n",
+        "precision mediump float;\n#extension GL_EXT_frag_depth : disable\n",
     ] {
         assert!(compile_with_frag_depth_ext(&format!("{prefix}{use_depth}"), Fragment).is_err());
     }
@@ -138,6 +138,8 @@ fn extension_macro_is_context_scoped_but_naming_depth_needs_the_directive() {
         )
         .is_err()
     );
+    let late = format!("{use_depth}\n#extension GL_EXT_frag_depth : require");
+    compile_with_frag_depth_ext(&late, Fragment).unwrap();
     let unsupported_enable = compile_artifact(
         "#extension GL_EXT_frag_depth : enable\nvoid main() { gl_Position = vec4(0.0); }",
         Vertex,
@@ -157,6 +159,7 @@ fn compile_with_frag_depth_ext(
         None,
         webgl_essl::ShaderExtensions {
             ext_frag_depth: true,
+            ..Default::default()
         },
     )
 }

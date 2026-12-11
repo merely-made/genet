@@ -69,6 +69,7 @@ fn parse_with_fragment_output_alias(
         version: None,
         source_map: Default::default(),
         ext_frag_depth_builtin: false,
+        oes_standard_derivatives_builtin: false,
         preprocessor_info: String::new(),
     })
 }

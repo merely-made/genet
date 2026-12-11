@@ -320,11 +320,19 @@ fn cache_key_keeps_source_and_compile_time_extensions() {
     );
     let spaced = format!("{CANONICAL_TRIANGLE_VERTEX_SHADER} ");
     assert_ne!(same, key(&spaced, Default::default()));
-    let enabled = webgl_essl::ShaderExtensions {
-        ext_frag_depth: true,
-    };
-    for extensions in [[enabled, Default::default()], [Default::default(), enabled]] {
-        assert_ne!(same, key(CANONICAL_TRIANGLE_VERTEX_SHADER, extensions));
+    for enabled in [
+        webgl_essl::ShaderExtensions {
+            ext_frag_depth: true,
+            ..Default::default()
+        },
+        webgl_essl::ShaderExtensions {
+            oes_standard_derivatives: true,
+            ..Default::default()
+        },
+    ] {
+        for extensions in [[enabled, Default::default()], [Default::default(), enabled]] {
+            assert_ne!(same, key(CANONICAL_TRIANGLE_VERTEX_SHADER, extensions));
+        }
     }
 }
 

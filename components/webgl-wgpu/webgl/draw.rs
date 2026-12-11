@@ -93,6 +93,9 @@ impl WebGlContext {
             color_targets: colors.states.clone(),
             multisample: colors.multisample,
             image_rows: self.bound_framebuffer.is_some(),
+            fragment_window_height: (translated.fragment_window.y_bias
+                && self.bound_framebuffer.is_none())
+            .then_some(self.canvas.output.size.1),
             topology: mode.topology(),
             strip_index_format: None,
             attribute_layouts: attribute_layouts.clone(),
@@ -320,6 +323,9 @@ impl WebGlContext {
             color_targets: colors.states.clone(),
             multisample: colors.multisample,
             image_rows: self.bound_framebuffer.is_some(),
+            fragment_window_height: (translated.fragment_window.y_bias
+                && self.bound_framebuffer.is_none())
+            .then_some(self.canvas.output.size.1),
             topology,
             strip_index_format: matches!(
                 mode,

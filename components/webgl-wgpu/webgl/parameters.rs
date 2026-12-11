@@ -125,6 +125,9 @@ impl WebGlContext {
         {
             return Ok(parameter);
         }
+        if let Some(mode) = self.hint_parameter(name) {
+            return Ok(Reply::Int(i64::from(mode)));
+        }
         let result = match name {
             name if self.profile == Profile::WebGl2 && feedback::is_parameter(name) => {
                 self.feedback.parameter(name)?

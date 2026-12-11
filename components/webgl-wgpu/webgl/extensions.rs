@@ -13,6 +13,7 @@ pub(super) const ANGLE_INSTANCING: &str = "ANGLE_instanced_arrays";
 pub(super) const OES_VERTEX_ARRAY: &str = "OES_vertex_array_object";
 pub(super) const BLEND_MINMAX: &str = "EXT_blend_minmax";
 pub(super) const FRAG_DEPTH: &str = "EXT_frag_depth";
+pub(super) const STANDARD_DERIVATIVES: &str = "OES_standard_derivatives";
 const DEBUG_RENDERER: &str = "WEBGL_debug_renderer_info";
 
 #[derive(Clone, Copy)]
@@ -221,7 +222,13 @@ const CATALOG: &[Entry] = &[
     Entry::missing("OES_fbo_render_mipmap", One, Core),
     Entry::missing("OES_sample_variables", Two, Core),
     Entry::missing("OES_shader_multisample_interpolation", Two, Core),
-    Entry::missing("OES_standard_derivatives", One, Core),
+    Entry::webgl1_core(
+        STANDARD_DERIVATIVES,
+        &[(
+            "FRAGMENT_SHADER_DERIVATIVE_HINT_OES",
+            super::hints::DERIVATIVE,
+        )],
+    ),
     Entry::missing("OES_texture_float", One, Core),
     Entry::missing(
         "OES_texture_float_linear",

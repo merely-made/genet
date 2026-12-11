@@ -148,6 +148,16 @@ onmessage = function(e) {
         precision.rangeMax === 127 && precision.precision === 23, 'worker shader precision');
   check(gl2.getShaderPrecisionFormat(gl2.HIGH_FLOAT, gl2.FRAGMENT_SHADER) === null &&
         gl2.getError() === gl2.INVALID_ENUM, 'worker shader precision invalid enum');
+  const derivatives = gl.getExtension('OES_standard_derivatives');
+  check(derivatives !== null &&
+        gl.getParameter(derivatives.FRAGMENT_SHADER_DERIVATIVE_HINT_OES) === gl.DONT_CARE,
+        'worker derivative extension and default hint');
+  gl.hint(derivatives.FRAGMENT_SHADER_DERIVATIVE_HINT_OES, gl.NICEST);
+  gl2.hint(gl2.FRAGMENT_SHADER_DERIVATIVE_HINT, gl2.FASTEST);
+  check(gl.getError() === gl.NO_ERROR && gl2.getError() === gl2.NO_ERROR &&
+        gl.getParameter(derivatives.FRAGMENT_SHADER_DERIVATIVE_HINT_OES) === gl.NICEST &&
+        gl2.getParameter(gl2.FRAGMENT_SHADER_DERIVATIVE_HINT) === gl2.FASTEST,
+        'worker derivative hints are independent across profiles');
   const uniforms = gl2.createBuffer();
   gl2.bindBuffer(gl2.UNIFORM_BUFFER, uniforms);
   gl2.bufferData(gl2.UNIFORM_BUFFER, new Float32Array([0, 1, 0, 1]), gl2.STATIC_DRAW);

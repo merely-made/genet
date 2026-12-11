@@ -176,6 +176,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         },
         "getContextAttributes" => GetContextAttributes,
         "getParameter" => GetParameter(n!(2, u32)),
+        "hint" => Hint([n!(2, u32), n!(3, u32)]),
         "sampleCoverage" => SampleCoverage { value: n!(2, f32), invert: n!(3, u32) != 0 },
         "getSupportedExtensions" => GetSupportedExtensions,
         "getExtension" => GetExtension(string::<E>(cx, 2)?),

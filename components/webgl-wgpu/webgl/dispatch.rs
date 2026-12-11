@@ -159,6 +159,7 @@ impl WebGlContext {
             },
             GetContextAttributes => Reply::Attributes(self.context_options),
             GetParameter(name) => self.parameter(name)?,
+            Hint([target, mode]) => self.set_hint(target, mode)?,
             GetSupportedExtensions => self.supported_extensions(),
             GetExtension(name) => self.enable_extension(&name),
             CompressedTexture(command) => {

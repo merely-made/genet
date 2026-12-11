@@ -16,10 +16,39 @@ use macros::{Macros, one_name};
 pub(crate) use source::SourceMap;
 use source::{Input, Lexeme, LineControl, Origin, compiler_tokens, identifier, is_space};
 
-const DEPTH_MACRO: &str = "GL_EXT_frag_depth";
+#[derive(Clone, Copy)]
+enum ShaderExtension {
+    FragDepth,
+    StandardDerivatives,
+}
 
-#[derive(Default, PartialEq)]
-enum DepthDirective {
+impl ShaderExtension {
+    const ALL: [Self; 2] = [Self::FragDepth, Self::StandardDerivatives];
+
+    fn macro_name(self) -> &'static str {
+        match self {
+            Self::FragDepth => "GL_EXT_frag_depth",
+            Self::StandardDerivatives => "GL_OES_standard_derivatives",
+        }
+    }
+
+    fn available(self, extensions: ShaderExtensions, language: u32) -> bool {
+        language == 100
+            && match self {
+                Self::FragDepth => extensions.ext_frag_depth,
+                Self::StandardDerivatives => extensions.oes_standard_derivatives,
+            }
+    }
+
+    fn from_macro(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|extension| extension.macro_name() == name)
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum ExtensionDirective {
     #[default]
     Disable,
     Enable,
@@ -39,6 +68,7 @@ pub(crate) struct Prepared {
     pub(crate) length: usize,
     pub(crate) source_map: SourceMap,
     pub(crate) ext_frag_depth_builtin: bool,
+    pub(crate) oes_standard_derivatives_builtin: bool,
     pub(crate) info_log: String,
 }
 
@@ -54,6 +84,7 @@ pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prep
             length: source.len(),
             source_map: SourceMap::default(),
             ext_frag_depth_builtin: false,
+            oes_standard_derivatives_builtin: false,
             info_log: String::new(),
         });
     }
@@ -70,7 +101,7 @@ pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prep
         seen_code: false,
         branches: Vec::new(),
         macros: Macros::new(extensions),
-        depth: DepthDirective::Disable,
+        directives: [ExtensionDirective::Disable; 2],
         info_log: String::new(),
         code: Vec::new(),
         expanded: Vec::new(),
@@ -85,6 +116,9 @@ pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prep
         return Err(invalid(Span::new(end, end), "missing #endif"));
     }
     pp.flush()?;
+    pp.warn_extension_uses();
+    let ext_frag_depth_builtin = pp.admitted(ShaderExtension::FragDepth);
+    let oes_standard_derivatives_builtin = pp.admitted(ShaderExtension::StandardDerivatives);
     let (tokens, length, source_map) =
         compiler_tokens(pp.expanded, pp.version.unwrap_or(100), input.source_len)?;
     Ok(Prepared {
@@ -92,7 +126,8 @@ pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prep
         tokens,
         length,
         source_map,
-        ext_frag_depth_builtin: pp.depth != DepthDirective::Disable,
+        ext_frag_depth_builtin,
+        oes_standard_derivatives_builtin,
         info_log: pp.info_log,
     })
 }
@@ -105,7 +140,7 @@ struct Preprocessor<'a> {
     seen_code: bool,
     branches: Vec<Branch>,
     macros: Macros,
-    depth: DepthDirective,
+    directives: [ExtensionDirective; 2],
     info_log: String,
     code: Vec<Lexeme>,
     expanded: Vec<Lexeme>,
@@ -220,43 +255,41 @@ impl Preprocessor<'_> {
         if !identifier(&name.text) || colon.text.as_ref() != ":" {
             return Err(invalid(span, "invalid #extension directive"));
         }
-        if self.seen_code && (self.version == Some(300) || behavior.text.as_ref() == "disable") {
+        // WebGL 1 allows late enable/require/warn in ESSL 100, for the
+        // whole shader. ESSL 300 and disable always require early placement.
+        if self.seen_code && (language == 300 || behavior.text.as_ref() == "disable") {
             return Err(invalid(span, "#extension must precede shader code"));
         }
         let name = name.text.as_ref();
         let behavior = behavior.text.as_ref();
-        let available = self.macros.frag_depth_available(language);
-        if name == DEPTH_MACRO {
-            if self.seen_code {
-                return Err(invalid(span, "#extension must precede shader code"));
-            }
-            if available {
-                self.depth = match behavior {
-                    "enable" | "require" => DepthDirective::Enable,
-                    "warn" => DepthDirective::Warn,
-                    "disable" => DepthDirective::Disable,
+        if let Some(extension) = ShaderExtension::from_macro(name) {
+            if self.macros.extension_available(extension, language) {
+                self.directives[extension as usize] = match behavior {
+                    "enable" | "require" => ExtensionDirective::Enable,
+                    "warn" => ExtensionDirective::Warn,
+                    "disable" => ExtensionDirective::Disable,
                     _ => return Err(invalid(span, "unsupported #extension behavior")),
                 };
                 return Ok(());
             }
+            let unavailable = || format!("{name} is not enabled on this context");
             if behavior == "require" {
-                return Err(invalid(
-                    span,
-                    "GL_EXT_frag_depth is not enabled on this context",
-                ));
+                return Err(invalid(span, &unavailable()));
             }
             if matches!(behavior, "enable" | "warn" | "disable") {
-                self.warn(origin, "GL_EXT_frag_depth is not enabled on this context");
+                self.warn(origin, &unavailable());
             }
-        } else if name == "all" && available && matches!(behavior, "warn" | "disable") {
-            if self.seen_code {
-                return Err(invalid(span, "#extension must precede shader code"));
+        } else if name == "all" && matches!(behavior, "warn" | "disable") {
+            for extension in ShaderExtension::ALL {
+                if !self.macros.extension_available(extension, language) {
+                    continue;
+                }
+                self.directives[extension as usize] = if behavior == "warn" {
+                    ExtensionDirective::Warn
+                } else {
+                    ExtensionDirective::Disable
+                };
             }
-            self.depth = if behavior == "warn" {
-                DepthDirective::Warn
-            } else {
-                DepthDirective::Disable
-            };
         }
         match behavior {
             "warn" | "disable" => Ok(()),
@@ -265,12 +298,12 @@ impl Preprocessor<'_> {
         }
     }
 
+    fn admitted(&self, extension: ShaderExtension) -> bool {
+        self.directives[extension as usize] != ExtensionDirective::Disable
+    }
+
     fn warn(&mut self, origin: Origin, message: &str) {
-        let _ = writeln!(
-            self.info_log,
-            "WARNING: {}:{}: {message}",
-            origin.file, origin.line
-        );
+        log_warning(&mut self.info_log, origin, message);
     }
 
     fn flush(&mut self) -> Result<(), Error> {
@@ -278,16 +311,42 @@ impl Preprocessor<'_> {
         let expanded = self
             .macros
             .expand(code, self.version.unwrap_or(100), false)?;
-        if self.depth == DepthDirective::Warn {
-            for token in &expanded {
-                if token.text.as_ref() == FRAG_DEPTH_EXT {
-                    self.warn(token.origin, "gl_FragDepthEXT uses GL_EXT_frag_depth");
-                }
-            }
-        }
         self.expanded.extend(expanded);
         Ok(())
     }
+
+    fn warn_extension_uses(&mut self) {
+        // Match against the final behavior, including code that precedes
+        // the last directive in an ESSL 100 shader.
+        if self.directives[ShaderExtension::FragDepth as usize] == ExtensionDirective::Warn {
+            for token in &self.expanded {
+                if token.text.as_ref() == FRAG_DEPTH_EXT {
+                    log_warning(
+                        &mut self.info_log,
+                        token.origin,
+                        "gl_FragDepthEXT uses GL_EXT_frag_depth",
+                    );
+                }
+            }
+        }
+        if self.directives[ShaderExtension::StandardDerivatives as usize]
+            == ExtensionDirective::Warn
+        {
+            for pair in self.expanded.windows(2) {
+                if crate::ast::is_derivative(&pair[0].text) && pair[1].text.as_ref() == "(" {
+                    log_warning(
+                        &mut self.info_log,
+                        pair[0].origin,
+                        "derivative uses GL_OES_standard_derivatives",
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn log_warning(log: &mut String, origin: Origin, message: &str) {
+    let _ = writeln!(log, "WARNING: {}:{}: {message}", origin.file, origin.line);
 }
 
 fn invalid(span: Span, got: &str) -> Error {

@@ -62,6 +62,7 @@ use shader_constants::ShaderConstants;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ShaderExtensions {
     pub ext_frag_depth: bool,
+    pub oes_standard_derivatives: bool,
 }
 
 /// One successful shader compilation, tied to its exact source and stage.
@@ -294,7 +295,7 @@ fn lower_linked(
 ) -> Result<LinkedCompileResult, LinkedCompileError> {
     let (vertex_wgsl, image_vertex_wgsl) =
         lower::lower_linked_vertex(vertex, plan).map_err(LinkedCompileError::Lower)?;
-    let (fragment_wgsl, fragment_without_depth_wgsl) =
+    let (fragment_wgsl, fragment_without_depth_wgsl, fragment_window) =
         lower::lower_linked_fragment(fragment, plan).map_err(LinkedCompileError::Lower)?;
     let (vertex_layout, vertex_block_size) =
         lower::reflect_emitted_uniform_layout(&vertex_wgsl).map_err(LinkedCompileError::Lower)?;
@@ -348,6 +349,7 @@ fn lower_linked(
         image_vertex_wgsl,
         fragment_wgsl,
         fragment_without_depth_wgsl,
+        fragment_window,
         reflection,
     })
 }
@@ -361,7 +363,27 @@ pub struct LinkedCompileResult {
     /// actual render pass does not provide a depth aspect. Shader execution
     /// still sees the depth value it wrote; this form does not export it.
     pub fragment_without_depth_wgsl: Option<String>,
+    pub fragment_window: FragmentWindow,
     pub reflection: reflect::LinkedProgramReflection,
+}
+
+/// Pipeline constants visible to the fragment executable, independent of
+/// user uniforms and swapchain/texture formats.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct FragmentWindow {
+    /// Required for GL window coordinates and the sign of GL Y derivatives.
+    pub y_scale: bool,
+    /// Required for GL window coordinates, not for derivatives alone.
+    pub y_bias: bool,
+}
+
+impl FragmentWindow {
+    // IDs are shared with the compiler's SPIR-V decorations and become
+    // WGSL @id overrides, which wgpu identifies by their decimal strings.
+    pub(crate) const Y_SCALE_ID: u16 = 0;
+    pub(crate) const Y_BIAS_ID: u16 = 1;
+    pub const Y_SCALE_KEY: &str = "0";
+    pub const Y_BIAS_KEY: &str = "1";
 }
 
 #[derive(Debug)]
@@ -460,6 +482,7 @@ fn parse_source_with_options(
     tu.version = prepared.version;
     tu.source_map = prepared.source_map;
     tu.ext_frag_depth_builtin = prepared.ext_frag_depth_builtin;
+    tu.oes_standard_derivatives_builtin = prepared.oes_standard_derivatives_builtin;
     tu.preprocessor_info = prepared.info_log;
     Ok(tu)
 }

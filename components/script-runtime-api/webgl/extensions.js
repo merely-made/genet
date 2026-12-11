@@ -4,6 +4,21 @@
   define(P, 'COMPRESSED_TEXTURE_FORMATS', { value: 0x86A3, enumerable: true });
   define(WebGLRenderingContext, 'COMPRESSED_TEXTURE_FORMATS', { value: 0x86A3, enumerable: true });
   define(WebGL2RenderingContext, 'COMPRESSED_TEXTURE_FORMATS', { value: 0x86A3, enumerable: true });
+  var hintConstants = { DONT_CARE: 0x1100, FASTEST: 0x1101, NICEST: 0x1102, GENERATE_MIPMAP_HINT: 0x8192 };
+  for (var name in hintConstants) {
+    var desc = { value: hintConstants[name], enumerable: true };
+    define(P, name, desc);
+    define(WebGLRenderingContext, name, desc);
+    define(WebGL2RenderingContext, name, desc);
+  }
+  var derivativeHint = { value: 0x8B8B, enumerable: true };
+  define(WebGL2RenderingContext, 'FRAGMENT_SHADER_DERIVATIVE_HINT', derivativeHint);
+  define(WebGL2RenderingContext.prototype, 'FRAGMENT_SHADER_DERIVATIVE_HINT', derivativeHint);
+  P.hint = function(target, mode) {
+    var ctx = contextState(this);
+    if (arguments.length < 2) throw new TypeError('WebGL hint requires target and mode');
+    void send(ctx, 'hint', u32(target), u32(mode));
+  };
   var privateExtensions = agent.webglExtensions || (agent.webglExtensions = new W());
   P.getSupportedExtensions = function() {
     var ctx = contextState(this);

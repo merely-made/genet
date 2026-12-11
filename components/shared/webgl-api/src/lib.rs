@@ -596,4 +596,5 @@ pub enum Command {
         ty: u32,
         destination: ReadDestination,
     },
+    Hint([u32; 2]),
 }

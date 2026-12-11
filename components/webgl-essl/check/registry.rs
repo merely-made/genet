@@ -43,6 +43,15 @@ impl Registry {
         r
     }
 
+    pub(super) fn register_derivatives(&mut self) {
+        use TypeKind::*;
+        for name in crate::ast::DERIVATIVES {
+            for kind in [Float, Vec2, Vec3, Vec4] {
+                self.register(name, vec![kind], kind);
+            }
+        }
+    }
+
     pub fn register(&mut self, name: &str, params: Vec<TypeKind>, result: TypeKind) {
         self.signatures
             .entry(name.to_string())

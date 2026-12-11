@@ -50,6 +50,7 @@ pub(crate) use constants::fold_interface_dimensions;
 mod assignment;
 mod constructors;
 mod fragment_depth;
+mod fragment_window;
 mod index;
 mod integers;
 mod logic;
@@ -171,10 +172,10 @@ pub(crate) fn lower_linked_vertex(
 pub(crate) fn lower_linked_fragment(
     shader: &PreparedShader,
     plan: &crate::reflect::LinkedProgramPlan,
-) -> Result<(String, Option<String>), LoweringError> {
+) -> Result<(String, Option<String>, crate::FragmentWindow), LoweringError> {
     let depth = FragmentDepth::for_shader(&shader.tu, shader.stage);
     let emit = |mode| {
-        naga_pipeline(
+        naga_pipeline_with_window(
             serialize_spirv(
                 &shader.tu,
                 shader.stage,
@@ -186,13 +187,13 @@ pub(crate) fn lower_linked_fragment(
             false,
         )
     };
-    let fragment = emit(depth)?;
+    let (fragment, window) = emit(depth)?;
     let depthless = if depth == FragmentDepth::Export {
-        Some(emit(FragmentDepth::Private)?)
+        Some(emit(FragmentDepth::Private)?.0)
     } else {
         None
     };
-    Ok((fragment, depthless))
+    Ok((fragment, depthless, window))
 }
 
 fn serialize_spirv(
@@ -220,6 +221,13 @@ fn serialize_spirv(
 /// emit paths can panic on malformed intermediate IR. For adversarial
 /// shader input the boundary is load-bearing, not just defensive.
 fn naga_pipeline(bytes: Vec<u8>, image_rows: bool) -> Result<String, LoweringError> {
+    naga_pipeline_with_window(bytes, image_rows).map(|(wgsl, _)| wgsl)
+}
+
+fn naga_pipeline_with_window(
+    bytes: Vec<u8>,
+    image_rows: bool,
+) -> Result<(String, crate::FragmentWindow), LoweringError> {
     let join_result = std::thread::Builder::new()
         .name("webgl-essl-naga".into())
         .stack_size(8 * 1024 * 1024)
@@ -303,7 +311,10 @@ pub(crate) struct EmittedUniformMember {
     pub(crate) fields: Vec<Self>,
 }
 
-fn run_naga(bytes: &[u8], image_rows: bool) -> Result<String, LoweringError> {
+fn run_naga(
+    bytes: &[u8],
+    image_rows: bool,
+) -> Result<(String, crate::FragmentWindow), LoweringError> {
     // The intermediate keeps ESSL clip-space Y, which already points up
     // like WGSL clip-space Y on the screen. For framebuffer image rows,
     // negate only the final position Y so GL bottom maps to physical row 0.
@@ -315,7 +326,8 @@ fn run_naga(bytes: &[u8], image_rows: bool) -> Result<String, LoweringError> {
         .map_err(|e| LoweringError::NagaParse(format!("{e:?}")))?;
     raster_depth::map_clip_depth(&mut module)?;
     texture::complete_array_size_helpers(&mut module);
-    wgsl::emit(&mut module)
+    let window = fragment_window::overrides(&module);
+    Ok((wgsl::emit(&mut module)?, window))
 }
 
 fn panic_payload_msg(payload: Box<dyn std::any::Any + Send>) -> String {
@@ -419,6 +431,7 @@ struct Ctx<'a> {
     stage: ShaderStage,
     version: u32,
     builtin_constants: ShaderConstants,
+    fragment_window: fragment_window::WindowConstants,
     type_void: Word,
     type_float: Word,
     type_int: Word,
@@ -676,11 +689,18 @@ fn build_spirv(
     if stage == ShaderStage::Vertex && tu.effective_version() == 300 {
         inputs.insert(
             "gl_VertexID".into(),
-            stage_io::builtin_input(&mut b, BuiltIn::VertexIndex, type_int),
+            stage_io::builtin_input(&mut b, BuiltIn::VertexIndex, type_int, TypeKind::Int),
         );
         inputs.insert(
             "gl_InstanceID".into(),
-            stage_io::builtin_input(&mut b, BuiltIn::InstanceIndex, type_int),
+            stage_io::builtin_input(&mut b, BuiltIn::InstanceIndex, type_int, TypeKind::Int),
+        );
+    }
+
+    if stage == ShaderStage::Fragment && fragment_window::uses_position(tu) {
+        inputs.insert(
+            crate::ast::FRAG_COORD.into(),
+            stage_io::builtin_input(&mut b, BuiltIn::FragCoord, type_vec4, TypeKind::Vec4),
         );
     }
 
@@ -796,6 +816,7 @@ fn build_spirv(
         stage,
         version: tu.effective_version(),
         builtin_constants,
+        fragment_window: fragment_window::WindowConstants::default(),
         type_void,
         type_float,
         type_int,
@@ -2630,10 +2651,15 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                 let pointee = binding.pointee_type;
                 if binding.vars.len() == 1 {
                     let var = binding.vars[0];
-                    return ctx
+                    let value = ctx
                         .b
                         .load(pointee, None, var, None, [])
-                        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
+                        .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
+                    return if name == crate::ast::FRAG_COORD {
+                        fragment_window::gl_position(ctx, value)
+                    } else {
+                        Ok(value)
+                    };
                 }
                 // Matrix input: load each column, composite-
                 // construct the matrix.
@@ -2776,6 +2802,12 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             // function calls go through OpFunctionCall next.
             // Constructor calls (vec2 / vec3 / vec4) fall through
             // to the composite-construct path below.
+            if ctx.stage == ShaderStage::Fragment
+                && ctx.translation.derivatives_available()
+                && crate::ast::is_derivative(callee)
+            {
+                return fragment_window::derivative(ctx, callee, args, *span);
+            }
             if callee == "dot" {
                 if args.len() != 2 {
                     return Err(LoweringError::UnsupportedShape {
@@ -3326,9 +3358,27 @@ fn emit_typed_binary(
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
         },
-        // Scalar float comparisons return Bool. ESSL also has
-        // vector comparison builtins (lessThan, etc.); those go
-        // through the Â§8.6 registry, not the binary-op path.
+        BinOp::Eq | BinOp::Ne if vec_lhs && lhs_kind == rhs_kind => {
+            let bool_vector = match lhs_kind {
+                TypeKind::Vec2 => ctx.type_bvec2,
+                TypeKind::Vec3 => ctx.type_bvec3,
+                TypeKind::Vec4 => ctx.type_bvec4,
+                _ => unreachable!("checked float vector"),
+            };
+            let error = |e| LoweringError::SpirvBuild(format!("{e:?}"));
+            let components = ctx
+                .b
+                .f_ord_equal(bool_vector, None, lhs_id, rhs_id)
+                .map_err(error)?;
+            let equal = ctx.b.all(ctx.type_bool, None, components).map_err(error)?;
+            return if op == BinOp::Eq {
+                Ok(equal)
+            } else {
+                ctx.b.logical_not(ctx.type_bool, None, equal).map_err(error)
+            };
+        },
+        // Relational vector builtins return a boolean vector; GLSL equality
+        // operators instead compare all components and return one Bool.
         BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne
             if scalar_lhs && scalar_rhs =>
         {

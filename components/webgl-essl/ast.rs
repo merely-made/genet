@@ -14,6 +14,12 @@ use crate::token::Keyword;
 /// Its distinct name preserves which built-in the source actually wrote.
 pub(crate) const LEGACY_FRAG_DATA_ZERO: &str = "gl_FragData[0]";
 pub(crate) const FRAG_DEPTH_EXT: &str = "gl_FragDepthEXT";
+pub(crate) const FRAG_COORD: &str = "gl_FragCoord";
+pub(crate) const DERIVATIVES: [&str; 3] = ["dFdx", "dFdy", "fwidth"];
+
+pub(crate) fn is_derivative(name: &str) -> bool {
+    DERIVATIVES.contains(&name)
+}
 
 mod expressions;
 mod sampler;
@@ -38,6 +44,7 @@ pub struct TranslationUnit {
     pub version: Option<u32>,
     pub(crate) source_map: crate::preprocess::SourceMap,
     pub(crate) ext_frag_depth_builtin: bool,
+    pub(crate) oes_standard_derivatives_builtin: bool,
     pub(crate) preprocessor_info: String,
 }
 
@@ -52,6 +59,10 @@ impl TranslationUnit {
             100 if self.ext_frag_depth_builtin => Some(FRAG_DEPTH_EXT),
             _ => None,
         }
+    }
+
+    pub(crate) fn derivatives_available(&self) -> bool {
+        self.effective_version() == 300 || self.oes_standard_derivatives_builtin
     }
 
     /// Last parsed default float precision, matching ESSL declaration order.

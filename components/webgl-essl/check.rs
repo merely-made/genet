@@ -58,6 +58,9 @@ pub(crate) fn check_in_stage(tu: &TranslationUnit, stage: ShaderStage) -> CheckR
 
 fn check_with_stage(tu: &TranslationUnit, stage: Option<ShaderStage>) -> CheckResult {
     let mut tc = TypeChecker::new(tu.effective_version(), stage, tu.fragment_depth_name());
+    if stage != Some(ShaderStage::Vertex) && tu.derivatives_available() {
+        tc.registry.register_derivatives();
+    }
     walk_translation_unit(&mut tc, tu);
     let uses = tc.uses.reachable_globals();
     for diagnostic in &mut tc.diagnostics {
@@ -500,7 +503,9 @@ impl TypeChecker {
         {
             seed(self, name, TypeKind::Float);
         }
-        seed(self, "gl_FragCoord", TypeKind::Vec4);
+        if self.stage != Some(ShaderStage::Vertex) {
+            seed(self, crate::ast::FRAG_COORD, TypeKind::Vec4);
+        }
         seed(self, "gl_PointCoord", TypeKind::Vec2);
         seed(self, "gl_FrontFacing", TypeKind::Bool);
     }

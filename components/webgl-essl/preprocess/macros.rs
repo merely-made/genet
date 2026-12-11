@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::{Error, ShaderExtensions, Span};
 
 use super::source::{Lexeme, Origin, identifier};
-use super::{DEPTH_MACRO, invalid};
+use super::{ShaderExtension, invalid};
 
 const MAX_EXPANSION_TOKENS: usize = 262_144;
 const MAX_ARGUMENT_DEPTH: usize = 64;
@@ -44,12 +44,14 @@ impl Macros {
         }
     }
 
-    pub(super) fn frag_depth_available(&self, language: u32) -> bool {
-        self.extensions.ext_frag_depth && language == 100
+    pub(super) fn extension_available(&self, extension: ShaderExtension, language: u32) -> bool {
+        extension.available(self.extensions, language)
     }
 
     fn builtin(&self, name: &str, language: u32, line: u32, file: u32) -> Option<i64> {
-        if name == DEPTH_MACRO && self.frag_depth_available(language) {
+        if ShaderExtension::from_macro(name)
+            .is_some_and(|extension| self.extension_available(extension, language))
+        {
             Some(1)
         } else {
             predefined(name, language, line, file)
@@ -130,7 +132,7 @@ impl Macros {
 
     pub(super) fn undefine(&mut self, tokens: &[Lexeme], span: Span) -> Result<(), Error> {
         let name = one_name(tokens, span)?;
-        if name == DEPTH_MACRO || predefined(name, 100, 0, 0).is_some() {
+        if ShaderExtension::from_macro(name).is_some() || predefined(name, 100, 0, 0).is_some() {
             return Err(invalid(span, "cannot undefine a predefined macro"));
         }
         self.definitions.remove(name);

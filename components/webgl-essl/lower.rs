@@ -1053,6 +1053,15 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
             // compound assigns load the column, fold in via
             // `compound_via_chain`, and store back.
             if let Expr::Index { base, index, .. } = lhs.as_ref() {
+                if let Some((chain, ty, kind)) = index::writable_index(ctx, base, index, main_ctx)? {
+                    if *op == AssignOp::Assign {
+                        let value = lower_expr(ctx, rhs)?;
+                        ctx.b.store(chain, value, None, [])
+                            .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
+                        return Ok(());
+                    }
+                    return compound_via_chain(ctx, chain, ty, kind, compound_op_to_bin(op), rhs);
+                }
                 if *op == AssignOp::Assign {
                     return lower_lhs_matrix_index_assignment(ctx, base, index, rhs);
                 }

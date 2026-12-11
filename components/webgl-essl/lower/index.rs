@@ -8,9 +8,55 @@ use crate::ast::{Expr, TypeKind};
 use crate::constructors::ConstructorShape;
 
 use super::{
-    Ctx, LoweringError, UniformArray, classify_arg_kind, int_constant, lower_expr,
-    spv_type_for_kind,
+    Ctx, LoweringError, MainCtx, UniformArray, classify_arg_kind, int_constant, lower_expr,
+    resolve_lhs_target, spv_type_for_kind,
 };
+
+pub(super) fn writable_index(
+    ctx: &mut Ctx,
+    base: &Expr,
+    index: &Expr,
+    main_ctx: Option<&MainCtx>,
+) -> Result<Option<(Word, Word, TypeKind)>, LoweringError> {
+    let Expr::Ident { name, .. } = base else {
+        return Ok(None);
+    };
+    let Some(target) = resolve_lhs_target(ctx, name, main_ctx) else {
+        return Ok(None);
+    };
+    let (width, element) = match ConstructorShape::of(target.kind) {
+        Some(ConstructorShape::Vector { width, element }) => (width, element),
+        Some(ConstructorShape::Matrix { columns, .. }) => (
+            columns,
+            target.kind.matrix_column().expect("matrix column type"),
+        ),
+        _ => return Ok(None),
+    };
+    if !matches!(
+        classify_arg_kind(ctx, index),
+        Some(TypeKind::Int | TypeKind::Uint)
+    ) {
+        return Err(LoweringError::UnsupportedShape {
+            what: "subscript must be an integer".into(),
+        });
+    }
+    if index
+        .integer_literal()
+        .is_some_and(|i| i < 0 || i >= i64::from(width))
+    {
+        return Err(LoweringError::UnsupportedShape {
+            what: format!("subscript is out of bounds for {:?}", target.kind),
+        });
+    }
+    let index = lower_expr(ctx, index)?;
+    let element_ty = spv_type_for_kind(ctx, element).expect("numeric subscript type");
+    let pointer_ty = ctx.b.type_pointer(None, target.storage, element_ty);
+    let chain = ctx
+        .b
+        .access_chain(pointer_ty, None, target.var, [index])
+        .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))?;
+    Ok(Some((chain, element_ty, element)))
+}
 
 pub(super) fn lower_index_rhs(
     ctx: &mut Ctx,

@@ -9,6 +9,14 @@ use webgl_essl::{ContextShaderLimits, TextureUnitLimits};
 const VARYING_VECTORS: u32 = 8;
 
 impl WebGlContext {
+    // The WebGL context selects both limits even for ESSL 1.00 in WebGL 2.
+    pub(super) fn shader_name_limit(&self) -> usize {
+        match self.profile {
+            Profile::WebGl1 => 256,
+            Profile::WebGl2 => 1024,
+        }
+    }
+
     pub(super) fn shader_limits(&self) -> ContextShaderLimits {
         let device = self.canvas.device.limits();
         let attributes = self.max_vertex_attribs();
@@ -25,9 +33,7 @@ impl WebGlContext {
                 fragment: units,
                 combined: units,
             },
-            // One native vertex buffer slot per declared raster attribute is
-            // a stream constraint, not a limit on sparse attribute indices.
-            legacy_attribute_streams: device.max_vertex_buffers.min(attributes),
+            max_token_bytes: self.shader_name_limit(),
         }
     }
 

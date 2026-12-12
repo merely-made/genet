@@ -109,7 +109,7 @@ impl WebGlContext {
             filterable_samplers: sampler_views.iter().map(|view| view.uses_filtering()).collect(),
             topology: mode.topology(),
             strip_index_format: None,
-            attribute_layouts: attribute_layouts.clone(),
+            attribute_layouts,
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             fragment_depth_attached: depth_stencil.as_ref().is_some_and(|target| target.depth),
             front_face: self.raster_front_face(),
@@ -347,7 +347,7 @@ impl WebGlContext {
                 PrimitiveMode::LineStrip | PrimitiveMode::TriangleStrip
             )
             .then_some(index_input.format),
-            attribute_layouts: attribute_layouts.clone(),
+            attribute_layouts,
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             fragment_depth_attached: depth_stencil.as_ref().is_some_and(|target| target.depth),
             front_face: self.raster_front_face(),

@@ -23,7 +23,7 @@ pub(super) fn u16_slice_to_bytes(values: &[u16]) -> Vec<u8> {
     bytes
 }
 
-fn vertex_format(kind: VertexAttributeKind) -> wgpu::VertexFormat {
+pub(super) fn vertex_format(kind: VertexAttributeKind) -> wgpu::VertexFormat {
     match kind {
         VertexAttributeKind::Float32 => wgpu::VertexFormat::Float32,
         VertexAttributeKind::Float32x2 => wgpu::VertexFormat::Float32x2,
@@ -74,32 +74,10 @@ pub(super) fn build_render_pipeline(
     reflection: &ProgramReflection,
     pipeline_key: &VertexPipelineKey,
 ) -> PipelineObject {
-    // Each attribute lives in its own VertexBufferLayout — one
-    // wgpu vertex buffer slot per attribute, matching the WebGL
-    // model where `vertexAttribPointer(i, ...)` configures
-    // location `i` independently. The `wgpu::VertexAttribute`
-    // values must outlive the pipeline build call, so we
-    // materialize them into a Vec before borrowing.
-    let attribute_descriptors: Vec<[wgpu::VertexAttribute; 1]> = reflection
-        .attributes
+    let vertex_buffer_layouts: Vec<_> = pipeline_key
+        .attribute_layouts
         .iter()
-        .zip(pipeline_key.attribute_layouts.iter())
-        .map(|(attribute, layout)| {
-            [wgpu::VertexAttribute {
-                format: vertex_format(layout.format),
-                offset: layout.offset,
-                shader_location: attribute.location,
-            }]
-        })
-        .collect();
-    // wgpu 30 allows gaps in `VertexState::buffers` (an unbound slot is
-    // `None`), so the element type is `Option<VertexBufferLayout>`. Every
-    // slot this builds is occupied, so each is wrapped in `Some`; the
-    // slot-to-index correspondence is unchanged.
-    let vertex_buffer_layouts: Vec<Option<wgpu::VertexBufferLayout>> = attribute_descriptors
-        .iter()
-        .zip(pipeline_key.attribute_layouts.iter())
-        .map(|(attrs, layout)| {
+        .map(|layout| {
             Some(wgpu::VertexBufferLayout {
                 array_stride: layout.stride,
                 step_mode: if layout.per_instance {
@@ -107,7 +85,7 @@ pub(super) fn build_render_pipeline(
                 } else {
                     wgpu::VertexStepMode::Vertex
                 },
-                attributes: attrs,
+                attributes: &layout.attributes,
             })
         })
         .collect();

@@ -111,12 +111,31 @@ fn build_program_reflection(
 ) -> Result<ProgramReflection, ShaderTranslationError> {
     let mut attributes = Vec::with_capacity(linked.attributes.len());
     for input in &linked.attributes {
-        attributes.push(VertexAttributeReflection {
-            name: input.name.clone(),
-            location: input.location,
-            kind: vertex_kind_from_essl(input.kind)
-                .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?,
-        });
+        // ESSL lowering emits one vector per matrix column. Keep these
+        // shader locations distinct from the VAO indices assigned at link.
+        let (columns, kind) = match input.kind.matrix_dimensions() {
+            Some((columns, rows)) => {
+                let vector = match rows {
+                    2 => VertexAttributeKind::Float32x2,
+                    3 => VertexAttributeKind::Float32x3,
+                    4 => VertexAttributeKind::Float32x4,
+                    _ => return Err(ShaderTranslationError::UnsupportedCanonicalPair),
+                };
+                (columns, vector)
+            },
+            None => (
+                1,
+                vertex_kind_from_essl(input.kind)
+                    .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?,
+            ),
+        };
+        for column in 0..columns {
+            attributes.push(VertexAttributeReflection {
+                name: input.name.clone(),
+                location: input.location + column,
+                kind,
+            });
+        }
     }
     let mut uniforms: Vec<UniformReflection> = Vec::new();
     for u in &linked.uniforms {

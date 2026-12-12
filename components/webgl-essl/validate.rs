@@ -1031,7 +1031,7 @@ impl<'tree> ValidatorVisitor<'tree> {
             }
         }
         if src.effective_version() == 100
-            && attr_slots > limits.legacy_attribute_streams
+            && attr_slots > limits.locations.vertex_attributes
             && self.stage == ShaderStage::Vertex
         {
             result.errors.push(WebGlDiagnostic {
@@ -1039,7 +1039,7 @@ impl<'tree> ValidatorVisitor<'tree> {
                 kind: WebGlDiagnosticKind::PackingLimitExceeded {
                     class: "attribute",
                     used: attr_slots,
-                    limit: limits.legacy_attribute_streams,
+                    limit: limits.locations.vertex_attributes,
                 },
                 span: first_attr,
             });

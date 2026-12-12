@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::formats::half_to_float;
-use super::pipeline::vertex_stride;
-use super::vertex_arrays::{packed_type, scalar_size};
+use super::vertex_arrays::packed_type;
 use super::*;
 use crate::shader::VertexScalar;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 
 mod expansion;
+mod streams;
 
 pub(super) struct VertexInput {
     buffer: wgpu::Buffer,
@@ -36,197 +36,6 @@ impl IndexedInput {
 }
 
 impl WebGlContext {
-    pub(super) fn resolve_attribute_pipeline_inputs(
-        &self,
-        reflection: &ProgramReflection,
-        locations: &[Option<u32>],
-        max_vertex: u64,
-        instances: u32,
-    ) -> Result<(Vec<AttributeBufferLayout>, Vec<VertexInput>), WebGlError> {
-        let vao = self.vertex_array();
-        if vao
-            .attribs
-            .iter()
-            .any(|attrib| attrib.enabled && attrib.buffer.is_none())
-            || reflection.attributes.len() > self.canvas.device.limits().max_vertex_buffers as usize
-        {
-            return Err(WebGlError::InvalidOperation);
-        }
-        let mut layouts = Vec::with_capacity(reflection.attributes.len());
-        let mut inputs = Vec::with_capacity(reflection.attributes.len());
-        for (attribute, location) in reflection.attributes.iter().zip(locations) {
-            let (layout, input) = match location.map(|location| location as usize) {
-                Some(index) if vao.attribs[index].enabled => {
-                    self.array_input(attribute.kind, vao.attribs[index], max_vertex, instances)?
-                },
-                index => {
-                    let value = self.generic_vertex_words(index, attribute.kind.scalar())?;
-                    let size = u64::from(instances) * 16;
-                    if size > self.canvas.device.limits().max_buffer_size {
-                        return Err(WebGlError::OutOfMemory);
-                    }
-                    let bytes = value
-                        .map(u32::to_ne_bytes)
-                        .as_flattened()
-                        .repeat(instances as usize);
-                    let layout = AttributeBufferLayout {
-                        format: attribute.kind,
-                        stride: 16,
-                        offset: 0,
-                        per_instance: true,
-                    };
-                    (
-                        layout,
-                        self.upload_vertex_input("WebGL generic attribute", &bytes),
-                    )
-                },
-            };
-            layouts.push(layout);
-            inputs.push(input);
-        }
-        Ok((layouts, inputs))
-    }
-
-    fn array_input(
-        &self,
-        shader_kind: VertexAttributeKind,
-        attrib: VertexAttribState,
-        max_vertex: u64,
-        instances: u32,
-    ) -> Result<(AttributeBufferLayout, VertexInput), WebGlError> {
-        if attrib.scalar != shader_kind.scalar() {
-            return Err(WebGlError::InvalidOperation);
-        }
-        let id = attrib.buffer.ok_or(WebGlError::InvalidOperation)?;
-        if self.feedback.bound_output(id) {
-            return Err(WebGlError::InvalidOperation);
-        }
-        let buffer = self.buffers.get(&id).ok_or(WebGlError::InvalidOperation)?;
-        let scalar = scalar_size(attrib.ty, self.profile).ok_or(WebGlError::InvalidOperation)?;
-        let packed = packed_type(attrib.ty);
-        let width = if packed {
-            scalar
-        } else {
-            scalar * u64::from(attrib.size)
-        };
-        let stride = if attrib.stride == 0 {
-            width
-        } else {
-            attrib.stride
-        };
-        let per_instance = attrib.divisor != 0;
-        let max_element = attrib.element_index(max_vertex, u64::from(instances - 1));
-        let records = if per_instance {
-            u64::from(instances)
-        } else {
-            max_vertex + 1
-        };
-        let required = max_element
-            .checked_mul(stride)
-            .and_then(|last| attrib.offset.checked_add(last))
-            .and_then(|last| last.checked_add(width))
-            .ok_or(WebGlError::InvalidOperation)?;
-        if required > buffer.byte_len {
-            return Err(WebGlError::InvalidOperation);
-        }
-        let format = if attrib.scalar == VertexScalar::Float {
-            match attrib.size {
-                1 => VertexAttributeKind::Float32,
-                2 => VertexAttributeKind::Float32x2,
-                3 => VertexAttributeKind::Float32x3,
-                4 => VertexAttributeKind::Float32x4,
-                _ => return Err(WebGlError::InvalidOperation),
-            }
-        } else {
-            shader_kind
-        };
-        let packed_stride = vertex_stride(format);
-        let native_32_bit = match attrib.scalar {
-            VertexScalar::Float => attrib.ty == 0x1406,
-            VertexScalar::Sint => attrib.ty == 0x1404,
-            VertexScalar::Uint => attrib.ty == 0x1405,
-        };
-        if native_32_bit
-            && packed_stride == width
-            && attrib.divisor <= 1
-            && attrib.offset + width <= stride
-            && records * stride <= buffer.byte_len
-        {
-            let layout = AttributeBufferLayout {
-                format,
-                stride,
-                offset: attrib.offset,
-                per_instance,
-            };
-            let input = VertexInput {
-                buffer: buffer.buffer.clone(),
-            };
-            return Ok((layout, input));
-        }
-
-        // WebGPU cannot express every WebGL attribute tuple (e.g. one
-        // unsigned byte, or a stride narrower than the fetched value).
-        // Repack from the buffer's byte storage without changing VAO state.
-        let size = records
-            .checked_mul(packed_stride)
-            .ok_or(WebGlError::InvalidOperation)?;
-        if size > self.canvas.device.limits().max_buffer_size {
-            return Err(WebGlError::InvalidOperation);
-        }
-        let layout = AttributeBufferLayout {
-            format,
-            stride: packed_stride,
-            offset: 0,
-            per_instance,
-        };
-        let byte_storage = buffer.cpu_bytes(&self.canvas, attrib.offset..required)?;
-        // Unlike native vertex expansion, a zero-initialized repack does not
-        // supply the GL default for an integer input's missing fourth component.
-        let needs_default_w =
-            attrib.scalar != VertexScalar::Float && packed_stride == 16 && attrib.size < 4;
-        let input = if byte_storage.is_some() || needs_default_w {
-            let mut converted = Vec::with_capacity(size as usize);
-            let zeros = [0; 16];
-            for record in 0..records {
-                let index = attrib.element_index(record, record);
-                let offset = (index * stride) as usize;
-                let source = byte_storage
-                    .as_ref()
-                    .map_or(&zeros[..width as usize], |bytes| {
-                        &bytes[offset..offset + width as usize]
-                    });
-                let values = attribute_words(source, attrib, scalar as usize);
-                for value in &values[..packed_stride as usize / 4] {
-                    converted.extend_from_slice(&value.to_ne_bytes());
-                }
-            }
-            self.upload_vertex_input("WebGL converted vertex attributes", &converted)
-        } else {
-            VertexInput {
-                buffer: self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("WebGL converted zero vertex attributes"),
-                    size,
-                    usage: wgpu::BufferUsages::VERTEX,
-                    mapped_at_creation: false,
-                }),
-            }
-        };
-        Ok((layout, input))
-    }
-
-    fn upload_vertex_input(&self, label: &'static str, bytes: &[u8]) -> VertexInput {
-        VertexInput {
-            buffer: self
-                .canvas
-                .device
-                .create_buffer_init(&BufferInitDescriptor {
-                    label: Some(label),
-                    contents: bytes,
-                    usage: wgpu::BufferUsages::VERTEX,
-                }),
-        }
-    }
-
     pub(super) fn resolve_indexed_input(
         &self,
         mode: PrimitiveMode,
@@ -380,7 +189,7 @@ fn append_index(bytes: &mut Vec<u8>, index: u32, format: wgpu::IndexFormat) {
     }
 }
 
-pub(super) fn attribute_words(source: &[u8], attrib: VertexAttribState, scalar: usize) -> [u32; 4] {
+fn attribute_words(source: &[u8], attrib: VertexAttribState, scalar: usize) -> [u32; 4] {
     if attrib.scalar == VertexScalar::Float {
         return float_components(source, attrib, scalar).map(f32::to_bits);
     }

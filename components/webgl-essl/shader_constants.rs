@@ -46,8 +46,8 @@ pub struct ContextShaderLimits {
     pub uniforms: UniformVectorLimits,
     pub varying_vectors: u32,
     pub textures: TextureUnitLimits,
-    /// A legacy declaration count can be narrower than the attribute index domain.
-    pub legacy_attribute_streams: u32,
+    /// Maximum individual GLSL token length after preprocessing (ASCII).
+    pub max_token_bytes: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -84,7 +84,7 @@ impl ShaderConstants {
                     fragment,
                     combined,
                 },
-                legacy_attribute_streams: locations.vertex_attributes.min(8),
+                max_token_bytes: if version == 100 { 256 } else { 1024 },
             },
             enforce_texture_budget: false,
         }

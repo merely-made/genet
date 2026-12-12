@@ -6,10 +6,8 @@ use std::ops::Range;
 use super::feedback::{ActiveFeedback, CapturePipelineKey, Primitive};
 use super::feedback_gpu::{CapturePipeline, CaptureTarget};
 use super::pipeline::{GroupZeroResources, program_binding_layout};
-use super::vertex_arrays::{packed_type, scalar_size};
-use super::vertex_inputs::attribute_words;
 use super::*;
-use webgl_essl::lower::{CAPTURE_WORKGROUP_SIZE, CaptureShader};
+use webgl_essl::lower::CAPTURE_WORKGROUP_SIZE;
 
 impl WebGlContext {
     pub(super) fn capture_draw_arrays(
@@ -189,91 +187,5 @@ impl WebGlContext {
             .expect("capturing")
             .written += records;
         Ok(())
-    }
-
-    fn feedback_input(
-        &self,
-        program: &ProgramObject,
-        shader: &CaptureShader,
-        first: u32,
-        draws_per_instance: u32,
-        records: Range<u64>,
-    ) -> Result<Vec<u8>, WebGlError> {
-        let stride = shader.input_stride_words as usize * 4;
-        let mut bytes = vec![0; (records.end - records.start) as usize * stride];
-        let vertices = || {
-            records.clone().map(|record| {
-                (
-                    first + (record % u64::from(draws_per_instance)) as u32,
-                    (record / u64::from(draws_per_instance)) as u32,
-                )
-            })
-        };
-        for (destination, (vertex, instance)) in bytes.chunks_exact_mut(stride).zip(vertices()) {
-            destination[..4].copy_from_slice(&vertex.to_ne_bytes());
-            destination[4..8].copy_from_slice(&instance.to_ne_bytes());
-        }
-        let reflection = program.reflection.as_ref().expect("linked");
-        for input in &shader.inputs {
-            let slot = reflection
-                .attributes
-                .iter()
-                .position(|attribute| attribute.location == input.location)
-                .ok_or(WebGlError::InvalidOperation)?;
-            let location = program.attribute_locations[slot].map(|index| index as usize);
-            let attrib = location
-                .map(|location| self.vertex_array().attribs[location])
-                .filter(|attrib| attrib.enabled);
-            let offset = input.word_offset as usize * 4;
-            let width = input.word_count as usize * 4;
-            if let Some(array) = attrib {
-                let buffer = &self.buffers[&array.buffer.ok_or(WebGlError::InvalidOperation)?];
-                let scalar = scalar_size(array.ty, self.profile)
-                    .ok_or(WebGlError::InvalidOperation)? as usize;
-                let packed = packed_type(array.ty);
-                let array_width = if packed {
-                    scalar
-                } else {
-                    scalar * array.size as usize
-                };
-                let array_stride = if array.stride == 0 {
-                    array_width
-                } else {
-                    array.stride as usize
-                };
-                let last_element = array.element_index(
-                    u64::from(first + draws_per_instance - 1),
-                    (records.end - 1) / u64::from(draws_per_instance),
-                );
-                let end = array.offset + last_element * array_stride as u64 + array_width as u64;
-                let storage = buffer.cpu_bytes(&self.canvas, array.offset..end)?;
-                let zeros = [0; 16];
-                for (destination, (vertex, instance)) in
-                    bytes.chunks_exact_mut(stride).zip(vertices())
-                {
-                    let start = array.element_index(u64::from(vertex), u64::from(instance))
-                        as usize
-                        * array_stride;
-                    let source = storage.as_ref().map_or(&zeros[..array_width], |storage| {
-                        &storage[start..start + array_width]
-                    });
-                    let value = attribute_words(source, array, scalar);
-                    write_attribute(&mut destination[offset..offset + width], value);
-                }
-            } else {
-                let generic =
-                    self.generic_vertex_words(location, reflection.attributes[slot].kind.scalar())?;
-                for destination in bytes.chunks_exact_mut(stride) {
-                    write_attribute(&mut destination[offset..offset + width], generic);
-                }
-            }
-        }
-        Ok(bytes)
-    }
-}
-
-fn write_attribute(destination: &mut [u8], value: [u32; 4]) {
-    for (bytes, component) in destination.chunks_exact_mut(4).zip(value) {
-        bytes.copy_from_slice(&component.to_ne_bytes());
     }
 }

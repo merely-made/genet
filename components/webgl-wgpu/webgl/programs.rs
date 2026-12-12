@@ -5,6 +5,7 @@
 use super::*;
 use crate::shader::ShaderTranslationError;
 
+mod attributes;
 mod commands;
 
 impl ProgramObject {
@@ -274,10 +275,11 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let Some(attribute_locations) = assign_attribute_locations(
+        let Some(attribute_locations) = attributes::assign_attribute_locations(
             &reflection,
             &program_object.requested_attribute_locations,
             max_vertex_attribs,
+            vertex_compiled.version() >= 300,
         ) else {
             self.set_program_link_failure(
                 program,
@@ -382,7 +384,7 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return -1;
         }
-        if name.len() > 256 {
+        if name.len() > self.shader_name_limit() {
             self.record_error(WebGlError::InvalidValue);
             return -1;
         }
@@ -409,7 +411,7 @@ impl WebGlContext {
         index: u32,
         name: String,
     ) -> Result<(), WebGlError> {
-        if index >= self.max_vertex_attribs() || name.len() > 256 {
+        if index >= self.max_vertex_attribs() || name.len() > self.shader_name_limit() {
             return Err(WebGlError::InvalidValue);
         }
         if name.starts_with("gl_") || name.starts_with("webgl_") || name.starts_with("_webgl_") {
@@ -445,6 +447,10 @@ impl WebGlContext {
     ) -> Option<WebGlUniformLocation> {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
+            return None;
+        }
+        if name.len() > self.shader_name_limit() {
+            self.record_error(WebGlError::InvalidValue);
             return None;
         }
         let Some(program_object) = self.programs.get(&program) else {
@@ -537,52 +543,4 @@ impl WebGlContext {
             self.record_error(error);
         }
     }
-}
-
-fn assign_attribute_locations(
-    reflection: &ProgramReflection,
-    requested: &HashMap<String, u32>,
-    max_vertex_attribs: usize,
-) -> Option<Vec<Option<u32>>> {
-    let mut occupied_slots = [false; MAX_VERTEX_ATTRIBS];
-    let occupied = &mut occupied_slots[..max_vertex_attribs];
-    let mut active_slots = [(false, None); MAX_VERTEX_ATTRIBS];
-    if reflection.attributes.len() > max_vertex_attribs {
-        return None;
-    }
-    for (slot, attribute) in active_slots.iter_mut().zip(&reflection.attributes) {
-        let active = reflection
-            .active_attributes
-            .iter()
-            .any(|active| active.name == attribute.name);
-        if !active {
-            continue;
-        }
-        slot.0 = true;
-        let assigned = if reflection
-            .explicit_attribute_locations
-            .contains(&attribute.location)
-        {
-            Some(attribute.location)
-        } else {
-            requested.get(&attribute.name).copied()
-        };
-        if let Some(index) = assigned {
-            if std::mem::replace(occupied.get_mut(index as usize)?, true) {
-                return None;
-            }
-            slot.1 = Some(index);
-        }
-    }
-    let mut locations = Vec::with_capacity(reflection.attributes.len());
-    for &(active, assigned) in &active_slots[..reflection.attributes.len()] {
-        let mut location = assigned;
-        if active && assigned.is_none() {
-            let first_free = occupied.iter_mut().position(|occupied| !*occupied)?;
-            occupied[first_free] = true;
-            location = Some(first_free as u32);
-        }
-        locations.push(location);
-    }
-    Some(locations)
 }

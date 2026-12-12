@@ -797,7 +797,7 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   Eight simultaneous attributes draw on
   the selected renderer; nine link but fail to draw because it still uses
   one native vertex stream per attribute under an eight-buffer limit.
-  That simultaneous-stream limit remains a release gap.
+  That simultaneous-stream limit is addressed in the later vertex-input entry.
 - 2026-12-11: `POLYGON_OFFSET_FILL` uses native depth bias on filled
   triangles without affecting lines or points. The original polygon-offset
   page finishes all ten checks in both profiles on both engines. Native
@@ -849,3 +849,20 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   23-entry check has 19 passes at or above Chromium's counts and four
   shorter passes on each engine. The earlier Vano WebGL 2 texture-size
   stop remains recorded separately. D4 remains open.
+- 2026-12-11: Vertex inputs now honor the 16 advertised locations on the
+  eight-buffer device. Interleaved attributes share native buffer slots,
+  current values share a zero-stride slot, and excess independent arrays
+  are packed by vertex or instance rate. Converted GPU-written inputs
+  can require a readback. Matrix columns get consecutive VAO indices
+  while the API reflects one matrix. Raster and transform feedback use
+  the same source checks and conversion rules. Both engines verify
+  16 simultaneous locations, indexed and instanced pixels, fragmented
+  matrix placement, exact integer data, and reuse of captured columns
+  on AMD and NVIDIA Vulkan devices.
+- 2026-12-11: The owning profile sets the token and location-name limits
+  ([WebGL 1](https://registry.khronos.org/webgl/specs/latest/1.0/): 256;
+  [WebGL 2](https://registry.khronos.org/webgl/specs/latest/2.0/): 1,024),
+  including ESSL 1.00 shaders in a WebGL 2 context. The compiler checks
+  expanded tokens. Bind and lookup check complete names, including
+  nested uniform paths. The [focused comparison](2026-12-10_webgl_conformance_census.md#vertex-attributes-and-location-lengths-2026-12-11)
+  improves from 42 to 51 of 51 original entries per engine.

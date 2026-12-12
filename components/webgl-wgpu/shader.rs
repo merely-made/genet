@@ -44,7 +44,8 @@ pub(crate) struct ProgramCacheKey {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ProgramReflection {
-    /// Every vertex attribute the shader declared, in source order.
+    /// Shader inputs in declaration order, one entry per location. Matrix
+    /// columns share a name; active_attributes retains the original type.
     pub(crate) attributes: Vec<VertexAttributeReflection>,
     /// Every uniform that lives inside the per-shader `Block`
     /// struct (vec_n / float / int / mat_n), in source order.

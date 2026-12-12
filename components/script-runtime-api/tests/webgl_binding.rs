@@ -141,6 +141,8 @@ mod transform_feedback;
 mod vertex_arrays;
 #[path = "webgl_binding/vertex_extensions.rs"]
 mod vertex_extensions;
+#[path = "webgl_binding/vertex_streams.rs"]
+mod vertex_streams;
 
 #[test]
 fn webgl_js_surface_draws_uniform_color_triangle_end_to_end() {

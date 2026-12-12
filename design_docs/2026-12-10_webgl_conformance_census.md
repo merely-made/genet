@@ -362,6 +362,46 @@ optional float branches still depend on extensions. The immutable
 feedback page moved from 2,389 passes and 876 failures in the later D4
 sweep to 3,265 passes on each engine.
 
+## Vertex attributes and location lengths (2026-12-11)
+
+A focused comparison against `ffb9bafeb14` on the same RTX 4060 Laptop GPU
+(Vulkan) and dependency set as the mip follow-up. Both release builds ran
+the unchanged served pages through the production host. The selection
+covers 37 attribute entries across both profiles, six extension and
+vertex-array entries, four program binding entries and four attribute
+or uniform location-length entries. Counts are identical on Bole and Vano.
+
+| Profile | Before | After | Passing checks before | Passing checks after |
+| --- | ---: | ---: | ---: | ---: |
+| WebGL 1 | 19/23 | 23/23 | 5,363 | 7,164 |
+| WebGL 2 | 23/28 | 28/28 | 8,778 | 10,838 |
+
+Each engine gained nine passes. The matrix assignment page had stopped
+on an invalid resource after program creation failed. It now completes
+1,760 checks in each profile. The matrix binding page passes all 156
+checks per profile. The inactive-input aliasing page passes 545 checks,
+and all four name-length pages finish. The 42 prior passes remain passes.
+All 51 entries reach at least Chromium's count, with one Khronos finish,
+zero skips and zero failures. Both references pass 50. The remaining
+instanced-array bounds page passes 176 checks here and in Firefox;
+Chromium passes 162 and fails 14.
+
+Local evidence: `Code/testing/genet/webgl-attributes-2026-12-11/`.
+The baseline journals are `before` plus `lengths`, compared with `final`.
+The separate `controls` journal exercises real draws at 16 locations,
+including the rejection of a short matrix column and reuse of a capture
+buffer as vertex input. These are authored WPT controls, not additional
+Khronos passes. This comparison leaves the frozen W8 and D4 counts intact.
+
+An independent `feedback` regression check of the nine core transform
+feedback pages recorded 459 passing assertions per engine. Eight pages
+reached Chromium's counts. The ninth, `transform_feedback.html`, passed
+118 checks versus Chromium's 124: it calls `finishTest()` before six
+context-loss checks when `WEBGL_lose_context` is absent. That is a shorter
+pass despite an empty absent-extension list in the raw callback record.
+Firefox stopped after 123. The generated transform feedback suite is
+outside this check.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

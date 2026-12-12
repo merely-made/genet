@@ -248,11 +248,10 @@ struct PipelineObject {
     group_zero_layout: Option<wgpu::BindGroupLayout>,
 }
 
-#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
 struct AttributeBufferLayout {
-    format: VertexAttributeKind,
+    attributes: Vec<wgpu::VertexAttribute>,
     stride: u64,
-    offset: u64,
     per_instance: bool,
 }
 
@@ -266,11 +265,8 @@ struct VertexPipelineKey {
     filterable_samplers: Vec<bool>,
     topology: wgpu::PrimitiveTopology,
     strip_index_format: Option<wgpu::IndexFormat>,
-    /// One entry per declared vertex attribute, in declaration
-    /// order. Each carries the stride / offset the WebGL caller
-    /// configured via `vertexAttribPointer` — the pipeline is
-    /// cached keyed on this tuple so stride changes (e.g.
-    /// interleaved vs. tightly-packed) re-bake the pipeline.
+    /// Physical slots, including the location and byte offset of every
+    /// column. Buffer identities and current attribute values are draw data.
     attribute_layouts: Vec<AttributeBufferLayout>,
     depth_stencil: Option<wgpu::DepthStencilState>,
     fragment_depth_attached: bool,

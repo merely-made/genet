@@ -177,10 +177,22 @@ fn compile_artifact_configured(
     extensions: ShaderExtensions,
     constants: impl FnOnce(u32) -> ShaderConstants,
 ) -> Result<CompiledShader, CompileError> {
-    let mut tu =
-        parse_source_with_options(source, stage == validate::ShaderStage::Fragment, extensions)
-            .map_err(CompileError::Parse)?;
-    let constants = constants(tu.effective_version());
+    let prepared = preprocess::prepare(source, extensions).map_err(CompileError::Parse)?;
+    let constants = constants(prepared.version.unwrap_or(100));
+    if let Some(token) = prepared
+        .tokens
+        .iter()
+        .find(|token| token.span.end - token.span.start > constants.limits.max_token_bytes)
+    {
+        return Err(CompileError::Parse(Error::new(
+            ErrorKind::TokenTooLong {
+                limit: constants.limits.max_token_bytes,
+            },
+            prepared.source_map.original(token.span),
+        )));
+    }
+    let mut tu = parse_prepared(prepared, stage == validate::ShaderStage::Fragment)
+        .map_err(CompileError::Parse)?;
     lower::resolve_global_bounds(&mut tu, stage, constants).map_err(CompileError::Lower)?;
     let checked = check::check_with_constants(&tu, Some(stage), constants);
     if !checked.diagnostics.is_empty() {
@@ -531,7 +543,16 @@ fn parse_source_with_options(
     fragment_output_alias: bool,
     extensions: ShaderExtensions,
 ) -> Result<TranslationUnit, Error> {
-    let prepared = preprocess::prepare(source, extensions)?;
+    parse_prepared(
+        preprocess::prepare(source, extensions)?,
+        fragment_output_alias,
+    )
+}
+
+fn parse_prepared(
+    prepared: preprocess::Prepared,
+    fragment_output_alias: bool,
+) -> Result<TranslationUnit, Error> {
     let language = prepared.version.unwrap_or(100);
     let mut tu = if fragment_output_alias && language == 100 {
         parse::parse_fragment(prepared.tokens, prepared.length)

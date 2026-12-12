@@ -29,6 +29,8 @@ pub enum ErrorKind {
     /// Parser saw a syntactically-valid construct that isn't yet
     /// recognized by this spike's grammar coverage.
     Unsupported { what: &'static str },
+    /// A token exceeds the owning WebGL profile's limit.
+    TokenTooLong { limit: usize },
     /// A syntactically valid expression exceeds a compilation bound.
     ExpressionLimit {
         resource: &'static str,
@@ -66,6 +68,12 @@ impl fmt::Display for ErrorDisplay<'_> {
                 write!(
                     f,
                     "{line}:{col}: unexpected end of input, expected {wanted}"
+                )
+            },
+            ErrorKind::TokenTooLong { limit } => {
+                write!(
+                    f,
+                    "{line}:{col}: GLSL token exceeds the WebGL limit ({limit})"
                 )
             },
             ErrorKind::ExpressionLimit { resource, limit } => {

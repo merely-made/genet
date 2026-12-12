@@ -23,7 +23,7 @@ fn limits() -> ContextShaderLimits {
             fragment: 3,
             combined: 4,
         },
-        legacy_attribute_streams: 6,
+        max_token_bytes: 1024,
     }
 }
 
@@ -146,4 +146,40 @@ fn active_samplers_obey_stage_and_linked_budgets() {
     assert!(
         matches!(link_compiled(&vs, &fs), Err(LinkedCompileError::Link(msg)) if msg.contains("vertex active samplers use 3 image units"))
     );
+}
+
+#[test]
+fn token_limit_is_context_owned_and_applied_to_expanded_tokens() {
+    let compile = |source: &str, max_token_bytes| {
+        compile_artifact_for_context(
+            source,
+            ShaderStage::Vertex,
+            ContextShaderLimits {
+                max_token_bytes,
+                ..limits()
+            },
+            ShaderExtensions::default(),
+        )
+    };
+    for limit in [256, 1024] {
+        let name = "v".repeat(limit);
+        let source = format!(
+            "#define NAME {name}\n/*{name}long*/\nattribute vec4 NAME; void main() {{ gl_Position = NAME; }}"
+        );
+        compile(&source, limit).unwrap();
+        let too_long = source.replacen(&name, &format!("{name}x"), 1);
+        let Err(CompileError::Parse(error)) = compile(&too_long, limit) else {
+            panic!("expected token limit error");
+        };
+        assert_eq!(error.kind, webgl_essl::ErrorKind::TokenTooLong { limit });
+        assert!(
+            error
+                .display(&too_long)
+                .to_string()
+                .contains(&limit.to_string())
+        );
+        if limit == 256 {
+            compile(&too_long, 1024).unwrap();
+        }
+    }
 }

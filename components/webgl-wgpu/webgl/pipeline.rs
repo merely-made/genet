@@ -217,10 +217,19 @@ pub(super) fn program_binding_layout(
             count: None,
         });
     }
+    let mut integer_table = false;
     for (sampler, &filterable_float) in reflection.samplers.iter().zip(filterable_samplers) {
+        let [vertex, fragment] = sampler.stages;
+        let mut stages = wgpu::ShaderStages::empty();
+        stages.set(
+            wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::COMPUTE,
+            vertex,
+        );
+        stages.set(wgpu::ShaderStages::FRAGMENT, fragment);
+        let stages = stages & visibility;
         entries.push(wgpu::BindGroupLayoutEntry {
             binding: sampler.image_binding,
-            visibility,
+            visibility: stages,
             ty: wgpu::BindingType::Texture {
                 sample_type: sample_type(sampler.kind.class, filterable_float),
                 view_dimension: view_dimension(sampler.kind),
@@ -228,14 +237,19 @@ pub(super) fn program_binding_layout(
             },
             count: None,
         });
+        let integer = integer_class(sampler.kind.class);
+        if integer && integer_table {
+            continue;
+        }
+        integer_table |= integer;
         entries.push(wgpu::BindGroupLayoutEntry {
             binding: sampler.sampler_binding,
-            visibility,
-            ty: if integer_class(sampler.kind.class) {
+            visibility: if integer { visibility } else { stages },
+            ty: if integer {
                 wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
-                    min_binding_size: std::num::NonZeroU64::new(32),
+                    min_binding_size: None,
                 }
             } else {
                 wgpu::BindingType::Sampler(if sampler.kind.class == SamplerClass::Depth {
@@ -298,7 +312,7 @@ pub(super) struct GroupZeroResources<'a> {
 // Sizes and binding numbers are fixed until relink. Queue writes precede the
 // next submission, so capture and raster can share one copy of each block.
 struct Uniform {
-    buffer: wgpu::Buffer,
+    buffer: allocation::Buffer,
     uploaded: Vec<u8>,
 }
 
@@ -320,9 +334,7 @@ impl Uniform {
 
     fn update(&mut self, canvas: &WebGlCanvas, bytes: &[u8]) -> Result<(), WebGlError> {
         if self.uploaded != bytes {
-            allocation::checked(&canvas.device, || {
-                canvas.queue.write_buffer(&self.buffer, 0, bytes)
-            })?;
+            canvas.queue.uniform(&self.buffer, bytes)?;
             self.uploaded.clear();
             self.uploaded.extend_from_slice(bytes);
         }
@@ -332,13 +344,14 @@ impl Uniform {
 
 enum SamplerCompanion {
     Native(wgpu::Sampler),
-    Integer(Uniform),
+    Integer,
 }
 
 #[derive(Default)]
 pub(super) struct Bindings {
     uniform: Option<Uniform>,
     companions: Vec<SamplerCompanion>,
+    integer: Option<(u32, Uniform)>,
     mip_sizes: Option<(u32, Uniform)>,
     samplers: Vec<SamplerView>,
     blocks: Vec<UniformBlockResource>,
@@ -347,7 +360,7 @@ pub(super) struct Bindings {
 
 impl Bindings {
     pub(super) fn release_buffer(&mut self, buffer: &wgpu::Buffer) {
-        if self.blocks.iter().any(|block| &block.buffer == buffer) {
+        if self.blocks.iter().any(|block| *block.buffer == *buffer) {
             self.blocks.clear();
             self.groups = [None, None];
         }
@@ -408,12 +421,17 @@ impl Bindings {
                 binding: view.image_binding,
                 resource: wgpu::BindingResource::TextureView(&view.view),
             });
+            if let SamplerCompanion::Native(sampler) = companion {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: view.sampler_binding,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                });
+            }
+        }
+        if let Some((binding, buffer)) = &self.integer {
             entries.push(wgpu::BindGroupEntry {
-                binding: view.sampler_binding,
-                resource: match companion {
-                    SamplerCompanion::Native(sampler) => wgpu::BindingResource::Sampler(sampler),
-                    SamplerCompanion::Integer(state) => state.buffer.as_entire_binding(),
-                },
+                binding: *binding,
+                resource: buffer.buffer.as_entire_binding(),
             });
         }
         if let Some((binding, buffer)) = &self.mip_sizes {
@@ -453,17 +471,14 @@ impl Bindings {
         canvas: &WebGlCanvas,
         resources: GroupZeroResources<'_>,
     ) -> Result<(), WebGlError> {
+        let mut integer_bytes = Vec::new();
+        let mut integer_binding = None;
         for (index, view) in resources.samplers.iter().enumerate() {
             if let Some(words) = view.integer_state {
-                let bytes = words
-                    .into_iter()
-                    .flat_map(u32::to_le_bytes)
-                    .collect::<Vec<_>>();
-                if let Some(SamplerCompanion::Integer(uniform)) = self.companions.get_mut(index) {
-                    uniform.update(canvas, &bytes)?;
-                } else {
-                    self.companions
-                        .push(SamplerCompanion::Integer(Uniform::new(canvas, &bytes)?));
+                integer_binding.get_or_insert(view.sampler_binding);
+                integer_bytes.extend(words.into_iter().flat_map(u32::to_le_bytes));
+                if index == self.companions.len() {
+                    self.companions.push(SamplerCompanion::Integer);
                 }
             } else if self
                 .samplers
@@ -479,6 +494,13 @@ impl Bindings {
                 } else {
                     self.companions.push(sampler);
                 }
+            }
+        }
+        if let Some(binding) = integer_binding {
+            if let Some((_, buffer)) = &mut self.integer {
+                buffer.update(canvas, &integer_bytes)?;
+            } else {
+                self.integer = Some((binding, Uniform::new(canvas, &integer_bytes)?));
             }
         }
         let mut tables = resources

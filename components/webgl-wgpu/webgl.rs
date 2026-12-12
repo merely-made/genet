@@ -8,10 +8,11 @@ use crate::shader::{
 };
 use crate::{WebGlCanvas, WebGlCanvasDescriptor, WebGlCanvasError};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 use webgl_api::{ContextAttributes, ObjectId, ObjectKind, Profile};
 
 const MAX_VERTEX_ATTRIBS: usize = 16;
-const MAX_TEXTURE_IMAGE_UNITS: usize = 8;
+const MAX_TEXTURE_IMAGE_UNITS: usize = 32;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub struct WebGlBufferId(u64);
@@ -37,11 +38,6 @@ pub struct WebGlUniformLocation {
     slot: UniformSlot,
 }
 
-/// What the WebGL `getUniformLocation` call resolved to: an
-/// index into either the program's Block-uniform list (for
-/// `vec_n` / `mat_n` / scalars) or its sampler list (for
-/// `sampler2D` / `samplerCube`). Setters dispatch on this tag
-/// to write into the right CPU mirror.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 enum UniformSlot {
     /// `program.reflection.uniforms[index]`.
@@ -195,7 +191,7 @@ impl Default for WebGlContextAttributes {
 }
 
 struct BufferObject {
-    buffer: wgpu::Buffer,
+    buffer: allocation::Buffer,
     byte_len: u64,
     usage: u32,
     /// Coherent client contents until a GPU writer takes ownership. A size-only allocation reads as zero without a CPU copy.
@@ -214,7 +210,7 @@ struct TextureObject {
 }
 
 struct TextureGpu {
-    texture: wgpu::Texture,
+    texture: allocation::Texture,
     view: wgpu::TextureView,
 }
 
@@ -272,14 +268,14 @@ struct VertexPipelineKey {
 }
 
 struct ProgramObject {
-    link_revision: u64,
+    locations: HashMap<UniformSlot, ObjectId>,
     attached_vertex_shader: Option<WebGlShaderId>,
     attached_fragment_shader: Option<WebGlShaderId>,
     requested_attribute_locations: HashMap<String, u32>,
     /// API locations in the same order as the translated shader inputs.
     attribute_locations: Vec<Option<u32>>,
-    translated: Option<TranslatedProgram>,
-    reflection: Option<ProgramReflection>,
+    translated: Option<Arc<TranslatedProgram>>,
+    reflection: Option<Arc<ProgramReflection>>,
     pipelines: HashMap<VertexPipelineKey, PipelineObject>,
     feedback: feedback::ProgramFeedback,
     bindings: pipeline::Bindings,
@@ -298,6 +294,7 @@ pub struct WebGlContext {
     canvas: WebGlCanvas,
     profile: Profile,
     context_options: ContextAttributes,
+    clears: clear::Pipelines,
     clear_color: [f32; 4],
     dither_enabled: bool,
     line_width: f32,
@@ -313,13 +310,13 @@ pub struct WebGlContext {
     texture_sampling: HashMap<WebGlTextureId, samplers::TextureSampling>,
     /// Additional mutable 2D levels and all mutable cube faces are independent GL images.
     texture_levels: HashMap<WebGlTextureId, HashMap<texture_images::ImageAddress, TextureObject>>,
-    incomplete_textures: HashMap<webgl_essl::ast::SamplerType, wgpu::TextureView>,
+    incomplete_textures: HashMap<webgl_essl::ast::SamplerType, allocation::View>,
     framebuffers: HashMap<WebGlFramebufferId, FramebufferObject>,
     default_framebuffer_buffers: framebuffers::BufferSelection,
     renderbuffers: HashMap<WebGlRenderbufferId, RenderbufferObject>,
     shaders: HashMap<WebGlShaderId, ShaderObject>,
     programs: HashMap<WebGlProgramId, ProgramObject>,
-    translated_programs: HashMap<ProgramCacheKey, TranslatedProgram>,
+    translated_programs: HashMap<ProgramCacheKey, Arc<TranslatedProgram>>,
     default_vertex_array: vertex_arrays::VertexArrayState,
     vertex_arrays: HashMap<ObjectId, vertex_arrays::VertexArrayState>,
     // Handle IDs follow submission order. An existing sync missing from
@@ -364,7 +361,7 @@ pub struct WebGlContext {
     next_object_id: u64,
     objects: HashMap<ObjectId, ObjectKind>,
     retired_objects: Vec<(ObjectId, ObjectKind)>,
-    uniform_locations: HashMap<ObjectId, (WebGlUniformLocation, u64)>,
+    uniform_locations: HashMap<ObjectId, WebGlUniformLocation>,
     viewport: [i32; 4],
     scissor_box: [i32; 4],
     scissor_test_enabled: bool,
@@ -422,6 +419,7 @@ mod pipeline;
 mod programs;
 mod presentation;
 mod queries;
+pub(crate) mod queue;
 mod readback;
 mod renderbuffers;
 mod samplers;
@@ -440,6 +438,8 @@ mod vertex_inputs;
 mod test_support;
 #[cfg(test)]
 mod tests_core;
+#[cfg(test)]
+mod tests_review;
 #[cfg(test)]
 mod tests_framebuffer;
 #[cfg(test)]
@@ -475,6 +475,7 @@ impl WebGlContext {
                 preserve_drawing_buffer: attributes.preserve_drawing_buffer,
                 ..ContextAttributes::default()
             },
+            clears: Default::default(),
             clear_color: [0.0; 4],
             dither_enabled: true,
             line_width: 1.0,

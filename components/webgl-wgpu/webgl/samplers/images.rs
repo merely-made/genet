@@ -11,7 +11,7 @@ impl WebGlContext {
         kind: TextureKind,
         sampler: SamplerType,
         sampling: TextureSampling,
-    ) -> Result<(Option<wgpu::TextureView>, bool), WebGlError> {
+    ) -> Result<(Option<allocation::View>, bool), WebGlError> {
         // Mutable textures need not define level zero. Resolve the effective
         // base before deciding format compatibility, filtering or completeness.
         let image = self
@@ -47,7 +47,7 @@ impl WebGlContext {
         kind: TextureKind,
         sampler: SamplerType,
         sampling: TextureSampling,
-    ) -> Result<Option<wgpu::TextureView>, WebGlError> {
+    ) -> Result<Option<allocation::View>, WebGlError> {
         let dimension = view_dimension(sampler);
         let only_base = sampler.class == SamplerClass::Float && !sampling.uses_mipmaps();
         // Immutable storage and compressed chains assembled at upload
@@ -86,7 +86,7 @@ impl WebGlContext {
             return self
                 .sampling_views
                 .resolve(id, (dimension, base, max, false), || {
-                    Ok(gpu.texture.create_view(&wgpu::TextureViewDescriptor {
+                    Ok(gpu.texture.retained_view(&wgpu::TextureViewDescriptor {
                         dimension: Some(dimension),
                         base_mip_level: base,
                         mip_level_count: Some(max - base + 1),
@@ -133,7 +133,7 @@ impl WebGlContext {
             return Err(WebGlError::InvalidOperation);
         }
         if levels.len() == 1 && kind != TextureKind::TextureCube {
-            return Ok(Some(gpu.view.clone()));
+            return Ok(Some(gpu.texture.retain(gpu.view.clone())));
         }
 
         // Validate completeness and feedback above even on hits.
@@ -180,7 +180,7 @@ impl WebGlContext {
                     }
                 }
                 self.canvas.queue.submit([encoder.finish()]);
-                Ok(texture.create_view(&wgpu::TextureViewDescriptor {
+                Ok(texture.retained_view(&wgpu::TextureViewDescriptor {
                     dimension: Some(dimension),
                     ..Default::default()
                 }))

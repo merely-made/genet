@@ -6,6 +6,13 @@ use super::*;
 
 impl WebGlContext {
     pub fn get_error(&mut self) -> WebGlError {
+        if self.pending_error == WebGlError::NoError {
+            return self
+                .canvas
+                .queue
+                .take_error()
+                .unwrap_or(WebGlError::NoError);
+        }
         let error = self.pending_error;
         self.pending_error = WebGlError::NoError;
         error
@@ -83,7 +90,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        if !self.depth.write {
+        if self.feedback.discard || !self.depth.write {
             return;
         }
         if self.scissor_test_enabled {
@@ -209,6 +216,7 @@ impl WebGlContext {
         self.current_program = None;
         self.viewport = [0, 0, width as i32, height as i32];
         self.scissor_box = [0, 0, width as i32, height as i32];
+        self.clears = Default::default();
         self.clear_color = [0.0; 4];
         self.dither_enabled = true;
         self.line_width = 1.0;
@@ -253,6 +261,7 @@ impl WebGlContext {
         program.reflection = None;
         program.attribute_locations.clear();
         program.pipelines.clear();
+        program.bindings = Default::default();
         program.feedback.install(None);
         program.uniform_block_bytes.clear();
         program.uniform_block_bindings.clear();

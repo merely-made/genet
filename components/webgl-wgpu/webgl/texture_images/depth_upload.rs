@@ -174,7 +174,7 @@ struct DepthUpload {
 }
 
 impl DepthUpload {
-    fn new(device: &wgpu::Device) -> Self {
+    fn new(device: &crate::WebGlDevice) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("WebGL depth/stencil upload shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("depth_upload.wgsl").into()),
@@ -218,7 +218,7 @@ impl DepthUpload {
 
     fn bind(
         &self,
-        device: &wgpu::Device,
+        device: &crate::WebGlDevice,
         staging: &wgpu::TextureView,
         [x, y]: [u32; 2],
         reference: u32,
@@ -251,7 +251,7 @@ impl DepthUpload {
 
     fn pipeline(
         &self,
-        device: &wgpu::Device,
+        device: &crate::WebGlDevice,
         format: wgpu::TextureFormat,
         pass: UploadPass,
     ) -> wgpu::RenderPipeline {

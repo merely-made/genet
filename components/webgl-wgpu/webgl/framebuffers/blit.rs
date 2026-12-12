@@ -200,10 +200,10 @@ fn needs_slice_snapshot(source: Image<'_>, destination: Image<'_>) -> bool {
 }
 
 fn snapshot_slice(
-    device: &wgpu::Device,
+    device: &crate::WebGlDevice,
     encoder: &mut wgpu::CommandEncoder,
     source: Image<'_>,
-) -> Result<wgpu::Texture, WebGlError> {
+) -> Result<allocation::Texture, WebGlError> {
     // A native sampled 3D view binds the entire mip, not just its selected
     // layer. Snapshot one slice to a disjoint resource before rendering back
     // into that mip (the same individual GL slice was rejected earlier).

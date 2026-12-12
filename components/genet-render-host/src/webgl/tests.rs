@@ -41,6 +41,21 @@ fn host() -> Option<WebGlHost> {
 }
 
 #[test]
+fn cloned_hosts_share_live_store_limit_and_release_it_on_drop() {
+    let Some(host) = host() else { return };
+    let first = host.make_handler(request(4, 4)).expect("first context");
+    let live = host.device.live_bytes();
+    assert!(live >= 4 * 4 * 4);
+    let cloned = host.clone();
+    cloned.set_webgl_memory_limit(live);
+    assert!(host.make_handler(request(4, 4)).is_none());
+    assert_eq!(host.live_contexts(), 1);
+    drop(first);
+    assert_eq!(host.device.live_bytes(), 0);
+    assert!(cloned.make_handler(request(4, 4)).is_some());
+}
+
+#[test]
 fn registry_tracks_two_contexts_across_resize_and_drop() {
     let Some(host) = host() else { return };
     let mut first = host.make_handler(request(4, 4)).expect("first context");

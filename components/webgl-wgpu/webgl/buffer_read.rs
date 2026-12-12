@@ -62,14 +62,12 @@ impl BufferObject {
         }
         let aligned_start = range.start & !3;
         let size = ((range.end + 3) & !3) - aligned_start;
-        let staging = allocation::checked(&canvas.device, || {
-            canvas.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("WebGL buffer readback"),
-                size,
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        })?;
+        let staging = allocation::buffer(
+            &canvas.device,
+            "WebGL buffer readback",
+            size,
+            wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        )?;
         let mut encoder = canvas
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

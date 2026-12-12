@@ -38,7 +38,7 @@ struct IndexedBinding {
 #[derive(Clone, PartialEq)]
 pub(super) struct UniformBlockResource {
     pub(super) binding: u32,
-    pub(super) buffer: wgpu::Buffer,
+    pub(super) buffer: allocation::Buffer,
     pub(super) offset: u64,
     pub(super) size: NonZeroU64,
     pub(super) vertex: bool,
@@ -106,11 +106,12 @@ pub(super) fn validate_uniform_blocks(
     // All group-zero private uniforms also use physical stage slots.
     let reserved = usize::from(reflection.uniform_block_size != 0)
         + usize::from(reflection.mip_sizes.is_some())
-        + reflection
-            .samplers
-            .iter()
-            .filter(|sampler| samplers::integer_class(sampler.kind.class))
-            .count();
+        + usize::from(
+            reflection
+                .samplers
+                .iter()
+                .any(|sampler| samplers::integer_class(sampler.kind.class)),
+        );
     let vertex = reflection
         .uniform_blocks
         .iter()

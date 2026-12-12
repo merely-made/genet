@@ -274,7 +274,7 @@ impl WebGlContext {
             FramebufferAttachment::Renderbuffer(id) => {
                 let image = self.renderbuffer_image(id)?;
                 let (texture, view) = image.backing.as_ref()?;
-                (texture, image.size, 0, 0, Some(view))
+                (&**texture, image.size, 0, 0, Some(view))
             },
             FramebufferAttachment::Texture(attachment) => {
                 let image = self.texture_attachment(attachment)?;

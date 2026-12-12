@@ -17,7 +17,7 @@ pub(super) struct RenderbufferImage {
     pub(super) size: (u32, u32),
     pub(super) format: RenderbufferFormat,
     pub(super) samples: u32,
-    pub(super) backing: Option<(wgpu::Texture, wgpu::TextureView)>,
+    pub(super) backing: Option<(allocation::Texture, wgpu::TextureView)>,
 }
 
 #[derive(Clone, Copy)]
@@ -303,12 +303,12 @@ pub(super) fn validate_target(target: u32) -> Result<(), WebGlError> {
 }
 
 fn create_backing(
-    device: &wgpu::Device,
+    device: &crate::WebGlDevice,
     queue: &wgpu::Queue,
     format: RenderbufferFormat,
     (width, height): (u32, u32),
     sample_count: u32,
-) -> Result<(wgpu::Texture, wgpu::TextureView), WebGlError> {
+) -> Result<(allocation::Texture, wgpu::TextureView), WebGlError> {
     use wgpu::TextureUsages as U;
     let usage = U::RENDER_ATTACHMENT
         | if format.has_color() && sample_count == 1 {
@@ -347,7 +347,7 @@ fn create_backing(
 }
 
 fn initialize_backing(
-    device: &wgpu::Device,
+    device: &crate::WebGlDevice,
     queue: &wgpu::Queue,
     view: &wgpu::TextureView,
     format: RenderbufferFormat,

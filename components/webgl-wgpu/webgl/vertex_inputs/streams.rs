@@ -208,7 +208,7 @@ impl WebGlContext {
         columns: &[Column<'_>],
         records: u64,
         stream: Stream,
-    ) -> Result<(AttributeBufferLayout, wgpu::Buffer), WebGlError> {
+    ) -> Result<(AttributeBufferLayout, allocation::Buffer), WebGlError> {
         let mut stride = 0;
         let attributes: Vec<_> = columns
             .iter()
@@ -255,7 +255,7 @@ impl WebGlContext {
                     false,
                 )?;
             }
-            self.canvas.queue.submit([encoder.finish()]);
+            self.canvas.queue.enqueue(encoder.finish());
             return Ok((
                 AttributeBufferLayout {
                     attributes,

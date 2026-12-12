@@ -10,6 +10,13 @@ const COLOR_BUFFER_BIT: u32 = 0x4000;
 const DEPTH_BUFFER_BIT: u32 = 0x0100;
 const STENCIL_BUFFER_BIT: u32 = 0x0400;
 
+#[derive(Default)]
+pub(super) struct Pipelines {
+    pub(super) color: HashMap<(wgpu::TextureFormat, u32, [bool; 4]), wgpu::RenderPipeline>,
+    pub(super) depth: HashMap<(wgpu::TextureFormat, u32), wgpu::RenderPipeline>,
+    pub(super) stencil: HashMap<(wgpu::TextureFormat, u32, u32), wgpu::RenderPipeline>,
+}
+
 impl WebGlContext {
     pub(super) fn clear_buffers(&mut self, mask: u32) -> Result<(), WebGlError> {
         self.invalidate_draw_images();
@@ -136,7 +143,7 @@ impl WebGlContext {
     }
 
     fn clear_color_target(&mut self, target: ColorTarget, mut color: wgpu::Color) {
-        if self.color_mask == [false; 4] {
+        if self.feedback.discard || self.color_mask == [false; 4] {
             return;
         }
         if target.implicit_alpha {
@@ -146,7 +153,10 @@ impl WebGlContext {
         // all channels regardless of mask). Emulate it with a full-viewport
         // quad that writes the clear color through the masked channels only,
         // preserving the rest.
-        if self.color_mask != [true; 4] || self.scissor_test_enabled {
+        // A 3D load-clear can mark the entire mip initialized despite
+        // touching only one slice. Load first to preserve zeroed neighbours.
+        if self.color_mask != [true; 4] || self.scissor_test_enabled || target.depth_slice.is_some()
+        {
             let scissor = self.draw_scissor(target.size);
             if scissor[2] == 0 || scissor[3] == 0 {
                 return;
@@ -189,8 +199,6 @@ impl WebGlContext {
     /// Emulate a color-masked `clear` by drawing a full-viewport solid-color
     /// quad with the pipeline `write_mask` set to the enabled channels and
     /// `LoadOp::Load` (preserve). The clear color rides in a uniform buffer.
-    /// Used only when `color_mask` is partial; an all-true mask takes the
-    /// faster `LoadOp::Clear` path.
     fn masked_clear(
         &mut self,
         target: &ColorTarget,
@@ -211,56 +219,67 @@ impl WebGlContext {
         if target.implicit_alpha {
             mask[3] = false;
         }
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("webgl-wgpu masked-clear shader"),
-            source: wgpu::ShaderSource::Wgsl(MASKED_CLEAR_WGSL.into()),
-        });
-        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("webgl-wgpu masked-clear bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("webgl-wgpu masked-clear layout"),
-            bind_group_layouts: &[Some(&bgl)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("webgl-wgpu masked-clear pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(fragment),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: color_writes_from_mask(mask),
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState { count: target.sample_count, ..Default::default() },
-            multiview_mask: None,
-            cache: None,
-        });
+        let key = (format, target.sample_count, mask);
+        if let std::collections::hash_map::Entry::Vacant(entry) = self.clears.color.entry(key) {
+            let pipeline = allocation::checked(device, || {
+                let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("webgl-wgpu masked-clear shader"),
+                    source: wgpu::ShaderSource::Wgsl(MASKED_CLEAR_WGSL.into()),
+                });
+                let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("webgl-wgpu masked-clear bgl"),
+                    entries: &[wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    }],
+                });
+                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("webgl-wgpu masked-clear layout"),
+                    bind_group_layouts: &[Some(&bgl)],
+                    immediate_size: 0,
+                });
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("webgl-wgpu masked-clear pipeline"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        buffers: &[],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(fragment),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: None,
+                            write_mask: color_writes_from_mask(mask),
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        ..Default::default()
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState {
+                        count: target.sample_count,
+                        ..Default::default()
+                    },
+                    multiview_mask: None,
+                    cache: None,
+                })
+            })?;
+            entry.insert(pipeline);
+        }
+        let pipeline = &self.clears.color[&key];
+        let bgl = pipeline.get_bind_group_layout(0);
         let mut raw = Vec::with_capacity(16);
         for c in words {
             raw.extend_from_slice(&c.to_ne_bytes());
@@ -302,7 +321,7 @@ impl WebGlContext {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&pipeline);
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
             pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
             pass.draw(0..3, 0..1);

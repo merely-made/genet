@@ -38,7 +38,7 @@ type Registry = Arc<Mutex<HashMap<u64, RegisteredContext>>>;
 /// Same-device WebGL factory and live default-framebuffer registry.
 #[derive(Clone)]
 pub struct WebGlHost {
-    device: wgpu::Device,
+    device: webgl_wgpu::WebGlDevice,
     queue: wgpu::Queue,
     contexts: Registry,
     unmasked_renderer: Option<(String, String)>,
@@ -49,11 +49,16 @@ impl WebGlHost {
     /// spawned.  This must not create a second wgpu device.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
         Self {
-            device,
+            device: device.into(),
             queue,
             contexts: Arc::new(Mutex::new(HashMap::new())),
             unmasked_renderer: None,
         }
+    }
+
+    /// Aggregate live WebGL buffer and texture limit across this host's contexts.
+    pub fn set_webgl_memory_limit(&self, bytes: u64) {
+        self.device.set_limit(bytes);
     }
 
     /// Opt into revealing the given renderer identity to page scripts.
@@ -70,7 +75,7 @@ impl WebGlHost {
 
     /// Whether these handles belong to the device that owns the contexts.
     pub fn matches_device(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
-        &self.device == device && &self.queue == queue
+        &*self.device == device && &self.queue == queue
     }
 
     fn make_handler(&self, request: ContextRequest) -> Option<NativeWebGl> {

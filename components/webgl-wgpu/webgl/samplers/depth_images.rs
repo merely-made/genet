@@ -40,7 +40,7 @@ impl TextureSampling {
 
 #[derive(Clone, Copy)]
 struct DepthLayer<'a> {
-    texture: &'a wgpu::Texture,
+    texture: &'a allocation::Texture,
     mip: u32,
     layer: u32,
 }
@@ -79,7 +79,7 @@ impl WebGlContext {
         kind: TextureKind,
         sampler: SamplerType,
         sampling: TextureSampling,
-    ) -> Result<Option<wgpu::TextureView>, WebGlError> {
+    ) -> Result<Option<allocation::View>, WebGlError> {
         let Some(images) = self.depth_sample_images(id, kind, sampling) else {
             return Ok(None);
         };
@@ -111,7 +111,7 @@ impl WebGlContext {
         self.sampling_views
             .resolve(id, (dimension, images.base, highest, shadow), || {
                 if shadow && let Some(source) = images.direct {
-                    return Ok(source.texture.create_view(&wgpu::TextureViewDescriptor {
+                    return Ok(source.texture.retained_view(&wgpu::TextureViewDescriptor {
                         aspect: wgpu::TextureAspect::DepthOnly,
                         dimension: Some(dimension),
                         base_mip_level: source.mip,
@@ -223,7 +223,7 @@ fn resolve_depth_images(
     images: DepthImages<'_>,
     dimension: wgpu::TextureViewDimension,
     shadow: bool,
-) -> Result<wgpu::TextureView, WebGlError> {
+) -> Result<allocation::View, WebGlError> {
     let format = if shadow {
         images.levels[0][0].texture.format()
     } else {
@@ -311,7 +311,7 @@ fn resolve_depth_images(
         }
     }
     canvas.queue.submit([encoder.finish()]);
-    Ok(texture.create_view(&wgpu::TextureViewDescriptor {
+    Ok(texture.retained_view(&wgpu::TextureViewDescriptor {
         dimension: Some(dimension),
         aspect: if shadow {
             wgpu::TextureAspect::DepthOnly

@@ -134,6 +134,7 @@ impl WebGlContext {
     }
 
     pub(super) fn finish_commands(&mut self) -> Result<(), WebGlError> {
+        self.canvas.queue.flush();
         if self.finished && !self.pending_uploads {
             return Ok(());
         }

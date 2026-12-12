@@ -194,7 +194,7 @@ impl WebGlContext {
             )?;
             processed += u64::from(batch);
         }
-        self.canvas.queue.submit([encoder.finish()]);
+        self.canvas.queue.enqueue(encoder.finish());
         self.record_transform_feedback_primitives(
             (records / u64::from(corners)).min(u64::from(u32::MAX)) as u32,
         );

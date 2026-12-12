@@ -27,6 +27,7 @@ mod query;
 pub(super) struct SamplerBinding {
     pub(super) image_var: Word,
     pub(super) sampler_var: Word,
+    integer_index: u32,
     image_type: Word,
     sampled_image_type: Word,
     ty: SamplerType,
@@ -101,13 +102,32 @@ pub(super) fn register(
             None,
         );
         let image_var = binding_variable(b, image_type, slot.descriptor_set, slot.image_binding);
-        let sampler_var = if integer {
-            let pointer = *integer_state.get_or_insert_with(|| integer::state_pointer(b, types));
-            let var = b.variable(pointer, None, StorageClass::Uniform, None);
-            decorate_binding(b, var, slot.descriptor_set, slot.sampler_binding);
-            var
+        let integer_slot = |slot: &reflect::SamplerBinding| {
+            slot.kind
+                .sampler_type()
+                .is_some_and(|ty| is_integer(ty.class))
+        };
+        let (sampler_var, integer_index) = if integer {
+            let var = *integer_state.get_or_insert_with(|| {
+                let slots = layout.iter().filter(|slot| integer_slot(slot));
+                let first = slots.clone().next().expect("integer sampler");
+                let pointer = integer::state_pointer(b, types, slots.count());
+                let var = b.variable(pointer, None, StorageClass::Uniform, None);
+                decorate_binding(b, var, first.descriptor_set, first.sampler_binding);
+                var
+            });
+            (
+                var,
+                layout[..index]
+                    .iter()
+                    .filter(|slot| integer_slot(slot))
+                    .count() as u32,
+            )
         } else {
-            binding_variable(b, type_sampler, slot.descriptor_set, slot.sampler_binding)
+            (
+                binding_variable(b, type_sampler, slot.descriptor_set, slot.sampler_binding),
+                0,
+            )
         };
         let array_size_function = if arrayed == 1 {
             let function = match array_size_functions.get(&image_type).copied() {
@@ -127,6 +147,7 @@ pub(super) fn register(
             SamplerBinding {
                 image_var,
                 sampler_var,
+                integer_index,
                 image_type,
                 sampled_image_type: b.type_sampled_image(image_type),
                 ty,

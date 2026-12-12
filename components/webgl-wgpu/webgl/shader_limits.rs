@@ -20,7 +20,8 @@ impl WebGlContext {
     pub(super) fn shader_limits(&self) -> ContextShaderLimits {
         let device = self.canvas.device.limits();
         let attributes = self.max_vertex_attribs();
-        let units = self.texture_image_units();
+        let combined = self.texture_image_units();
+        let units = combined / 2;
         ContextShaderLimits {
             locations: StageLocationLimits {
                 vertex_attributes: attributes,
@@ -31,7 +32,7 @@ impl WebGlContext {
             textures: TextureUnitLimits {
                 vertex: units,
                 fragment: units,
-                combined: units,
+                combined,
             },
             max_token_bytes: self.shader_name_limit(),
         }
@@ -47,21 +48,12 @@ impl WebGlContext {
 
     pub(super) fn texture_image_units(&self) -> u32 {
         let limits = self.canvas.device.limits();
-        let units = (MAX_TEXTURE_IMAGE_UNITS as u32)
+        // Separate per-stage visibility lets both stages use their full
+        // native sampler count. Each linked sampler still needs two slots.
+        2 * (MAX_TEXTURE_IMAGE_UNITS as u32 / 2)
             .min(limits.max_sampled_textures_per_shader_stage)
             .min(limits.max_samplers_per_shader_stage)
-            .min(limits.max_bindings_per_bind_group.saturating_sub(1) / 2);
-        if self.profile == Profile::WebGl2 {
-            // Every integer texture needs its own uniform companion, with
-            // room for the normal linked default-uniform block as well.
-            units.min(
-                limits
-                    .max_uniform_buffers_per_shader_stage
-                    .saturating_sub(1),
-            )
-        } else {
-            units
-        }
+            .min(limits.max_bindings_per_bind_group.saturating_sub(2) / 4)
     }
 
     pub(super) fn vertex_attrib_index(&self, index: u32) -> Result<usize, WebGlError> {
@@ -80,24 +72,34 @@ pub(super) fn validate_sample_bindings(
     let integer = reflection
         .samplers
         .iter()
-        .filter(|sampler| samplers::integer_class(sampler.kind.class))
-        .count();
-    let sampled = reflection.samplers.len();
-    if sampled > limits.max_sampled_textures_per_shader_stage as usize
-        || sampled - integer > limits.max_samplers_per_shader_stage as usize
-        || integer + usize::from(reflection.uniform_block_size != 0)
-            + usize::from(reflection.mip_sizes.is_some())
-            > limits.max_uniform_buffers_per_shader_stage as usize
+        .any(|s| samplers::integer_class(s.kind.class));
+    for stage in 0..2 {
+        let mut sampled = 0;
+        let mut native = 0;
+        for sampler in reflection.samplers.iter().filter(|s| s.stages[stage]) {
+            sampled += 1;
+            native += u32::from(!samplers::integer_class(sampler.kind.class));
+        }
+        if sampled > limits.max_sampled_textures_per_shader_stage
+            || native > limits.max_samplers_per_shader_stage
+        {
+            return Err("program link failed: stage sampler bindings exceed device limits");
+        }
+    }
+    if usize::from(integer)
+        + usize::from(reflection.uniform_block_size != 0)
+        + usize::from(reflection.mip_sizes.is_some())
+        > limits.max_uniform_buffers_per_shader_stage as usize
         || reflection.mip_sizes.as_ref().is_some_and(|table| {
             use webgl_essl::reflect::MipSizeTable;
             table.binding >= limits.max_bindings_per_bind_group
                 || table.samplers.len() as u64 * u64::from(MipSizeTable::LEVELS) * 16
                     > limits.max_uniform_buffer_binding_size
         })
-        || reflection
-            .samplers
-            .iter()
-            .any(|sampler| sampler.sampler_binding >= limits.max_bindings_per_bind_group)
+        || reflection.samplers.iter().any(|sampler| {
+            sampler.image_binding >= limits.max_bindings_per_bind_group
+                || sampler.sampler_binding >= limits.max_bindings_per_bind_group
+        })
     {
         return Err("program link failed: linked sampler bindings exceed device limits");
     }

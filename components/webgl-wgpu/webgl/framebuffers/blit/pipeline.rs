@@ -93,7 +93,7 @@ pub(super) struct Transfer<'a> {
 impl Transfer<'_> {
     pub fn encode(
         &self,
-        device: &wgpu::Device,
+        device: &crate::WebGlDevice,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Result<(), crate::webgl::WebGlError> {
         let source = self.source;
@@ -173,7 +173,7 @@ impl Transfer<'_> {
 
     fn draw_pass(
         &self,
-        device: &wgpu::Device,
+        device: &crate::WebGlDevice,
         pass: &mut wgpu::RenderPass<'_>,
         pipeline: &BlitPipeline,
         target_format: TextureFormat,
@@ -214,7 +214,7 @@ struct BlitPipeline {
 }
 
 impl BlitPipeline {
-    fn new(device: &wgpu::Device, plane: Plane, volume: bool, multisampled: bool) -> Self {
+    fn new(device: &crate::WebGlDevice, plane: Plane, volume: bool, multisampled: bool) -> Self {
         let (component, sample_type) = match plane {
             Plane::Float => ("f32", TextureSampleType::Float { filterable: false }),
             Plane::Signed => ("i32", TextureSampleType::Sint),
@@ -296,7 +296,7 @@ impl BlitPipeline {
 
     fn bind(
         &self,
-        device: &wgpu::Device,
+        device: &crate::WebGlDevice,
         source: &wgpu::TextureView,
         params: [u32; 12],
     ) -> Result<wgpu::BindGroup, crate::webgl::WebGlError> {
@@ -325,7 +325,7 @@ impl BlitPipeline {
 
     fn render_pipeline(
         &self,
-        device: &wgpu::Device,
+        device: &crate::WebGlDevice,
         plane: Plane,
         format: TextureFormat,
         stencil_mask: u32,

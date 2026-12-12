@@ -42,12 +42,20 @@ impl LinkedProgramReflection {
             .collect();
 
         let uniforms = |storage| storage == StorageQualifier::Uniform;
-        let mut active_uniforms = reachable_names(&vertex.tu, &vertex.reachable_globals, uniforms);
-        active_uniforms.extend(reachable_names(
-            &fragment.tu,
-            &fragment.reachable_globals,
-            uniforms,
-        ));
+        let vertex_names = reachable_names(&vertex.tu, &vertex.reachable_globals, uniforms);
+        let fragment_names = reachable_names(&fragment.tu, &fragment.reachable_globals, uniforms);
+        self.sampler_stages = self
+            .samplers
+            .iter()
+            .map(|s| {
+                [
+                    vertex_names.contains(s.name.as_str()),
+                    fragment_names.contains(s.name.as_str()),
+                ]
+            })
+            .collect();
+        let mut active_uniforms = vertex_names;
+        active_uniforms.extend(fragment_names);
         let mut active_layout = Vec::new();
         for uniform in plan
             .uniforms

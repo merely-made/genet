@@ -5,8 +5,44 @@ use super::framebuffers::FramebufferAttachment;
 use super::*;
 
 impl WebGlContext {
+    // A JS lookup still creates a fresh wrapper. The numeric handle names
+    // one resolved slot (including its array element) in one link generation.
+    pub(super) fn uniform_handle(&mut self, location: WebGlUniformLocation) -> ObjectId {
+        if let Some(&id) = self.programs[&location.program]
+            .locations
+            .get(&location.slot)
+        {
+            return id;
+        }
+        let id = self.allocate_object(ObjectKind::UniformLocation);
+        self.programs
+            .get_mut(&location.program)
+            .unwrap()
+            .locations
+            .insert(location.slot, id);
+        self.uniform_locations.insert(id, location);
+        id
+    }
+
+    pub(super) fn retire_locations(&mut self, id: WebGlProgramId) {
+        if let Some(program) = self.programs.get_mut(&id) {
+            for (_, handle) in program.locations.drain() {
+                self.uniform_locations.remove(&handle);
+                self.objects.remove(&handle);
+            }
+        }
+    }
+
     pub(super) fn is_object(&self, kind: ObjectKind, object: ObjectId) -> bool {
         match kind {
+            ObjectKind::Buffer => {
+                self.object_name_exists(object, kind)
+                    && self.buffer_types.contains_key(&WebGlBufferId(object.0))
+            },
+            ObjectKind::Texture => {
+                self.object_name_exists(object, kind)
+                    && self.texture_targets.contains_key(&WebGlTextureId(object.0))
+            },
             ObjectKind::VertexArray => self.is_vertex_array(object),
             ObjectKind::Framebuffer => self.is_framebuffer(object),
             ObjectKind::Renderbuffer => self.is_renderbuffer(object),
@@ -60,6 +96,7 @@ impl WebGlContext {
             _ => {},
         }
         self.objects.remove(&object);
+        self.canvas.queue.flush();
         self.retired_objects.push((object, kind));
         Ok(())
     }
@@ -187,15 +224,8 @@ impl WebGlContext {
                 if self.current_program == Some(id) || self.feedback.uses_program(id) {
                     return false;
                 }
+                self.retire_locations(id);
                 self.programs.remove(&id);
-                self.uniform_locations.retain(|handle, (location, _)| {
-                    if location.program == id {
-                        self.objects.remove(handle);
-                        false
-                    } else {
-                        true
-                    }
-                });
             },
             ObjectKind::UniformLocation => {
                 self.uniform_locations.remove(&object);

@@ -197,12 +197,13 @@ fn build_program_reflection(
 
     // Both stages use the same linked descriptor numbers.
     let mut samplers = Vec::with_capacity(linked.samplers.len());
-    for s in &linked.samplers {
+    for (s, &stages) in linked.samplers.iter().zip(&linked.sampler_stages) {
         let kind = s
             .kind
             .sampler_type()
             .ok_or(ShaderTranslationError::UnsupportedCanonicalPair)?;
         samplers.push(SamplerReflection {
+            stages,
             name: s.name.clone(),
             image_binding: s.image_binding,
             sampler_binding: s.sampler_binding,

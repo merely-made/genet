@@ -11,7 +11,7 @@ mod streams;
 pub(super) use streams::Gather;
 
 pub(super) struct VertexInput {
-    buffer: wgpu::Buffer,
+    pub(super) buffer: allocation::Buffer,
 }
 
 impl VertexInput {
@@ -23,7 +23,7 @@ impl VertexInput {
 pub(super) struct IndexedInput {
     pub(super) max_vertex: u64,
     pub(super) count: u32,
-    buffer: wgpu::Buffer,
+    pub(super) buffer: allocation::Buffer,
     pub(super) format: wgpu::IndexFormat,
     offset: u64,
 }

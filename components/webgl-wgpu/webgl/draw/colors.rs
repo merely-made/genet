@@ -8,6 +8,7 @@ use wgpu::{TextureFormat, TextureSampleType};
 
 pub(super) struct DrawColors {
     targets: Vec<Option<ColorTarget>>,
+    pub(super) scratch: Option<allocation::Texture>,
     pub(super) states: Vec<Option<wgpu::ColorTargetState>>,
     pub(super) blend_constant: Option<wgpu::Color>,
     pub(super) extent: (u32, u32),
@@ -34,6 +35,7 @@ impl WebGlContext {
             .ok_or(WebGlError::InvalidFramebufferOperation)?;
         let mut result = DrawColors {
             targets: Vec::new(),
+            scratch: None,
             states: Vec::new(),
             blend_constant: None,
             extent,
@@ -96,6 +98,7 @@ impl WebGlContext {
                 implicit_alpha: false,
                 sample_count,
             })];
+            result.scratch = Some(texture);
             result.states = vec![Some(wgpu::ColorTargetState {
                 format,
                 write_mask: wgpu::ColorWrites::empty(),

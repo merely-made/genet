@@ -102,7 +102,7 @@ impl WebGlContext {
         let value = value as u32 & MASK;
         let mask = self.stencil.faces[0].write_mask & MASK;
         let scissor = self.draw_scissor(target.size);
-        if mask == 0 || scissor[2] == 0 || scissor[3] == 0 {
+        if self.feedback.discard || mask == 0 || scissor[2] == 0 || scissor[3] == 0 {
             return Ok(());
         }
         let full_clear = mask == MASK && !self.scissor_test_enabled;
@@ -131,8 +131,16 @@ impl WebGlContext {
                 multiview_mask: None,
             });
             if !full_clear {
-                let pipeline = masked_stencil_clear(device, target.format, target.sample_count, mask);
-                pass.set_pipeline(&pipeline);
+                let key = (target.format, target.sample_count, mask);
+                if let std::collections::hash_map::Entry::Vacant(entry) =
+                    self.clears.stencil.entry(key)
+                {
+                    let pipeline = allocation::checked(device, || {
+                        masked_stencil_clear(device, target.format, target.sample_count, mask)
+                    })?;
+                    entry.insert(pipeline);
+                }
+                pass.set_pipeline(&self.clears.stencil[&key]);
                 pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
                 pass.set_stencil_reference(value);
                 pass.draw(0..3, 0..1);

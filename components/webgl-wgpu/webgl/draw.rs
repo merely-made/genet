@@ -43,11 +43,11 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let Some(reflection) = program.reflection.clone() else {
+        let Some(reflection) = program.reflection.as_ref().map(Arc::clone) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let Some(translated) = program.translated.clone() else {
+        let Some(translated) = program.translated.as_ref().map(Arc::clone) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
@@ -151,8 +151,15 @@ impl WebGlContext {
             !program.pipelines.contains_key(&pipeline_key)
         });
         if needs_pipeline {
-            let pipeline =
-                build_render_pipeline(&self.canvas.device, &translated, &reflection, &pipeline_key);
+            let pipeline = match allocation::checked(&self.canvas.device, || {
+                build_render_pipeline(&self.canvas.device, &translated, &reflection, &pipeline_key)
+            }) {
+                Ok(pipeline) => pipeline,
+                Err(error) => {
+                    self.record_error(error);
+                    return;
+                },
+            };
             let Some(program) = self.programs.get_mut(&program_id) else {
                 self.record_error(WebGlError::InvalidOperation);
                 return;
@@ -241,7 +248,9 @@ impl WebGlContext {
         if let Some(query) = query {
             query.resolve(&mut encoder);
         }
-        self.canvas.queue.submit([encoder.finish()]);
+        self.canvas
+            .queue
+            .raster(encoder.finish(), resolutions, expanded, colors.scratch);
         self.mark_canvas_drawn();
     }
 
@@ -290,11 +299,11 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let Some(reflection) = program.reflection.clone() else {
+        let Some(reflection) = program.reflection.as_ref().map(Arc::clone) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let Some(translated) = program.translated.clone() else {
+        let Some(translated) = program.translated.as_ref().map(Arc::clone) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
@@ -382,8 +391,15 @@ impl WebGlContext {
             !program.pipelines.contains_key(&pipeline_key)
         });
         if needs_pipeline {
-            let pipeline =
-                build_render_pipeline(&self.canvas.device, &translated, &reflection, &pipeline_key);
+            let pipeline = match allocation::checked(&self.canvas.device, || {
+                build_render_pipeline(&self.canvas.device, &translated, &reflection, &pipeline_key)
+            }) {
+                Ok(pipeline) => pipeline,
+                Err(error) => {
+                    self.record_error(error);
+                    return;
+                },
+            };
             let Some(program) = self.programs.get_mut(&program_id) else {
                 self.record_error(WebGlError::InvalidOperation);
                 return;
@@ -471,7 +487,12 @@ impl WebGlContext {
         if let Some(query) = query {
             query.resolve(&mut encoder);
         }
-        self.canvas.queue.submit([encoder.finish()]);
+        self.canvas.queue.raster(
+            encoder.finish(),
+            resolutions,
+            Some(index_input),
+            colors.scratch,
+        );
         self.mark_canvas_drawn();
     }
 }

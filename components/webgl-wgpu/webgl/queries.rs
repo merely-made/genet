@@ -39,7 +39,7 @@ struct QueryObject {
 
 struct ActiveOcclusion {
     id: ObjectId,
-    accumulator: wgpu::Buffer,
+    accumulator: allocation::Buffer,
     reduce_group: wgpu::BindGroup,
 }
 
@@ -99,7 +99,7 @@ impl QueryState {
 
     fn begin(
         &mut self,
-        device: &wgpu::Device,
+        device: &crate::WebGlDevice,
         target: QueryTarget,
         id: ObjectId,
     ) -> Result<(), WebGlError> {
@@ -132,7 +132,7 @@ impl QueryState {
 
     fn end(
         &mut self,
-        device: &wgpu::Device,
+        device: &crate::WebGlDevice,
         queue: &wgpu::Queue,
         target: QueryTarget,
     ) -> Result<(), WebGlError> {
@@ -201,7 +201,7 @@ impl QueryState {
         }
     }
 
-    pub(super) fn publish(&mut self, device: &wgpu::Device) -> bool {
+    pub(super) fn publish(&mut self, device: &crate::WebGlDevice) -> bool {
         if !self.pending.is_empty() {
             let _ = device.poll(wgpu::PollType::Poll);
             self.pending.retain(|id, receiver| {
@@ -272,12 +272,12 @@ impl WebGlContext {
 
 struct OcclusionGpu {
     query_set: wgpu::QuerySet,
-    resolved: wgpu::Buffer,
+    resolved: allocation::Buffer,
     reduce: wgpu::ComputePipeline,
 }
 
 impl OcclusionGpu {
-    fn new(device: &wgpu::Device) -> Result<Self, WebGlError> {
+    fn new(device: &crate::WebGlDevice) -> Result<Self, WebGlError> {
         let query_set = allocation::checked(device, || {
             device.create_query_set(&wgpu::QuerySetDescriptor {
                 label: Some("WebGL draw-local occlusion query"),
@@ -320,7 +320,11 @@ impl OcclusionGpu {
         })
     }
 
-    fn begin(&self, device: &wgpu::Device, id: ObjectId) -> Result<ActiveOcclusion, WebGlError> {
+    fn begin(
+        &self,
+        device: &crate::WebGlDevice,
+        id: ObjectId,
+    ) -> Result<ActiveOcclusion, WebGlError> {
         let accumulator = allocation::buffer(
             device,
             "WebGL occlusion query visibility",

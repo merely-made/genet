@@ -483,6 +483,54 @@ parallelism. Tests requesting specific features or limits still create
 their own devices. All 80 binding and two device-recovery tests passed.
 Local evidence: `Code/testing/genet/webgl-draw-state-2026-12-11/`.
 
+## Draw-state follow-up (2026-12-12)
+
+The production-host repeat adds both profiles of buffer binding, object
+lifetime, null and live uniform locations, plus three WebGL 2 clear pages
+to the previous 31 cases. All eleven added cases finished on both engines.
+The discard/implicit-clear page passed 19 checks. The explicit-clear native
+control separately checks the preserved pixel and invalid mask.
+
+On the first run Bole finished 42/42 with 2,013 passing checks. Vano
+finished 41/42 with 1,808 passing checks and a WebGL 1 `texture-size`
+panic in Vano `e9d80a8`, `nova_vm/src/heap/element_array.rs:2943`.
+The backtrace goes through object shape growth and key copying. This
+is a failed page even though the test binary exited successfully.
+
+On the same release binaries the repeat finished 42/42 on each engine.
+Each recorded 2,013 passing checks, zero failed checks and zero skips.
+37 cases reached at least the Chromium count. Five ran short. The repeat
+does not resolve the intermittent Vano panic.
+
+| Page | Genet checks on completion | Chromium |
+| --- | ---: | ---: |
+| WebGL 1 extension enumeration | 113 | 246 |
+| WebGL 2 extension enumeration | 36 | 232 |
+| Texture size (each profile) | 205 | 213 |
+| WebGL 2 clearbuffer-sub-source | 19 | 27 |
+
+The last page conditionally omits the `RGBA32F` branch when
+`EXT_color_buffer_float` is absent. Count these short results separately
+from pages that reach the Chromium count.
+
+Native checks: four consecutive default-parallel runs of 127 WebGL tests,
+11 production-host tests, 60 targeted ESSL tests, 80 binding tests and
+two device-recovery tests passed. Controls include a real wgpu validation
+error, a constrained shared store budget, recovery on deletion, alternate
+uniform values in a pending draw batch, 512 lookups then relink, and
+16 vertex plus 16 fragment samplers. The budget test does not exhaust
+physical memory. Parallel testing caught a cross-instance device-ID
+collision in the initial accounting implementation. The host now owns
+the allocation domain. The query checkpoint test uses its own device
+to isolate callbacks. A partial 3D clear now loads the mip before
+writing one slice to preserve the other slices.
+
+Local evidence: `Code/testing/genet/webgl-review2-2026-12-11/`.
+The full served run uses the same 3,823-case manifest, 90-second page
+deadline and 105-second watchdog as the frozen `9a7e86910fb` run, with
+Netrender 0.3.1. Its journals and comparison are separate from these
+focused counts. This check makes no dEQP or full-corpus pass claim.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

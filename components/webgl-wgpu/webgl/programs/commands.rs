@@ -100,10 +100,6 @@ impl WebGlContext {
                 if self.feedback.uses_program(id) {
                     return Err(WebGlError::InvalidOperation);
                 }
-                self.programs
-                    .get_mut(&id)
-                    .expect("live program")
-                    .link_revision += 1;
                 self.link_program(id);
                 Reply::None
             },

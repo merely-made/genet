@@ -10,7 +10,7 @@ use std::cell::RefCell;
 #[derive(Default)]
 pub(in crate::webgl) struct Gather {
     pipeline: Option<wgpu::ComputePipeline>,
-    params: Vec<(wgpu::Buffer, [u32; 24])>,
+    params: Vec<(allocation::Buffer, [u32; 24])>,
 }
 
 pub(super) struct Batch<'a> {
@@ -177,11 +177,11 @@ fn window(binding: u32, buffer: &wgpu::Buffer, offset: u64, size: u64) -> wgpu::
     }
 }
 
-// A slot is reused only across submissions. Queue writes would otherwise
-// overwrite earlier columns in the same command buffer before it executes.
+// Each column needs a distinct slot within one encoder. Between encoders
+// the draw queue orders updates against earlier uses of the same slot.
 fn parameters<'a>(
     canvas: &WebGlCanvas,
-    slots: &'a mut Vec<(wgpu::Buffer, [u32; 24])>,
+    slots: &'a mut Vec<(allocation::Buffer, [u32; 24])>,
     slot: usize,
     words: [u32; 24],
 ) -> Result<&'a wgpu::Buffer, WebGlError> {
@@ -202,9 +202,7 @@ fn parameters<'a>(
             .into_iter()
             .flat_map(u32::to_le_bytes)
             .collect::<Vec<_>>();
-        allocation::checked(&canvas.device, || {
-            canvas.queue.write_buffer(buffer, 0, &bytes)
-        })?;
+        canvas.queue.uniform(buffer, &bytes)?;
         *uploaded = words;
     }
     Ok(buffer)
@@ -236,7 +234,7 @@ mod tests {
                     .flat_map(u32::to_le_bytes)
             })
             .collect();
-        let gpu = |buffer: wgpu::Buffer| BufferObject {
+        let gpu = |buffer: allocation::Buffer| BufferObject {
             byte_len: buffer.size(),
             buffer,
             usage: 0x88e4,

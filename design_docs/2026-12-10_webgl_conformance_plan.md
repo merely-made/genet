@@ -906,3 +906,26 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   [draw-state checks](2026-12-10_webgl_conformance_census.md#draw-state-review-2026-12-11)
   cover reuse, invalidation and chained capture. The extension catalog
   and frozen census are unchanged.
+- 2026-12-12: Draw-state follow-up (W1, W3, W6). Native validation errors
+  inside dispatch and allocation scopes report `INVALID_OPERATION`; allocation
+  failure reports `OUT_OF_MEMORY`. The render host owns a `WebGlDevice`
+  shared by its contexts. Its aggregate limit on live logical WebGL buffer
+  and texture stores defaults to the device's single-buffer limit and can be
+  changed with `WebGlHost::set_webgl_memory_limit(bytes)`. A failed replacement
+  keeps the old store. Driver heaps, in-flight backend storage after release,
+  pipelines, CPU mirrors and other renderer clients are outside this count.
+  A process-wide lookup by wgpu device equality proved wrong in parallel tests:
+  independently created instances reused device IDs.
+- 2026-12-12: Linked shader text and reflection are shared across draws.
+  A context queues up to 64 command buffers, including vertex gather and
+  feedback. Uniform changes use distinct upload ranges and ordered copies.
+  Queue access, observation of the canvas, fences and explicit flush/finish
+  drain pending work. Render passes remain distinct. Scissored and masked
+  clears reuse pipelines. Discard suppresses explicit clears after validation,
+  while presentation still initializes the next drawing buffer.
+- 2026-12-12: First bind types buffers in both profiles. Each link owns one
+  native location ID per resolved uniform slot; relinking retires the IDs
+  even on failure. JS wrappers remain distinct. Stage-specific sampler
+  visibility and one shared integer state table allow 16 units per stage
+  and 32 combined on the tested device. The JS constants extend through
+  `TEXTURE31`. See the [follow-up checks](2026-12-10_webgl_conformance_census.md#draw-state-follow-up-2026-12-12).

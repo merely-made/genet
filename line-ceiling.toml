@@ -566,10 +566,6 @@ path = "components/webgl-essl/validate.rs"
 reason = "WebGL validator layer above the typecheck pass. Existing source-size debt; a responsibility split must preserve ShaderStage, ValidationResult, WebGlDiagnostic and existing module visibility."
 
 [[exception]]
-path = "components/webgl-wgpu/shader/tests.rs"
-reason = "Translation receipts after the switch-over to webgl-essl. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
-
-[[exception]]
 path = "components/webgl-wgpu/webgl/tests_widened.rs"
 reason = "Receipts for the post-widening ProgramReflection surface: arbitrary attribute kinds (vec3 included), arbitrary uniform Block layouts (mat4 / multi-uniform), and end-to-end draws. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 

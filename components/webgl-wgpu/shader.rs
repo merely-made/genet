@@ -138,6 +138,7 @@ pub(crate) struct UniformReflection {
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(crate) struct SamplerReflection {
+    pub(crate) stages: [bool; 2],
     pub(crate) name: String,
     pub(crate) image_binding: u32,
     pub(crate) sampler_binding: u32,

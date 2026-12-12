@@ -32,6 +32,10 @@ fn private_webgl_identity<E: ScriptEngine>() {
               'forged no-op receiver accepted');
       rejects(function(){ new WebGLBuffer(); }, 'public resource constructor accepted');
       var ab = a.createBuffer(), bb = b.createBuffer();
+      check(a.TEXTURE31 === a.TEXTURE0 + 31, 'texture unit constants');
+      check(!a.isBuffer(ab), 'buffer exists before first bind');
+      a.bindBuffer(a.ARRAY_BUFFER, ab);
+      b.bindBuffer(b.ARRAY_BUFFER, bb);
       check(a.isBuffer(ab) && !a.isBuffer(bb), 'buffer owner');
       rejects(function(){ a.bindBuffer(a.ARRAY_BUFFER, {_id: 1}); }, 'duck buffer accepted');
       rejects(function(){ a.bindBuffer(a.ARRAY_BUFFER, Object.create(WebGLBuffer.prototype)); },
@@ -69,6 +73,7 @@ fn private_webgl_identity<E: ScriptEngine>() {
       }
       var aprog=linked(a), validBprog=linked(b);
       var aloc=a.getUniformLocation(aprog,'u'), bloc=b.getUniformLocation(validBprog,'u');
+      check(a.getUniformLocation(aprog,'u') !== aloc, 'uniform wrapper identity');
       check(aloc !== null && bloc !== null, 'uniform locations');
       invalid(a, function(){ a.uniform4f(bloc,1,0,0,1); }, 'foreign uniform location accepted');
       a.useProgram(aprog); aloc._loc=999;

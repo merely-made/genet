@@ -13,10 +13,11 @@ const BLEND: u32 = 0x0be2;
 
 impl WebGlContext {
     pub fn create(
-        device: wgpu::Device,
+        device: impl Into<crate::WebGlDevice>,
         queue: wgpu::Queue,
         request: ContextRequest,
     ) -> Result<Self, WebGlCanvasError> {
+        let device = device.into();
         let (width, height) = fit_drawing_buffer(&device, request.width, request.height);
         let attributes = request.attributes;
         let alpha_mode = if !attributes.alpha {
@@ -87,7 +88,7 @@ impl WebGlContext {
                 | Command::TransformFeedback(_)
         );
         self.note_submission(&command);
-        let default_draw = self.bound_framebuffer.is_none()
+        let default_draw = !self.feedback.discard && self.bound_framebuffer.is_none()
             && matches!(
                 command,
                 Command::Clear(_)
@@ -404,10 +405,7 @@ impl WebGlContext {
                 let Some(location) = self.get_uniform_location(id, &name) else {
                     return Ok(Reply::Null);
                 };
-                let revision = self.programs[&id].link_revision;
-                let handle = self.allocate_object(ObjectKind::UniformLocation);
-                self.uniform_locations.insert(handle, (location, revision));
-                Reply::Object(handle)
+                Reply::Object(self.uniform_handle(location))
             },
             GetUniform { program, location } => {
                 let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);

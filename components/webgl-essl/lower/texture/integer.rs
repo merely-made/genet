@@ -10,14 +10,20 @@ use super::{
     unsupported,
 };
 
-// The sampler's companion binding holds a std140 ivec4 for the S/T/R wrap
-// enums and min filter, then a vec2 for min and max LOD. Float and shadow
-// sampler bindings keep using native samplers at this same binding slot.
-pub(super) fn state_pointer(b: &mut Builder, types: StageTypes) -> Word {
-    let block = b.type_struct([types.int_types[3], types.float_types[1]]);
+// One uniform binding for the entire linked program, independent of the
+// number of integer samplers. Each companion occupies two std140 slots.
+pub(super) fn state_pointer(b: &mut Builder, types: StageTypes, count: usize) -> Word {
+    let fields = (0..count).flat_map(|_| [types.int_types[3], types.float_types[1]]);
+    let block = b.type_struct(fields);
     b.decorate(block, Decoration::Block, []);
-    b.member_decorate(block, 0, Decoration::Offset, [Operand::LiteralBit32(0)]);
-    b.member_decorate(block, 1, Decoration::Offset, [Operand::LiteralBit32(16)]);
+    for index in 0..(2 * count) as u32 {
+        b.member_decorate(
+            block,
+            index,
+            Decoration::Offset,
+            [Operand::LiteralBit32(index * 16)],
+        );
+    }
     b.type_pointer(None, StorageClass::Uniform, block)
 }
 
@@ -60,7 +66,7 @@ fn state(
     member: u32,
 ) -> Result<Word, LoweringError> {
     let pointer_ty = ctx.b.type_pointer(None, StorageClass::Uniform, ty);
-    let member = int(ctx, member);
+    let member = int(ctx, sampler.integer_index * 2 + member);
     let ptr = ir!(ctx, access_chain, pointer_ty, sampler.sampler_var, [member]);
     Ok(ir!(ctx, load, ty, ptr, None, []))
 }

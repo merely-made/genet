@@ -32,10 +32,10 @@ fn scatter(@builtin(global_invocation_id) invocation: vec3<u32>) {
 
 #[derive(Default)]
 struct Scratch {
-    input: Option<wgpu::Buffer>,
-    packed: Option<wgpu::Buffer>,
-    separate: Option<wgpu::Buffer>,
-    scatter_params: Vec<(wgpu::Buffer, [u32; 4])>,
+    input: Option<allocation::Buffer>,
+    packed: Option<allocation::Buffer>,
+    separate: Option<allocation::Buffer>,
+    scatter_params: Vec<(allocation::Buffer, [u32; 4])>,
 }
 
 pub(super) struct CapturePipeline {
@@ -47,14 +47,14 @@ pub(super) struct CapturePipeline {
 }
 
 pub(super) struct CaptureTarget {
-    pub(super) buffer: wgpu::Buffer,
+    pub(super) buffer: allocation::Buffer,
     pub(super) offset: u64,
     pub(super) words: u32,
 }
 
 impl CapturePipeline {
     pub(super) fn new(
-        device: &wgpu::Device,
+        device: &crate::WebGlDevice,
         shader: &CaptureShader,
         resources: wgpu::BindGroupLayout,
         depth_range: Option<[u32; 2]>,
@@ -89,9 +89,9 @@ impl CapturePipeline {
 
     pub(super) fn input(
         &self,
-        device: &wgpu::Device,
+        device: &crate::WebGlDevice,
         size: u64,
-    ) -> Result<wgpu::Buffer, WebGlError> {
+    ) -> Result<allocation::Buffer, WebGlError> {
         scratch_buffer(device, &mut self.scratch.borrow_mut().input, size)
     }
 
@@ -156,7 +156,7 @@ impl CapturePipeline {
                     .into_iter()
                     .flat_map(u32::to_le_bytes)
                     .collect::<Vec<_>>();
-                allocation::checked(device, || canvas.queue.write_buffer(uniform, 0, &bytes))?;
+                canvas.queue.uniform(uniform, &bytes)?;
                 *previous = params;
             }
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -182,7 +182,7 @@ impl CapturePipeline {
 }
 
 pub(super) fn compute_pipeline(
-    device: &wgpu::Device,
+    device: &crate::WebGlDevice,
     wgsl: &str,
     entry: &str,
     layout: Option<&wgpu::PipelineLayout>,
@@ -221,10 +221,10 @@ fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
 // Commands in a single encoder consume each batch before the next overwrites
 // it. Only the per-dispatch parameters need distinct slots until submission.
 fn scratch_buffer(
-    device: &wgpu::Device,
-    slot: &mut Option<wgpu::Buffer>,
+    device: &crate::WebGlDevice,
+    slot: &mut Option<allocation::Buffer>,
     size: u64,
-) -> Result<wgpu::Buffer, WebGlError> {
+) -> Result<allocation::Buffer, WebGlError> {
     if let Some(buffer) = slot
         && buffer.size() >= size
     {

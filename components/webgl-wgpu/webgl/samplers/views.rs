@@ -12,7 +12,7 @@ type RangeKey = (wgpu::TextureViewDimension, u32, u32, bool);
 
 #[derive(Default)]
 pub(in crate::webgl) struct SamplingViews {
-    views: RefCell<HashMap<WebGlTextureId, HashMap<RangeKey, wgpu::TextureView>>>,
+    views: RefCell<HashMap<WebGlTextureId, HashMap<RangeKey, allocation::View>>>,
 }
 
 impl SamplingViews {
@@ -20,8 +20,8 @@ impl SamplingViews {
         &self,
         id: WebGlTextureId,
         key: RangeKey,
-        build: impl FnOnce() -> Result<wgpu::TextureView, WebGlError>,
-    ) -> Result<Option<wgpu::TextureView>, WebGlError> {
+        build: impl FnOnce() -> Result<allocation::View, WebGlError>,
+    ) -> Result<Option<allocation::View>, WebGlError> {
         if let Some(view) = self
             .views
             .borrow()
@@ -55,6 +55,13 @@ impl WebGlContext {
     }
 
     pub(in crate::webgl) fn invalidate_draw_images(&self) {
+        if self.feedback.discard {
+            return;
+        }
+        self.invalidate_framebuffer_images();
+    }
+
+    pub(in crate::webgl) fn invalidate_framebuffer_images(&self) {
         if let Some(fbo) = self
             .bound_framebuffer
             .and_then(|id| self.framebuffers.get(&id))

@@ -135,14 +135,14 @@ impl WebGlContext {
 }
 
 struct MipReduction<'a> {
-    device: &'a wgpu::Device,
+    device: &'a crate::WebGlDevice,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
 }
 
 impl<'a> MipReduction<'a> {
-    fn new(device: &'a wgpu::Device, format: wgpu::TextureFormat, volume: bool) -> Self {
+    fn new(device: &'a crate::WebGlDevice, format: wgpu::TextureFormat, volume: bool) -> Self {
         let pipeline = mip_pipeline(device, format, volume);
         let layout = pipeline.get_bind_group_layout(0);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -225,7 +225,7 @@ impl<'a> MipReduction<'a> {
 
 #[derive(Clone)]
 struct MipSlice {
-    texture: wgpu::Texture,
+    texture: allocation::Texture,
     mip: u32,
     layer: u32,
 }
@@ -268,7 +268,7 @@ impl MipSlice {
 
     fn renderable(
         &self,
-        device: &wgpu::Device,
+        device: &crate::WebGlDevice,
         [width, height]: [u32; 2],
     ) -> Result<Self, WebGlError> {
         if self
@@ -304,7 +304,7 @@ impl MipSlice {
 }
 
 fn mip_pipeline(
-    device: &wgpu::Device,
+    device: &crate::WebGlDevice,
     format: wgpu::TextureFormat,
     volume: bool,
 ) -> wgpu::RenderPipeline {

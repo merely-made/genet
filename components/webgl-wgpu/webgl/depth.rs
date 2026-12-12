@@ -106,7 +106,7 @@ impl WebGlContext {
     }
 
     pub(super) fn clear_scissored_depth(
-        &self,
+        &mut self,
         target: framebuffers::DepthStencilTarget,
         value: f32,
     ) -> Result<(), WebGlError> {
@@ -115,41 +115,51 @@ impl WebGlContext {
             return Ok(());
         }
         let device = &self.canvas.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("WebGL scissored depth clear"),
-            source: wgpu::ShaderSource::Wgsl(
-                r#"
+        let key = (target.format, target.sample_count);
+        if let std::collections::hash_map::Entry::Vacant(entry) = self.clears.depth.entry(key) {
+            let pipeline = allocation::checked(device, || {
+                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("WebGL scissored depth clear"),
+                    source: wgpu::ShaderSource::Wgsl(
+                        r#"
 @group(0) @binding(0) var<uniform> clear_value: vec4f;
 @vertex fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     let triangle = array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3));
     return vec4f(triangle[index], clear_value.x, 1);
 }
 "#
-                .into(),
-            ),
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("WebGL scissored depth clear"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: target.format,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState { count: target.sample_count, ..Default::default() },
-            fragment: None,
-            multiview_mask: None,
-            cache: None,
-        });
+                        .into(),
+                    ),
+                });
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("WebGL scissored depth clear"),
+                    layout: None,
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("main"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: target.format,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::Always),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: wgpu::MultisampleState {
+                        count: target.sample_count,
+                        ..Default::default()
+                    },
+                    fragment: None,
+                    multiview_mask: None,
+                    cache: None,
+                })
+            })?;
+            entry.insert(pipeline);
+        }
+        let pipeline = &self.clears.depth[&key];
         let mut bytes = [0; 16];
         bytes[..4].copy_from_slice(&value.to_ne_bytes());
         let uniform = crate::webgl::allocation::initialized(
@@ -185,7 +195,7 @@ impl WebGlContext {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&pipeline);
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
             pass.set_scissor_rect(x, y, width, height);
             pass.draw(0..3, 0..1);

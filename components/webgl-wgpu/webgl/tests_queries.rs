@@ -1,7 +1,7 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
-use super::test_support::make_context;
+use super::test_support::make_device_with_features;
 use super::*;
 use webgl_api::{Command, QueryCommand, Reply};
 
@@ -13,7 +13,11 @@ fn transform_feedback_query_without_capture_reports_zero_only_after_checkpoint()
     const CURRENT: u32 = 0x8865;
     const RESULT: u32 = 0x8866;
     const AVAILABLE: u32 = 0x8867;
-    let mut ctx = make_context(4, 4);
+    // A parallel test polling the same device can still be running its
+    // callbacks when our finish returns. This test observes that exact boundary.
+    let (device, queue) = make_device_with_features(wgpu::Features::empty());
+    let mut ctx =
+        WebGlContext::from_wgpu_handles(device, queue, WebGlCanvasDescriptor::new(4, 4)).unwrap();
     let create = Command::Query(QueryCommand::Create);
     assert_eq!(ctx.dispatch(create), Reply::Null);
     assert_eq!(ctx.get_error(), WebGlError::InvalidOperation);

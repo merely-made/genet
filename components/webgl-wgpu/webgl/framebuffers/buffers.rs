@@ -58,7 +58,7 @@ impl WebGlContext {
                 mask,
                 filter,
             } => {
-                self.invalidate_draw_images();
+                self.invalidate_framebuffer_images();
                 self.blit_framebuffer(source, destination, mask, filter)?;
             },
             ColorBufferCommand::ClearBuffer {

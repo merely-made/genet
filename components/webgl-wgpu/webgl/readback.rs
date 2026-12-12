@@ -148,7 +148,7 @@ impl WebGlContext {
 }
 
 pub(super) fn read_texture_rgba8(
-    device: &wgpu::Device,
+    device: &crate::WebGlDevice,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
     [level, layer]: [u32; 2],
@@ -207,7 +207,7 @@ pub(super) fn flip_rows(bytes: &mut [u8], stride: usize) {
 
 /// Native packed bytes in WebGPU row order; callers choose GL conversion and orientation.
 pub(super) fn read_texture_bytes(
-    device: &wgpu::Device,
+    device: &crate::WebGlDevice,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
     level: u32,

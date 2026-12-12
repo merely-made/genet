@@ -123,7 +123,7 @@ impl WebGlContext {
         self.programs.insert(
             id,
             ProgramObject {
-                link_revision: 0,
+                locations: HashMap::new(),
                 attached_vertex_shader: None,
                 attached_fragment_shader: None,
                 requested_attribute_locations: HashMap::new(),
@@ -190,6 +190,8 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
+        self.canvas.queue.flush();
+        self.retire_locations(program);
         let Some((vertex_shader_id, fragment_shader_id)) =
             self.programs.get(&program).and_then(|program| {
                 Some((
@@ -247,7 +249,7 @@ impl WebGlContext {
         let cached = self.translated_programs.get(&cache_key).cloned();
         let translation = match cached {
             Some(translated) => Ok(translated),
-            None => translate_compiled_essl_pair(vertex_compiled, fragment_compiled),
+            None => translate_compiled_essl_pair(vertex_compiled, fragment_compiled).map(Arc::new),
         };
         let translated = match translation {
             Ok(translated) => translated,
@@ -297,7 +299,7 @@ impl WebGlContext {
         // unset here makes helper programs that rely on the default sampler
         // value fail at draw time even though link succeeds.
         program_object.sampler_texture_units = vec![Some(0); reflection.samplers.len()];
-        program_object.reflection = Some(reflection);
+        program_object.reflection = Some(Arc::new(reflection));
         program_object.pipelines.clear();
         program_object.bindings = Default::default();
         program_object.feedback.install(feedback);
@@ -430,18 +432,10 @@ impl WebGlContext {
     }
 
     pub(super) fn live_uniform(&self, id: ObjectId) -> Result<WebGlUniformLocation, WebGlError> {
-        let &(location, revision) = self
-            .uniform_locations
+        self.uniform_locations
             .get(&id)
-            .ok_or(WebGlError::InvalidOperation)?;
-        let program = self
-            .programs
-            .get(&location.program)
-            .ok_or(WebGlError::InvalidOperation)?;
-        if program.link_revision != revision {
-            return Err(WebGlError::InvalidOperation);
-        }
-        Ok(location)
+            .copied()
+            .ok_or(WebGlError::InvalidOperation)
     }
 
     pub fn get_uniform_location(

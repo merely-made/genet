@@ -25,6 +25,8 @@
 
 use super::*;
 
+mod samplers;
+
 #[test]
 fn canonical_essl_pair_translates_through_webgl_essl() {
     let translated = translate_canonical_essl_pair(
@@ -192,63 +194,6 @@ void main() {
             array_length: None,
             array_stride: None,
             matrix_stride: None,
-        }]
-    );
-}
-
-#[test]
-fn canonical_pair_lowers_texture_sampler_at_bindings_one_and_two() {
-    let vertex = r#"
-attribute vec2 a_position;
-attribute vec2 a_uv;
-varying vec2 v_uv;
-void main() {
-    v_uv = a_uv;
-    gl_Position = vec4(a_position, 0.0, 1.0);
-}
-"#;
-    let fragment = r#"
-precision mediump float;
-varying vec2 v_uv;
-uniform sampler2D u_texture;
-void main() {
-    gl_FragColor = texture2D(u_texture, v_uv);
-}
-"#;
-
-    let translated =
-        translate_canonical_essl_pair(vertex, fragment).expect("texture sampler pair translates");
-    assert!(translated.vertex_wgsl.contains("@location(1)"));
-    assert!(translated.fragment_wgsl.contains("@group(0)"));
-    // Uniform Block reserves @binding(0); image binds at (1),
-    // sampler at (2).
-    assert!(translated.fragment_wgsl.contains("@binding(1)"));
-    assert!(translated.fragment_wgsl.contains("@binding(2)"));
-    assert_eq!(
-        translated.reflection.attributes,
-        vec![
-            VertexAttributeReflection {
-                name: "a_position".to_string(),
-                location: 0,
-                kind: VertexAttributeKind::Float32x2,
-            },
-            VertexAttributeReflection {
-                name: "a_uv".to_string(),
-                location: 1,
-                kind: VertexAttributeKind::Float32x2,
-            },
-        ]
-    );
-    assert_eq!(
-        translated.reflection.samplers,
-        vec![SamplerReflection {
-            name: "u_texture".to_string(),
-            image_binding: 1,
-            sampler_binding: 2,
-            kind: webgl_essl::ast::SamplerType {
-                dimension: webgl_essl::ast::SamplerDimension::D2,
-                class: webgl_essl::ast::SamplerClass::Float,
-            },
         }]
     );
 }

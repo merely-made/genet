@@ -46,16 +46,13 @@ impl WebGlContext {
         }
     }
 
-    // WebGL 2 distinguishes index buffers from other data, while copy
-    // targets can access previously typed buffers of either kind.
+    // Both profiles separate element arrays from other data. WebGL 2
+    // copy targets can access previously typed buffers of either kind.
     pub(super) fn set_buffer_type(
         &mut self,
         target: BufferTarget,
         buffer: WebGlBufferId,
     ) -> Result<(), WebGlError> {
-        if self.profile != Profile::WebGl2 {
-            return Ok(());
-        }
         let requested = match target {
             BufferTarget::ElementArrayBuffer => BufferTarget::ElementArrayBuffer,
             _ => BufferTarget::ArrayBuffer,
@@ -365,6 +362,9 @@ impl WebGlContext {
         bytes: Option<Vec<u8>>,
         usage: u32,
     ) -> Result<(), WebGlError> {
+        if self.buffers.contains_key(&id) {
+            self.canvas.queue.flush();
+        }
         let aligned = byte_len
             .checked_next_multiple_of(4)
             .ok_or(WebGlError::OutOfMemory)?;

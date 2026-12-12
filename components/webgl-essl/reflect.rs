@@ -149,6 +149,8 @@ pub struct LinkedProgramReflection {
     pub uniform_block_size: u32,
     pub varyings: Vec<LinkedVarying>,
     pub samplers: Vec<SamplerBinding>,
+    /// Reachable vertex and fragment uses in linked sampler order.
+    pub sampler_stages: Vec<[bool; 2]>,
     pub mip_sizes: Option<MipSizeTable>,
     pub fragment_float_precision: Option<PrecisionQualifier>,
     /// Statically reachable declarations, including linked built-in state.
@@ -277,6 +279,7 @@ impl LinkedProgramPlan {
                 });
             }
         }
+        sampler_queries::share_integer_state(&mut samplers);
         let first_block_binding = 1 + 2 * samplers.len() as u32;
         let mip_sizes = sampler_queries::reflect([vertex, fragment], &samplers, first_block_binding);
         let named_blocks = std140::LinkedBlocks::link(
@@ -471,6 +474,7 @@ pub fn reflect(tu: &TranslationUnit, stage: ShaderStage) -> ProgramReflection {
         });
     }
 
+    sampler_queries::share_integer_state(&mut r.samplers);
     r
 }
 

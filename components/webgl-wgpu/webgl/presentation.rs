@@ -20,8 +20,10 @@ impl WebGlContext {
         if self.lost {
             return None;
         }
-        let changed = self.canvas.output.damage.take().is_some();
+        self.canvas.queue.flush();
+        let changed = self.canvas.output.damage.is_some();
         if self.context_options.preserve_drawing_buffer {
+            self.canvas.output.damage = None;
             return Some((&self.canvas.output, changed));
         }
         if !changed {
@@ -33,13 +35,23 @@ impl WebGlContext {
         }
         let output = &self.canvas.output;
         let (width, height) = output.size;
-        let presented = self.canvas.presented.get_or_insert_with(|| {
+        if self.canvas.presented.is_none() {
             let descriptor = WebGlCanvasDescriptor::new(width, height)
                 .with_format(output.format)
                 .with_alpha_mode(output.alpha_mode);
-            create_canvas_texture(&self.canvas.device, descriptor, output.generation)
-                .expect("presenting a nonempty drawing buffer")
-        });
+            match create_canvas_texture(&self.canvas.device, descriptor, output.generation) {
+                Ok(texture) => self.canvas.presented = Some(texture),
+                Err(error) => {
+                    self.record_error(if error == WebGlCanvasError::OutOfMemory {
+                        WebGlError::OutOfMemory
+                    } else {
+                        WebGlError::InvalidOperation
+                    });
+                    return None;
+                },
+            }
+        }
+        let presented = self.canvas.presented.as_ref()?;
         let device = &self.canvas.device;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("WebGL canvas presentation"),

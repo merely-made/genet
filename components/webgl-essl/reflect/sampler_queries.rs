@@ -14,12 +14,25 @@ pub struct SamplerBinding {
     pub kind: TypeKind,
     /// `@binding(N)` of the image variable.
     pub image_binding: u32,
-    /// `@binding(N+1)` of the native sampler, or the sampling state block
-    /// for a native integer image.
+    /// `@binding(N+1)` of the native sampler, or the shared state block
+    /// at the first integer sampler binding for native integer images.
     pub sampler_binding: u32,
     /// Always `0` today; webgl-essl emits a single
     /// `@group(0)`.
     pub descriptor_set: u32,
+}
+
+pub(super) fn share_integer_state(samplers: &mut [SamplerBinding]) {
+    let mut first = None;
+    for sampler in samplers {
+        if sampler
+            .kind
+            .sampler_type()
+            .is_some_and(|kind| matches!(kind.class, SamplerClass::Sint | SamplerClass::Uint))
+        {
+            sampler.sampler_binding = *first.get_or_insert(sampler.sampler_binding);
+        }
+    }
 }
 
 /// A private, separate resource, not part of the user-visible uniform block.

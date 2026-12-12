@@ -184,7 +184,7 @@ pub(super) struct SamplerView {
     pub(super) texture: Option<WebGlTextureId>,
     pub(super) image_binding: u32,
     pub(super) sampler_binding: u32,
-    pub(super) view: wgpu::TextureView,
+    pub(super) view: allocation::View,
     pub(super) native_sampler: wgpu::SamplerDescriptor<'static>,
     pub(super) integer_state: Option<[u32; 8]>,
     pub(super) mip_sizes: Option<mip_sizes::SamplerMipSizes>,
@@ -389,10 +389,10 @@ impl WebGlContext {
 /// Complete but otherwise absent resources return opaque black of the
 /// sampler's numeric class, rather than binding an incompatible RGBA view.
 fn incomplete_texture(
-    device: &wgpu::Device,
+    device: &crate::WebGlDevice,
     queue: &wgpu::Queue,
     kind: SamplerType,
-) -> Result<wgpu::TextureView, WebGlError> {
+) -> Result<allocation::View, WebGlError> {
     let layers = if kind.dimension == SamplerDimension::Cube {
         6
     } else {
@@ -443,7 +443,7 @@ fn incomplete_texture(
             size,
         );
     }
-    Ok(texture.create_view(&wgpu::TextureViewDescriptor {
+    Ok(texture.retained_view(&wgpu::TextureViewDescriptor {
         dimension: Some(view_dimension(kind)),
         ..Default::default()
     }))

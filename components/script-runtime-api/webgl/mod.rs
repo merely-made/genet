@@ -127,13 +127,15 @@ fn with_webgl_ctx<E: ScriptEngine>(
         return Reply::Null;
     };
     let mut host = cell.borrow_mut();
-    match index
-        .and_then(|index| host.webgl_contexts.get_mut(index))
-        .and_then(Option::as_mut)
-    {
-        Some(handler) => handler.dispatch(command),
-        None => Reply::Null,
+    let Some(slot) = index.and_then(|index| host.webgl_contexts.get_mut(index)) else {
+        return Reply::Null;
+    };
+    // A simulated loss retires only this drawing buffer and its resources.
+    // Keep the index reserved for the same JS context on restoration.
+    if matches!(command, Command::LoseContext) {
+        return slot.take().map_or(Reply::Null, |mut context| context.dispatch(command));
     }
+    slot.as_mut().map_or(Reply::Null, |context| context.dispatch(command))
 }
 
 pub(crate) fn install_webgl_surface<E: ScriptEngine>(
@@ -163,6 +165,7 @@ pub(crate) fn install_webgl_surface<E: ScriptEngine>(
         include_str!("feedback.js"),
         include_str!("uniform-blocks.js"),
         include_str!("queries.js"),
+        include_str!("samplers.js"),
         include_str!("extensions.js"),
         include_str!("compressed.js"),
         "\nexposeBaseMixin();",

@@ -133,6 +133,11 @@ fn borrowed_webgl_method_uses_receiver_realm<E: ScriptEngine>() {
           heldGl.getParameter(childOes.VERTEX_ARRAY_BINDING_OES) !== childVao ||
           !topOes.isVertexArrayOES.call(childOes, childVao) || topOes.isVertexArrayOES(childVao))
         throw new Error('borrowed extension method did not use its receiver realm');
+      var topLoss = topGl.getExtension('WEBGL_lose_context');
+      var childLoss = WebGLRenderingContext.prototype.getExtension.call(heldGl, 'WEBGL_lose_context');
+      topLoss.loseContext.call(childLoss);
+      if (!heldGl.isContextLost() || topGl.isContextLost() || !topGl.createBuffer())
+        throw new Error('loss retired the wrong host slot');
       frame.remove();
     "#,
     );
@@ -148,6 +153,10 @@ fn borrowed_webgl_method_uses_receiver_realm<E: ScriptEngine>() {
       try { topOes.isVertexArrayOES.call(childOes, childVao); }
       catch (error) { refused = error instanceof TypeError; }
       if (!refused) throw new Error('held child extension remained live after teardown');
+      refused = false;
+      try { topLoss.restoreContext.call(childLoss); }
+      catch (error) { refused = error instanceof TypeError; }
+      if (!refused) throw new Error('retired loss extension remained live');
       refused = false;
       try { heldCreator(4, 4); }
       catch (error) { refused = error instanceof heldChildTypeError; }

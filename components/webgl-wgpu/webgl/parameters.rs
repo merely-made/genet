@@ -42,6 +42,7 @@ impl WebGlContext {
         let program = self.programs.get(&id).ok_or(WebGlError::InvalidOperation)?;
         let result = match name {
             0x8b82 => Reply::Bool(program.link_status),
+            0x8b83 => Reply::Bool(program.validate_status),
             0x8b80 => Reply::Bool(!self.objects.contains_key(&ObjectId(id.0))),
             feedback::VARYINGS if self.profile == Profile::WebGl2 => Reply::Int(
                 program
@@ -177,6 +178,10 @@ impl WebGlContext {
                 self.canvas.device.limits().max_texture_array_layers,
             )),
             0x84e0 => Reply::Int(0x84c0 + i64::from(self.active_texture_unit)),
+            0x8919 if self.profile == Profile::WebGl2 => {
+                self.bound_samplers[self.active_texture_unit as usize]
+                    .map_or(Reply::Null, Reply::Object)
+            },
             0x8069 | 0x8514 | 0x806a | 0x8c1d => {
                 let kind = match name {
                     0x8069 => TextureKind::Texture2D,

@@ -20,7 +20,9 @@ pub use color_buffers::{ClearBufferValue, ColorBufferCommand};
 pub use compressed::{BlockSource, ClientBytes, CompressedTextureCommand};
 pub use context::{ContextAttributes, ContextRequest, PowerPreference, Profile};
 pub use feedback::TransformFeedbackCommand;
-pub use objects::{BufferData, ObjectId, ObjectKind, VertexAttribIntegerCommand};
+pub use objects::{
+    BufferData, ObjectId, ObjectKind, SamplerCommand, UniformList, VertexAttribIntegerCommand,
+};
 pub use pixels::{PixelArrayKind, PixelSource, ReadDestination};
 pub use query::QueryCommand;
 pub use renderbuffer::RenderbufferCommand;
@@ -43,13 +45,6 @@ pub const WIRE_DECLARATIONS: &[&str] = &[
     include_str!("reply.rs"),
     include_str!("uniform_blocks.rs"),
 ];
-
-#[derive(Debug, PartialEq)]
-pub struct UniformList<T> {
-    pub values: Vec<T>,
-    pub src_offset: u64,
-    pub src_length: u32,
-}
 
 #[derive(Debug, PartialEq)]
 pub enum Command {
@@ -597,4 +592,9 @@ pub enum Command {
     },
     Hint([u32; 2]),
     PolygonOffset([f32; 2]),
+    /// Final command for this backing context. The host retires its slot;
+    /// restoration uses a fresh handler with the original creation attributes.
+    LoseContext,
+    Sampler(SamplerCommand),
+    ValidateProgram(ObjectId),
 }

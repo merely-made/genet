@@ -90,6 +90,8 @@ fn run_in_top<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) {
         .unwrap_or_else(|error| panic!("WebGL script failed: {error:?}"));
 }
 
+#[path = "webgl_binding/context_loss.rs"]
+mod context_loss;
 #[path = "webgl_binding/blend.rs"]
 mod blend;
 #[path = "webgl_binding/bitmap_sources.rs"]

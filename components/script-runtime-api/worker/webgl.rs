@@ -77,7 +77,12 @@ impl OwnedContexts {
                 let Some(context) = self.entries.get_mut(&id) else {
                     return Answer::Unavailable;
                 };
-                let mut reply = context.dispatch(command.into());
+                let command = Command::from(command);
+                let retire = matches!(command, Command::LoseContext);
+                let mut reply = context.dispatch(command);
+                if retire {
+                    self.entries.remove(&id);
+                }
                 // A remote runtime owns no keys in the parent's compositor.
                 if let Reply::DrawingBuffer {
                     external_texture_key,
@@ -318,6 +323,20 @@ mod tests {
             peer.execute(dispatch(1, 0), None),
             Answer::Unavailable
         ));
+        owner.entries.insert(4, Box::new(Live));
+        let lose = |generation| Request {
+            generation,
+            operation: Operation::Dispatch {
+                id: 4,
+                command: Command::LoseContext.into(),
+            },
+        };
+        assert!(matches!(owner.execute(lose(1), None), Answer::Unavailable));
+        assert!(owner.entries.contains_key(&4));
+        assert!(matches!(owner.execute(lose(0), None), Answer::Dispatched(_)));
+        assert!(!owner.entries.contains_key(&4));
+        assert!(owner.entries.contains_key(&1));
+        assert!(peer.entries.contains_key(&2));
         owner.clear();
         owner.generation = 1;
         owner.entries.insert(3, Box::new(Live));

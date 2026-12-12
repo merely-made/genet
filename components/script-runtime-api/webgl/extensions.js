@@ -32,6 +32,10 @@
     var reply = ctx.lost ? null : send(ctx, 'getExtension', name);
     if (reply === null) return null;
     var definition = parseJSON(reply), canonical = definition[0], constants = definition[1];
+    if (canonical === 'WEBGL_lose_context') {
+      if (!ctx.lossExtension) ctx.lossExtension = ctx.makeLossExtension(ctx);
+      return ctx.lossExtension;
+    }
     var registry = get(privateExtensions, ctx);
     if (!registry || registry.generation !== ctx.generation) {
       registry = { generation: ctx.generation, objects: create(null) };

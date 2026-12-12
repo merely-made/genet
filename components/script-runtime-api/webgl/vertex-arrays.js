@@ -86,7 +86,7 @@
     };
     WebGL2RenderingContext.prototype.createVertexArray = function() {
       var ctx = vertexArrayContext(this);
-      return ctx.lost ? null : ctx.wrapQueryResult(ctx, 'vertexArray', send(ctx, 'createVertexArray'));
+      return ctx.wrapQueryResult(ctx, 'vertexArray', ctx.lost ? '0' : send(ctx, 'createVertexArray'));
     };
     WebGL2RenderingContext.prototype.bindVertexArray = function(vao) {
       var ctx = vertexArrayContext(this);

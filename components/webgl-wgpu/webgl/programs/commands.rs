@@ -107,6 +107,23 @@ impl WebGlContext {
                 self.link_program(id);
                 Reply::None
             },
+            ValidateProgram(program) => {
+                let id = self.program_name(program)?;
+                let program = self.programs.get_mut(&id).expect("live program");
+                program.validate_status = program.link_status
+                    && program.reflection.as_ref().is_some_and(|reflection| {
+                        samplers::checked_units(reflection, &program.sampler_texture_units)
+                            .all(|binding| binding.is_ok())
+                    });
+                if program.validate_status {
+                    program.info_log.clear();
+                } else if program.link_status {
+                    program.info_log = "program validation failed: incompatible sampler units".into();
+                } else if program.info_log.is_empty() {
+                    program.info_log = "program validation failed: program is not linked".into();
+                }
+                Reply::None
+            },
             GetProgramParameter { program, pname } => {
                 let id = self.program_name(program)?;
                 self.program_parameter(id, pname)?

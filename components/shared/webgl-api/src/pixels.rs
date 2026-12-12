@@ -30,6 +30,7 @@ pub enum PixelArrayKind {
     },
     UnavailableDom,
     Other,
+    LostWebGlCanvas,
 }
 
 #[derive(Debug, PartialEq)]

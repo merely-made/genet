@@ -24,7 +24,7 @@
   }
   queryMethods.createQuery = function() {
     var ctx = queryContext(this, arguments.length, 0);
-    return ctx.lost ? null : ctx.wrapQueryResult(ctx, 'query', send(ctx, 'createQuery'));
+    return ctx.wrapQueryResult(ctx, 'query', ctx.lost ? '0' : send(ctx, 'createQuery'));
   };
   queryMethods.deleteQuery = function(query) {
     var ctx = queryContext(this, arguments.length, 1);

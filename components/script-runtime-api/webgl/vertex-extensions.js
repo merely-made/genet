@@ -24,8 +24,8 @@
   var oesVertexMethods = {
     createVertexArrayOES: function createVertexArrayOES() {
       var owner = vertexExtensionOwner(oesVertexOwners, this), ctx = owner.context;
-      if (ctx.lost) return makeResource(ctx, WebGLVertexArrayObjectOES, 'vertexArrayOES', '0');
-      if (ctx.generation !== owner.generation) return null;
+      if (ctx.lost || ctx.generation !== owner.generation)
+        return makeResource(ctx, WebGLVertexArrayObjectOES, 'vertexArrayOES', '0');
       return ctx.wrapQueryResult(ctx, 'vertexArrayOES', send(ctx, 'createVertexArray'));
     },
     bindVertexArrayOES: function bindVertexArrayOES(vao) {

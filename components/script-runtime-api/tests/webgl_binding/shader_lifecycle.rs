@@ -38,6 +38,11 @@ fn shader_lifetime<E: ScriptEngine>() {
 
         var program = gl.createProgram(), foreign = other.createShader(other.VERTEX_SHADER);
         check(gl.getAttachedShaders(program).length === 0, 'empty program');
+        gl.validateProgram(program);
+        check(gl.getProgramParameter(program,gl.VALIDATE_STATUS) === false &&
+              gl.getProgramInfoLog(program).length > 0, 'unlinked validation');
+        gl.validateProgram(other.createProgram());
+        check(gl.getError() === gl.INVALID_OPERATION, 'foreign validation');
         gl.attachShader(program,vertex);
         gl.attachShader(program,fragment);
         gl.attachShader(program,gl.createShader(gl.VERTEX_SHADER));
@@ -49,6 +54,9 @@ fn shader_lifetime<E: ScriptEngine>() {
 
         gl.linkProgram(program);
         check(gl.getProgramParameter(program,gl.LINK_STATUS), gl.getProgramInfoLog(program));
+        check(gl.getProgramParameter(program,gl.VALIDATE_STATUS) === false, 'before validation');
+        gl.validateProgram(program);
+        check(gl.getProgramParameter(program,gl.VALIDATE_STATUS) === true, 'validated before use');
         gl.useProgram(program);
         var buffer = gl.createBuffer(), slot = gl.getAttribLocation(program,'a');
         gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
@@ -68,6 +76,27 @@ fn shader_lifetime<E: ScriptEngine>() {
         check(pixel.join(',') === '0,255,0,255' && gl.getError() === gl.NO_ERROR, 'detaching preserves shader execution');
         gl.linkProgram(program);
         check(gl.getProgramParameter(program,gl.LINK_STATUS) === false, 'missing stage fails a new link');
+        check(gl.getProgramParameter(program,gl.VALIDATE_STATUS) === false, 'relink resets validation');
+
+        var mixed = gl.createProgram();
+        gl.shaderSource(fragment, 'precision mediump float; uniform sampler2D flatTex; uniform samplerCube cubeTex;' +
+            'void main(){ gl_FragColor=texture2D(flatTex,vec2(0.5))+textureCube(cubeTex,vec3(1.0)); }');
+        gl.compileShader(fragment);
+        gl.attachShader(mixed, fragment);
+        var vs = gl.createShader(gl.VERTEX_SHADER);
+        gl.shaderSource(vs, vertexSource);
+        gl.compileShader(vs);
+        gl.attachShader(mixed, vs);
+        gl.linkProgram(mixed);
+        check(gl.getProgramParameter(mixed,gl.LINK_STATUS), gl.getProgramInfoLog(mixed));
+        gl.validateProgram(mixed);
+        check(gl.getProgramParameter(mixed,gl.VALIDATE_STATUS) === false &&
+              gl.getProgramInfoLog(mixed).length > 0, 'sampler type conflict');
+        gl.useProgram(mixed);
+        gl.uniform1i(gl.getUniformLocation(mixed, 'cubeTex'), 1);
+        gl.validateProgram(mixed);
+        check(gl.getProgramParameter(mixed,gl.VALIDATE_STATUS) === true &&
+              gl.getProgramInfoLog(mixed) === '' && gl.getError() === gl.NO_ERROR, 'separate units');
       }
     "#,
     );

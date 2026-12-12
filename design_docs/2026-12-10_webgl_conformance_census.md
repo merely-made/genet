@@ -402,6 +402,48 @@ pass despite an empty absent-extension list in the raw callback record.
 Firefox stopped after 123. The generated transform feedback suite is
 outside this check.
 
+## Context loss and restoration (2026-12-11)
+
+W7 comparison against `30424fb1c68` on the RTX 4060 Laptop GPU (Vulkan),
+with Netrender 0.3.1 and matching release worker helpers. The 26 cases
+include the same nine core transform feedback pages as the vertex check.
+The 12 loss cases are six shared URLs in both profiles: loss and restoration
+on an HTML canvas, an OffscreenCanvas and a dedicated worker. The pinned
+offscreen pages request WebGL 1 explicitly even on their second manifest
+entry. The two profile counts are not two independent worker implementations.
+
+Both engines recorded the same results on the full focused repeat
+(`repeat`). A full pass here requires one clean finish, no reported
+extension skip and at least Chromium's assertion count.
+
+| Cases | Full passes before | Full passes after | Passing checks before | Passing checks after |
+| --- | ---: | ---: | ---: | ---: |
+| Loss and restoration | 0/12 | 12/12 | 34 | 517 |
+| Core transform feedback | 8/9 | 9/9 | 459 | 465 |
+| WebGL 2 sampler objects | 0/3 | 3/3 | 4 | 169 |
+| Extension enumeration | 0/2 | 0/2 | 135 | 149 |
+| Total per engine | 8/26 | 24/26 | 632 | 1,300 |
+
+All 26 completed with zero failures on the repeat. The 12 loss and
+restoration entries match both reference counts. The active transform
+feedback page now reaches 124 checks, up from 118. Firefox stopped at 123.
+Both `get-extension` entries still pass short because they iterate over
+the advertised catalog. WebGL 1 reaches 113 checks versus Chromium's 246
+and Firefox's 218. WebGL 2 reaches 36 versus 232 and 134 respectively.
+
+The first run of these binaries (`final`) reached 1,300 passing checks on Bole.
+Vano reached 1,286 but recorded five harness timeouts under concurrent
+build load: the four worker entries and the main transform feedback page.
+The latter reported all 124 passing checks but did not finish cleanly.
+These five stops remain in the journal. The repeat used the same executable
+and helper hashes, case order and deadlines with less build contention.
+
+Local evidence: `Code/testing/genet/webgl-loss-2026-12-11/`. Baseline:
+`baseline` plus `sampler-before`. The initial `before` probe lacked the
+worker helper and is excluded. The worker frame-route and Rust binding
+controls are separate from Khronos counts. This is a focused comparison,
+not a new frozen W8 result or a generated transform feedback sweep.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

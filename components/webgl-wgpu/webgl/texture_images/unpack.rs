@@ -87,6 +87,9 @@ impl WebGlContext {
         {
             return Err(WebGlError::InvalidOperation);
         }
+        if source.kind == PixelArrayKind::LostWebGlCanvas {
+            return Err(WebGlError::InvalidOperation);
+        }
         if source.kind == PixelArrayKind::UnavailableDom {
             return Err(WebGlError::InvalidValue);
         }

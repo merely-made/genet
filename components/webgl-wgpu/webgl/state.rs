@@ -146,7 +146,7 @@ impl WebGlContext {
         self.extensions.reset();
         self.pending_syncs.clear();
         self.queries = queries::QueryState::default();
-        self.record_error(WebGlError::ContextLostWebgl);
+        self.pending_error = WebGlError::ContextLostWebgl;
     }
 
     pub fn restore_context(&mut self) -> Result<(), WebGlCanvasError> {
@@ -185,6 +185,8 @@ impl WebGlContext {
         self.bound_texture_3d_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.bound_texture_array_units = [None; MAX_TEXTURE_IMAGE_UNITS];
         self.active_texture_unit = 0;
+        self.sampler_objects.clear();
+        self.bound_samplers.fill(None);
         self.unpack_alignment = 4;
         self.unpack_row_length = 0;
         self.unpack_skip_pixels = 0;
@@ -214,6 +216,7 @@ impl WebGlContext {
         self.depth = depth::DepthState::default();
         self.stencil = stencil::Stencil::default();
         self.lost = false;
+        self.pending_error = WebGlError::NoError;
         self.initialize_drawing_buffer();
         Ok(())
     }
@@ -251,6 +254,7 @@ impl WebGlContext {
         program.uniform_block_bindings.clear();
         program.sampler_texture_units.clear();
         program.link_status = false;
+        program.validate_status = false;
         program.info_log = message.to_string();
     }
 

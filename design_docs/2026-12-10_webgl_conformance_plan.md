@@ -866,3 +866,22 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   expanded tokens. Bind and lookup check complete names, including
   nested uniform paths. The [focused comparison](2026-12-10_webgl_conformance_census.md#vertex-attributes-and-location-lengths-2026-12-11)
   improves from 42 to 51 of 51 original entries per engine.
+- 2026-12-11: W7 admits
+  [WEBGL_lose_context](https://registry.khronos.org/webgl/extensions/WEBGL_lose_context/)
+  for both profiles through the core catalog. `LoseContext` is the final
+  dispatch to one backing handler. The worker owner retires its matching
+  entry as well. The original context keeps its slot and extension object.
+  Restoration requires a completed, canceled loss event and an explicit
+  request. It runs as a later task, with fresh resources, creation
+  attributes and the current canvas dimensions. Device recovery retries a
+  suspended restoration without overriding a simulated loss.
+- 2026-12-11: The loss pages also exercise WebGL 2 sampler objects and
+  program validation. Per-unit sampler bindings override sampling state
+  for completeness, native filtering and integer addressing. The texture
+  still owns the mip range. Program validation and draw share the active
+  sampler-unit conflict check. A lost canvas used as an upload source is
+  distinct from an unavailable image and raises `INVALID_OPERATION`.
+  The [W7 comparison](2026-12-10_webgl_conformance_census.md#context-loss-and-restoration-2026-12-11)
+  reaches both browser counts on all 12 loss entries and recovers six
+  transform feedback checks per engine. Extension enumeration still runs
+  short in both profiles. W7 remains open.

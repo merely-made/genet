@@ -232,6 +232,45 @@ fn texture_class(format: wgpu::TextureFormat, features: wgpu::Features) -> Optio
 }
 
 impl WebGlContext {
+    pub(super) fn sampler_command(
+        &mut self,
+        command: webgl_api::SamplerCommand,
+    ) -> Result<Reply, WebGlError> {
+        use webgl_api::SamplerCommand::*;
+        match command {
+            Create => {
+                let id = self.allocate_object(ObjectKind::Sampler);
+                self.sampler_objects.insert(id, TextureSampling::default());
+                Ok(Reply::Object(id))
+            },
+            Bind { unit, sampler } => {
+                if unit >= self.texture_image_units() {
+                    return Err(WebGlError::InvalidValue);
+                }
+                self.bound_samplers[unit as usize] = self
+                    .optional_object(sampler, ObjectKind::Sampler)?
+                    .map(ObjectId);
+                Ok(Reply::None)
+            },
+            Parameter { sampler, pname } | SetParameter { sampler, pname, .. } => {
+                let state = self
+                    .sampler_objects
+                    .get_mut(&sampler)
+                    .ok_or(WebGlError::InvalidOperation)?;
+                // Base and maximum mip levels belong to the texture alone.
+                if matches!(pname, 0x813c | 0x813d) {
+                    return Err(WebGlError::InvalidEnum);
+                }
+                if let SetParameter { value, .. } = command {
+                    state.set(self.profile, pname, value)?;
+                    Ok(Reply::None)
+                } else {
+                    state.get(self.profile, pname)
+                }
+            },
+        }
+    }
+
     pub(super) fn texture_parameter(&self, target: u32, pname: u32) -> Result<Reply, WebGlError> {
         let kind = self.texture_binding_kind(target)?;
         let id = self.bound_image_texture(kind)?;
@@ -263,28 +302,8 @@ impl WebGlContext {
         sampler_texture_units: &[Option<u32>],
     ) -> Result<Vec<SamplerView>, WebGlError> {
         let mut views = Vec::with_capacity(reflection.samplers.len());
-        let mut active_units = [None; MAX_TEXTURE_IMAGE_UNITS];
-        for (index, sampler) in reflection.samplers.iter().enumerate() {
-            let unit = sampler_texture_units
-                .get(index)
-                .copied()
-                .flatten()
-                .ok_or(WebGlError::InvalidOperation)? as usize;
-            let active = reflection.active_uniforms.iter().any(|uniform| {
-                uniform.storage
-                    == (UniformStorage::Sampler {
-                        sampler_index: index as u32,
-                    })
-            });
-            let bound_unit = active_units
-                .get_mut(unit)
-                .ok_or(WebGlError::InvalidOperation)?;
-            if active {
-                if bound_unit.is_some_and(|kind| kind != sampler.kind) {
-                    return Err(WebGlError::InvalidOperation);
-                }
-                *bound_unit = Some(sampler.kind);
-            }
+        for (index, binding) in checked_units(reflection, sampler_texture_units).enumerate() {
+            let (sampler, unit, active) = binding?;
             let kind = match sampler.kind.dimension {
                 SamplerDimension::D2 => TextureKind::Texture2D,
                 SamplerDimension::Cube => TextureKind::TextureCube,
@@ -293,9 +312,19 @@ impl WebGlContext {
             };
             let id = self.texture_units(kind)[unit];
             let texture = id.and_then(|id| self.textures.get(&id));
-            let sampling = id
+            let texture_state = id
                 .and_then(|id| self.texture_sampling.get(&id).copied())
                 .unwrap_or_default();
+            // The same effective state drives completeness, native samplers
+            // and the integer address calculations in the shader.
+            let sampling = match self.bound_samplers[unit] {
+                Some(key) => TextureSampling {
+                    base_level: texture_state.base_level,
+                    max_level: texture_state.max_level,
+                    ..self.sampler_objects[&key]
+                },
+                None => texture_state,
+            };
             if active && texture.is_some_and(|texture| texture.kind != kind) {
                 return Err(WebGlError::InvalidOperation);
             }
@@ -405,4 +434,40 @@ fn incomplete_texture(
         dimension: Some(view_dimension(kind)),
         ..Default::default()
     })
+}
+
+// Program validation and drawing must agree on conflicting active sampler
+// types. Checking assignments alone needs neither GPU views nor a current program.
+pub(super) fn checked_units<'a>(
+    reflection: &'a ProgramReflection,
+    sampler_texture_units: &'a [Option<u32>],
+) -> impl Iterator<Item = Result<(&'a crate::shader::SamplerReflection, usize, bool), WebGlError>> + 'a {
+    let mut active_units = [None; MAX_TEXTURE_IMAGE_UNITS];
+    reflection
+        .samplers
+        .iter()
+        .enumerate()
+        .map(move |(index, sampler)| {
+            let unit = sampler_texture_units
+                .get(index)
+                .copied()
+                .flatten()
+                .ok_or(WebGlError::InvalidOperation)? as usize;
+            let active = reflection.active_uniforms.iter().any(|uniform| {
+                uniform.storage
+                    == (UniformStorage::Sampler {
+                        sampler_index: index as u32,
+                    })
+            });
+            let bound_unit = active_units
+                .get_mut(unit)
+                .ok_or(WebGlError::InvalidOperation)?;
+            if active {
+                if bound_unit.is_some_and(|kind| kind != sampler.kind) {
+                    return Err(WebGlError::InvalidOperation);
+                }
+                *bound_unit = Some(sampler.kind);
+            }
+            Ok((sampler, unit, active))
+        })
 }

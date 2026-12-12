@@ -296,6 +296,7 @@ struct ProgramObject {
     /// sampler member index.
     sampler_texture_units: Vec<Option<u32>>,
     link_status: bool,
+    validate_status: bool,
     info_log: String,
 }
 
@@ -347,6 +348,8 @@ pub struct WebGlContext {
     bound_texture_3d_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
     bound_texture_array_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
     active_texture_unit: u32,
+    sampler_objects: HashMap<ObjectId, samplers::TextureSampling>,
+    bound_samplers: [Option<ObjectId>; MAX_TEXTURE_IMAGE_UNITS],
     unpack_alignment: u32,
     unpack_row_length: u32,
     unpack_skip_pixels: u32,
@@ -516,6 +519,8 @@ impl WebGlContext {
             bound_texture_3d_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             bound_texture_array_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             active_texture_unit: 0,
+            sampler_objects: HashMap::new(),
+            bound_samplers: [None; MAX_TEXTURE_IMAGE_UNITS],
             unpack_alignment: 4,
             unpack_row_length: 0,
             unpack_skip_pixels: 0,

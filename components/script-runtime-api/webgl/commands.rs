@@ -3,8 +3,7 @@
 
 use super::*;
 use webgl_api::{
-    ContextAttributes, ObjectId, ObjectKind, PowerPreference, Profile, QueryCommand,
-    UniformList,
+    ContextAttributes, ObjectId, ObjectKind, PowerPreference, Profile, QueryCommand, UniformList,
 };
 
 mod blend;
@@ -187,6 +186,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         },
         "getError" => GetError,
         "isContextLost" => IsContextLost,
+        "loseContext" => LoseContext,
         "flush" => Flush,
         "finish" => Finish,
         "fenceSync" | "clientWaitSync" | "waitSync" | "getSyncParameter" => {
@@ -302,6 +302,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         },
         "getAttachedShaders" => GetAttachedShaders(id!(2)),
         "linkProgram" => LinkProgram(id!(2)),
+        "validateProgram" => ValidateProgram(id!(2)),
         "getProgramParameter" => GetProgramParameter {
             program: id!(2),
             pname: n!(3, u32),
@@ -442,12 +443,6 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                 _ => Uniform4uiv { location, data },
             }
         },
-        "createTexture" => CreateTexture,
-        "bindTexture" => BindTexture {
-            target: n!(2, u32),
-            texture: id!(3),
-        },
-        "activeTexture" => ActiveTexture(n!(2, u32)),
         "pixelStorei" => PixelStorei {
             pname: n!(2, u32),
             value: n!(3, i32),
@@ -482,6 +477,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                 "shader" => ObjectKind::Shader,
                 "program" => ObjectKind::Program,
                 "texture" => ObjectKind::Texture,
+                "sampler" => ObjectKind::Sampler,
                 "vertexArray" => ObjectKind::VertexArray,
                 "sync" => ObjectKind::Sync,
                 "transformFeedback" => ObjectKind::TransformFeedback,
@@ -585,7 +581,9 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                 },
             }
         },
-        "texImage2D" | "texSubImage2D" | "texStorage2D" | "copyTexImage2D"
+        "createTexture" | "bindTexture" | "activeTexture"
+        | "createSampler" | "bindSampler" | "getSamplerParameter" | "setSamplerParameter"
+        | "texImage2D" | "texSubImage2D" | "texStorage2D" | "copyTexImage2D"
         | "copyTexSubImage2D" | "getTexParameter" | "setTexParameter" | "texImage3D"
         | "texSubImage3D" | "texStorage3D" | "copyTexSubImage3D" => {
             return textures::decode::<E>(cx, &name);

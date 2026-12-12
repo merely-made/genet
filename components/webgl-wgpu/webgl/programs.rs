@@ -136,6 +136,7 @@ impl WebGlContext {
                 uniform_block_bindings: Vec::new(),
                 sampler_texture_units: Vec::new(),
                 link_status: false,
+                validate_status: false,
                 info_log: String::new(),
             },
         );
@@ -299,6 +300,7 @@ impl WebGlContext {
         program_object.pipelines.clear();
         program_object.feedback.install(feedback);
         program_object.link_status = true;
+        program_object.validate_status = false;
         program_object.info_log.clear();
     }
 

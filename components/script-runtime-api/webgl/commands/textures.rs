@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use webgl_api::{PixelArrayKind, PixelSource};
+use webgl_api::{PixelArrayKind, PixelSource, SamplerCommand};
 
 pub(super) fn decode<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
@@ -15,6 +15,26 @@ pub(super) fn decode<E: ScriptEngine>(
         };
     }
     Ok(match name {
+        "createTexture" => CreateTexture,
+        "bindTexture" => BindTexture {
+            target: n!(2, u32),
+            texture: object::<E>(cx, 3)?,
+        },
+        "activeTexture" => ActiveTexture(n!(2, u32)),
+        "createSampler" => Sampler(SamplerCommand::Create),
+        "bindSampler" => Sampler(SamplerCommand::Bind {
+            unit: n!(2, u32),
+            sampler: object::<E>(cx, 3)?,
+        }),
+        "getSamplerParameter" => Sampler(SamplerCommand::Parameter {
+            sampler: object::<E>(cx, 2)?,
+            pname: n!(3, u32),
+        }),
+        "setSamplerParameter" => Sampler(SamplerCommand::SetParameter {
+            sampler: object::<E>(cx, 2)?,
+            pname: n!(3, u32),
+            value: number::<E>(cx, 4)?,
+        }),
         "texImage2D" => TexImage2D {
             target: n!(2, u32),
             level: n!(3, i32),
@@ -147,6 +167,7 @@ fn source<E: ScriptEngine>(
             }
         },
         11 => PixelArrayKind::UnavailableDom,
+        13 => PixelArrayKind::LostWebGlCanvas,
         12 => PixelArrayKind::UnpackBuffer {
             offset: number::<E>(cx, at)? as i64,
         },
@@ -167,7 +188,7 @@ fn source<E: ScriptEngine>(
                 Vec::new()
             }
         },
-        11 | 12 => Vec::new(),
+        11..=13 => Vec::new(),
         _ => {
             let value = cx.arg(at);
             cx.copy_uint8_array(&value)?

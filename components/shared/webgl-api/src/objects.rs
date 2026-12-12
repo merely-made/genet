@@ -48,3 +48,28 @@ pub enum VertexAttribIntegerCommand {
         words: Vec<u32>,
     },
 }
+
+#[derive(Debug, PartialEq)]
+pub enum SamplerCommand {
+    Create,
+    Bind {
+        unit: u32,
+        sampler: ObjectId,
+    },
+    Parameter {
+        sampler: ObjectId,
+        pname: u32,
+    },
+    SetParameter {
+        sampler: ObjectId,
+        pname: u32,
+        value: f64,
+    },
+}
+
+#[derive(Debug, PartialEq)]
+pub struct UniformList<T> {
+    pub values: Vec<T>,
+    pub src_offset: u64,
+    pub src_length: u32,
+}

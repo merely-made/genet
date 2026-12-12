@@ -411,3 +411,34 @@ fn webgl_context_loss_and_restore_recreate_default_framebuffer() {
     context.clear(wgpu::Color::BLACK);
     assert_eq!(context.get_error(), WebGlError::NoError);
 }
+
+#[test]
+fn dispatched_loss_replaces_errors_and_resets_the_context() {
+    use webgl_api::{Command, Reply, SamplerCommand};
+
+    let mut context = make_context(4, 4);
+    context.profile = Profile::WebGl1;
+    assert_eq!(context.dispatch(Command::Sampler(SamplerCommand::Create)), Reply::Null);
+    assert_eq!(context.get_error(), WebGlError::InvalidOperation);
+    for profile in [Profile::WebGl1, Profile::WebGl2] {
+        context.profile = profile;
+        assert!(matches!(
+            context.dispatch(Command::GetExtension("webgl_lose_context".into())),
+            Reply::Extension { name, .. } if name == "WEBGL_lose_context"
+        ));
+        context.dispatch(Command::Enable(0));
+        assert_eq!(context.dispatch(Command::LoseContext), Reply::None);
+        assert_eq!(context.dispatch(Command::IsContextLost), Reply::Bool(true));
+        assert_eq!(context.dispatch(Command::GetSupportedExtensions), Reply::Null);
+        assert_eq!(context.dispatch(Command::CheckFramebufferStatus(0x8d40)), Reply::Int(0x8cdd));
+        assert_eq!(context.get_error(), WebGlError::ContextLostWebgl);
+        context.dispatch(Command::Clear(0));
+        assert_eq!(context.get_error(), WebGlError::NoError);
+        context.dispatch(Command::LoseContext);
+        assert_eq!(context.get_error(), WebGlError::InvalidOperation);
+        context.dispatch(Command::LoseContext);
+        context.restore_context().unwrap();
+        assert_eq!(context.get_error(), WebGlError::NoError);
+        assert_eq!(context.dispatch(Command::IsContextLost), Reply::Bool(false));
+    }
+}

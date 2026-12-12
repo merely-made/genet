@@ -96,6 +96,15 @@ fn verify_integer_sampling<E: ScriptEngine>() {
         sampler2d('native high words at texel center', [0.25,0.25,0], uint(0));
         sampler2d('default REPEAT with negative S', [-0.25,0.25,0], uint(1));
         sampler2d('default REPEAT on T', [0.25,1.25,0], uint(0));
+        var override = gl.createSampler();
+        gl.samplerParameteri(override, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.samplerParameteri(override, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.samplerParameteri(override, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.bindSampler(0, override);
+        sampler2d('sampler overrides integer addressing', [-0.25,0.25,0], uint(0));
+        check(gl.getTexParameter(target, gl.TEXTURE_WRAP_S) === gl.REPEAT, 'texture state unchanged');
+        gl.deleteSampler(override);
+        sampler2d('deletion restores the texture wrap', [-0.25,0.25,0], uint(1));
         gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT);
         sampler2d('MIRRORED_REPEAT past upper S', [1.25,0.25,0], uint(1));
         sampler2d('MIRRORED_REPEAT at negative S', [-0.25,0.25,0], uint(0));
@@ -125,6 +134,12 @@ fn verify_integer_sampling<E: ScriptEngine>() {
         gl.texParameteri(target, gl.TEXTURE_BASE_LEVEL, 1);
         gl.texParameteri(target, gl.TEXTURE_MAX_LEVEL, 1);
         level2d('base and max levels restrict the texture view', [0.25,0.25,0], uint(11), 0, 3);
+        var levels = gl.createSampler();
+        gl.samplerParameteri(levels, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_NEAREST);
+        gl.samplerParameteri(levels, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.bindSampler(0, levels);
+        level2d('sampler preserves texture base and max', [0.25,0.25,0], uint(11), 0, 3);
+        gl.deleteSampler(levels);
         gl.texParameteri(target, gl.TEXTURE_MAX_LEVEL, 0);
         level2d('immutable max level is clamped up to base', [0.25,0.25,0], uint(11), 0, 3);
 

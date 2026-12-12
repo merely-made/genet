@@ -51,7 +51,7 @@
   var restoreContext = sink('__webgl_restore_context');
   var nativeDispatch = sink('__webgl_dispatch');
   function send(ctx, command, ...args) {
-    return ctx.dispatch(S(ctx.id), command, ...args);
+    return ctx.lost ? null : ctx.dispatch(S(ctx.id), command, ...args);
   }
   function setDrawingBuffer(state, reply) {
     if (!reply) return;
@@ -93,7 +93,7 @@
     BYTE: 0x1400, FLOAT: 0x1406, INT: 0x1404, SHORT: 0x1402,
     UNSIGNED_BYTE: 0x1401, UNSIGNED_SHORT: 0x1403, UNSIGNED_INT: 0x1405,
     VERTEX_SHADER: 0x8B31, FRAGMENT_SHADER: 0x8B30,
-    SHADER_TYPE: 0x8B4F, DELETE_STATUS: 0x8B80, COMPILE_STATUS: 0x8B81, LINK_STATUS: 0x8B82,
+    SHADER_TYPE: 0x8B4F, DELETE_STATUS: 0x8B80, COMPILE_STATUS: 0x8B81, LINK_STATUS: 0x8B82, VALIDATE_STATUS: 0x8B83,
     ATTACHED_SHADERS: 0x8B85, ACTIVE_UNIFORMS: 0x8B86, ACTIVE_ATTRIBUTES: 0x8B89,
     FLOAT_VEC2: 0x8B50, FLOAT_VEC3: 0x8B51, FLOAT_VEC4: 0x8B52,
     SAMPLER_2D: 0x8B5E, SAMPLER_CUBE: 0x8B60,
@@ -186,9 +186,10 @@
   function makeResource(ctx, constructor, kind, id) {
     if (id == null) return null;
     var value = create(constructor.prototype);
-    set(resources, value, { owner: ctx, generation: ctx.lost ? null : ctx.generation, kind: kind, id: id });
-    if (!ctx.lost && (kind === 'buffer' || kind === 'vertexArray' || kind === 'vertexArrayOES' || kind === 'framebuffer' ||
-        kind === 'texture' || kind === 'renderbuffer' || kind === 'transformFeedback' || kind === 'query' ||
+    var invalid = ctx.lost || id === '0';
+    set(resources, value, { owner: ctx, generation: invalid ? null : ctx.generation, kind: kind, id: id });
+    if (!invalid && (kind === 'buffer' || kind === 'vertexArray' || kind === 'vertexArrayOES' || kind === 'framebuffer' ||
+        kind === 'texture' || kind === 'sampler' || kind === 'renderbuffer' || kind === 'transformFeedback' || kind === 'query' ||
         kind === 'program' || kind === 'shader')) {
       var cache = ctx.queryWrappers;
       var entry = cache[id] = Weak ? new Weak(value) : value;
@@ -213,6 +214,8 @@
   function initContext(token, self, id, width, height, profile, attributes) {
     if (token !== constructionToken) throw new TypeError('Illegal constructor');
     var state = { id: id, life: lifetime(), generation: 0, lost: false,
+      simulated: false, retryRestore: false, invalidLossOperation: false,
+      makeLossExtension: makeLossExtension, lossExtension: null,
       notify: false, eligible: false, pendingError: 0, canvas: null, width: width, height: height,
       profile: profile, attributes: attributes, externalTextureKey: '', dispatch: nativeDispatch,
       queryWrappers: create(null), wrapQueryResult: wrapQueryResult, makeVertexExtension: makeVertexExtension };
@@ -250,7 +253,7 @@
     FLOAT_MAT3x4: 0x8B68, FLOAT_MAT4x2: 0x8B69, FLOAT_MAT4x3: 0x8B6A,
     RED: 0x1903, RG: 0x8227, R8: 0x8229, RG8: 0x822B, RGB8: 0x8051,
     RGBA8: 0x8058, SRGB8: 0x8C41, SRGB8_ALPHA8: 0x8C43, RGB565: 0x8D62, RGBA4: 0x8056, RGB5_A1: 0x8057,
-    VERTEX_ARRAY_BINDING: 0x85B5, VERTEX_ATTRIB_ARRAY_INTEGER: 0x88FD,
+    SAMPLER_BINDING: 0x8919, VERTEX_ARRAY_BINDING: 0x85B5, VERTEX_ATTRIB_ARRAY_INTEGER: 0x88FD,
     VERTEX_ATTRIB_ARRAY_DIVISOR: 0x88FE, HALF_FLOAT: 0x140B,
     INT_2_10_10_10_REV: 0x8D9F, UNSIGNED_INT_2_10_10_10_REV: 0x8368,
     UNSIGNED_INT_10F_11F_11F_REV: 0x8C3B, UNSIGNED_INT_5_9_9_9_REV: 0x8C3E,
@@ -310,7 +313,12 @@
   P.getError = function() {
     var ctx = contextState(this), error = ctx.pendingError;
     ctx.pendingError = K.NO_ERROR;
-    return error || (ctx.lost ? K.NO_ERROR : parseInteger(send(ctx, 'getError'), 10) | 0);
+    if (error) return error;
+    if (ctx.invalidLossOperation) {
+      ctx.invalidLossOperation = false;
+      return K.INVALID_OPERATION;
+    }
+    return ctx.lost ? K.NO_ERROR : parseInteger(send(ctx, 'getError'), 10) | 0;
   };
   installReadPixels(P);
   P.scissor = function(x, y, w, h) { send(contextState(this), 'scissor', i32(x), i32(y), i32(w), i32(h)); };
@@ -392,11 +400,15 @@
     var ctx = contextState(this);
     send(ctx, 'linkProgram', resourceId(ctx, program, 'program'));
   };
+  P.validateProgram = function(program) {
+    var ctx = contextState(this);
+    send(ctx, 'validateProgram', resourceId(ctx, program, 'program'));
+  };
   P.getProgramParameter = function(program, pname) {
     var ctx = contextState(this), name = u32(pname);
     var reply = send(ctx, 'getProgramParameter', resourceId(ctx, program, 'program'), name);
     if (reply === null) return null;
-    return name === K.LINK_STATUS || name === K.DELETE_STATUS ? reply === '1' : N(reply);
+    return name === K.LINK_STATUS || name === K.VALIDATE_STATUS || name === K.DELETE_STATUS ? reply === '1' : N(reply);
   };
   P.getProgramInfoLog = function(program) {
     var ctx = contextState(this);
@@ -486,6 +498,7 @@
     var ctx = contextState(this), name = u32(pname);
     var kind = 'buffer';
     if (name === core2.VERTEX_ARRAY_BINDING) kind = ctx.profile === 2 ? 'vertexArray' : 'vertexArrayOES';
+    else if (name === core2.SAMPLER_BINDING) kind = 'sampler';
     else if (name === K.CURRENT_PROGRAM) kind = 'program';
     else if (name === K.FRAMEBUFFER_BINDING || name === core2.READ_FRAMEBUFFER_BINDING) kind = 'framebuffer';
     else if (name === renderbufferEnums.RENDERBUFFER_BINDING) kind = 'renderbuffer';
@@ -513,7 +526,7 @@
   // Loss suppresses commands and uses the WebGL return values for the
   // represented getter types. Invalidated resources on a restored context
   // report INVALID_OPERATION without issuing their old numeric handle.
-  var unavailable = { __proto__: null, getProgramParameter: null, getUniform: null,
+  var unavailable = { __proto__: null, getBufferParameter: null, getProgramParameter: null, getUniform: null,
     getTexParameter: null, getRenderbufferParameter: null, getFramebufferAttachmentParameter: null,
     getShaderParameter: null, getUniformLocation: null, getAttribLocation: -1,
     getActiveAttrib: null, getActiveUniform: null, getVertexAttrib: null, getVertexAttribOffset: 0,
@@ -528,6 +541,7 @@
           case 'createBuffer': return makeResource(ctx, WebGLBuffer, 'buffer', '0');
           case 'createFramebuffer': return makeResource(ctx, WebGLFramebuffer, 'framebuffer', '0');
           case 'createRenderbuffer': return makeResource(ctx, WebGLRenderbuffer, 'renderbuffer', '0');
+          case 'checkFramebufferStatus': return renderbufferEnums.FRAMEBUFFER_UNSUPPORTED;
           case 'createProgram': return makeResource(ctx, WebGLProgram, 'program', '0');
           case 'createTexture': return makeResource(ctx, WebGLTexture, 'texture', '0');
           case 'createShader':

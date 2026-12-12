@@ -33,7 +33,7 @@
   }
   feedbackMethods.createTransformFeedback = function() {
     var ctx = feedbackContext(this, arguments.length, 0);
-    return ctx.wrapQueryResult(ctx, 'transformFeedback', send(ctx, 'createTransformFeedback'));
+    return ctx.wrapQueryResult(ctx, 'transformFeedback', ctx.lost ? '0' : send(ctx, 'createTransformFeedback'));
   };
   feedbackMethods.bindTransformFeedback = function(target, object) {
     var ctx = feedbackContext(this, arguments.length, 2);

@@ -35,7 +35,10 @@ function installTextureImages(P, P2) {
     if (!shortForm && ctx.profile === 2 && typeof value === 'number') return { args: [value, 12] };
     if (shortForm || ctx.profile === 2) {
       var snapshot = snapshotWebGlCanvas(value);
-      if (snapshot === null) return { width: 0, height: 0, args: [null, 11] };
+      if (snapshot === null) {
+      var source = get(canvasContexts, value);
+      return { width: 0, height: 0, args: [null, source && source.lost ? 13 : 11] };
+    }
       if (snapshot) return {
         width: snapshot.width, height: snapshot.height,
         args: [snapshot.bytes, 9, snapshot.width, snapshot.height, snapshot.premultiplied ? 3 : 2]

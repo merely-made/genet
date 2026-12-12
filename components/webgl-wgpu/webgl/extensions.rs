@@ -312,7 +312,12 @@ const CATALOG: &[Entry] = &[
     },
     Entry::missing("WEBGL_draw_buffers", One, DrawBuffers),
     Entry::missing("WEBGL_draw_instanced_base_vertex_base_instance", Two, Core),
-    Entry::missing("WEBGL_lose_context", Both, Core),
+    Entry {
+        name: "WEBGL_lose_context",
+        profile: Both,
+        requires: Core,
+        semantics: Semantics::Constants(&[]),
+    },
     Entry::missing("WEBGL_multi_draw", Both, Core),
     Entry::missing(
         "WEBGL_multi_draw_instanced_base_vertex_base_instance",

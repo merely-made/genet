@@ -199,7 +199,15 @@ impl WebGlContext {
                 self.pending_syncs.remove(&object.0);
             },
             ObjectKind::Query => self.queries.delete(object),
-            ObjectKind::Sampler | ObjectKind::TransformFeedback => {},
+            ObjectKind::Sampler => {
+                self.sampler_objects.remove(&object);
+                for unit in &mut self.bound_samplers {
+                    if *unit == Some(object) {
+                        *unit = None;
+                    }
+                }
+            },
+            ObjectKind::TransformFeedback => {},
         }
         true
     }

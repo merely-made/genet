@@ -49,6 +49,14 @@ impl WebGlContext {
         if matches!(command, Command::IsContextLost) {
             return Reply::Bool(self.lost);
         }
+        if matches!(command, Command::LoseContext) {
+            if self.lost {
+                self.record_error(WebGlError::InvalidOperation);
+            } else {
+                self.lose_context();
+            }
+            return Reply::None;
+        }
         let client_wait = matches!(command, Command::ClientWaitSync { .. });
         if self.lost {
             return match command {
@@ -61,6 +69,7 @@ impl WebGlContext {
                     Reply::Int(-1)
                 },
                 Command::GetVertexAttribOffset { .. } => Reply::Int(0),
+                Command::CheckFramebufferStatus(_) => Reply::Int(0x8cdd),
                 Command::IsEnabled(_) | Command::IsObject { .. } => Reply::Bool(false),
                 Command::ClientWaitSync { .. } => Reply::Int(i64::from(sync::WAIT_FAILED)),
                 _ => Reply::Null,
@@ -130,14 +139,17 @@ impl WebGlContext {
                     | WaitSync { .. }
                     | GetSyncParameter { .. }
                     | Query(_)
+                    | Sampler(_)
                     | Delete {
                         kind: ObjectKind::Sync
+                            | ObjectKind::Sampler
                             | ObjectKind::TransformFeedback
                             | ObjectKind::Query,
                         ..
                     }
                     | IsObject {
                         kind: ObjectKind::Sync
+                            | ObjectKind::Sampler
                             | ObjectKind::TransformFeedback
                             | ObjectKind::Query,
                         ..
@@ -173,7 +185,7 @@ impl WebGlContext {
                 offset,
                 source,
             } => self.buffer_sub_data(target, offset, &source)?,
-            GetError | IsContextLost => unreachable!("handled before execution"),
+            GetError | IsContextLost | LoseContext => unreachable!("handled before execution"),
             Flush => {
                 self.flush_commands();
                 Reply::None
@@ -206,6 +218,7 @@ impl WebGlContext {
                 Reply::Bool(syncs || queries)
             },
             Query(command) => self.query_command(command)?,
+            Sampler(command) => self.sampler_command(command)?,
             UniformBlock(command) => self.uniform_block_command(command)?,
             ClearColor(value) => {
                 self.clear_color = value.map(|channel| channel.clamp(0.0, 1.0));
@@ -340,6 +353,7 @@ impl WebGlContext {
             | DetachShader { .. }
             | GetAttachedShaders(_)
             | LinkProgram(_)
+            | ValidateProgram(_)
             | GetProgramParameter { .. }
             | GetProgramInfoLog(_)) => self.shader_program_command(command)?,
             GetActiveAttrib { program, index } => {

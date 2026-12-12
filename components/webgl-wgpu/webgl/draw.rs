@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use super::pipeline::{GroupZeroResources, build_group_zero_bind_group, build_render_pipeline};
+use super::pipeline::{GroupZeroResources, build_render_pipeline};
 use super::*;
 
 mod commands;
@@ -24,6 +24,7 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
+        self.invalidate_draw_images();
         let depth_stencil = match self.draw_depth_stencil(mode) {
             Ok(state) => state,
             Err(error) => {
@@ -50,7 +51,6 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let uniform_block_bytes = program.uniform_block_bytes.clone();
         let sampler_texture_units = program.sampler_texture_units.clone();
         let uniform_blocks =
             match self.resolve_uniform_blocks(&reflection, &program.uniform_block_bindings) {
@@ -121,7 +121,6 @@ impl WebGlContext {
         };
 
         let resources = GroupZeroResources {
-            default_uniforms: &uniform_block_bytes,
             samplers: &sampler_views,
             uniform_blocks: &uniform_blocks,
         };
@@ -160,7 +159,7 @@ impl WebGlContext {
             };
             program.cache_render_pipeline(&pipeline_key, pipeline);
         }
-        let Some(program) = self.programs.get(&program_id) else {
+        let Some(program) = self.programs.get_mut(&program_id) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
@@ -169,9 +168,26 @@ impl WebGlContext {
             return;
         };
 
-        let group_zero = pipeline.group_zero_layout.as_ref().map(|layout| {
-            build_group_zero_bind_group(&self.canvas.device, layout, resources, false)
-        });
+        let group_zero = match pipeline
+            .group_zero_layout
+            .as_ref()
+            .map(|layout| {
+                program.bindings.group(
+                    &self.canvas,
+                    layout,
+                    &program.uniform_block_bytes,
+                    resources,
+                    false,
+                )
+            })
+            .transpose()
+        {
+            Ok(group) => group,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
 
         let depth_stencil_attachment = depth_stencil
             .as_ref()
@@ -200,7 +216,7 @@ impl WebGlContext {
                 pass.set_stencil_reference(target.reference);
             }
             if let Some(group) = group_zero.as_ref() {
-                pass.set_bind_group(0, &group.bind_group, &[]);
+                pass.set_bind_group(0, group, &[]);
             }
             if (self.cull_enabled && self.cull_face.is_none())
                 || !self.apply_draw_state(&mut pass, colors.extent)
@@ -255,6 +271,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }
+        self.invalidate_draw_images();
         let depth_stencil = match self.draw_depth_stencil(mode) {
             Ok(state) => state,
             Err(error) => {
@@ -281,7 +298,6 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let uniform_block_bytes = program.uniform_block_bytes.clone();
         let sampler_texture_units = program.sampler_texture_units.clone();
         let uniform_blocks =
             match self.resolve_uniform_blocks(&reflection, &program.uniform_block_bindings) {
@@ -374,7 +390,7 @@ impl WebGlContext {
             };
             program.cache_render_pipeline(&pipeline_key, pipeline);
         }
-        let Some(program) = self.programs.get(&program_id) else {
+        let Some(program) = self.programs.get_mut(&program_id) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
@@ -383,18 +399,29 @@ impl WebGlContext {
             return;
         };
 
-        let group_zero = pipeline.group_zero_layout.as_ref().map(|layout| {
-            build_group_zero_bind_group(
-                &self.canvas.device,
-                layout,
-                GroupZeroResources {
-                    default_uniforms: &uniform_block_bytes,
-                    samplers: &sampler_views,
-                    uniform_blocks: &uniform_blocks,
-                },
-                false,
-            )
-        });
+        let group_zero = match pipeline
+            .group_zero_layout
+            .as_ref()
+            .map(|layout| {
+                program.bindings.group(
+                    &self.canvas,
+                    layout,
+                    &program.uniform_block_bytes,
+                    GroupZeroResources {
+                        samplers: &sampler_views,
+                        uniform_blocks: &uniform_blocks,
+                    },
+                    false,
+                )
+            })
+            .transpose()
+        {
+            Ok(group) => group,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
 
         let depth_stencil_attachment = depth_stencil
             .as_ref()
@@ -423,7 +450,7 @@ impl WebGlContext {
                 pass.set_stencil_reference(target.reference);
             }
             if let Some(group) = group_zero.as_ref() {
-                pass.set_bind_group(0, &group.bind_group, &[]);
+                pass.set_bind_group(0, group, &[]);
             }
             if (self.cull_enabled && self.cull_face.is_none())
                 || !self.apply_draw_state(&mut pass, colors.extent)

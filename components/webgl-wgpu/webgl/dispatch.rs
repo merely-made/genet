@@ -96,7 +96,9 @@ impl WebGlContext {
                     | Command::DrawElements { .. }
                     | Command::DrawElementsInstanced { .. }
             );
-        let result = self.execute(command);
+        // Also cover transient driver allocations during encoding and submission.
+        let device = self.canvas.device.clone();
+        let result = allocation::checked(&device, || self.execute(command)).and_then(|r| r);
         if default_draw && result.is_ok() {
             self.note_canvas_damage();
         }
@@ -164,7 +166,10 @@ impl WebGlContext {
             PresentCanvas => self.present_canvas_pixels(),
             Resize { width, height } => {
                 let (width, height) = fit_drawing_buffer(&self.canvas.device, width, height);
-                if self.resize(width, height).is_err() {
+                if let Err(error) = self.resize(width, height) {
+                    if error == WebGlCanvasError::OutOfMemory {
+                        return Err(WebGlError::OutOfMemory);
+                    }
                     self.lose_context();
                     return Ok(Reply::Null);
                 }

@@ -108,23 +108,19 @@ impl WebGlContext {
             return Err(WebGlError::InvalidOperation);
         }
         let dimension = view_dimension(sampler);
-        if shadow && let Some(source) = images.direct {
-            return Ok(Some(source.texture.create_view(
-                &wgpu::TextureViewDescriptor {
-                    aspect: wgpu::TextureAspect::DepthOnly,
-                    dimension: Some(dimension),
-                    base_mip_level: source.mip,
-                    mip_level_count: Some(images.levels.len() as u32),
-                    ..Default::default()
-                },
-            )));
-        }
-        Ok(Some(resolve_depth_images(
-            &self.canvas,
-            images,
-            dimension,
-            shadow,
-        )))
+        self.sampling_views
+            .resolve(id, (dimension, images.base, highest, shadow), || {
+                if shadow && let Some(source) = images.direct {
+                    return Ok(source.texture.create_view(&wgpu::TextureViewDescriptor {
+                        aspect: wgpu::TextureAspect::DepthOnly,
+                        dimension: Some(dimension),
+                        base_mip_level: source.mip,
+                        mip_level_count: Some(images.levels.len() as u32),
+                        ..Default::default()
+                    }));
+                }
+                resolve_depth_images(&self.canvas, images, dimension, shadow)
+            })
     }
 
     fn depth_sample_images(
@@ -227,27 +223,30 @@ fn resolve_depth_images(
     images: DepthImages<'_>,
     dimension: wgpu::TextureViewDimension,
     shadow: bool,
-) -> wgpu::TextureView {
+) -> Result<wgpu::TextureView, WebGlError> {
     let format = if shadow {
         images.levels[0][0].texture.format()
     } else {
         wgpu::TextureFormat::R32Float
     };
     let device = &canvas.device;
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("WebGL resolved depth sampling images"),
-        size: wgpu::Extent3d {
-            width: images.size.0,
-            height: images.size.1,
-            depth_or_array_layers: images.levels[0].len() as u32,
+    let texture = allocation::texture(
+        device,
+        &wgpu::TextureDescriptor {
+            label: Some("WebGL resolved depth sampling images"),
+            size: wgpu::Extent3d {
+                width: images.size.0,
+                height: images.size.1,
+                depth_or_array_layers: images.levels[0].len() as u32,
+            },
+            mip_level_count: images.levels.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
         },
-        mip_level_count: images.levels.len() as u32,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
+    )?;
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("WebGL native depth sample for projection"),
         entries: &[wgpu::BindGroupLayoutEntry {
@@ -312,7 +311,7 @@ fn resolve_depth_images(
         }
     }
     canvas.queue.submit([encoder.finish()]);
-    texture.create_view(&wgpu::TextureViewDescriptor {
+    Ok(texture.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(dimension),
         aspect: if shadow {
             wgpu::TextureAspect::DepthOnly
@@ -320,7 +319,7 @@ fn resolve_depth_images(
             wgpu::TextureAspect::All
         },
         ..Default::default()
-    })
+    }))
 }
 
 fn depth_slice(image: DepthLayer<'_>, aspect: wgpu::TextureAspect) -> wgpu::TextureView {

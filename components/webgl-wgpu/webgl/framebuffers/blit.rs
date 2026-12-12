@@ -145,7 +145,7 @@ impl WebGlContext {
             .any(|transfer| matches!(transfer.destination, Destination::Color(_)));
         for transfer in transfers {
             if needs_slice_snapshot(transfer.source, transfer.destination.image()) {
-                let staging = snapshot_slice(device, &mut encoder, transfer.source);
+                let staging = snapshot_slice(device, &mut encoder, transfer.source)?;
                 let staged = Transfer {
                     source: Image {
                         texture: &staging,
@@ -155,9 +155,9 @@ impl WebGlContext {
                     },
                     ..transfer
                 };
-                staged.encode(device, &mut encoder);
+                staged.encode(device, &mut encoder)?;
             } else {
-                transfer.encode(device, &mut encoder);
+                transfer.encode(device, &mut encoder)?;
             }
         }
         self.canvas.queue.submit([encoder.finish()]);
@@ -203,7 +203,7 @@ fn snapshot_slice(
     device: &wgpu::Device,
     encoder: &mut wgpu::CommandEncoder,
     source: Image<'_>,
-) -> wgpu::Texture {
+) -> Result<wgpu::Texture, WebGlError> {
     // A native sampled 3D view binds the entire mip, not just its selected
     // layer. Snapshot one slice to a disjoint resource before rendering back
     // into that mip (the same individual GL slice was rejected earlier).
@@ -212,16 +212,19 @@ fn snapshot_slice(
         height: source.size.1,
         depth_or_array_layers: 1,
     };
-    let staging = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("WebGL framebuffer blit source slice"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: TextureDimension::D3,
-        format: source.texture.format(),
-        usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    });
+    let staging = allocation::texture(
+        device,
+        &wgpu::TextureDescriptor {
+            label: Some("WebGL framebuffer blit source slice"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D3,
+            format: source.texture.format(),
+            usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+    )?;
     encoder.copy_texture_to_texture(
         wgpu::TexelCopyTextureInfo {
             texture: source.texture,
@@ -236,5 +239,5 @@ fn snapshot_slice(
         staging.as_image_copy(),
         size,
     );
-    staging
+    Ok(staging)
 }

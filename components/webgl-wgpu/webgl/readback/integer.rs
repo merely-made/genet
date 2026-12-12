@@ -21,8 +21,7 @@ pub(super) fn read_rgba_integer(
         color.layer,
         origin,
         size,
-    )
-    .ok_or(WebGlError::InvalidOperation)?;
+    )?;
     if matches!(
         format,
         TextureFormat::Rgba32Uint | TextureFormat::Rgba32Sint

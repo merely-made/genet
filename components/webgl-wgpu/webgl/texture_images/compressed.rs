@@ -110,7 +110,7 @@ impl WebGlContext {
             .extensions
             .block_format(format)
             .ok_or(WebGlError::InvalidEnum)?;
-        let id = self.bound_image_texture(kind)?;
+        let id = self.texture_for_write(kind)?;
         let [width, height] = self.image_size(level, [width, height])?;
         if depth < 0
             || (layered && depth as u32 > self.canvas.device.limits().max_texture_array_layers)
@@ -251,20 +251,23 @@ impl WebGlContext {
             None
         } else {
             let usage = row.storage_usage(&self.canvas.device)?;
-            let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("WebGL compressed image"),
-                size: wgpu::Extent3d {
-                    width: width.next_multiple_of(BLOCK_SIDE),
-                    height: height.next_multiple_of(BLOCK_SIDE),
-                    depth_or_array_layers: layers,
+            let texture = allocation::texture(
+                &self.canvas.device,
+                &wgpu::TextureDescriptor {
+                    label: Some("WebGL compressed image"),
+                    size: wgpu::Extent3d {
+                        width: width.next_multiple_of(BLOCK_SIDE),
+                        height: height.next_multiple_of(BLOCK_SIDE),
+                        depth_or_array_layers: layers,
+                    },
+                    mip_level_count: mip_levels,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: format.native,
+                    usage,
+                    view_formats: &[],
                 },
-                mip_level_count: mip_levels,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: format.native,
-                usage,
-                view_formats: &[],
-            });
+            )?;
             let view = texture.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(match kind {
                     TextureKind::Texture2D => wgpu::TextureViewDimension::D2,

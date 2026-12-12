@@ -71,20 +71,23 @@ impl WebGlContext {
                 Some(TextureSampleType::Uint) => TextureFormat::Rgba8Uint,
                 _ => TextureFormat::Rgba8Unorm,
             };
-            let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("WebGL raster without a color target"),
-                size: wgpu::Extent3d {
-                    width: extent.0,
-                    height: extent.1,
-                    depth_or_array_layers: 1,
+            let texture = allocation::texture(
+                &self.canvas.device,
+                &wgpu::TextureDescriptor {
+                    label: Some("WebGL raster without a color target"),
+                    size: wgpu::Extent3d {
+                        width: extent.0,
+                        height: extent.1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
                 },
-                mip_level_count: 1,
-                sample_count,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
+            )?;
             result.targets = vec![Some(ColorTarget {
                 view: texture.create_view(&Default::default()),
                 format,

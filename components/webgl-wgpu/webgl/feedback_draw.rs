@@ -129,6 +129,21 @@ impl WebGlContext {
                 .feedback
                 .pipeline = Some((key, pipeline));
         }
+        let program = self.programs.get_mut(&active.program).expect("linked");
+        let layout = &program
+            .feedback
+            .pipeline
+            .as_ref()
+            .expect("created")
+            .1
+            .resources;
+        let group = program.bindings.group(
+            &self.canvas,
+            layout,
+            &program.uniform_block_bytes,
+            resources,
+            true,
+        )?;
         let program = &self.programs[&active.program];
         let feedback = &program.feedback;
         let shader = feedback.shader.as_ref().expect("capture remains linked");
@@ -143,14 +158,22 @@ impl WebGlContext {
                     label: Some("WebGL transform feedback capture"),
                 });
         let mut processed = 0;
+        let mut gather_slot = 0;
+        let mut scatter_slot = 0;
         while processed < records {
             let batch = (records - processed).min(max_records) as u32;
-            let input = self.feedback_input(
+            let input = pipeline.input(
+                &self.canvas.device,
+                u64::from(batch) * u64::from(shader.input_stride_words) * 4,
+            )?;
+            self.feedback_input(
                 program,
                 shader,
-                vertices.start,
-                count,
+                vertices.start..vertices.start + count,
                 processed..processed + u64::from(batch),
+                &mut encoder,
+                &input,
+                &mut gather_slot,
             )?;
             let targets = outputs
                 .iter()
@@ -161,13 +184,14 @@ impl WebGlContext {
                 })
                 .collect::<Vec<_>>();
             pipeline.encode(
-                &self.canvas.device,
+                &self.canvas,
                 &mut encoder,
-                resources,
+                &group,
                 &input,
                 batch,
                 &targets,
-            );
+                &mut scatter_slot,
+            )?;
             processed += u64::from(batch);
         }
         self.canvas.queue.submit([encoder.finish()]);
@@ -178,7 +202,7 @@ impl WebGlContext {
             self.buffers
                 .get_mut(&id)
                 .expect("captured buffer")
-                .gpu_written = true;
+                .mark_gpu_modified();
         }
         self.feedback
             .bound_mut()

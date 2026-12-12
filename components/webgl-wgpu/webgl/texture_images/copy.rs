@@ -16,7 +16,7 @@ impl WebGlContext {
         border: i32,
     ) -> Result<(), WebGlError> {
         let (kind, layer) = image_target(target)?;
-        let id = self.bound_image_texture(kind)?;
+        let id = self.texture_for_write(kind)?;
         self.require_mutable_texture(id)?;
         if border != 0 {
             return Err(WebGlError::InvalidValue);
@@ -67,7 +67,7 @@ impl WebGlContext {
         region: Region,
     ) -> Result<(), WebGlError> {
         let (kind, layer) = image_target(target)?;
-        let id = self.bound_image_texture(kind)?;
+        let id = self.texture_for_write(kind)?;
         let image = self.image_at_level(id, kind, level, layer)?;
         if self.profile == Profile::WebGl1 && image.object.row.is_depth() {
             return Err(WebGlError::InvalidOperation);
@@ -155,8 +155,7 @@ impl WebGlContext {
                 color.layer,
                 origin,
                 [width, height],
-            )
-            .ok_or(WebGlError::InvalidOperation)?;
+            )?;
             if !image_rows {
                 flip_rows(
                     &mut pixels,
@@ -172,8 +171,7 @@ impl WebGlContext {
                 [color.level, color.layer],
                 origin,
                 [width, height],
-            )
-            .ok_or(WebGlError::InvalidOperation)?;
+            )?;
             if !image_rows {
                 flip_rows(&mut pixels, width as usize * 4);
             }

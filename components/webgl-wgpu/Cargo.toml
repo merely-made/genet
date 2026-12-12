@@ -19,8 +19,6 @@ genet-compositor = { workspace = true }
 webgl_api = { workspace = true }
 genet-essl = { version = ">=0.2.0,<0.3.0", path = "../webgl-essl" }
 wgpu = { version = "30.0.2", default-features = false, features = ["std", "parking_lot", "dx12", "metal", "vulkan", "wgsl"] }
-
-[dev-dependencies]
 pollster = "1.0"
 
 [lints]

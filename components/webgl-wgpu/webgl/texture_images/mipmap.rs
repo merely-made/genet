@@ -9,7 +9,7 @@ impl WebGlContext {
         let cube = kind == TextureKind::TextureCube;
         let volume = kind == TextureKind::Texture3D;
         let layered = volume || kind == TextureKind::Texture2DArray;
-        let id = self.bound_image_texture(kind)?;
+        let id = self.texture_for_write(kind)?;
         let sampling = self.texture_sampling.get(&id).copied().unwrap_or_default();
         let (mut base, mut max) = sampling.mip_bounds();
         let immutable = self
@@ -121,7 +121,7 @@ impl WebGlContext {
                         layer: 0,
                     }
                 };
-                reduction.encode(&mut encoder, &previous, &next, extent);
+                reduction.encode(&mut encoder, &previous, &next, extent)?;
                 previous = next;
             }
         }
@@ -164,7 +164,7 @@ impl<'a> MipReduction<'a> {
         previous: &MipSlice,
         next: &MipSlice,
         extent: [u32; 3],
-    ) {
+    ) -> Result<(), WebGlError> {
         let volume = previous.texture.dimension() == wgpu::TextureDimension::D3;
         // Array layers are independent 2D images. A volume instead
         // filters continuously in z, including when x and y are 1.
@@ -188,7 +188,7 @@ impl<'a> MipReduction<'a> {
                     },
                 ],
             });
-            let output = dst.renderable(self.device, [width, height]);
+            let output = dst.renderable(self.device, [width, height])?;
             let view = output.view();
             let slices = if volume { depth } else { 1 };
             for slice in 0..slices {
@@ -219,6 +219,7 @@ impl<'a> MipReduction<'a> {
                 }
             }
         }
+        Ok(())
     }
 }
 
@@ -265,33 +266,40 @@ impl MipSlice {
         }
     }
 
-    fn renderable(&self, device: &wgpu::Device, [width, height]: [u32; 2]) -> Self {
+    fn renderable(
+        &self,
+        device: &wgpu::Device,
+        [width, height]: [u32; 2],
+    ) -> Result<Self, WebGlError> {
         if self
             .texture
             .usage()
             .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
         {
-            return self.clone();
+            return Ok(self.clone());
         }
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("WebGL scratch target for sampled-only mipmap image"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
+        let texture = allocation::texture(
+            device,
+            &wgpu::TextureDescriptor {
+                label: Some("WebGL scratch target for sampled-only mipmap image"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.texture.format(),
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
             },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: self.texture.format(),
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        Self {
+        )?;
+        Ok(Self {
             texture,
             mip: 0,
             layer: 0,
-        }
+        })
     }
 }
 

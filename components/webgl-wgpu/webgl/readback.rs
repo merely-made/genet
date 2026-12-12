@@ -30,17 +30,21 @@ impl WebGlContext {
         self.canvas.output.damage = Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
     }
 
-    pub(super) fn snapshot_canvas(&self) -> Reply {
+    pub(super) fn snapshot_canvas(&mut self) -> Reply {
         let (width, height) = self.canvas.output.size;
-        let Some(mut pixels) = read_texture_rgba8(
+        let mut pixels = match read_texture_rgba8(
             &self.canvas.device,
             &self.canvas.queue,
             &self.canvas.output.texture,
             [0, 0],
             [0, 0],
             [width, height],
-        ) else {
-            return Reply::Null;
+        ) {
+            Ok(pixels) => pixels,
+            Err(error) => {
+                self.record_error(error);
+                return Reply::Null;
+            },
         };
         if !self.context_options.alpha {
             for pixel in pixels.chunks_exact_mut(4) {
@@ -78,18 +82,20 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidValue);
             return Ok(Vec::new());
         }
-        let Some(pixels) = read_texture_rgba8(
+        match read_texture_rgba8(
             &self.canvas.device,
             &self.canvas.queue,
             color.texture,
             [color.level, color.layer],
             [x, y],
             [width, height],
-        ) else {
-            self.record_error(WebGlError::InvalidOperation);
-            return Ok(Vec::new());
-        };
-        Ok(pixels)
+        ) {
+            Ok(pixels) => Ok(pixels),
+            Err(error) => {
+                self.record_error(error);
+                Ok(Vec::new())
+            },
+        }
     }
 
     fn read_webgl_rgba8(
@@ -119,8 +125,7 @@ impl WebGlContext {
                 [color.level, color.layer],
                 origin,
                 size,
-            )
-            .ok_or(WebGlError::InvalidOperation)?;
+            )?;
             if !image_rows {
                 flip_rows(&mut bytes, row_bytes as usize);
             }
@@ -149,7 +154,7 @@ pub(super) fn read_texture_rgba8(
     [level, layer]: [u32; 2],
     origin: [u32; 2],
     size: [u32; 2],
-) -> Option<Vec<u8>> {
+) -> Result<Vec<u8>, WebGlError> {
     use wgpu::TextureFormat::*;
     if !matches!(
         texture.format(),
@@ -161,10 +166,10 @@ pub(super) fn read_texture_rgba8(
             | Bgra8UnormSrgb
             | Rgb10a2Unorm
     ) {
-        return None;
+        return Err(WebGlError::InvalidOperation);
     }
     let mut pixels = read_texture_bytes(device, queue, texture, level, layer, origin, size)?;
-    Some(match texture.format() {
+    Ok(match texture.format() {
         R8Unorm => pixels.into_iter().flat_map(|r| [r, 0, 0, 255]).collect(),
         Rg8Unorm => pixels
             .chunks_exact(2)
@@ -209,26 +214,34 @@ pub(super) fn read_texture_bytes(
     layer: u32,
     [x, y]: [u32; 2],
     [width, height]: [u32; 2],
-) -> Option<Vec<u8>> {
+) -> Result<Vec<u8>, WebGlError> {
     if texture.format().block_dimensions() != (1, 1)
         || !texture.usage().contains(wgpu::TextureUsages::COPY_SRC)
     {
-        return None;
+        return Err(WebGlError::InvalidOperation);
     }
-    let bytes_per_pixel = texture.format().block_copy_size(None)?;
-    let row_bytes = width.checked_mul(bytes_per_pixel)?;
-    let padded_row_bytes =
-        row_bytes.checked_next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)?;
-    let buffer_size = u64::from(padded_row_bytes).checked_mul(u64::from(height))?;
-    if buffer_size > device.limits().max_buffer_size || buffer_size == 0 {
-        return None;
+    let bytes_per_pixel = texture
+        .format()
+        .block_copy_size(None)
+        .ok_or(WebGlError::InvalidOperation)?;
+    let row_bytes = width
+        .checked_mul(bytes_per_pixel)
+        .ok_or(WebGlError::OutOfMemory)?;
+    let padded_row_bytes = row_bytes
+        .checked_next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+        .ok_or(WebGlError::OutOfMemory)?;
+    let buffer_size = u64::from(padded_row_bytes)
+        .checked_mul(u64::from(height))
+        .ok_or(WebGlError::OutOfMemory)?;
+    if buffer_size == 0 {
+        return Err(WebGlError::InvalidOperation);
     }
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("webgl-wgpu read pixels buffer"),
-        size: buffer_size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
+    let buffer = allocation::buffer(
+        device,
+        "WebGL read pixels buffer",
+        buffer_size,
+        wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+    )?;
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("webgl-wgpu read pixels encoder"),
     });
@@ -259,17 +272,24 @@ pub(super) fn read_texture_bytes(
     slice.map_async(wgpu::MapMode::Read, move |result| {
         let _ = sender.send(result);
     });
-    device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-    receiver.recv().ok()?.ok()?;
-    let mapped = slice.get_mapped_range().ok()?;
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|_| WebGlError::InvalidOperation)?;
+    receiver
+        .recv()
+        .map_err(|_| WebGlError::InvalidOperation)?
+        .map_err(|_| WebGlError::InvalidOperation)?;
+    let mapped = slice
+        .get_mapped_range()
+        .map_err(|_| WebGlError::InvalidOperation)?;
     let mut pixels = Vec::new();
     pixels
         .try_reserve_exact(row_bytes as usize * height as usize)
-        .ok()?;
+        .map_err(|_| WebGlError::OutOfMemory)?;
     for row in mapped.chunks_exact(padded_row_bytes as usize) {
         pixels.extend_from_slice(&row[..row_bytes as usize]);
     }
     drop(mapped);
     buffer.unmap();
-    Some(pixels)
+    Ok(pixels)
 }

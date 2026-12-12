@@ -76,6 +76,9 @@ impl WebGlContext {
             } => {
                 let kind = self.texture_binding_kind(target)?;
                 let id = self.bound_image_texture(kind)?;
+                if matches!(pname, 0x813c | 0x813d) {
+                    self.sampling_views.invalidate(id);
+                }
                 self.texture_sampling
                     .entry(id)
                     .or_default()
@@ -238,7 +241,7 @@ impl WebGlContext {
         pixels: Option<&PixelSource>,
     ) -> Result<(), WebGlError> {
         let (kind, layer) = image_target(target)?;
-        let id = self.bound_image_texture(kind)?;
+        let id = self.texture_for_write(kind)?;
         self.require_mutable_texture(id)?;
         if border != 0 {
             return Err(WebGlError::InvalidValue);
@@ -341,7 +344,7 @@ impl WebGlContext {
             TEXTURE_CUBE_MAP => TextureKind::TextureCube,
             _ => return Err(WebGlError::InvalidEnum),
         };
-        let id = self.bound_image_texture(kind)?;
+        let id = self.texture_for_write(kind)?;
         self.require_mutable_texture(id)?;
         if let Some(format) = self.extensions.block_format(internal_format) {
             return self.store_compressed(id, kind, levels, format, [size[0], size[1], 1]);
@@ -372,7 +375,7 @@ impl WebGlContext {
         pixels: Option<&PixelSource>,
     ) -> Result<(), WebGlError> {
         let (kind, layer) = image_target(target)?;
-        let id = self.bound_image_texture(kind)?;
+        let id = self.texture_for_write(kind)?;
         let [external, ty] = format_type;
         if self.has_legacy_depth_textures() && formats::is_legacy_depth_format(external) {
             return Err(WebGlError::InvalidOperation);
@@ -522,20 +525,23 @@ impl WebGlContext {
         let gpu = if size.contains(&0) {
             None
         } else {
-            let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("WebGL texture image"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: layers,
+            let texture = allocation::texture(
+                &self.canvas.device,
+                &wgpu::TextureDescriptor {
+                    label: Some("WebGL texture image"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: layers,
+                    },
+                    mip_level_count: immutable_levels.max(1),
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: row.storage,
+                    usage,
+                    view_formats: &[],
                 },
-                mip_level_count: immutable_levels.max(1),
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: row.storage,
-                usage,
-                view_formats: &[],
-            });
+            )?;
             // Wgpu zeroes every native component. Expanded RGB needs opaque
             // alpha instead, including storage which has never been uploaded.
             if initialize {

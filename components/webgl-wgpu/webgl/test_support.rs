@@ -5,7 +5,13 @@
 use super::*;
 
 pub(super) fn make_device() -> (wgpu::Device, wgpu::Queue) {
-    make_device_with_features(wgpu::Features::empty())
+    // Match the shared render host. Creating and dropping a Vulkan device
+    // per test races the Windows driver under the default parallel harness.
+    // Contexts remain independent; non-default feature/limit tests opt out.
+    static DEVICE: std::sync::OnceLock<(wgpu::Device, wgpu::Queue)> = std::sync::OnceLock::new();
+    DEVICE
+        .get_or_init(|| make_device_with_features(wgpu::Features::empty()))
+        .clone()
 }
 
 pub(super) fn make_device_with_features(requested: wgpu::Features) -> (wgpu::Device, wgpu::Queue) {

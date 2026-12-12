@@ -5,7 +5,6 @@
 use super::pipeline::{f32_slice_to_bytes, u16_slice_to_bytes};
 use super::*;
 use webgl_api::BufferData;
-use wgpu::util::DeviceExt;
 
 pub(super) const STATIC_DRAW: u32 = 0x88e4;
 
@@ -151,6 +150,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
+        self.sampling_views.invalidate(id);
         if let Err(error) = self.define_mutable_2d(
             id,
             0,
@@ -199,28 +199,33 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         }
-        // Drop any 2D entry with this id that was sized wrong
-        // for cube reuse.
-        if let Some(existing) = self.textures.get(&id) {
-            if existing.kind != TextureKind::TextureCube || existing.size != (width, height) {
-                self.textures.remove(&id);
-            }
-        }
-        if !self.textures.contains_key(&id) {
-            let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("webgl-wgpu cube texture"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 6,
+        self.sampling_views.invalidate(id);
+        if self.textures.get(&id).is_none_or(|existing| {
+            existing.kind != TextureKind::TextureCube || existing.size != (width, height)
+        }) {
+            let texture = match allocation::texture(
+                &self.canvas.device,
+                &wgpu::TextureDescriptor {
+                    label: Some("webgl-wgpu cube texture"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 6,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
                 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
+            ) {
+                Ok(texture) => texture,
+                Err(error) => {
+                    self.record_error(error);
+                    return;
+                },
+            };
             let view = texture.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("webgl-wgpu cube texture view"),
                 dimension: Some(wgpu::TextureViewDimension::Cube),
@@ -350,33 +355,35 @@ impl WebGlContext {
             BufferData::Bytes(data) => (data.len() as u64, Some(data)),
             BufferData::Null => return Err(WebGlError::InvalidValue),
         };
-        let aligned = byte_len.checked_add(3).ok_or(WebGlError::InvalidValue)? & !3;
-        if aligned > self.canvas.device.limits().max_buffer_size {
-            return Err(WebGlError::InvalidValue);
-        }
-        let native_usage = wgpu::BufferUsages::VERTEX
+        self.replace_store(id, byte_len, bytes, usage)
+    }
+
+    fn replace_store(
+        &mut self,
+        id: WebGlBufferId,
+        byte_len: u64,
+        bytes: Option<Vec<u8>>,
+        usage: u32,
+    ) -> Result<(), WebGlError> {
+        let aligned = byte_len
+            .checked_next_multiple_of(4)
+            .ok_or(WebGlError::OutOfMemory)?;
+        let mut flags = wgpu::BufferUsages::VERTEX
             | wgpu::BufferUsages::INDEX
             | wgpu::BufferUsages::UNIFORM
             | wgpu::BufferUsages::COPY_DST
             | wgpu::BufferUsages::COPY_SRC;
-        let buffer = match &bytes {
-            None => self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("WebGL buffer"),
-                size: aligned,
-                usage: native_usage,
-                mapped_at_creation: false,
-            }),
-            Some(bytes) => {
-                self.canvas
-                    .device
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("WebGL buffer"),
-                        contents: bytes,
-                        usage: native_usage,
-                    })
+        if self.profile == Profile::WebGl2 {
+            flags |= wgpu::BufferUsages::STORAGE;
+        }
+        let device = &self.canvas.device;
+        let buffer = match bytes.as_deref() {
+            Some(data) if !data.is_empty() => {
+                allocation::initialized(device, "WebGL buffer", data, flags)?
             },
+            _ => allocation::buffer(device, "WebGL buffer", aligned, flags)?,
         };
-        self.buffers.insert(
+        let previous = self.buffers.insert(
             id,
             BufferObject {
                 buffer,
@@ -386,6 +393,11 @@ impl WebGlContext {
                 gpu_written: false,
             },
         );
+        if let Some(old) = previous {
+            for program in self.programs.values_mut() {
+                program.bindings.release_buffer(&old.buffer);
+            }
+        }
         Ok(())
     }
 
@@ -407,31 +419,9 @@ impl WebGlContext {
             return;
         };
         let bytes = f32_slice_to_bytes(data);
-        let buffer = self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("webgl-wgpu array buffer"),
-            size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::UNIFORM
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: true,
-        });
-        buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("map range")
-            .copy_from_slice(&bytes);
-        buffer.unmap();
-        self.buffers.insert(
-            id,
-            BufferObject {
-                buffer,
-                byte_len: bytes.len() as u64,
-                usage: STATIC_DRAW,
-                bytes: Some(bytes),
-                gpu_written: false,
-            },
-        );
+        if let Err(error) = self.replace_store(id, bytes.len() as u64, Some(bytes), STATIC_DRAW) {
+            self.record_error(error);
+        }
     }
 
     pub fn buffer_data_u16(&mut self, target: BufferTarget, data: &[u16], _usage: BufferUsage) {
@@ -448,33 +438,8 @@ impl WebGlContext {
             return;
         };
         let bytes = u16_slice_to_bytes(data);
-        let padded_size = bytes.len().div_ceil(4) * 4;
-        let mut padded_bytes = vec![0u8; padded_size];
-        padded_bytes[..bytes.len()].copy_from_slice(&bytes);
-        let buffer = self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("webgl-wgpu element array buffer"),
-            size: padded_size as u64,
-            usage: wgpu::BufferUsages::INDEX
-                | wgpu::BufferUsages::UNIFORM
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: true,
-        });
-        buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("map range")
-            .copy_from_slice(&padded_bytes);
-        buffer.unmap();
-        self.buffers.insert(
-            id,
-            BufferObject {
-                buffer,
-                byte_len: bytes.len() as u64,
-                usage: STATIC_DRAW,
-                bytes: Some(bytes),
-                gpu_written: false,
-            },
-        );
+        if let Err(error) = self.replace_store(id, bytes.len() as u64, Some(bytes), STATIC_DRAW) {
+            self.record_error(error);
+        }
     }
 }

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use wgpu::util::DeviceExt;
 
 impl WebGlContext {
     pub(super) fn write_image_pixels(
@@ -22,20 +21,23 @@ impl WebGlContext {
         }
         let source = stage_depth_words(row, bytes)?;
         let device = &self.canvas.device;
-        let staging = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("WebGL unpacked depth and stencil data"),
-            size: wgpu::Extent3d {
-                width: region.size[0],
-                height: region.size[1],
-                depth_or_array_layers: 1,
+        let staging = allocation::texture(
+            device,
+            &wgpu::TextureDescriptor {
+                label: Some("WebGL unpacked depth and stencil data"),
+                size: wgpu::Extent3d {
+                    width: region.size[0],
+                    height: region.size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rg32Uint,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
             },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rg32Uint,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        )?;
         write_region(
             &self.canvas.queue,
             &staging,
@@ -59,7 +61,7 @@ impl WebGlContext {
         let format = texture.format();
         let upload = DepthUpload::new(device);
         let depth = upload.pipeline(device, format, UploadPass::Depth);
-        let depth_group = upload.bind(device, &staging, region.offset, 0);
+        let depth_group = upload.bind(device, &staging, region.offset, 0)?;
         let stencil = if format.has_stencil_aspect() {
             // Native APIs do not permit arbitrary packed buffer-to-depth
             // transfers. Clear this rectangle's stencil, then replace its
@@ -68,13 +70,13 @@ impl WebGlContext {
                 .chain((0..8).map(|index| 1 << index))
                 .map(|reference| {
                     let mask = if reference == 0 { 255 } else { reference };
-                    (
+                    Ok((
                         reference,
                         upload.pipeline(device, format, UploadPass::Stencil(mask)),
-                        upload.bind(device, &staging, region.offset, reference),
-                    )
+                        upload.bind(device, &staging, region.offset, reference)?,
+                    ))
                 })
-                .collect::<Vec<_>>()
+                .collect::<Result<Vec<_>, WebGlError>>()?
         } else {
             Vec::new()
         };
@@ -220,17 +222,18 @@ impl DepthUpload {
         staging: &wgpu::TextureView,
         [x, y]: [u32; 2],
         reference: u32,
-    ) -> wgpu::BindGroup {
+    ) -> Result<wgpu::BindGroup, crate::webgl::WebGlError> {
         let bytes: Vec<_> = [x, y, reference, 0]
             .into_iter()
             .flat_map(u32::to_ne_bytes)
             .collect();
-        let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("WebGL depth/stencil write rectangle"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let params = crate::webgl::allocation::initialized(
+            device,
+            "WebGL depth/stencil write rectangle",
+            &bytes,
+            wgpu::BufferUsages::UNIFORM,
+        )?;
+        Ok(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("WebGL depth/stencil upload source and rectangle"),
             layout: &self.bind,
             entries: &[
@@ -243,7 +246,7 @@ impl DepthUpload {
                     resource: params.as_entire_binding(),
                 },
             ],
-        })
+        }))
     }
 
     fn pipeline(

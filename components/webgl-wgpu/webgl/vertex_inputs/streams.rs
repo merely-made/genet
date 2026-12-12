@@ -7,6 +7,8 @@
 use super::super::pipeline::{vertex_format, vertex_stride};
 use super::super::vertex_arrays::scalar_size;
 use super::*;
+mod gather;
+pub(in crate::webgl) use gather::Gather;
 
 #[derive(Clone, Copy)]
 struct Array<'a> {
@@ -149,6 +151,9 @@ impl WebGlContext {
                 source: self.column_source(index, attr.kind, max_vertex, instances)?,
             });
         }
+        if self.feedback.discard {
+            return Ok((Vec::new(), Vec::new()));
+        }
         let limit = self.canvas.device.limits().max_vertex_buffers as usize;
         let mut groups = group_columns(&columns, true);
         if groups.len() > limit {
@@ -222,6 +227,44 @@ impl WebGlContext {
             })
             .and_then(|n| usize::try_from(n).ok())
             .ok_or(WebGlError::OutOfMemory)?;
+        if self.profile == Profile::WebGl2 && stream != Stream::Constant {
+            let device = &self.canvas.device;
+            let buffer = allocation::buffer(
+                device,
+                "WebGL converted columns",
+                size as u64,
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
+            )?;
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let mut batch = gather::Batch {
+                canvas: &self.canvas,
+                encoder: &mut encoder,
+                output: &buffer,
+                stride: (stride / 4) as u32,
+                first: 0,
+                vertices: 0,
+                records: 0..records,
+                slot: &mut 0,
+            };
+            for (column, field) in columns.iter().zip(&attributes) {
+                batch.column(
+                    &self.gather,
+                    column.source,
+                    (field.offset / 4) as u32,
+                    (field.format.size() / 4) as u32,
+                    false,
+                )?;
+            }
+            self.canvas.queue.submit([encoder.finish()]);
+            return Ok((
+                AttributeBufferLayout {
+                    attributes,
+                    stride,
+                    per_instance: stream == Stream::Packed(true),
+                },
+                buffer,
+            ));
+        }
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(size)
@@ -230,22 +273,14 @@ impl WebGlContext {
         for (column, field) in columns.iter().zip(&attributes) {
             let start = field.offset as usize;
             let end = start + field.format.size() as usize;
-            self.write_column(
-                column.source,
-                &mut bytes,
-                stride as usize,
-                start..end,
-                |i| (i, i),
-            )?;
+            self.write_column(column.source, &mut bytes, stride as usize, start..end)?;
         }
-        let buffer = self
-            .canvas
-            .device
-            .create_buffer_init(&BufferInitDescriptor {
-                label: Some("WebGL interleaved vertex inputs"),
-                contents: &bytes,
-                usage: wgpu::BufferUsages::VERTEX,
-            });
+        let buffer = crate::webgl::allocation::initialized(
+            &self.canvas.device,
+            "WebGL interleaved vertex inputs",
+            &bytes,
+            wgpu::BufferUsages::VERTEX,
+        )?;
         Ok((
             AttributeBufferLayout {
                 attributes,
@@ -268,7 +303,6 @@ impl WebGlContext {
         bytes: &mut [u8],
         stride: usize,
         field: std::ops::Range<usize>,
-        indices: impl Fn(u64) -> (u64, u64),
     ) -> Result<(), WebGlError> {
         let storage = match source {
             Source::Array(a) => a.buffer.cpu_bytes(&self.canvas, a.state.offset..a.end)?,
@@ -279,8 +313,7 @@ impl WebGlContext {
             let words = match source {
                 Source::Constant(value) => value,
                 Source::Array(a) => {
-                    let (vertex, instance) = indices(i as u64);
-                    let start = (a.state.element_index(vertex, instance) * a.stride) as usize;
+                    let start = (a.state.element_index(i as u64, i as u64) * a.stride) as usize;
                     let width = a.width as usize;
                     let data = storage
                         .as_ref()
@@ -314,22 +347,25 @@ impl WebGlContext {
         &self,
         program: &ProgramObject,
         shader: &webgl_essl::lower::CaptureShader,
-        first: u32,
-        draws_per_instance: u32,
+        vertices: std::ops::Range<u32>,
         records: std::ops::Range<u64>,
-    ) -> Result<Vec<u8>, WebGlError> {
-        let stride = shader.input_stride_words as usize * 4;
-        let mut bytes = vec![0; (records.end - records.start) as usize * stride];
-        let count = u64::from(draws_per_instance);
-        let indices = |i| {
-            let record = records.start + i;
-            (u64::from(first) + record % count, record / count)
+        encoder: &mut wgpu::CommandEncoder,
+        output: &wgpu::Buffer,
+        slot: &mut usize,
+    ) -> Result<(), WebGlError> {
+        let first = vertices.start;
+        let count = u64::from(vertices.end - first);
+        let mut batch = gather::Batch {
+            canvas: &self.canvas,
+            encoder,
+            output,
+            stride: shader.input_stride_words,
+            first,
+            vertices: count as u32,
+            records: records.clone(),
+            slot,
         };
-        for (i, destination) in bytes.chunks_exact_mut(stride).enumerate() {
-            let (vertex, instance) = indices(i as u64);
-            destination[..4].copy_from_slice(&(vertex as u32).to_ne_bytes());
-            destination[4..8].copy_from_slice(&(instance as u32).to_ne_bytes());
-        }
+        let mut header = true;
         let reflection = program.reflection.as_ref().expect("linked");
         let max_vertex = u64::from(first) + count - 1;
         let instances = records.end.div_ceil(count) as u32;
@@ -352,16 +388,19 @@ impl WebGlContext {
                     max_vertex,
                     instances,
                 )?;
-                let start = (input.word_offset + column * width) as usize * 4;
-                self.write_column(
+                batch.column(
+                    &self.gather,
                     source,
-                    &mut bytes,
-                    stride,
-                    start..start + width as usize * 4,
-                    indices,
+                    input.word_offset + column * width,
+                    width,
+                    header,
                 )?;
+                header = false;
             }
         }
-        Ok(bytes)
+        if header {
+            batch.column(&self.gather, Source::Constant([0; 4]), 0, 0, true)?;
+        }
+        Ok(())
     }
 }

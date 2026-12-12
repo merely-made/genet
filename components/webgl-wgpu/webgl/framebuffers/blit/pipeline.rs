@@ -1,7 +1,6 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
-use wgpu::util::DeviceExt;
 use wgpu::{
     TextureAspect, TextureDimension, TextureFormat, TextureSampleType, TextureViewDimension,
 };
@@ -92,7 +91,11 @@ pub(super) struct Transfer<'a> {
 }
 
 impl Transfer<'_> {
-    pub fn encode(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
+    pub fn encode(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Result<(), crate::webgl::WebGlError> {
         let source = self.source;
         let destination = self.destination.image();
         let source_view = image_view(
@@ -153,7 +156,7 @@ impl Transfer<'_> {
                     target_format,
                     &source_view,
                     [bit, mask],
-                );
+                )?;
             }
         } else {
             self.draw_pass(
@@ -163,8 +166,9 @@ impl Transfer<'_> {
                 target_format,
                 &source_view,
                 [0, 0],
-            );
+            )?;
         }
+        Ok(())
     }
 
     fn draw_pass(
@@ -175,7 +179,7 @@ impl Transfer<'_> {
         target_format: TextureFormat,
         source_view: &wgpu::TextureView,
         [stencil_bit, stencil_mask]: [u32; 2],
-    ) {
+    ) -> Result<(), crate::webgl::WebGlError> {
         let flags = u32::from(self.linear)
             | (u32::from(self.source.implicit_alpha || self.destination.image().implicit_alpha)
                 << 1);
@@ -194,11 +198,12 @@ impl Transfer<'_> {
             stencil_bit,
             0,
         ];
-        let group = pipeline.bind(device, source_view, params);
+        let group = pipeline.bind(device, source_view, params)?;
         let native = pipeline.render_pipeline(device, self.plane, target_format, stencil_mask);
         pass.set_pipeline(&native);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
+        Ok(())
     }
 }
 
@@ -294,14 +299,15 @@ impl BlitPipeline {
         device: &wgpu::Device,
         source: &wgpu::TextureView,
         params: [u32; 12],
-    ) -> wgpu::BindGroup {
+    ) -> Result<wgpu::BindGroup, crate::webgl::WebGlError> {
         let bytes: Vec<_> = params.into_iter().flat_map(u32::to_ne_bytes).collect();
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("WebGL framebuffer blit rectangle"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let uniform = crate::webgl::allocation::initialized(
+            device,
+            "WebGL framebuffer blit rectangle",
+            &bytes,
+            wgpu::BufferUsages::UNIFORM,
+        )?;
+        Ok(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("WebGL framebuffer blit source"),
             layout: &self.bindings,
             entries: &[
@@ -314,7 +320,7 @@ impl BlitPipeline {
                     resource: uniform.as_entire_binding(),
                 },
             ],
-        })
+        }))
     }
 
     fn render_pipeline(

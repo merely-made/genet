@@ -852,8 +852,8 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
 - 2026-12-11: Vertex inputs now honor the 16 advertised locations on the
   eight-buffer device. Interleaved attributes share native buffer slots,
   current values share a zero-stride slot, and excess independent arrays
-  are packed by vertex or instance rate. Converted GPU-written inputs
-  can require a readback. Matrix columns get consecutive VAO indices
+  are packed by vertex or instance rate. At this point converted GPU-written
+  inputs could require a readback. Matrix columns get consecutive VAO indices
   while the API reflects one matrix. Raster and transform feedback use
   the same source checks and conversion rules. Both engines verify
   16 simultaneous locations, indexed and instanced pixels, fragmented
@@ -885,3 +885,24 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   reaches both browser counts on all 12 loss entries and recovers six
   transform feedback checks per engine. Extension enumeration still runs
   short in both profiles. W7 remains open.
+- 2026-12-11: Draw-state review, applying W1 and W6. The backend catches
+  native allocation errors before using the handle and reports
+  `OUT_OF_MEMORY` through the existing GL error channel. The store-size
+  limit and negative sizes have separate error paths. Client subdata and
+  known buffer copies maintain the CPU mirror; GPU writes invalidate it.
+  Unaligned patches preserve just the edge bytes. Explicit readback and
+  validation that needs unknown index data can still wait on the GPU.
+- 2026-12-11: Sampling views, including assembled mutable mip chains and
+  depth projections, survive repeated draws. Uploads, copies, mip
+  generation, framebuffer writes and lifetime changes invalidate them.
+  Completeness and feedback checks precede lookup. Each linked program
+  reuses uniform storage, sampler companions and the current raster and
+  capture bind groups. Changes update bytes or replace affected bindings.
+- 2026-12-11: A compute gather reads GL stores directly for capture and
+  WebGL 2 vertex conversion. Each dispatch binds one source and one
+  destination, with aligned windows for large stores. Capture reuses
+  scratch buffers and keeps packed output and GPU scatter to four ranges.
+  Discard still validates sources but skips raster packing. The
+  [draw-state checks](2026-12-10_webgl_conformance_census.md#draw-state-review-2026-12-11)
+  cover reuse, invalidation and chained capture. The extension catalog
+  and frozen census are unchanged.

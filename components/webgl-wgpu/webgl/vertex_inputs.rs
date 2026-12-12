@@ -5,10 +5,10 @@ use super::formats::half_to_float;
 use super::vertex_arrays::packed_type;
 use super::*;
 use crate::shader::VertexScalar;
-use wgpu::util::{BufferInitDescriptor, DeviceExt};
 
 mod expansion;
 mod streams;
+pub(super) use streams::Gather;
 
 pub(super) struct VertexInput {
     buffer: wgpu::Buffer,
@@ -164,14 +164,12 @@ impl WebGlContext {
             return Ok(None);
         }
         let count = (converted.len() as u64 / output_width) as u32;
-        let buffer = self
-            .canvas
-            .device
-            .create_buffer_init(&BufferInitDescriptor {
-                label: Some("WebGL widened or restarted indices"),
-                contents: &converted,
-                usage: wgpu::BufferUsages::INDEX,
-            });
+        let buffer = crate::webgl::allocation::initialized(
+            &self.canvas.device,
+            "WebGL widened or restarted indices",
+            &converted,
+            wgpu::BufferUsages::INDEX,
+        )?;
         Ok(Some(IndexedInput {
             max_vertex,
             count,

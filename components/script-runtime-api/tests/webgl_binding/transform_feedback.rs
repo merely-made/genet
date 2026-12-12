@@ -52,6 +52,7 @@ fn verify_feedback<E: ScriptEngine>() {
           check(words.join(',') === expected, 'capture was ' + words + ', expected ' + expected);
         }
         check(old.bindTransformFeedback === undefined, 'WebGL 1 inherited WebGL 2 methods');
+        check(gl.OUT_OF_MEMORY === 0x0505, 'missing OUT_OF_MEMORY');
         var object = gl.createTransformFeedback();
         check(object instanceof WebGLTransformFeedback && !gl.isTransformFeedback(object), 'initial feedback brand');
         gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, object);
@@ -67,6 +68,9 @@ fn verify_feedback<E: ScriptEngine>() {
         var source = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, source);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([3,4, 5,6, 7,8, 9,10]), gl.STATIC_DRAW);
+        // Exceed the device limit without exhausting host or device memory.
+        error(gl.OUT_OF_MEMORY, () => gl.bufferData(gl.ARRAY_BUFFER, 2 ** 40, gl.STATIC_DRAW));
+        check(gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE) === 32, 'failed allocation replaced source');
         var loc = gl.getAttribLocation(p, 'vec');
         gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
         gl.enableVertexAttribArray(loc);
@@ -113,8 +117,22 @@ fn verify_feedback<E: ScriptEngine>() {
         gl.beginTransformFeedback(gl.POINTS);
         gl.drawArraysInstanced(gl.POINTS, 0, 1, 4);
         gl.endTransformFeedback();
-        read(a, Float32Array, 8, '6,8,6,8,10,12,10,12');
         gl.vertexAttribDivisor(loc, 0);
+        // Consume GPU output as the next draw's input without a client transfer.
+        var chained = makeOut(32);
+        gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, chained);
+        gl.bindBuffer(gl.ARRAY_BUFFER, a);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 8, 0);
+        gl.uniform1f(gl.getUniformLocation(p, 'gain'), 3);
+        gl.beginTransformFeedback(gl.POINTS);
+        gl.drawArrays(gl.POINTS, 1, 2);
+        gl.endTransformFeedback();
+        read(chained, Float32Array, 4, '18,24,30,36');
+        read(a, Float32Array, 8, '6,8,6,8,10,12,10,12');
+        gl.bindBuffer(gl.ARRAY_BUFFER, source);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        gl.uniform1f(gl.getUniformLocation(p, 'gain'), 2);
+        gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, a);
         gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
         gl.deleteBuffer(a);
         check(!gl.isBuffer(a), 'deleted output buffer still has a valid name');

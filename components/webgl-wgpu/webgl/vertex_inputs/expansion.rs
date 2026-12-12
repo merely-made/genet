@@ -72,14 +72,12 @@ impl WebGlContext {
             return Ok(None);
         }
         let count = u32::try_from(output.len() / 4).map_err(|_| WebGlError::OutOfMemory)?;
-        let buffer = self
-            .canvas
-            .device
-            .create_buffer_init(&BufferInitDescriptor {
-                label: Some("WebGL expanded primitive indices"),
-                contents: &output,
-                usage: wgpu::BufferUsages::INDEX,
-            });
+        let buffer = crate::webgl::allocation::initialized(
+            &self.canvas.device,
+            "WebGL expanded primitive indices",
+            &output,
+            wgpu::BufferUsages::INDEX,
+        )?;
         Ok(Some(IndexedInput {
             max_vertex,
             count,

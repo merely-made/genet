@@ -5,6 +5,7 @@ use webgl_essl::reflect::MipSizeTable;
 
 use super::*;
 
+#[derive(Clone, PartialEq)]
 pub(in crate::webgl) struct SamplerMipSizes {
     pub binding: u32,
     pub extents: Vec<[u32; 4]>,

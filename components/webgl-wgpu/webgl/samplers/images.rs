@@ -83,14 +83,16 @@ impl WebGlContext {
             if self.framebuffer_samples_image(id, base..=max) {
                 return Err(WebGlError::InvalidOperation);
             }
-            return Ok(Some(gpu.texture.create_view(
-                &wgpu::TextureViewDescriptor {
-                    dimension: Some(dimension),
-                    base_mip_level: base,
-                    mip_level_count: Some(max - base + 1),
-                    ..Default::default()
-                },
-            )));
+            return self
+                .sampling_views
+                .resolve(id, (dimension, base, max, false), || {
+                    Ok(gpu.texture.create_view(&wgpu::TextureViewDescriptor {
+                        dimension: Some(dimension),
+                        base_mip_level: base,
+                        mip_level_count: Some(max - base + 1),
+                        ..Default::default()
+                    }))
+                });
         }
         let base = sampling.base_level;
         let Some(images) = self.mutable_level_images(id, kind, base) else {
@@ -134,49 +136,56 @@ impl WebGlContext {
             return Ok(Some(gpu.view.clone()));
         }
 
-        // Mutable GL images can be defined separately, whereas a WebGPU view
-        // needs one mip chain. Assemble it by same-format GPU copies; later
-        // texture uploads and framebuffer writes are reflected on the next draw.
-        let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("WebGL mutable sampling mip chain"),
-            size: extent,
-            mip_level_count: levels.len() as u32,
-            sample_count: 1,
-            dimension: gpu.texture.dimension(),
-            format: gpu.texture.format(),
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let mut encoder =
-            self.canvas
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("WebGL mutable sampling image copies"),
-                });
-        for (level, images) in levels.into_iter().enumerate() {
-            for (face, source) in images.into_iter().enumerate() {
-                let source = &source.gpu.as_ref().expect("checked mip source").texture;
-                encoder.copy_texture_to_texture(
-                    source.as_image_copy(),
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &texture,
-                        mip_level: level as u32,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: face as u32,
-                        },
-                        aspect: wgpu::TextureAspect::All,
+        // Validate completeness and feedback above even on hits.
+        self.sampling_views.resolve(
+            id,
+            (dimension, base, base + levels.len() as u32 - 1, false),
+            || {
+                let texture = allocation::texture(
+                    &self.canvas.device,
+                    &wgpu::TextureDescriptor {
+                        label: Some("WebGL mutable sampling mip chain"),
+                        size: extent,
+                        mip_level_count: levels.len() as u32,
+                        sample_count: 1,
+                        dimension: gpu.texture.dimension(),
+                        format: gpu.texture.format(),
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                        view_formats: &[],
                     },
-                    source.size(),
-                );
-            }
-        }
-        self.canvas.queue.submit([encoder.finish()]);
-        Ok(Some(texture.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(dimension),
-            ..Default::default()
-        })))
+                )?;
+                let mut encoder =
+                    self.canvas
+                        .device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("WebGL mutable sampling image copies"),
+                        });
+                for (level, images) in levels.into_iter().enumerate() {
+                    for (face, source) in images.into_iter().enumerate() {
+                        let source = &source.gpu.as_ref().expect("checked mip source").texture;
+                        encoder.copy_texture_to_texture(
+                            source.as_image_copy(),
+                            wgpu::TexelCopyTextureInfo {
+                                texture: &texture,
+                                mip_level: level as u32,
+                                origin: wgpu::Origin3d {
+                                    x: 0,
+                                    y: 0,
+                                    z: face as u32,
+                                },
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            source.size(),
+                        );
+                    }
+                }
+                self.canvas.queue.submit([encoder.finish()]);
+                Ok(texture.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(dimension),
+                    ..Default::default()
+                }))
+            },
+        )
     }
 
     // GLES 3.0 section 4.4.4.1: an immutable attachment only needs a defined

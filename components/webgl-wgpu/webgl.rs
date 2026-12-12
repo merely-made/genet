@@ -198,7 +198,7 @@ struct BufferObject {
     buffer: wgpu::Buffer,
     byte_len: u64,
     usage: u32,
-    /// Initial contents. A size-only allocation reads as zero without a CPU copy.
+    /// Coherent client contents until a GPU writer takes ownership. A size-only allocation reads as zero without a CPU copy.
     bytes: Option<Vec<u8>>,
     gpu_written: bool,
 }
@@ -241,10 +241,7 @@ struct ShaderObject {
 
 struct PipelineObject {
     pipeline: wgpu::RenderPipeline,
-    /// Single bind-group layout for `@group(0)` — covers the
-    /// uniform Block buffer (if any) plus every sampler. `None`
-    /// when the shader pair declares no uniforms and no
-    /// samplers.
+    /// Group zero covers default uniforms, samplers and uniform blocks.
     group_zero_layout: Option<wgpu::BindGroupLayout>,
 }
 
@@ -285,10 +282,7 @@ struct ProgramObject {
     reflection: Option<ProgramReflection>,
     pipelines: HashMap<VertexPipelineKey, PipelineObject>,
     feedback: feedback::ProgramFeedback,
-    /// CPU mirror of the uniform Block buffer. Sized to the
-    /// program's `uniform_block_size`. Mutated by `uniformXXX`
-    /// setters at the offsets the reflection records; uploaded
-    /// to the GPU on each draw.
+    bindings: pipeline::Bindings,
     uniform_block_bytes: Vec<u8>,
     uniform_block_bindings: Vec<u32>,
     /// Per-sampler texture-unit assignments set via
@@ -313,6 +307,7 @@ pub struct WebGlContext {
     front_face: wgpu::FrontFace,
     buffers: HashMap<WebGlBufferId, BufferObject>,
     buffer_types: HashMap<WebGlBufferId, BufferTarget>,
+    sampling_views: samplers::SamplingViews,
     textures: HashMap<WebGlTextureId, TextureObject>,
     texture_targets: HashMap<WebGlTextureId, TextureKind>,
     texture_sampling: HashMap<WebGlTextureId, samplers::TextureSampling>,
@@ -333,6 +328,7 @@ pub struct WebGlContext {
     pending_uploads: bool,
     finished: bool,
     readback: Option<readback::DrawingBufferRead>,
+    gather: std::cell::RefCell<vertex_inputs::Gather>,
     feedback: feedback::FeedbackState,
     uniform_buffers: uniform_buffers::UniformBuffers,
     queries: queries::QueryState,
@@ -404,6 +400,7 @@ pub(super) fn color_writes_from_mask(mask: [bool; 4]) -> wgpu::ColorWrites {
     writes
 }
 
+pub(crate) mod allocation;
 mod buffer_read;
 mod clear;
 mod blend;
@@ -487,6 +484,7 @@ impl WebGlContext {
             front_face: wgpu::FrontFace::Ccw,
             buffers: HashMap::new(),
             buffer_types: HashMap::new(),
+            sampling_views: Default::default(),
             textures: HashMap::new(),
             texture_targets: HashMap::new(),
             texture_sampling: HashMap::new(),
@@ -504,6 +502,7 @@ impl WebGlContext {
             pending_uploads: false,
             finished: false,
             readback: None,
+            gather: Default::default(),
             feedback: feedback::FeedbackState::default(),
             queries: queries::QueryState::default(),
             extensions: extensions::ExtensionState::default(),

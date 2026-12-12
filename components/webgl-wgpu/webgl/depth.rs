@@ -3,7 +3,6 @@
 
 use super::*;
 use webgl_api::{Command, Reply};
-use wgpu::util::{BufferInitDescriptor, DeviceExt};
 
 pub(super) const POLYGON_OFFSET_FILL: u32 = 0x8037;
 
@@ -110,10 +109,10 @@ impl WebGlContext {
         &self,
         target: framebuffers::DepthStencilTarget,
         value: f32,
-    ) {
+    ) -> Result<(), WebGlError> {
         let [x, y, width, height] = self.draw_scissor(target.size);
         if width == 0 || height == 0 {
-            return;
+            return Ok(());
         }
         let device = &self.canvas.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -153,11 +152,12 @@ impl WebGlContext {
         });
         let mut bytes = [0; 16];
         bytes[..4].copy_from_slice(&value.to_ne_bytes());
-        let uniform = device.create_buffer_init(&BufferInitDescriptor {
-            label: Some("WebGL depth clear value"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let uniform = crate::webgl::allocation::initialized(
+            device,
+            "WebGL depth clear value",
+            &bytes,
+            wgpu::BufferUsages::UNIFORM,
+        )?;
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("WebGL depth clear value"),
             layout: &pipeline.get_bind_group_layout(0),
@@ -191,5 +191,6 @@ impl WebGlContext {
             pass.draw(0..3, 0..1);
         }
         self.canvas.queue.submit([encoder.finish()]);
+        Ok(())
     }
 }

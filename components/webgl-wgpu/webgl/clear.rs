@@ -12,6 +12,7 @@ const STENCIL_BUFFER_BIT: u32 = 0x0400;
 
 impl WebGlContext {
     pub(super) fn clear_buffers(&mut self, mask: u32) -> Result<(), WebGlError> {
+        self.invalidate_draw_images();
         if mask & !(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT | STENCIL_BUFFER_BIT) != 0 {
             return Err(WebGlError::InvalidValue);
         }
@@ -36,6 +37,7 @@ impl WebGlContext {
     }
 
     pub fn clear(&mut self, color: wgpu::Color) {
+        self.invalidate_draw_images();
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
@@ -149,7 +151,10 @@ impl WebGlContext {
             if scissor[2] == 0 || scissor[3] == 0 {
                 return;
             }
-            self.masked_clear(&target, color, scissor);
+            if let Err(error) = self.masked_clear(&target, color, scissor) {
+                self.record_error(error);
+                return;
+            }
             self.mark_canvas_drawn();
             return;
         }
@@ -191,7 +196,7 @@ impl WebGlContext {
         target: &ColorTarget,
         color: wgpu::Color,
         scissor: [u32; 4],
-    ) {
+    ) -> Result<(), WebGlError> {
         let device = &self.canvas.device;
         let format = target.format;
         let values = [color.r, color.g, color.b, color.a];
@@ -260,18 +265,12 @@ impl WebGlContext {
         for c in words {
             raw.extend_from_slice(&c.to_ne_bytes());
         }
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("webgl-wgpu masked-clear color"),
-            size: raw.len() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: true,
-        });
-        buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("map range")
-            .copy_from_slice(&raw);
-        buffer.unmap();
+        let buffer = allocation::initialized(
+            device,
+            "WebGL masked-clear color",
+            &raw,
+            wgpu::BufferUsages::UNIFORM,
+        )?;
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("webgl-wgpu masked-clear bind group"),
             layout: &bgl,
@@ -309,6 +308,7 @@ impl WebGlContext {
             pass.draw(0..3, 0..1);
         }
         self.canvas.queue.submit([encoder.finish()]);
+        Ok(())
     }
 }
 

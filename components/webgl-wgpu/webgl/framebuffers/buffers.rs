@@ -52,7 +52,13 @@ impl WebGlContext {
         match command {
             ColorBufferCommand::DrawBuffers(buffers) => self.set_draw_buffers(buffers)?,
             ColorBufferCommand::ReadBuffer(buffer) => self.set_read_buffer(buffer)?,
-            ColorBufferCommand::BlitFramebuffer { source, destination, mask, filter } => {
+            ColorBufferCommand::BlitFramebuffer {
+                source,
+                destination,
+                mask,
+                filter,
+            } => {
+                self.invalidate_draw_images();
                 self.blit_framebuffer(source, destination, mask, filter)?;
             },
             ColorBufferCommand::ClearBuffer {
@@ -60,6 +66,7 @@ impl WebGlContext {
                 draw_buffer,
                 value,
             } => {
+                self.invalidate_draw_images();
                 self.clear_typed_buffer(buffer, draw_buffer, value)?;
             },
         }

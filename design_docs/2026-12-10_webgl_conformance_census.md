@@ -444,6 +444,45 @@ worker helper and is excluded. The worker frame-route and Rust binding
 controls are separate from Khronos counts. This is a focused comparison,
 not a new frozen W8 result or a generated transform feedback sweep.
 
+## Draw-state review (2026-12-11)
+
+The 31-entry served repeat used the production host on the RTX 4060
+Laptop GPU (Vulkan), Netrender 0.3.1 and unchanged Khronos sources.
+Each engine finished with 1,758 passing assertions, zero failed assertions
+and zero skips. Full means a clean finish, no reported absent extension
+and at least the Chromium count on that page.
+
+| Cases | Full per engine | Short per engine | Passing checks per engine |
+| --- | ---: | ---: | ---: |
+| Core transform feedback | 9 | 0 | 465 |
+| Sampler objects | 3 | 0 | 169 |
+| Buffer updates, instancing, mip and copy controls | 15 | 0 | 565 |
+| Extension enumeration | 0 | 2 | 149 |
+| Texture size | 0 | 2 | 410 |
+
+The first 31-entry run (`final`) hit the previously observed Vano
+element-array heap panic on WebGL 2 `texture-size`. Bole finished all
+31. The repeat after narrowing unaligned buffer reads to the preserved
+edge bytes used the same list with backtraces enabled. Both engines
+reached 205 of Chromium's 213 size checks in each profile. The earlier
+panic remains a separate failure. Enumeration still reaches 113/246
+and 36/232. This run does not rescore the full corpus or dEQP.
+
+Native tests compare handles and pixels across uniform changes, texture
+uploads, sampler changes and framebuffer writes. The gather control uses a
+storage-only source, a 1 KiB binding limit and one workgroup per dimension.
+The client-buffer control checks borrowed bytes, GPU invalidation and
+failed store replacement. Both JS engines chain capture into another draw
+before reading the output and check the GL allocation error. The failure
+control exceeds the device limit without exhausting physical VRAM.
+
+Two unrestricted native test runs hit a Windows access violation with
+per-test device creation. Sharing the default device while keeping each
+context separate gave four consecutive 121/121 passes at default
+parallelism. Tests requesting specific features or limits still create
+their own devices. All 80 binding and two device-recovery tests passed.
+Local evidence: `Code/testing/genet/webgl-draw-state-2026-12-11/`.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

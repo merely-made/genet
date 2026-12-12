@@ -113,18 +113,20 @@ impl QueryState {
         if query.target.is_some_and(|bound| bound != target) {
             return Err(WebGlError::InvalidOperation);
         }
-        query.target = Some(target);
-        query.published = None;
-        self.pending.remove(&id);
         match target {
             QueryTarget::AnySamples | QueryTarget::AnySamplesConservative => {
-                let gpu = self.gpu.get_or_insert_with(|| OcclusionGpu::new(device));
-                self.active_occlusion = Some(gpu.begin(device, id));
+                if self.gpu.is_none() {
+                    self.gpu = Some(OcclusionGpu::new(device)?);
+                }
+                self.active_occlusion = Some(self.gpu.as_ref().unwrap().begin(device, id)?);
             },
             QueryTarget::TransformFeedback => {
                 self.active_feedback = Some(ActiveFeedback { id, written: 0 });
             },
         }
+        query.target = Some(target);
+        query.published = None;
+        self.pending.remove(&id);
         Ok(())
     }
 
@@ -138,16 +140,16 @@ impl QueryState {
         let (send, receive) = mpsc::channel();
         match target {
             QueryTarget::AnySamples | QueryTarget::AnySamplesConservative => {
+                let readback = allocation::buffer(
+                    device,
+                    "WebGL occlusion query readback",
+                    RESULT_BYTES,
+                    wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                )?;
                 let active = self
                     .active_occlusion
                     .take()
                     .expect("current occlusion query");
-                let readback = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("WebGL occlusion query readback"),
-                    size: RESULT_BYTES,
-                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
                 let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("WebGL occlusion query result"),
                 });
@@ -275,18 +277,20 @@ struct OcclusionGpu {
 }
 
 impl OcclusionGpu {
-    fn new(device: &wgpu::Device) -> Self {
-        let query_set = device.create_query_set(&wgpu::QuerySetDescriptor {
-            label: Some("WebGL draw-local occlusion query"),
-            ty: wgpu::QueryType::Occlusion,
-            count: 1,
-        });
-        let resolved = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("WebGL draw-local occlusion result"),
-            size: u64::from(wgpu::QUERY_SIZE),
-            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
+    fn new(device: &wgpu::Device) -> Result<Self, WebGlError> {
+        let query_set = allocation::checked(device, || {
+            device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("WebGL draw-local occlusion query"),
+                ty: wgpu::QueryType::Occlusion,
+                count: 1,
+            })
+        })?;
+        let resolved = allocation::buffer(
+            device,
+            "WebGL draw-local occlusion result",
+            u64::from(wgpu::QUERY_SIZE),
+            wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::STORAGE,
+        )?;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("WebGL occlusion OR reducer"),
             source: wgpu::ShaderSource::Wgsl(
@@ -309,20 +313,20 @@ impl OcclusionGpu {
             compilation_options: Default::default(),
             cache: None,
         });
-        Self {
+        Ok(Self {
             query_set,
             resolved,
             reduce,
-        }
+        })
     }
 
-    fn begin(&self, device: &wgpu::Device, id: ObjectId) -> ActiveOcclusion {
-        let accumulator = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("WebGL occlusion query visibility"),
-            size: RESULT_BYTES,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
+    fn begin(&self, device: &wgpu::Device, id: ObjectId) -> Result<ActiveOcclusion, WebGlError> {
+        let accumulator = allocation::buffer(
+            device,
+            "WebGL occlusion query visibility",
+            RESULT_BYTES,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        )?;
         let reduce_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("WebGL occlusion OR reducer"),
             layout: &self.reduce.get_bind_group_layout(0),
@@ -337,11 +341,11 @@ impl OcclusionGpu {
                 },
             ],
         });
-        ActiveOcclusion {
+        Ok(ActiveOcclusion {
             id,
             accumulator,
             reduce_group,
-        }
+        })
     }
 }
 

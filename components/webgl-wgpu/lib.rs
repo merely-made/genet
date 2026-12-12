@@ -150,7 +150,8 @@ impl WebGlCanvas {
     ) -> Result<Self, WebGlCanvasError> {
         let output = create_canvas_texture(&device, descriptor, 0)?;
         let depth = (descriptor.depth || stencil)
-            .then(|| create_canvas_depth(&device, descriptor.size, descriptor.depth, stencil));
+            .then(|| create_canvas_depth(&device, descriptor.size, descriptor.depth, stencil))
+            .transpose()?;
         Ok(Self {
             device,
             queue,
@@ -194,16 +195,17 @@ impl WebGlCanvas {
             alpha_mode: self.output.alpha_mode,
             depth: self.has_depth(),
         };
-        self.output = create_canvas_texture(&self.device, descriptor, self.output.generation + 1)?;
-        self.presented = None;
+        let output = create_canvas_texture(&self.device, descriptor, self.output.generation + 1)?;
         if self.depth.is_some() {
             self.depth = Some(create_canvas_depth(
                 &self.device,
                 descriptor.size,
                 descriptor.depth,
                 self.has_stencil(),
-            ));
+            )?);
         }
+        self.output = output;
+        self.presented = None;
         Ok(())
     }
 
@@ -241,6 +243,7 @@ impl WebGlCanvas {
 pub enum WebGlCanvasError {
     MissingWgpuCapability,
     EmptySize,
+    OutOfMemory,
 }
 
 fn create_canvas_texture(
@@ -253,20 +256,23 @@ fn create_canvas_texture(
         return Err(WebGlCanvasError::EmptySize);
     }
 
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("webgl-wgpu canvas texture"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: descriptor.format,
-        usage: CANVAS_USAGE,
-        view_formats: &[],
-    });
+    let texture = webgl::allocation::checked(device, || {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("webgl-wgpu canvas texture"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: descriptor.format,
+            usage: CANVAS_USAGE,
+            view_formats: &[],
+        })
+    })
+    .map_err(|_| WebGlCanvasError::OutOfMemory)?;
 
     Ok(WebGlCanvasTexture {
         texture,
@@ -283,7 +289,7 @@ fn create_canvas_depth(
     size: (u32, u32),
     exposes_depth: bool,
     stencil: bool,
-) -> CanvasDepthAttachment {
+) -> Result<CanvasDepthAttachment, WebGlCanvasError> {
     let format = if stencil {
         wgpu::TextureFormat::Depth24PlusStencil8
     } else {
@@ -291,26 +297,29 @@ fn create_canvas_depth(
     };
     let sample_usage = format.guaranteed_format_features(device.features()).allowed_usages
         & wgpu::TextureUsages::TEXTURE_BINDING;
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("webgl-wgpu canvas depth attachment"),
-        size: wgpu::Extent3d {
-            width: size.0,
-            height: size.1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | sample_usage,
-        view_formats: &[],
-    });
+    let texture = webgl::allocation::checked(device, || {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("webgl-wgpu canvas depth attachment"),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | sample_usage,
+            view_formats: &[],
+        })
+    })
+    .map_err(|_| WebGlCanvasError::OutOfMemory)?;
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    CanvasDepthAttachment {
+    Ok(CanvasDepthAttachment {
         texture,
         view,
         exposes_depth,
-    }
+    })
 }
 
 #[cfg(test)]

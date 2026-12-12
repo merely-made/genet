@@ -62,12 +62,14 @@ impl BufferObject {
         }
         let aligned_start = range.start & !3;
         let size = ((range.end + 3) & !3) - aligned_start;
-        let staging = canvas.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("WebGL buffer readback"),
-            size,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let staging = allocation::checked(&canvas.device, || {
+            canvas.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("WebGL buffer readback"),
+                size,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        })?;
         let mut encoder = canvas
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -105,6 +107,31 @@ impl BufferObject {
         self.bytes = None;
     }
 
+    // A partial patch cannot recover unknown GPU bytes. A complete overwrite
+    // can, and a size-only store has a known, implicit zero-filled prefix/tail.
+    fn prepare_patch(&mut self, length: u64) -> Result<(), WebGlError> {
+        if self.bytes.is_none() && (!self.gpu_written || length == self.byte_len) {
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(self.byte_len as usize)
+                .map_err(|_| WebGlError::OutOfMemory)?;
+            bytes.resize(self.byte_len as usize, 0);
+            self.bytes = Some(bytes);
+        }
+        Ok(())
+    }
+
+    fn patch(&mut self, range: Range<u64>, data: Option<&[u8]>) {
+        if let Some(bytes) = self.bytes.as_mut() {
+            let dest = &mut bytes[range.start as usize..range.end as usize];
+            match data {
+                Some(data) => dest.copy_from_slice(data),
+                None => dest.fill(0),
+            }
+            self.gpu_written = false;
+        }
+    }
+
     pub(super) fn write_bytes(
         &mut self,
         canvas: &WebGlCanvas,
@@ -127,22 +154,35 @@ impl BufferObject {
         let bytes = if aligned_start == start && aligned_end == end {
             data
         } else {
-            let range = aligned_start..aligned_end.min(self.byte_len);
-            let mut existing = self
-                .cpu_bytes(canvas, range)?
-                .map(Cow::into_owned)
-                .unwrap_or_default();
-            existing.resize((aligned_end - aligned_start) as usize, 0);
+            // Only the edge words can have bytes to preserve. Never stage
+            // the region being replaced, even if a GPU writer owned it.
+            let length = (aligned_end - aligned_start) as usize;
+            let mut upload = Vec::new();
+            upload
+                .try_reserve_exact(length)
+                .map_err(|_| WebGlError::OutOfMemory)?;
+            upload.resize(length, 0);
+            for edge in [aligned_start..start, end..aligned_end.min(self.byte_len)] {
+                let offset = (edge.start - aligned_start) as usize;
+                if !edge.is_empty()
+                    && let Some(old) = self.cpu_bytes(canvas, edge)?
+                {
+                    upload[offset..offset + old.len()].copy_from_slice(&old);
+                }
+            }
             let offset = (start - aligned_start) as usize;
-            existing[offset..offset + data.len()].copy_from_slice(data);
-            padded = existing;
+            upload[offset..offset + data.len()].copy_from_slice(data);
+            padded = upload;
             &padded
         };
-        canvas
-            .queue
-            .write_buffer(&self.buffer, aligned_start, bytes);
-        canvas.queue.submit([]);
-        self.mark_gpu_modified();
+        self.prepare_patch(data.len() as u64)?;
+        allocation::checked(&canvas.device, || {
+            canvas
+                .queue
+                .write_buffer(&self.buffer, aligned_start, bytes);
+            canvas.queue.submit([]);
+        })?;
+        self.patch(start..end, Some(data));
         Ok(())
     }
 }
@@ -235,8 +275,24 @@ impl WebGlContext {
                 write_offset,
                 Some(size),
             );
-            self.canvas.queue.submit([encoder.finish()]);
-            self.buffers.get_mut(&write).unwrap().mark_gpu_modified();
+            let [Some(source), Some(dest)] = self.buffers.get_disjoint_mut([&read, &write]) else {
+                unreachable!("validated distinct buffers")
+            };
+            if !source.gpu_written {
+                dest.prepare_patch(size)?;
+            }
+            allocation::checked(&self.canvas.device, || {
+                self.canvas.queue.submit([encoder.finish()])
+            })?;
+            if source.gpu_written {
+                dest.mark_gpu_modified();
+            } else {
+                let data = source
+                    .bytes
+                    .as_ref()
+                    .map(|b| &b[read_offset as usize..read_end as usize]);
+                dest.patch(write_offset..write_end, data);
+            }
         } else {
             let data = source
                 .cpu_bytes(&self.canvas, read_offset..read_end)?

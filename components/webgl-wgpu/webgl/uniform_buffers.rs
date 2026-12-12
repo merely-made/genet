@@ -35,6 +35,7 @@ struct IndexedBinding {
     range: Option<(u64, u64)>,
 }
 
+#[derive(Clone, PartialEq)]
 pub(super) struct UniformBlockResource {
     pub(super) binding: u32,
     pub(super) buffer: wgpu::Buffer,

@@ -87,7 +87,9 @@ impl WebGlContext {
             return;
         }
         if self.scissor_test_enabled {
-            self.clear_scissored_depth(target, value);
+            if let Err(error) = self.clear_scissored_depth(target, value) {
+                self.record_error(error);
+            }
         } else {
             self.clear_entire_depth_stencil(&target.view, Some(value), None);
         }
@@ -155,6 +157,8 @@ impl WebGlContext {
         self.buffers.clear();
         self.buffer_types.clear();
         self.textures.clear();
+        self.sampling_views = Default::default();
+        self.gather = Default::default();
         self.texture_sampling.clear();
         self.texture_targets.clear();
         self.texture_levels.clear();

@@ -324,20 +324,23 @@ fn create_backing(
         return Err(WebGlError::InvalidOperation);
     }
     let usage = usage | (allowed & U::TEXTURE_BINDING);
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("WebGL renderbuffer"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
+    let texture = allocation::texture(
+        device,
+        &wgpu::TextureDescriptor {
+            label: Some("WebGL renderbuffer"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count,
+            dimension: wgpu::TextureDimension::D2,
+            format: format.storage,
+            usage,
+            view_formats: &[],
         },
-        mip_level_count: 1,
-        sample_count,
-        dimension: wgpu::TextureDimension::D2,
-        format: format.storage,
-        usage,
-        view_formats: &[],
-    });
+    )?;
     let view = texture.create_view(&Default::default());
     initialize_backing(device, queue, &view, format);
     Ok((texture, view))

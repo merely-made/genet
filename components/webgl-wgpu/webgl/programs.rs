@@ -131,6 +131,7 @@ impl WebGlContext {
                 translated: None,
                 reflection: None,
                 pipelines: HashMap::new(),
+                bindings: Default::default(),
                 feedback: feedback::ProgramFeedback::default(),
                 uniform_block_bytes: Vec::new(),
                 uniform_block_bindings: Vec::new(),
@@ -298,6 +299,7 @@ impl WebGlContext {
         program_object.sampler_texture_units = vec![Some(0); reflection.samplers.len()];
         program_object.reflection = Some(reflection);
         program_object.pipelines.clear();
+        program_object.bindings = Default::default();
         program_object.feedback.install(feedback);
         program_object.link_status = true;
         program_object.validate_status = false;

@@ -17,6 +17,8 @@ mod depth_images;
 #[cfg(test)]
 mod float_tests;
 mod images;
+mod views;
+pub(super) use views::SamplingViews;
 mod mip_sizes;
 
 #[derive(Clone, Copy)]
@@ -177,7 +179,9 @@ fn wrap_mode(value: u32) -> bool {
     matches!(value, REPEAT | 0x812f | 0x8370)
 }
 
+#[derive(Clone, PartialEq)]
 pub(super) struct SamplerView {
+    pub(super) texture: Option<WebGlTextureId>,
     pub(super) image_binding: u32,
     pub(super) sampler_binding: u32,
     pub(super) view: wgpu::TextureView,
@@ -339,14 +343,19 @@ impl WebGlContext {
                 None => (None, false),
             };
             let complete = view.is_some();
-            let view = view.unwrap_or_else(|| {
-                self.incomplete_textures
-                    .entry(sampler.kind)
-                    .or_insert_with(|| {
-                        incomplete_texture(&self.canvas.device, &self.canvas.queue, sampler.kind)
-                    })
-                    .clone()
-            });
+            let view = match view {
+                Some(view) => view,
+                None => match self.incomplete_textures.entry(sampler.kind) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.get().clone(),
+                    std::collections::hash_map::Entry::Vacant(entry) => entry
+                        .insert(incomplete_texture(
+                            &self.canvas.device,
+                            &self.canvas.queue,
+                            sampler.kind,
+                        )?)
+                        .clone(),
+                },
+            };
             let shadow = sampler.kind.class == SamplerClass::Depth;
             let native_sampler = if depth {
                 sampling.depth_sampler(shadow, complete, self.has_legacy_depth_textures())
@@ -360,6 +369,7 @@ impl WebGlContext {
                 }
             };
             views.push(SamplerView {
+                texture: id,
                 image_binding: sampler.image_binding,
                 sampler_binding: sampler.sampler_binding,
                 view,
@@ -382,7 +392,7 @@ fn incomplete_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     kind: SamplerType,
-) -> wgpu::TextureView {
+) -> Result<wgpu::TextureView, WebGlError> {
     let layers = if kind.dimension == SamplerDimension::Cube {
         6
     } else {
@@ -404,20 +414,23 @@ fn incomplete_texture(
     } else {
         wgpu::TextureUsages::RENDER_ATTACHMENT
     };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("WebGL incomplete texture"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: if kind.dimension == SamplerDimension::D3 {
-            wgpu::TextureDimension::D3
-        } else {
-            wgpu::TextureDimension::D2
+    let texture = allocation::texture(
+        device,
+        &wgpu::TextureDescriptor {
+            label: Some("WebGL incomplete texture"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: if kind.dimension == SamplerDimension::D3 {
+                wgpu::TextureDimension::D3
+            } else {
+                wgpu::TextureDimension::D2
+            },
+            format,
+            usage: usage | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
         },
-        format,
-        usage: usage | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    });
+    )?;
     if let Some(pixel) = pixel {
         queue.write_texture(
             texture.as_image_copy(),
@@ -430,10 +443,10 @@ fn incomplete_texture(
             size,
         );
     }
-    texture.create_view(&wgpu::TextureViewDescriptor {
+    Ok(texture.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(view_dimension(kind)),
         ..Default::default()
-    })
+    }))
 }
 
 // Program validation and drawing must agree on conflicting active sampler

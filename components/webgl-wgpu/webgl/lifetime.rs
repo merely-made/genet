@@ -122,7 +122,11 @@ impl WebGlContext {
                 {
                     return false;
                 }
-                self.buffers.remove(&id);
+                if let Some(old) = self.buffers.remove(&id) {
+                    for program in self.programs.values_mut() {
+                        program.bindings.release_buffer(&old.buffer);
+                    }
+                }
                 self.buffer_types.remove(&id);
             },
             ObjectKind::Texture => {
@@ -138,6 +142,10 @@ impl WebGlContext {
                         .any(|image| matches!(image, FramebufferAttachment::Texture(texture) if texture.id == id))
                 {
                     return false;
+                }
+                self.sampling_views.invalidate(id);
+                for program in self.programs.values_mut() {
+                    program.bindings.release_texture(id);
                 }
                 self.textures.remove(&id);
                 self.texture_sampling.remove(&id);

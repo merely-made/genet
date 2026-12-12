@@ -289,137 +289,219 @@ pub(super) fn program_binding_layout(
     })
 }
 
-/// Build the single `@group(0)` bind group for the current
-/// draw. Pulls together (when present) the uniform Block buffer
-/// + one (texture view, sampler or integer state) pair per declared sampler.
-/// Returns the bind group plus any resources it owns
-/// (`wgpu::Sampler` handles need to outlive the draw call).
-pub(super) struct GroupZero {
-    pub(super) bind_group: wgpu::BindGroup,
-    #[allow(dead_code)]
-    pub(super) uniform_buffer: Option<wgpu::Buffer>,
-    #[allow(dead_code)]
-    companions: Vec<SamplerCompanion>,
-}
-
-enum SamplerCompanion {
-    Native(wgpu::Sampler),
-    Integer(wgpu::Buffer),
-}
-
 #[derive(Clone, Copy)]
 pub(super) struct GroupZeroResources<'a> {
-    pub(super) default_uniforms: &'a [u8],
     pub(super) samplers: &'a [SamplerView],
     pub(super) uniform_blocks: &'a [UniformBlockResource],
 }
 
-pub(super) fn build_group_zero_bind_group(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    resources: GroupZeroResources<'_>,
-    capture: bool,
-) -> GroupZero {
-    let uniform_buffer = (!resources.default_uniforms.is_empty()).then(|| {
-        let bytes = resources.default_uniforms;
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("webgl-wgpu uniform Block buffer"),
-            size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: true,
-        });
-        buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("map range")
-            .copy_from_slice(bytes);
-        buffer.unmap();
-        buffer
-    });
-    let companions: Vec<_> = resources
-        .samplers
-        .iter()
-        .map(|view| {
-            if let Some(words) = view.integer_state {
-                use wgpu::util::DeviceExt as _;
-                let contents: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
-                return SamplerCompanion::Integer(device.create_buffer_init(
-                    &wgpu::util::BufferInitDescriptor {
-                        label: Some("WebGL integer sampler state"),
-                        contents: &contents,
-                        usage: wgpu::BufferUsages::UNIFORM,
-                    },
-                ));
-            }
-            SamplerCompanion::Native(device.create_sampler(&view.native_sampler))
-        })
-        .collect();
-    let mut entries: Vec<wgpu::BindGroupEntry> = Vec::new();
-    if let Some(buffer) = uniform_buffer.as_ref() {
-        entries.push(wgpu::BindGroupEntry {
-            binding: 0,
-            resource: buffer.as_entire_binding(),
-        });
+// Sizes and binding numbers are fixed until relink. Queue writes precede the
+// next submission, so capture and raster can share one copy of each block.
+struct Uniform {
+    buffer: wgpu::Buffer,
+    uploaded: Vec<u8>,
+}
+
+impl Uniform {
+    fn new(canvas: &WebGlCanvas, bytes: &[u8]) -> Result<Self, WebGlError> {
+        let buffer = allocation::buffer(
+            &canvas.device,
+            "WebGL program uniform",
+            bytes.len() as u64,
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        )?;
+        let mut result = Self {
+            buffer,
+            uploaded: Vec::new(),
+        };
+        result.update(canvas, bytes)?;
+        Ok(result)
     }
-    for (view, companion) in resources.samplers.iter().zip(&companions) {
-        entries.push(wgpu::BindGroupEntry {
-            binding: view.image_binding,
-            resource: wgpu::BindingResource::TextureView(&view.view),
-        });
-        entries.push(wgpu::BindGroupEntry {
-            binding: view.sampler_binding,
-            resource: match companion {
-                SamplerCompanion::Native(sampler) => wgpu::BindingResource::Sampler(sampler),
-                SamplerCompanion::Integer(state) => state.as_entire_binding(),
-            },
-        });
-    }
-    let mut mip_tables = resources
-        .samplers
-        .iter()
-        .filter_map(|view| view.mip_sizes.as_ref());
-    let mip_sizes = mip_tables.next().map(|first| {
-        use wgpu::util::DeviceExt as _;
-        let bytes: Vec<u8> = std::iter::once(first)
-            .chain(mip_tables)
-            .flat_map(|table| table.extents.iter().flatten())
-            .flat_map(|word| word.to_le_bytes())
-            .collect();
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("WebGL texture mip dimensions"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        (first.binding, buffer)
-    });
-    if let Some((binding, buffer)) = &mip_sizes {
-        entries.push(wgpu::BindGroupEntry {
-            binding: *binding,
-            resource: buffer.as_entire_binding(),
-        });
-    }
-    for block in resources
-        .uniform_blocks
-        .iter()
-        .filter(|block| !capture || block.vertex)
-    {
-        entries.push(wgpu::BindGroupEntry {
-            binding: block.binding,
-            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                buffer: &block.buffer,
-                offset: block.offset,
-                size: Some(block.size),
-            }),
-        });
-    }
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("webgl-wgpu group(0) bind group"),
-        layout,
-        entries: &entries,
-    });
-    GroupZero {
-        bind_group,
-        uniform_buffer,
-        companions,
+
+    fn update(&mut self, canvas: &WebGlCanvas, bytes: &[u8]) -> Result<(), WebGlError> {
+        if self.uploaded != bytes {
+            allocation::checked(&canvas.device, || {
+                canvas.queue.write_buffer(&self.buffer, 0, bytes)
+            })?;
+            self.uploaded.clear();
+            self.uploaded.extend_from_slice(bytes);
+        }
+        Ok(())
     }
 }
+
+enum SamplerCompanion {
+    Native(wgpu::Sampler),
+    Integer(Uniform),
+}
+
+#[derive(Default)]
+pub(super) struct Bindings {
+    uniform: Option<Uniform>,
+    companions: Vec<SamplerCompanion>,
+    mip_sizes: Option<(u32, Uniform)>,
+    samplers: Vec<SamplerView>,
+    blocks: Vec<UniformBlockResource>,
+    groups: [Option<(wgpu::BindGroupLayout, wgpu::BindGroup)>; 2],
+}
+
+impl Bindings {
+    pub(super) fn release_buffer(&mut self, buffer: &wgpu::Buffer) {
+        if self.blocks.iter().any(|block| &block.buffer == buffer) {
+            self.blocks.clear();
+            self.groups = [None, None];
+        }
+    }
+
+    pub(super) fn release_texture(&mut self, id: WebGlTextureId) {
+        if self.samplers.iter().any(|view| view.texture == Some(id)) {
+            self.forget_resources();
+        }
+    }
+
+    fn forget_resources(&mut self) {
+        self.groups = [None, None];
+        self.samplers.clear();
+        self.blocks.clear();
+        self.companions.clear();
+    }
+
+    pub(super) fn group(
+        &mut self,
+        canvas: &WebGlCanvas,
+        layout: &wgpu::BindGroupLayout,
+        default_uniforms: &[u8],
+        resources: GroupZeroResources<'_>,
+        capture: bool,
+    ) -> Result<wgpu::BindGroup, WebGlError> {
+        let device = &canvas.device;
+        if let Some(uniform) = &mut self.uniform {
+            uniform.update(canvas, default_uniforms)?;
+        } else if !default_uniforms.is_empty() {
+            self.uniform = Some(Uniform::new(canvas, default_uniforms)?);
+        }
+
+        let slot = usize::from(capture);
+        if self.samplers != resources.samplers || self.blocks != resources.uniform_blocks {
+            self.groups = [None, None];
+            // If a driver allocation fails, discard partial updates so that a
+            // retry can't pair old descriptors with newly installed handles.
+            if let Err(error) = self.refresh(canvas, resources) {
+                self.forget_resources();
+                return Err(error);
+            }
+        }
+        if let Some((previous, group)) = &self.groups[slot]
+            && previous == layout
+        {
+            return Ok(group.clone());
+        }
+        let mut entries: Vec<wgpu::BindGroupEntry> = Vec::new();
+        if let Some(buffer) = self.uniform.as_ref() {
+            entries.push(wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.buffer.as_entire_binding(),
+            });
+        }
+        for (view, companion) in resources.samplers.iter().zip(&self.companions) {
+            entries.push(wgpu::BindGroupEntry {
+                binding: view.image_binding,
+                resource: wgpu::BindingResource::TextureView(&view.view),
+            });
+            entries.push(wgpu::BindGroupEntry {
+                binding: view.sampler_binding,
+                resource: match companion {
+                    SamplerCompanion::Native(sampler) => wgpu::BindingResource::Sampler(sampler),
+                    SamplerCompanion::Integer(state) => state.buffer.as_entire_binding(),
+                },
+            });
+        }
+        if let Some((binding, buffer)) = &self.mip_sizes {
+            entries.push(wgpu::BindGroupEntry {
+                binding: *binding,
+                resource: buffer.buffer.as_entire_binding(),
+            });
+        }
+        for block in resources
+            .uniform_blocks
+            .iter()
+            .filter(|block| !capture || block.vertex)
+        {
+            entries.push(wgpu::BindGroupEntry {
+                binding: block.binding,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &block.buffer,
+                    offset: block.offset,
+                    size: Some(block.size),
+                }),
+            });
+        }
+        let bind_group = allocation::checked(device, || {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("webgl-wgpu group(0) bind group"),
+                layout,
+                entries: &entries,
+            })
+        })?;
+
+        self.groups[slot] = Some((layout.clone(), bind_group.clone()));
+        Ok(bind_group)
+    }
+
+    fn refresh(
+        &mut self,
+        canvas: &WebGlCanvas,
+        resources: GroupZeroResources<'_>,
+    ) -> Result<(), WebGlError> {
+        for (index, view) in resources.samplers.iter().enumerate() {
+            if let Some(words) = view.integer_state {
+                let bytes = words
+                    .into_iter()
+                    .flat_map(u32::to_le_bytes)
+                    .collect::<Vec<_>>();
+                if let Some(SamplerCompanion::Integer(uniform)) = self.companions.get_mut(index) {
+                    uniform.update(canvas, &bytes)?;
+                } else {
+                    self.companions
+                        .push(SamplerCompanion::Integer(Uniform::new(canvas, &bytes)?));
+                }
+            } else if self
+                .samplers
+                .get(index)
+                .is_none_or(|old| old.native_sampler != view.native_sampler)
+            {
+                let sampler =
+                    SamplerCompanion::Native(allocation::checked(&canvas.device, || {
+                        canvas.device.create_sampler(&view.native_sampler)
+                    })?);
+                if let Some(old) = self.companions.get_mut(index) {
+                    *old = sampler;
+                } else {
+                    self.companions.push(sampler);
+                }
+            }
+        }
+        let mut tables = resources
+            .samplers
+            .iter()
+            .filter_map(|view| view.mip_sizes.as_ref());
+        if let Some(first) = tables.next() {
+            let bytes: Vec<u8> = std::iter::once(first)
+                .chain(tables)
+                .flat_map(|table| table.extents.iter().flatten())
+                .flat_map(|word| word.to_le_bytes())
+                .collect();
+            if let Some((_, buffer)) = &mut self.mip_sizes {
+                buffer.update(canvas, &bytes)?;
+            } else {
+                self.mip_sizes = Some((first.binding, Uniform::new(canvas, &bytes)?));
+            }
+        }
+        resources.samplers.clone_into(&mut self.samplers);
+        resources.uniform_blocks.clone_into(&mut self.blocks);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

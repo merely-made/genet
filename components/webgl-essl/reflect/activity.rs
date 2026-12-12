@@ -161,6 +161,16 @@ impl LinkedProgramReflection {
             };
             walk_translation_unit(&mut legacy, &fragment.tu);
             self.legacy_color_output = legacy.written;
+            if legacy.written
+                && let Some(count) = fragment.tu.draw_buffers
+            {
+                self.fragment_outputs.push(super::OutputBinding {
+                    name: "gl_FragData".into(),
+                    kind: TypeKind::Vec4,
+                    location: 0,
+                    array_length: Some(count),
+                });
+            }
         }
         Ok(())
     }
@@ -176,7 +186,7 @@ impl<'tree> Visitor<'tree> for LegacyColorOutput<'_> {
         if visit == Visit::Pre
             && matches!(
                 modified_name(expr, self.call_outputs),
-                Some("gl_FragColor" | LEGACY_FRAG_DATA_ZERO)
+                Some("gl_FragColor" | "gl_FragData" | LEGACY_FRAG_DATA_ZERO)
             )
         {
             self.written = true;

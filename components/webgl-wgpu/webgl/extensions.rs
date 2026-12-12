@@ -60,12 +60,15 @@ pub(super) const FLOAT_COLOR: &str = "EXT_color_buffer_float";
 pub(super) const HALF_COLOR: &str = "EXT_color_buffer_half_float";
 pub(super) const LEGACY_FLOAT_COLOR: &str = "WEBGL_color_buffer_float";
 pub(super) const FLOAT_BLEND: &str = "EXT_float_blend";
+pub(super) const WEBGL_DRAW_BUFFERS: &str = "WEBGL_draw_buffers";
+pub(super) const SHADER_TEXTURE_LOD: &str = "EXT_shader_texture_lod";
 pub(super) const DEBUG_SHADERS: &str = "WEBGL_debug_shaders";
 
 #[derive(Clone, Copy)]
 enum Semantics {
     Missing,
     IndexUint,
+    LegacyDrawBuffers,
     DebugRenderer,
     DepthTexture,
     FloatTexture(FloatPrecision),
@@ -180,7 +183,7 @@ const CATALOG: &[Entry] = &[
         Two,
         Features(F::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES),
     ),
-    Entry::missing("EXT_shader_texture_lod", One, Core),
+    Entry::webgl1_core(SHADER_TEXTURE_LOD, &[]),
     Entry::missing("EXT_sRGB", One, Core),
     Entry::bc("EXT_texture_compression_bptc", BPTC),
     Entry::bc("EXT_texture_compression_rgtc", RGTC),
@@ -291,7 +294,12 @@ const CATALOG: &[Entry] = &[
         requires: Features(F::FLOAT32_FILTERABLE),
         semantics: Semantics::DepthTexture,
     },
-    Entry::missing("WEBGL_draw_buffers", One, DrawBuffers),
+    Entry {
+        name: WEBGL_DRAW_BUFFERS,
+        profile: One,
+        requires: DrawBuffers,
+        semantics: Semantics::LegacyDrawBuffers,
+    },
     Entry::missing("WEBGL_draw_instanced_base_vertex_base_instance", Two, Core),
     Entry {
         name: "WEBGL_lose_context",
@@ -383,7 +391,7 @@ impl ExtensionState {
                         _ => true,
                     }
             },
-            DrawBuffers => device.limits().max_color_attachments >= 4,
+            DrawBuffers => super::framebuffers::draw_buffer_limit(device) >= 4,
             Multiview => {
                 device.features().contains(F::MULTIVIEW)
                     && device.limits().max_texture_array_layers >= 2
@@ -508,6 +516,17 @@ impl WebGlContext {
                 ("UNMASKED_VENDOR_WEBGL".to_owned(), 0x9245),
                 ("UNMASKED_RENDERER_WEBGL".to_owned(), 0x9246),
             ],
+            Semantics::LegacyDrawBuffers => {
+                let mut values = vec![
+                    ("MAX_COLOR_ATTACHMENTS_WEBGL".to_owned(), 0x8cdf),
+                    ("MAX_DRAW_BUFFERS_WEBGL".to_owned(), 0x8824),
+                ];
+                for i in 0..16 {
+                    values.push((format!("COLOR_ATTACHMENT{i}_WEBGL"), 0x8ce0 + i));
+                    values.push((format!("DRAW_BUFFER{i}_WEBGL"), 0x8825 + i));
+                }
+                values
+            },
             Semantics::IndexUint => Vec::new(),
             Semantics::DepthTexture => vec![("UNSIGNED_INT_24_8_WEBGL".to_owned(), 0x84fa)],
             Semantics::FloatTexture(FloatPrecision::Half) => {

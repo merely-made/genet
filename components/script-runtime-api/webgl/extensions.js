@@ -34,6 +34,12 @@
     return !owner.context.lost && owner.generation === owner.context.generation ? owner.context : null;
   }
   var methodPrototypes = create(null);
+  methodPrototypes.WEBGL_draw_buffers = {
+    drawBuffersWEBGL: function drawBuffersWEBGL(buffers) {
+      var ctx = extensionReceiver(this, 'WEBGL_draw_buffers', arguments.length, 1);
+      if (ctx) send(ctx, 'drawBuffers', bytes(typedInput(buffers, U32, 'Uint32Array')));
+    }
+  };
   methodPrototypes.WEBGL_debug_shaders = {
     getTranslatedShaderSource: function getTranslatedShaderSource(shader) {
       var ctx = extensionReceiver(this, 'WEBGL_debug_shaders', arguments.length, 1);

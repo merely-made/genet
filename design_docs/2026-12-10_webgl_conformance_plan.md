@@ -1,6 +1,6 @@
 # WebGL conformance plan (2026-12-10)
 
-**Status (2026-12-11): in progress.** The D1 matched production census is
+**Status (2026-12-12): in progress.** The D1 matched production census is
 sealed. D2 through D6 are not closed for release.
 
 Carries Genet's WebGL from the first census
@@ -231,6 +231,53 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
 | Shader compiler | `webgl-essl` owns source validation and ESSL lowering. `webgl-wgpu` sets the allowed language profile and retains reflection for the linked program. | G2 behavior through D3 and D5, using compiled and linked verdicts rather than parse counts. |
 | WebGL object, draw and format catalog | `webgl-wgpu` owns bindings, queries, format selection, copies, draw state and backend limits across both profiles. The runtime exposes the corresponding WebIDL surface. | D3 to D5, including the 925-case texture-format matrix. |
 | WebGL 2 execution and extensions | `webgl-wgpu` owns queries, sync, capture and extension admission by actual device capabilities. `webgl-essl` supplies the capture lowering under W6. | D5 and D6. Do not count an advertised feature until its conformance coverage runs and passes. |
+
+## W7 capability matrix (2026-12-12)
+
+The [catalog](../components/webgl-wgpu/webgl/extensions.rs) is the
+runtime authority. This is the G5 breakdown requested in
+`netrender/netrender-notes/2026-05-06_webgl_over_wgpu_plan.md`.
+“Backed” means an implementation exists. It is not a pass claim. A device
+that lacks a prerequisite omits the name, and activation is per context.
+
+| Profile | Backed names | Admission |
+| --- | --- | --- |
+| 1 | ANGLE_instanced_arrays, EXT_blend_minmax, EXT_frag_depth, EXT_shader_texture_lod, OES_element_index_uint, OES_fbo_render_mipmap, OES_standard_derivatives, OES_vertex_array_object, WEBGL_color_buffer_float | Core device operations and ESSL 100 paths |
+| 1 | OES_texture_float, OES_texture_half_float, OES_texture_half_float_linear | Native RGBA storage, copy and sampling; linear additionally checks filterability |
+| 1 | WEBGL_depth_texture | Float32 filtering and the depth format checks |
+| 1 | WEBGL_draw_buffers | At least four RGBA8 slots within both the attachment count and per-sample byte budget |
+| 2 | EXT_color_buffer_float | RG11B10UFLOAT_RENDERABLE in addition to core float targets |
+| Both | EXT_color_buffer_half_float, WEBGL_debug_shaders, WEBGL_lose_context | Core float targets, compiler artifact and context lifecycle respectively |
+| Both | EXT_depth_clamp, EXT_float_blend, WEBGL_polygon_mode | DEPTH_CLIP_CONTROL, FLOAT32_BLENDABLE, POLYGON_MODE_LINE respectively |
+| Both | EXT_polygon_offset_clamp, EXT_texture_filter_anisotropic | Adapter flags DEPTH_BIAS_CLAMP and ANISOTROPIC_FILTERING respectively |
+| Both | OES_texture_float_linear | FLOAT32_FILTERABLE and filterable storage across the profile's float formats |
+| Both | EXT_texture_compression_bptc, EXT_texture_compression_rgtc, WEBGL_compressed_texture_s3tc, WEBGL_compressed_texture_s3tc_srgb | TEXTURE_COMPRESSION_BC and all required block-format usages |
+| Both | WEBGL_debug_renderer_info | Host identity opt-in only, off by default |
+
+**Withheld by implementation**, even if the device qualifies:
+
+- Core or shader work: EXT_clip_control, EXT_sRGB, KHR_parallel_shader_compile,
+  NV_shader_noperspective_interpolation, OES_sample_variables,
+  OES_shader_multisample_interpolation, WEBGL_draw_instanced_base_vertex_base_instance,
+  WEBGL_multi_draw, WEBGL_multi_draw_instanced_base_vertex_base_instance,
+  WEBGL_stencil_texturing.
+- Additional device requirements: EXT_conservative_depth (early depth),
+  EXT_disjoint_timer_query and EXT_disjoint_timer_query_webgl2 (timestamps),
+  EXT_render_snorm and WEBGL_render_shared_exponent (adapter format features),
+  EXT_texture_norm16 (16-bit normalized formats), OES_draw_buffers_indexed
+  (draw-buffer limits), OVR_multiview2 (multiview and array layers),
+  WEBGL_blend_func_extended (dual-source blending), WEBGL_clip_cull_distance
+  (clip distances), WEBGL_compressed_texture_astc (ASTC),
+  WEBGL_compressed_texture_etc and WEBGL_compressed_texture_etc1 (ETC2).
+
+**Without a native path in the catalog:** EXT_texture_mirror_clamp_to_edge,
+WEBGL_compressed_texture_pvrtc, WEBGL_provoking_vertex and
+WEBGL_shader_pixel_local_storage. These are distinct from a supported path
+omitted on a particular adapter.
+
+The census records the Khronos absent branch separately. A short pass is a
+count comparison, not proof of an absent extension: the number of tested
+attachments and supported sample counts can also differ by device.
 
 ## Findings
 
@@ -943,3 +990,12 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   preserve native float values. Extension methods use the receiver's
   context and generation. The [served comparison](2026-12-10_webgl_conformance_census.md#adapter-extensions-2026-12-12)
   distinguishes enabled checks from missing branches. W7 remains open.
+- 2026-12-12: WebGL 1 `WEBGL_draw_buffers` reuses WebGL 2 framebuffer
+  routing, with extension-owned selectors and limits. The ESSL 100
+  compiler keeps the context capability distinct from the shader directive.
+  It exports indexed colors or broadcasts `gl_FragColor` at every exit
+  from main. Static writes to both remain an error. `EXT_shader_texture_lod`
+  uses the existing explicit LOD and gradient operations, including
+  projected coordinates. See the [G5 capability matrix](#w7-capability-matrix-2026-12-12)
+  and [served checks](2026-12-10_webgl_conformance_census.md#legacy-draw-buffers-and-explicit-lod-2026-12-12).
+  W7 remains open.

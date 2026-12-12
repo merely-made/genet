@@ -55,6 +55,7 @@ pub(crate) struct ShaderConstants {
     version: u32,
     pub(crate) limits: ContextShaderLimits,
     pub(crate) enforce_texture_budget: bool,
+    pub(crate) legacy_draw_buffers: bool,
 }
 
 impl ShaderConstants {
@@ -87,6 +88,7 @@ impl ShaderConstants {
                 max_token_bytes: if version == 100 { 256 } else { 1024 },
             },
             enforce_texture_budget: false,
+            legacy_draw_buffers: false,
         }
     }
 
@@ -95,11 +97,13 @@ impl ShaderConstants {
             version,
             limits,
             enforce_texture_budget: true,
+            legacy_draw_buffers: false,
         }
     }
 
     pub(crate) fn get(self, name: &str) -> Option<i32> {
         let limit = match name {
+            DRAW_BUFFERS if self.legacy_draw_buffers => self.limits.locations.fragment_outputs,
             DRAW_BUFFERS => return Some(self.limits.locations.max_draw_buffers(self.version)),
             VERTEX_UNIFORMS => self.limits.uniforms.vertex,
             FRAGMENT_UNIFORMS => self.limits.uniforms.fragment,

@@ -206,6 +206,18 @@ pub(super) fn read_input_arrays(ctx: &mut Ctx) -> Result<(), LoweringError> {
 /// Export existing private output arrays once when the entry point returns.
 /// Locations are array-major and, within a matrix, column-major.
 pub(super) fn write_output_arrays(ctx: &mut Ctx) -> Result<(), LoweringError> {
+    if ctx.translation.broadcast_color {
+        // ESSL 100 cannot mix gl_FragColor writes with gl_FragData.
+        let vars = &ctx.outputs["gl_FragData"].vars;
+        let color = ctx
+            .b
+            .load(ctx.type_vec4, None, vars[0], None, [])
+            .map_err(build_error)?;
+        for &var in &vars[1..] {
+            ctx.b.store(var, color, None, []).map_err(build_error)?;
+        }
+        return Ok(());
+    }
     let mut arrays: Vec<_> = ctx
         .outputs
         .values()

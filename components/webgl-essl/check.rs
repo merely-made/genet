@@ -103,6 +103,9 @@ fn run_check(
 ) -> CheckResult {
     let mut tc = TypeChecker::new(tu.effective_version(), stage, tu.fragment_depth_name());
     tc.lengths = lengths.clone();
+    if stage != Some(ShaderStage::Vertex) && tu.ext_shader_texture_lod_builtin {
+        tc.registry.register_texture_lod_ext();
+    }
     if stage != Some(ShaderStage::Vertex) && tu.derivatives_available() {
         tc.registry.register_derivatives();
     }
@@ -778,6 +781,13 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                 // assignment.
                 self.collect_structs(tu);
                 self.seed_global_builtins();
+                if let Some(count) = tu.draw_buffers {
+                    let mut data =
+                        ScopeEntry::var(TypeKind::Vec4, Span::new(0, 0), SymbolKind::Builtin);
+                    data.array = Some(ArrayExtent::Fixed(count));
+                    data.writable = true;
+                    self.define_in_current("gl_FragData", data);
+                }
                 let (overloads, param_lengths) = functions::collect(
                     tu,
                     self.stage,

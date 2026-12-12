@@ -43,6 +43,23 @@ impl Registry {
         r
     }
 
+    pub(super) fn register_texture_lod_ext(&mut self) {
+        use TypeKind::*;
+        for (sampler, coord, grad, stem) in [
+            (Sampler2D, Vec2, Vec2, "texture2D"),
+            (Sampler2D, Vec3, Vec2, "texture2DProj"),
+            (Sampler2D, Vec4, Vec2, "texture2DProj"),
+            (SamplerCube, Vec3, Vec3, "textureCube"),
+        ] {
+            self.register(&format!("{stem}LodEXT"), vec![sampler, coord, Float], Vec4);
+            self.register(
+                &format!("{stem}GradEXT"),
+                vec![sampler, coord, grad, grad],
+                Vec4,
+            );
+        }
+    }
+
     pub(super) fn register_derivatives(&mut self) {
         use TypeKind::*;
         for name in crate::ast::DERIVATIVES {

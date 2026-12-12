@@ -19,15 +19,24 @@ use source::{Input, Lexeme, LineControl, Origin, compiler_tokens, identifier, is
 #[derive(Clone, Copy)]
 enum ShaderExtension {
     FragDepth,
+    DrawBuffers,
+    ShaderTextureLod,
     StandardDerivatives,
 }
 
 impl ShaderExtension {
-    const ALL: [Self; 2] = [Self::FragDepth, Self::StandardDerivatives];
+    const ALL: [Self; 4] = [
+        Self::FragDepth,
+        Self::StandardDerivatives,
+        Self::DrawBuffers,
+        Self::ShaderTextureLod,
+    ];
 
     fn macro_name(self) -> &'static str {
         match self {
             Self::FragDepth => "GL_EXT_frag_depth",
+            Self::DrawBuffers => "GL_EXT_draw_buffers",
+            Self::ShaderTextureLod => "GL_EXT_shader_texture_lod",
             Self::StandardDerivatives => "GL_OES_standard_derivatives",
         }
     }
@@ -36,6 +45,8 @@ impl ShaderExtension {
         language == 100
             && match self {
                 Self::FragDepth => extensions.ext_frag_depth,
+                Self::DrawBuffers => extensions.ext_draw_buffers,
+                Self::ShaderTextureLod => extensions.ext_shader_texture_lod,
                 Self::StandardDerivatives => extensions.oes_standard_derivatives,
             }
     }
@@ -68,6 +79,8 @@ pub(crate) struct Prepared {
     pub(crate) length: usize,
     pub(crate) source_map: SourceMap,
     pub(crate) ext_frag_depth_builtin: bool,
+    pub(crate) ext_draw_buffers_builtin: bool,
+    pub(crate) ext_shader_texture_lod_builtin: bool,
     pub(crate) oes_standard_derivatives_builtin: bool,
     pub(crate) info_log: String,
 }
@@ -84,6 +97,8 @@ pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prep
             length: source.len(),
             source_map: SourceMap::default(),
             ext_frag_depth_builtin: false,
+            ext_draw_buffers_builtin: false,
+            ext_shader_texture_lod_builtin: false,
             oes_standard_derivatives_builtin: false,
             info_log: String::new(),
         });
@@ -101,7 +116,7 @@ pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prep
         seen_code: false,
         branches: Vec::new(),
         macros: Macros::new(extensions),
-        directives: [ExtensionDirective::Disable; 2],
+        directives: [ExtensionDirective::Disable; ShaderExtension::ALL.len()],
         info_log: String::new(),
         code: Vec::new(),
         expanded: Vec::new(),
@@ -118,6 +133,8 @@ pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prep
     pp.flush()?;
     pp.warn_extension_uses();
     let ext_frag_depth_builtin = pp.admitted(ShaderExtension::FragDepth);
+    let ext_draw_buffers_builtin = pp.admitted(ShaderExtension::DrawBuffers);
+    let ext_shader_texture_lod_builtin = pp.admitted(ShaderExtension::ShaderTextureLod);
     let oes_standard_derivatives_builtin = pp.admitted(ShaderExtension::StandardDerivatives);
     let (tokens, length, source_map) =
         compiler_tokens(pp.expanded, pp.version.unwrap_or(100), input.source_len)?;
@@ -127,6 +144,8 @@ pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prep
         length,
         source_map,
         ext_frag_depth_builtin,
+        ext_draw_buffers_builtin,
+        ext_shader_texture_lod_builtin,
         oes_standard_derivatives_builtin,
         info_log: pp.info_log,
     })
@@ -140,7 +159,7 @@ struct Preprocessor<'a> {
     seen_code: bool,
     branches: Vec<Branch>,
     macros: Macros,
-    directives: [ExtensionDirective; 2],
+    directives: [ExtensionDirective; ShaderExtension::ALL.len()],
     info_log: String,
     code: Vec<Lexeme>,
     expanded: Vec<Lexeme>,
@@ -318,6 +337,37 @@ impl Preprocessor<'_> {
     fn warn_extension_uses(&mut self) {
         // Match against the final behavior, including code that precedes
         // the last directive in an ESSL 100 shader.
+        if self.directives[ShaderExtension::DrawBuffers as usize] == ExtensionDirective::Warn {
+            for token in &self.expanded {
+                if matches!(token.text.as_ref(), "gl_FragData" | "gl_FragColor") {
+                    log_warning(
+                        &mut self.info_log,
+                        token.origin,
+                        "fragment output uses GL_EXT_draw_buffers",
+                    );
+                }
+            }
+        }
+        if self.directives[ShaderExtension::ShaderTextureLod as usize] == ExtensionDirective::Warn {
+            for pair in self.expanded.windows(2) {
+                if matches!(
+                    pair[0].text.as_ref(),
+                    "texture2DLodEXT"
+                        | "texture2DProjLodEXT"
+                        | "textureCubeLodEXT"
+                        | "texture2DGradEXT"
+                        | "texture2DProjGradEXT"
+                        | "textureCubeGradEXT"
+                ) && pair[1].text.as_ref() == "("
+                {
+                    log_warning(
+                        &mut self.info_log,
+                        pair[0].origin,
+                        "texture lookup uses GL_EXT_shader_texture_lod",
+                    );
+                }
+            }
+        }
         if self.directives[ShaderExtension::FragDepth as usize] == ExtensionDirective::Warn {
             for token in &self.expanded {
                 if token.text.as_ref() == FRAG_DEPTH_EXT {

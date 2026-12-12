@@ -63,6 +63,8 @@ use shader_constants::ShaderConstants;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ShaderExtensions {
     pub ext_frag_depth: bool,
+    pub ext_draw_buffers: bool,
+    pub ext_shader_texture_lod: bool,
     pub oes_standard_derivatives: bool,
 }
 
@@ -183,7 +185,8 @@ fn compile_artifact_configured(
     constants: impl FnOnce(u32) -> ShaderConstants,
 ) -> Result<CompiledShader, CompileError> {
     let prepared = preprocess::prepare(source, extensions).map_err(CompileError::Parse)?;
-    let constants = constants(prepared.version.unwrap_or(100));
+    let mut constants = constants(prepared.version.unwrap_or(100));
+    constants.legacy_draw_buffers = extensions.ext_draw_buffers;
     if let Some(token) = prepared
         .tokens
         .iter()
@@ -196,8 +199,12 @@ fn compile_artifact_configured(
             prepared.source_map.original(token.span),
         )));
     }
-    let mut tu = parse_prepared(prepared, stage == validate::ShaderStage::Fragment)
-        .map_err(CompileError::Parse)?;
+    let mut tu = parse_prepared(
+        prepared,
+        stage == validate::ShaderStage::Fragment,
+        constants.limits.locations.fragment_outputs,
+    )
+    .map_err(CompileError::Parse)?;
     lower::resolve_global_bounds(&mut tu, stage, constants).map_err(CompileError::Lower)?;
     let checked = check::check_with_constants(&tu, Some(stage), constants);
     if !checked.diagnostics.is_empty() {
@@ -206,6 +213,9 @@ fn compile_artifact_configured(
     let validation = validate::validate_with_limits(&tu, source, stage, &checked, constants.limits);
     if validation.num_errors() > 0 {
         return Err(CompileError::Validate(validation));
+    }
+    if tu.draw_buffers.is_some() {
+        lower::check_draw_buffers(&mut tu, &checked, constants).map_err(CompileError::Lower)?;
     }
     let wgsl = lower::lower_to_wgsl_with_types(&tu, stage, &checked, None, constants)
         .map_err(CompileError::Lower)?;
@@ -529,38 +539,31 @@ impl std::fmt::Display for CompileError {
 /// before parsing. The tree retains the language version and maps rewritten
 /// compiler spans back to their authored source for diagnostics.
 pub fn parse_source(source: &str) -> Result<TranslationUnit, Error> {
-    parse_source_with_options(source, false, ShaderExtensions::default())
+    parse_source_for_stage(source, validate::ShaderStage::Vertex)
 }
 
 fn parse_source_for_stage(
     source: &str,
     stage: validate::ShaderStage,
 ) -> Result<TranslationUnit, Error> {
-    parse_source_with_options(
-        source,
-        stage == validate::ShaderStage::Fragment,
-        ShaderExtensions::default(),
-    )
-}
-
-fn parse_source_with_options(
-    source: &str,
-    fragment_output_alias: bool,
-    extensions: ShaderExtensions,
-) -> Result<TranslationUnit, Error> {
     parse_prepared(
-        preprocess::prepare(source, extensions)?,
-        fragment_output_alias,
+        preprocess::prepare(source, ShaderExtensions::default())?,
+        stage == validate::ShaderStage::Fragment,
+        1,
     )
 }
 
 fn parse_prepared(
     prepared: preprocess::Prepared,
-    fragment_output_alias: bool,
+    fragment: bool,
+    draw_buffer_limit: u32,
 ) -> Result<TranslationUnit, Error> {
     let language = prepared.version.unwrap_or(100);
-    let mut tu = if fragment_output_alias && language == 100 {
-        parse::parse_fragment(prepared.tokens, prepared.length)
+    let mut tu = if fragment && language == 100 {
+        let count = prepared
+            .ext_draw_buffers_builtin
+            .then_some(draw_buffer_limit);
+        parse::parse_fragment(prepared.tokens, prepared.length, count)
     } else {
         parse::parse(prepared.tokens, prepared.length)
     }
@@ -571,6 +574,7 @@ fn parse_prepared(
     tu.version = prepared.version;
     tu.source_map = prepared.source_map;
     tu.ext_frag_depth_builtin = prepared.ext_frag_depth_builtin;
+    tu.ext_shader_texture_lod_builtin = prepared.ext_shader_texture_lod_builtin;
     tu.oes_standard_derivatives_builtin = prepared.oes_standard_derivatives_builtin;
     tu.preprocessor_info = prepared.info_log;
     Ok(tu)

@@ -50,6 +50,9 @@ pub struct TranslationUnit {
     pub version: Option<u32>,
     pub(crate) source_map: crate::preprocess::SourceMap,
     pub(crate) ext_frag_depth_builtin: bool,
+    pub(crate) draw_buffers: Option<u32>,
+    pub(crate) broadcast_color: bool,
+    pub(crate) ext_shader_texture_lod_builtin: bool,
     pub(crate) oes_standard_derivatives_builtin: bool,
     pub(crate) preprocessor_info: String,
 }

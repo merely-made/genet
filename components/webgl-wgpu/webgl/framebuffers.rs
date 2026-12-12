@@ -7,6 +7,7 @@ use webgl_api::{Command, RenderbufferCommand, Reply};
 
 mod blit;
 mod buffers;
+pub(super) use buffers::draw_buffer_limit;
 mod parameters;
 mod targets;
 pub(super) use buffers::BufferSelection;

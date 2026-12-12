@@ -53,8 +53,24 @@ fn multiple_color_targets<E: ScriptEngine>() {
           return p;
         }
 
-        check(old.drawBuffers === undefined && old.getExtension('WEBGL_draw_buffers') === null,
-          'no WebGL1 extension advertisement');
+        check(old.drawBuffers === undefined && old.readBuffer === undefined, 'WebGL1 surface');
+        check(old.getParameter(gl.MAX_DRAW_BUFFERS) === null && old.getError() === old.INVALID_ENUM,
+              'draw-buffer queries disabled initially');
+        var legacy = old.getExtension('WEBGL_draw_buffers');
+        check(legacy && old.getExtension('webgl_DRAW_buffers') === legacy, 'legacy draw-buffer object');
+        check(gl.getExtension('WEBGL_draw_buffers') === null, 'WebGL2 uses core draw buffers');
+        check(old.getParameter(legacy.MAX_DRAW_BUFFERS_WEBGL) >= 4, 'legacy device limit');
+        check(old.getParameter(gl.READ_BUFFER) === null && old.getError() === old.INVALID_ENUM,
+              'draw buffers do not enable readBuffer');
+        legacy.drawBuffersWEBGL([old.NONE]);
+        check(old.getParameter(legacy.DRAW_BUFFER0_WEBGL) === old.NONE, 'legacy default selector');
+        legacy.drawBuffersWEBGL([old.BACK]);
+        legacy.drawBuffersWEBGL([legacy.COLOR_ATTACHMENT0_WEBGL]);
+        check(old.getError() === old.INVALID_OPERATION &&
+              old.getParameter(legacy.DRAW_BUFFER0_WEBGL) === old.BACK, 'invalid selector preserves state');
+        var brand = false;
+        try { legacy.drawBuffersWEBGL.call({}, [old.NONE]); } catch(e) { brand = e instanceof TypeError; }
+        check(brand, 'legacy draw-buffer receiver');
         var count = gl.getParameter(gl.MAX_DRAW_BUFFERS);
         check(count >= 4 && count === gl.getParameter(gl.MAX_COLOR_ATTACHMENTS), 'native color limit');
         check(gl.getParameter(gl.DRAW_BUFFER0) === gl.BACK && gl.getParameter(gl.READ_BUFFER) === gl.BACK,
@@ -243,4 +259,88 @@ fn multiple_color_attachments_bole() {
 #[test]
 fn multiple_color_attachments_vano() {
     multiple_color_targets::<NovaEngine>();
+}
+
+fn legacy_draw_buffers<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
+    run_in_top(
+        &mut rt,
+        r#"
+        var gl = __createWebGLContext(2,2,1);
+        function check(value, why) { if (!value) throw new Error(why); }
+        function program(prefix, body) {
+            var p = gl.createProgram();
+            function add(kind, source) {
+                var sh = gl.createShader(kind);
+                gl.shaderSource(sh,source);
+                gl.compileShader(sh);
+                check(gl.getShaderParameter(sh,gl.COMPILE_STATUS),gl.getShaderInfoLog(sh));
+                gl.attachShader(p,sh);
+            }
+            add(gl.VERTEX_SHADER, 'attribute vec2 pos; void main(){gl_Position=vec4(pos,0.,1.);}');
+            add(gl.FRAGMENT_SHADER, prefix+'precision mediump float; void main(){'+body+'}');
+            gl.bindAttribLocation(p,0,'pos');
+            gl.linkProgram(p);
+            check(gl.getProgramParameter(p,gl.LINK_STATUS),gl.getProgramInfoLog(p));
+            return p;
+        }
+        var red = 'gl_FragColor=vec4(1.,0.,0.,1.);';
+        var prior = program('', red);
+        var ext = gl.getExtension('WEBGL_draw_buffers');
+        var header = '#extension GL_EXT_draw_buffers : require\n';
+        var both = program(header,red+'if(gl_FragCoord.x>0.) return; gl_FragColor=vec4(0.);');
+        var indexed = program(header,'for(int i=0;i<2;i++){gl_FragData[i]=vec4(0.,float(i),1.,1.);}');
+        gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+        gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+        gl.enableVertexAttribArray(0);
+        var out = gl.createFramebuffer(), reader = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER,out);
+        var slots = [ext.COLOR_ATTACHMENT0_WEBGL, ext.COLOR_ATTACHMENT1_WEBGL];
+        var images = slots.map(function(slot) {
+            var tex=gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D,tex);
+            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,2,2,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER,slot,gl.TEXTURE_2D,tex,0);
+            return tex;
+        });
+        ext.drawBuffersWEBGL(slots);
+        function draw(p,error) {
+            gl.useProgram(p);
+            gl.drawArrays(gl.TRIANGLES,0,3);
+            var actual=gl.getError();
+            check(actual===error,'draw error '+actual+' expected '+error);
+        }
+        function pixel(i,expected) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER,reader);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER,slots[0],gl.TEXTURE_2D,images[i],0);
+            var rgba=new Uint8Array(4);
+            gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+            check(rgba.join(',')===expected,'slot '+i+' got '+rgba);
+            gl.bindFramebuffer(gl.FRAMEBUFFER,out);
+        }
+        draw(prior,gl.INVALID_OPERATION);
+        draw(both,gl.NO_ERROR);
+        pixel(0,'255,0,0,255');
+        pixel(1,'255,0,0,255');
+        draw(indexed,gl.NO_ERROR);
+        pixel(0,'0,0,255,255');
+        pixel(1,'0,255,255,255');
+        ext.drawBuffersWEBGL([gl.NONE,slots[1]]);
+        draw(both,gl.NO_ERROR);
+        pixel(0,'0,0,255,255');
+        pixel(1,'255,0,0,255');
+    "#,
+    );
+}
+
+#[test]
+fn legacy_outputs_bole() {
+    legacy_draw_buffers::<BoaEngine>();
+}
+
+#[test]
+fn legacy_outputs_vano() {
+    legacy_draw_buffers::<NovaEngine>();
 }

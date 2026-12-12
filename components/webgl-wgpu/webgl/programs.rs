@@ -78,6 +78,8 @@ impl WebGlContext {
             ShaderStage::Fragment => webgl_essl::validate::ShaderStage::Fragment,
         };
         let extensions = webgl_essl::ShaderExtensions {
+            ext_draw_buffers: self.extensions.has(super::extensions::WEBGL_DRAW_BUFFERS),
+            ext_shader_texture_lod: self.extensions.has(super::extensions::SHADER_TEXTURE_LOD),
             ext_frag_depth: self.profile == Profile::WebGl1
                 && self.extensions.has(super::extensions::FRAG_DEPTH),
             oes_standard_derivatives: self.profile == Profile::WebGl1

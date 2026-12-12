@@ -23,18 +23,30 @@ impl Default for BufferSelection {
     }
 }
 
+pub(in crate::webgl) fn draw_buffer_limit(device: &wgpu::Device) -> usize {
+    let limits = device.limits();
+    // Budget a full set of RGBA8 targets, including wgpu's per-pixel
+    // attachment cost rather than just the number of color slots.
+    let cost = wgpu::TextureFormat::Rgba8Unorm
+        .target_pixel_byte_cost()
+        .unwrap();
+    limits
+        .max_color_attachments
+        .min(limits.max_color_attachment_bytes_per_sample / cost)
+        .min(16) as usize
+}
+
 impl WebGlContext {
+    pub(in crate::webgl) fn has_draw_buffers(&self) -> bool {
+        self.profile == Profile::WebGl2 || self.extensions.has(extensions::WEBGL_DRAW_BUFFERS)
+    }
+
     pub(in crate::webgl) fn color_slot_limit(&self) -> usize {
-        if self.profile == Profile::WebGl1 {
-            return 1;
+        if self.has_draw_buffers() {
+            draw_buffer_limit(&self.canvas.device)
+        } else {
+            1
         }
-        let limits = self.canvas.device.limits();
-        let rgba8_cost = wgpu::TextureFormat::Rgba8Unorm
-            .target_pixel_byte_cost()
-            .unwrap();
-        limits
-            .max_color_attachments
-            .min(limits.max_color_attachment_bytes_per_sample / rgba8_cost) as usize
     }
 
     pub(super) fn color_attachment_index(&self, attachment: u32) -> Option<usize> {
@@ -46,7 +58,9 @@ impl WebGlContext {
         &mut self,
         command: ColorBufferCommand,
     ) -> Result<Reply, WebGlError> {
-        if self.profile != Profile::WebGl2 {
+        if self.profile == Profile::WebGl1
+            && (!self.has_draw_buffers() || !matches!(command, ColorBufferCommand::DrawBuffers(_)))
+        {
             return Err(WebGlError::InvalidOperation);
         }
         match command {
@@ -135,22 +149,21 @@ impl WebGlContext {
     }
 
     pub(in crate::webgl) fn color_buffer_parameter(&self, name: u32) -> Option<Reply> {
-        if self.profile != Profile::WebGl2 {
+        if !self.has_draw_buffers() {
             return None;
         }
         let value = match name {
             0x8cdf | 0x8824 => self.color_slot_limit() as u32,
-            READ_BUFFER => {
-                self.buffer_selection(self.read_framebuffer)
-                    .read
-                    .map_or(NONE, |index| {
-                        if self.read_framebuffer.is_some() {
-                            COLOR_ATTACHMENT0 + index as u32
-                        } else {
-                            BACK
-                        }
-                    })
-            },
+            READ_BUFFER if self.profile == Profile::WebGl2 => self
+                .buffer_selection(self.read_framebuffer)
+                .read
+                .map_or(NONE, |index| {
+                    if self.read_framebuffer.is_some() {
+                        COLOR_ATTACHMENT0 + index as u32
+                    } else {
+                        BACK
+                    }
+                }),
             DRAW_BUFFER0..=0x8834 => {
                 let index = (name - DRAW_BUFFER0) as usize;
                 if index >= self.color_slot_limit() {

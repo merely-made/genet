@@ -37,26 +37,30 @@ enum ScopedName {
 }
 
 pub fn parse(tokens: Vec<Token>, src_len: usize) -> Result<TranslationUnit, Error> {
-    parse_with_fragment_output_alias(tokens, src_len, false)
+    parse_unit(tokens, src_len, false, None)
 }
 
-/// Parse a fragment shader with WebGL 1's primary draw-buffer alias enabled.
-/// The alias is recognized as an indexed expression, after lexing comments
-/// and whitespace, so the original source and spans remain available.
-pub(crate) fn parse_fragment(tokens: Vec<Token>, src_len: usize) -> Result<TranslationUnit, Error> {
-    parse_with_fragment_output_alias(tokens, src_len, true)
-}
-
-fn parse_with_fragment_output_alias(
+/// A legacy fragment exposes either the single indexed alias or the real
+/// output array. Both forms allow invariant declarations of the built-ins.
+pub(crate) fn parse_fragment(
     tokens: Vec<Token>,
     src_len: usize,
-    fragment_output_alias: bool,
+    draw_buffers: Option<u32>,
+) -> Result<TranslationUnit, Error> {
+    parse_unit(tokens, src_len, true, draw_buffers)
+}
+
+fn parse_unit(
+    tokens: Vec<Token>,
+    src_len: usize,
+    legacy_fragment: bool,
+    draw_buffers: Option<u32>,
 ) -> Result<TranslationUnit, Error> {
     let mut p = Parser {
         tokens,
         idx: 0,
         src_len,
-        fragment_output_alias,
+        fragment_output_alias: legacy_fragment && draw_buffers.is_none(),
         expression_recursion: 0,
         struct_indices: std::collections::HashMap::new(),
         struct_scopes: Vec::new(),
@@ -91,6 +95,19 @@ fn parse_with_fragment_output_alias(
         }));
     }
     while !p.at_end() {
+        // A standalone invariant declaration of an existing fragment
+        // output introduces neither a symbol nor a static write. Both names
+        // may be qualified, even though writing to both is illegal.
+        if legacy_fragment
+            && matches!(p.peek_kind(), Some(TokenKind::Ident(word)) if word == "invariant")
+            && matches!(p.peek_at(1), Some(TokenKind::Ident(name))
+                if matches!(name.as_str(), "gl_FragColor" | "gl_FragData"))
+        {
+            p.bump();
+            p.bump();
+            p.expect_punct(Punct::Semi, "`;` after invariant declaration")?;
+            continue;
+        }
         if !p.file_scope_struct(&mut decls)? {
             p.external_decl(&mut decls)?;
         }
@@ -107,6 +124,9 @@ fn parse_with_fragment_output_alias(
         version: None,
         source_map: Default::default(),
         ext_frag_depth_builtin: false,
+        draw_buffers,
+        broadcast_color: false,
+        ext_shader_texture_lod_builtin: false,
         oes_standard_derivatives_builtin: false,
         preprocessor_info: String::new(),
     })

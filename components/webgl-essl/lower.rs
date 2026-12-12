@@ -52,6 +52,7 @@ pub(crate) use constants::fold_interface_dimensions;
 pub(crate) use constants::resolve_global_bounds;
 mod assignment;
 mod constructors;
+mod draw_buffers;
 mod equality;
 mod fragment_depth;
 mod fragment_window;
@@ -63,6 +64,7 @@ mod logic;
 mod named_uniforms;
 mod raster_depth;
 mod stage_io;
+pub(crate) use draw_buffers::check_draw_buffers;
 mod texture;
 mod uniforms;
 mod wgsl;
@@ -884,7 +886,13 @@ fn build_spirv(
             storage: StorageClass::Output,
         };
         if stage == ShaderStage::Fragment && tu.effective_version() == 100 {
-            outputs.insert(crate::ast::LEGACY_FRAG_DATA_ZERO.into(), binding.clone());
+            if let Some(count) = tu.draw_buffers {
+                let data =
+                    draw_buffers::register(&mut b, stage_types, &mut array_types, var, count)?;
+                outputs.insert("gl_FragData".into(), data);
+            } else {
+                outputs.insert(crate::ast::LEGACY_FRAG_DATA_ZERO.into(), binding.clone());
+            }
         }
         outputs.insert(name.into(), binding);
     }

@@ -50,7 +50,7 @@ impl WebGlContext {
                 let output = output_type(reflection, index);
                 let state = match (&target, output) {
                     (None, _) => None,
-                    (Some(_), None) if self.profile == Profile::WebGl1 => None,
+                    (Some(_), None) if !self.has_draw_buffers() => None,
                     (Some(_), None) => return Err(WebGlError::InvalidOperation),
                     (Some(target), Some(output)) => Some(self.target_pipeline_state(
                         target,

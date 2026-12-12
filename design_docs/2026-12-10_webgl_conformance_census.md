@@ -591,6 +591,50 @@ Local evidence: `Code/testing/genet/webgl-w7-2026-12-12/`, especially
 `vano-repeat{1,2,3}.log`. The frozen release runner, worker, manifest
 and lock hashes were checked separately and remained unchanged.
 
+## Legacy draw buffers and explicit LOD 2026-12-12
+
+Same adapter, served host and release configuration as the adapter run
+above. The runner compared each response with the pinned page before
+execution. Bole and Vano each passed all 16 profile/page pairs, 697
+checks per engine. Twelve pairs matched both reference counts. The four
+short passes are below. There were zero extension-absent paths or skips.
+
+| Page | Genet, both engines | Chromium | Firefox |
+| --- | ---: | ---: | ---: |
+| WebGL 1 get-extension | 190 (27 names) | 246 (35) | 218 (31) |
+| WebGL 2 get-extension | 99 (14 names) | 232 (33) | 134 (19) |
+| WebGL 1 webgl-draw-buffers | 215 | 311 | 311 |
+| WebGL 1 webgl-draw-buffers-broadcast-return | 14 | 22 | 22 |
+
+Genet exposes four draw buffers on this device. The negotiated 32-byte
+per-sample budget allows four RGBA8 targets at wgpu's eight-byte cost.
+The two draw-buffer pages scale their work with the exposed limit.
+The unsupported-framebuffer and maximum-buffer pages matched the
+references (12 and 10). WebGL 1 float blending now runs 23 checks
+instead of 15. Explicit texture LOD runs all 43. Both profiles now pass
+the invariant-declaration and conflicting-write pages (two checks each).
+
+An earlier batch hit the draw-buffer page's timeout after 200 checks
+in both engines. The same binary in isolation finished 215 each. The
+final batch above includes the invariant parser fix and ran with the
+same deadline. Negative controls also cover disabled selectors, invalid
+receivers, pre-activation shaders, out-of-range indices, mixed writes
+and the distinction between enabling a context and a shader directive.
+
+**Separate Bole failure:** the signed RGTC1 decoder from `s3tc-and-rgtc`
+reproduces a bad expected value without WebGL. With a Uint8Array
+containing `7f 80 88 16 8d 1a 3b d6` (hex), `new Int8Array(src)`
+converts the second byte to 127 on Bole (`bc65d59`) and -128 on Vano
+(`e9d80a8`). The first four expected red values are then 254,254,254,254
+versus 254,0,182,108. This isolates a problem in the JS reference
+calculation, not every failure on the page. Neither engine was changed.
+
+Local evidence under `Code/testing/genet/webgl-w7-2026-12-12/`:
+`outputs-cases.list`, `outputs-score.log`, `*-outputs.jsonl`,
+`mrt-only.log` and `decoder-probe.{rs,log}`. The separate frozen
+`9a669e222b0` binary, worker, manifest and lock retain their original
+hashes. These focused results do not update the full census totals.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

@@ -1310,7 +1310,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                         "gl_FragColor" => {
                             self.legacy_color_write.get_or_insert(e.span());
                         },
-                        crate::ast::LEGACY_FRAG_DATA_ZERO => {
+                        crate::ast::LEGACY_FRAG_DATA_ZERO | "gl_FragData" => {
                             self.legacy_data_write.get_or_insert(e.span());
                         },
                         _ => {},

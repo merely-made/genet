@@ -259,7 +259,7 @@ impl WebGlContext {
             .flags
             .contains(wgpu::TextureFormatFeatureFlags::BLENDABLE)
             || (matches!(format, F::R32Float | F::Rg32Float | F::Rgba32Float)
-                && !self.extensions.has("EXT_float_blend"))
+                && !self.extensions.has(extensions::FLOAT_BLEND))
         {
             return Err(WebGlError::InvalidOperation);
         }

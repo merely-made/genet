@@ -23,6 +23,7 @@ mod mip_sizes;
 
 #[derive(Clone, Copy)]
 pub(super) struct TextureSampling {
+    anisotropy: f32,
     wrap: [u32; 3],
     minification: u32,
     magnification: u32,
@@ -36,6 +37,7 @@ pub(super) struct TextureSampling {
 impl Default for TextureSampling {
     fn default() -> Self {
         Self {
+            anisotropy: 1.0,
             wrap: [REPEAT; 3],
             minification: NEAREST_MIPMAP_LINEAR,
             magnification: LINEAR,
@@ -60,6 +62,7 @@ impl TextureSampling {
     pub(super) fn set(
         &mut self,
         profile: Profile,
+        extensions: &extensions::ExtensionState,
         pname: u32,
         value: f64,
     ) -> Result<(), WebGlError> {
@@ -74,6 +77,12 @@ impl TextureSampling {
         };
         let webgl2 = profile == Profile::WebGl2;
         match pname {
+            0x84fe if extensions.has(extensions::ANISOTROPIC) => {
+                if value < 1.0 || !value.is_finite() {
+                    return Err(WebGlError::InvalidValue);
+                }
+                self.anisotropy = value.min(16.0) as f32;
+            },
             0x2800 => self.magnification = enum_value(|value| matches!(value, NEAREST | LINEAR))?,
             0x2801 => {
                 self.minification =
@@ -97,9 +106,17 @@ impl TextureSampling {
         Ok(())
     }
 
-    pub(super) fn get(self, profile: Profile, pname: u32) -> Result<Reply, WebGlError> {
+    pub(super) fn get(
+        self,
+        profile: Profile,
+        extensions: &extensions::ExtensionState,
+        pname: u32,
+    ) -> Result<Reply, WebGlError> {
         let webgl2 = profile == Profile::WebGl2;
         let integer = match pname {
+            0x84fe if extensions.has(extensions::ANISOTROPIC) => {
+                return Ok(Reply::Float(self.anisotropy));
+            },
             0x2800 => self.magnification,
             0x2801 => self.minification,
             0x2802 => self.wrap[0],
@@ -155,12 +172,25 @@ impl TextureSampling {
             0x8370 => wgpu::AddressMode::MirrorRepeat,
             _ => wgpu::AddressMode::ClampToEdge,
         };
+        // wgpu requires all-linear filtering when the clamp exceeds one.
+        // Non-mipmapped LINEAR views already span just the base level.
+        let anisotropy_clamp = if linear
+            && self.magnification == LINEAR
+            && matches!(self.minification, LINEAR | 0x2703)
+        {
+            self.anisotropy.round() as u16
+        } else {
+            1
+        };
         wgpu::SamplerDescriptor {
             label: Some("WebGL configured texture sampler"),
+            anisotropy_clamp,
             compare,
             mag_filter: filter(self.magnification == LINEAR),
             min_filter: filter(matches!(self.minification, LINEAR | 0x2701 | 0x2703)),
-            mipmap_filter: if linear && matches!(self.minification, 0x2702 | 0x2703) {
+            mipmap_filter: if anisotropy_clamp > 1
+                || (linear && matches!(self.minification, 0x2702 | 0x2703))
+            {
                 wgpu::MipmapFilterMode::Linear
             } else {
                 wgpu::MipmapFilterMode::Nearest
@@ -266,10 +296,10 @@ impl WebGlContext {
                     return Err(WebGlError::InvalidEnum);
                 }
                 if let SetParameter { value, .. } = command {
-                    state.set(self.profile, pname, value)?;
+                    state.set(self.profile, &self.extensions, pname, value)?;
                     Ok(Reply::None)
                 } else {
-                    state.get(self.profile, pname)
+                    state.get(self.profile, &self.extensions, pname)
                 }
             },
         }
@@ -284,7 +314,7 @@ impl WebGlContext {
                 .get(&id)
                 .copied()
                 .unwrap_or_default()
-                .get(self.profile, pname);
+                .get(self.profile, &self.extensions, pname);
         }
         if self.profile != Profile::WebGl2 {
             return Err(WebGlError::InvalidEnum);

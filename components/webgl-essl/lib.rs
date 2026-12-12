@@ -89,6 +89,11 @@ struct PreparedShader {
 }
 
 impl CompiledShader {
+    /// Stage translation prior to pair-dependent layout and linkage.
+    pub fn wgsl(&self) -> &str { &self.wgsl }
+
+    pub fn into_wgsl(self) -> String { self.wgsl }
+
     pub fn source(&self) -> &str {
         &self.prepared.source
     }

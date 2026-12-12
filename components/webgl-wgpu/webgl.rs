@@ -231,6 +231,7 @@ struct ShaderObject {
     source_revision: u64,
     compiled: Option<webgl_essl::CompiledShader>,
     compiled_revision: Option<u64>,
+    previous_translation: String,
     compile_status: bool,
     info_log: String,
 }
@@ -256,6 +257,8 @@ struct VertexPipelineKey {
     fragment_window_height: Option<u32>,
     depth_range: Option<[u32; 2]>,
     filterable_samplers: Vec<bool>,
+    unclipped_depth: bool,
+    polygon_mode: wgpu::PolygonMode,
     topology: wgpu::PrimitiveTopology,
     strip_index_format: Option<wgpu::IndexFormat>,
     /// Physical slots, including the location and byte offset of every
@@ -368,11 +371,7 @@ pub struct WebGlContext {
     depth: depth::DepthState,
     stencil: stencil::Stencil,
     sample_coverage: multisample::SampleCoverage,
-    /// `gl.colorMask` per-channel write enable (R, G, B, A). Default all
-    /// true. Affects both `drawArrays`/`drawElements` (via the pipeline's
-    /// color `write_mask`) and `clear` (a fully-masked clear short-circuits;
-    /// a partial mask is emulated with a full-viewport quad so unmasked
-    /// channels are preserved, since wgpu's `LoadOp::Clear` ignores masks).
+    /// Masked clears use a pipeline because native load-clear ignores the mask.
     color_mask: [bool; 4],
     pending_error: WebGlError,
     lost: bool,

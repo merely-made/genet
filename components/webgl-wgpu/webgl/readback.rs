@@ -7,8 +7,10 @@ use std::sync::mpsc;
 use super::*;
 use webgl_api::Reply;
 
-mod pack;
+mod float;
 mod integer;
+mod pack;
+pub(super) use float::is_float_color;
 pub(super) use pack::PackLayout;
 
 pub(super) struct DrawingBufferRead {

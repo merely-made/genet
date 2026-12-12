@@ -22,6 +22,13 @@ fn exercise_loss<E: ScriptEngine>() {
         check(rejected, 'loss receiver');
         ext.restoreContext();
         check(gl.getError() === gl.INVALID_OPERATION && !gl.isContextLost(), 'live restore');
+        var debugShaders = gl.getExtension('WEBGL_debug_shaders');
+        check(debugShaders === gl.getExtension('webgl_debug_shaders'), 'debug identity');
+        var inspect = debugShaders.getTranslatedShaderSource;
+        var wrongBrand = false;
+        try { inspect.call(ext, gl.createShader(gl.VERTEX_SHADER)); }
+        catch(e) { wrongBrand = e instanceof TypeError; }
+        check(wrongBrand, 'extension receiver brand');
         var first = gl.createSampler();
         gl.bindSampler(0, first);
         gl.samplerParameterf(first, gl.TEXTURE_MIN_LOD, -1.25);
@@ -96,6 +103,18 @@ fn exercise_loss<E: ScriptEngine>() {
         check(late && events.join(',') === 'webglcontextlost,webglcontextrestored', 'restored once');
         check(a.getContext('webgl2') === gl && ext === gl.getExtension(name), 'stable identities');
         check(gl.drawingBufferWidth === 7 && !gl.getContextAttributes().alpha, 'restore settings');
+        var newDebug = gl.getExtension('WEBGL_debug_shaders');
+        var shader = gl.createShader(gl.VERTEX_SHADER);
+        gl.shaderSource(shader, 'void main(){gl_Position=vec4(0.0);}');
+        gl.compileShader(shader);
+        check(newDebug !== debugShaders && debugShaders.getTranslatedShaderSource(shader) === '',
+              'old debug extension is inert');
+        var translation = inspect.call(newDebug, shader);
+        check(translation.length > 0, 'fresh receiver sees the compiled shader');
+        gl.shaderSource(shader, 'invalid!');
+        check(inspect.call(newDebug, shader) === translation, 'last translation survives edits');
+        gl.compileShader(shader);
+        check(inspect.call(newDebug, shader) === '', 'failed compile retires translation');
         var fresh = gl.createSampler();
         gl.bindSampler(0, fresh);
         [first, inert].forEach(function(stale) {

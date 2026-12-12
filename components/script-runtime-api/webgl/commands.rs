@@ -170,10 +170,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
     Ok(match name.as_str() {
         "drawingBuffer" => DrawingBufferInfo,
         "snapshotCanvas" => SnapshotCanvas,
-        "resize" => Resize {
-            width: n!(2, u32),
-            height: n!(3, u32),
-        },
+        "resize" => Resize { width: n!(2, u32), height: n!(3, u32) },
         "getContextAttributes" => GetContextAttributes,
         "getParameter" => GetParameter(n!(2, u32)),
         "hint" => Hint([n!(2, u32), n!(3, u32)]),
@@ -224,6 +221,9 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
         "depthFunc" => DepthFunc(n!(2, u32)),
         "depthMask" => DepthMask(n!(2, u32) != 0),
         "depthRange" => DepthRange([n!(2, f32), n!(3, f32)]),
+        "polygonOffsetClamp" => PolygonOffsetClamp([n!(2, f32), n!(3, f32), n!(4, f32)]),
+        "polygonMode" => PolygonMode([n!(2, u32), n!(3, u32)]),
+        "getTranslatedShaderSource" => GetTranslatedShaderSource(id!(2)),
         "polygonOffset" => PolygonOffset([n!(2, f32), n!(3, f32)]),
         "clear" => Clear(n!(2, u32)),
         "enable" => Enable(n!(2, u32)),

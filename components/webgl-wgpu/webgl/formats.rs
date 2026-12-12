@@ -144,7 +144,7 @@ impl FormatRow {
         }
         Ok(required
             | (allowed & (U::COPY_SRC | U::COPY_DST))
-            | if self.renderable {
+            | if self.renderable || self.float_attachment_format().is_some() {
                 allowed & U::RENDER_ATTACHMENT
             } else {
                 U::empty()

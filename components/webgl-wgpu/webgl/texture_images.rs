@@ -79,10 +79,12 @@ impl WebGlContext {
                 if matches!(pname, 0x813c | 0x813d) {
                     self.sampling_views.invalidate(id);
                 }
-                self.texture_sampling
-                    .entry(id)
-                    .or_default()
-                    .set(self.profile, pname, value)?;
+                self.texture_sampling.entry(id).or_default().set(
+                    self.profile,
+                    &self.extensions,
+                    pname,
+                    value,
+                )?;
             },
             Command::TexImage2D {
                 target,
@@ -446,6 +448,11 @@ impl WebGlContext {
                 (image.object, image.gpu_level, image.gpu_layer, image.size)
             },
         };
+        if let Some(internal) = object.row.float_attachment_format()
+            && !self.float_color_enabled(internal)
+        {
+            return None;
+        }
         let gpu = object.gpu.as_ref().filter(|_| object.renderable)?;
         Some(ColorAttachment {
             implicit_alpha: false,

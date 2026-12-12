@@ -40,15 +40,16 @@ impl RenderbufferFormat {
         self.bits[5] != 0
     }
 
-    fn from_enum(
-        internal: u32,
-        profile: Profile,
-        features: wgpu::Features,
-    ) -> Result<Self, WebGlError> {
+    fn from_enum(internal: u32, context: &WebGlContext) -> Result<Self, WebGlError> {
         use wgpu::TextureFormat::*;
         // ES allows more precision than the legacy packed-color formats.
         // RGB storage backed by RGBA8 keeps its implicit alpha at one.
-        let (storage, bits) = match (internal, profile) {
+        let features = context.canvas.device.features();
+        let (storage, bits) = match (internal, context.profile) {
+            (internal, _) if context.float_color_enabled(internal) => {
+                let row = formats::sized_format(internal).ok_or(WebGlError::InvalidEnum)?;
+                (row.storage, framebuffers::color_bits(row.storage))
+            },
             (RGBA4 | 0x8057, _) | (0x8058, Profile::WebGl2) => (Rgba8Unorm, [8, 8, 8, 8, 0, 0]),
             (0x8d62, _) | (0x8051, Profile::WebGl2) => (Rgba8Unorm, [8, 8, 8, 0, 0, 0]),
             (0x8229, Profile::WebGl2) => (R8Unorm, [8, 0, 0, 0, 0, 0]),
@@ -106,11 +107,7 @@ impl WebGlContext {
                 height,
             } => {
                 validate_target(target)?;
-                let format = RenderbufferFormat::from_enum(
-                    internal_format,
-                    self.profile,
-                    self.canvas.device.features(),
-                )?;
+                let format = RenderbufferFormat::from_enum(internal_format, self)?;
                 self.allocate_renderbuffer(format, 0, width, height)?;
                 Ok(Reply::None)
             },
@@ -122,11 +119,7 @@ impl WebGlContext {
                 height,
             } => {
                 self.require_multisample_api(target)?;
-                let format = RenderbufferFormat::from_enum(
-                    internal_format,
-                    self.profile,
-                    self.canvas.device.features(),
-                )?;
+                let format = RenderbufferFormat::from_enum(internal_format, self)?;
                 let samples = self.resolve_sample_request(format, samples)?;
                 self.allocate_renderbuffer(format, samples, width, height)?;
                 Ok(Reply::None)
@@ -141,8 +134,11 @@ impl WebGlContext {
                     return Err(WebGlError::InvalidEnum);
                 }
                 let features = self.canvas.device.features();
-                let format = RenderbufferFormat::from_enum(internal_format, self.profile, features)?;
-                Ok(Reply::UIntList(multisample::supported_samples(format.storage, features)))
+                let format = RenderbufferFormat::from_enum(internal_format, self)?;
+                Ok(Reply::UIntList(multisample::supported_samples(
+                    format.storage,
+                    features,
+                )))
             },
             RenderbufferCommand::Parameter { target, pname } => {
                 validate_target(target)?;

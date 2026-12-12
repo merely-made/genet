@@ -531,6 +531,66 @@ deadline and 105-second watchdog as the frozen `9a7e86910fb` run, with
 Netrender 0.3.1. Its journals and comparison are separate from these
 focused counts. This check makes no dEQP or full-corpus pass claim.
 
+## Adapter extensions 2026-12-12
+
+Focused served comparison on the RTX 4060 Laptop GPU (Vulkan). The
+production host gets capabilities from the same adapter on creation and
+recovery. The separate release test binary uses `webgl-tests` without
+image decoding. It runs both JS engines on the same byte-checked URLs,
+apart from the full `9a669e222b0` census. Netrender stays at 0.3.1.
+
+The pinned `get-extension` page checks each name seven times and adds
+one final assertion. Counts below are checks, with names in parentheses.
+The names need not be identical between implementations.
+
+| Profile | Frozen Genet | Genet, both engines | Chromium | Firefox |
+| --- | ---: | ---: | ---: | ---: |
+| WebGL 1 | 113 (16) | 176 (25) | 246 (35) | 218 (31) |
+| WebGL 2 | 36 (5) | 99 (14) | 232 (33) | 134 (19) |
+
+Both profiles now exercise `EXT_depth_clamp` (31 checks),
+`EXT_polygon_offset_clamp` (23), `WEBGL_polygon_mode` (39),
+`EXT_texture_filter_anisotropic` (23, plus 29 on the WebGL 2 sampler
+page), `WEBGL_debug_shaders` (32) and `EXT_texture_compression_bptc`
+(93 and 99). The compressed texture utility assigns to the global
+`name` in strict mode. Providing the missing writable Window attribute
+lets Vano enter the test without changing Khronos code.
+
+The other three names per profile are half-float color, float color and
+float blending. The WebGL 2 `clearbuffer-sub-source` page now runs all 27
+checks instead of 19. Float coverage is still short: for example,
+`ext-color-buffer-float` runs 196 checks against 265 in each reference.
+Count short results separately even when all executed checks pass.
+
+| 32 profile/page pairs | At least Chromium count | Short | Extension absent | Failed |
+| --- | ---: | ---: | ---: | ---: |
+| Bole | 17 | 11 | 2 | 2 |
+| Vano | 19 | 11 | 2 | 0 |
+
+These are the batch results, not a stability claim. The two absent
+paths are renderer identity under the default policy. Bole still fails
+`s3tc-and-rgtc` with the same 116 and 232 failed checks as the frozen
+build; Vano passes both. All 32 pairs pass in both reference browsers.
+
+**Unstable:** Vano passed WebGL 1 `ext-color-buffer-half-float` in this
+batch but panicked in two of three additional fresh-process runs of
+that page alone. The other repeat completed 91 checks. Both backtraces
+reach the Vano `e9d80a8` GC mark bitmap (`heap_bits.rs:101`) while
+constructing a Float32Array via the iterator path. The cause remains
+unresolved. Keep this out of stable coverage.
+
+Native checks cover missing device features, enablement and reset,
+all 16 BC format entries, activation after allocation, unclamped
+clears, typed read offsets, copy channel restrictions, and invalidation
+of debug objects across context loss. A negative control caught a
+WebGL 2 read-format query bypassing the incomplete framebuffer check;
+both profiles now use the same query, including integer read targets.
+
+Local evidence: `Code/testing/genet/webgl-w7-2026-12-12/`, especially
+`verified-score.log`, the two `*-verified.jsonl` journals and
+`vano-repeat{1,2,3}.log`. The frozen release runner, worker, manifest
+and lock hashes were checked separately and remained unchanged.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

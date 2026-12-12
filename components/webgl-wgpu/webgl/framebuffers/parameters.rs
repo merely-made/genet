@@ -72,7 +72,10 @@ impl WebGlContext {
                     ))
                 })
                 .ok_or(WebGlError::InvalidEnum),
-            ENCODING | COMPONENT_TYPE | 0x8212..=0x8217 if self.profile == Profile::WebGl2 => {
+            ENCODING | COMPONENT_TYPE | 0x8212..=0x8217
+                if self.profile == Profile::WebGl2
+                    || (pname == COMPONENT_TYPE && self.has_float_color()) =>
+            {
                 let (format, bits) = match image {
                     FramebufferAttachment::Texture(t) => self
                         .texture_attachment(t)

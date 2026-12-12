@@ -41,6 +41,7 @@ pub struct WebGlHost {
     device: webgl_wgpu::WebGlDevice,
     queue: wgpu::Queue,
     contexts: Registry,
+    downlevel: wgpu::DownlevelFlags,
     unmasked_renderer: Option<(String, String)>,
 }
 
@@ -50,10 +51,18 @@ impl WebGlHost {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
         Self {
             device: device.into(),
+            downlevel: wgpu::DownlevelFlags::empty(),
             queue,
             contexts: Arc::new(Mutex::new(HashMap::new())),
             unmasked_renderer: None,
         }
+    }
+
+    /// Use the adapter that actually owns the device, including on recovery.
+    pub fn from_core(core: &crate::RenderCore) -> Self {
+        let mut host = Self::new(core.device().clone(), core.queue().clone());
+        host.downlevel = core.renderer().wgpu_device.core.adapter.get_downlevel_capabilities().flags;
+        host
     }
 
     /// Aggregate live WebGL buffer and texture limit across this host's contexts.
@@ -80,7 +89,7 @@ impl WebGlHost {
 
     fn make_handler(&self, request: ContextRequest) -> Option<NativeWebGl> {
         let mut context =
-            WebGlContext::create(self.device.clone(), self.queue.clone(), request).ok()?;
+            WebGlContext::create(self.device.clone(), self.queue.clone(), request).ok()?.with_adapter_flags(self.downlevel);
         if let Some((vendor, renderer)) = &self.unmasked_renderer {
             context = context.with_unmasked_renderer(vendor.clone(), renderer.clone());
         }

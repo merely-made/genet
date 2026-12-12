@@ -54,7 +54,7 @@ fn webgl_gpu() -> &'static (RenderCore, WebGlHost) {
         .expect("boot Ortet's render core for the census");
         let adapter = core.renderer().wgpu_device.core.adapter.get_info();
         eprintln!("WebGL production host: {adapter:?}");
-        let host = WebGlHost::new(core.device().clone(), core.queue().clone());
+        let host = WebGlHost::from_core(&core);
         (core, host)
     })
 }

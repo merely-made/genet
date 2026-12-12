@@ -71,10 +71,7 @@ impl Presenter {
             root_scroll: RootScrollFragment::default(),
             nested_scroll: NestedScrollFragment::default(),
             #[cfg(feature = "scripted")]
-            webgl: Arc::new(std::sync::Mutex::new(Some(WebGlHost::new(
-                core.device().clone(),
-                core.queue().clone(),
-            )))),
+            webgl: Arc::new(std::sync::Mutex::new(Some(WebGlHost::from_core(&core)))),
             #[cfg(feature = "scripted")]
             webgl_images: WebGlImages::default(),
             #[cfg(feature = "scripted")]
@@ -147,9 +144,7 @@ impl Presenter {
                     self.webgl
                         .lock()
                         .expect("Ortet WebGL slot")
-                        .get_or_insert_with(|| {
-                            WebGlHost::new(core.device().clone(), core.queue().clone())
-                        });
+                        .get_or_insert_with(|| WebGlHost::from_core(&core));
                     #[cfg(feature = "scripted")]
                     if self.canvas2d.host().is_none() {
                         self.canvas2d.restore(Canvas2dGpuHost::new(

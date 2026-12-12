@@ -30,6 +30,10 @@ pub(super) fn decode<E: ScriptEngine>(
                         kind: PixelArrayKind::UnsignedInt,
                         size: n(cx, 8)? as u64,
                     },
+                    6 => ReadDestination::TypedArray {
+                        kind: PixelArrayKind::Float32,
+                        size: n(cx, 8)? as u64,
+                    },
                     _ => ReadDestination::OtherView,
                 },
             });

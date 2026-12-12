@@ -12,6 +12,10 @@ pub(super) struct DepthState {
     pub(super) clear: f32,
     pub(super) write: bool,
     pub(super) range: [f32; 2],
+    pub(super) clamp: bool,
+    pub(super) line: bool,
+    pub(super) polygon_offset_line: bool,
+    pub(super) offset_clamp: f32,
     pub(super) polygon_offset_fill: bool,
     pub(super) polygon_offset: [f32; 2],
 }
@@ -24,6 +28,10 @@ impl Default for DepthState {
             clear: 1.0,
             write: true,
             range: [0.0, 1.0],
+            clamp: false,
+            line: false,
+            polygon_offset_line: false,
+            offset_clamp: 0.0,
             polygon_offset_fill: false,
             polygon_offset: [0.0, 0.0],
         }
@@ -32,7 +40,12 @@ impl Default for DepthState {
 
 impl DepthState {
     pub(super) fn polygon_bias(&self, mode: PrimitiveMode) -> wgpu::DepthBiasState {
-        if !self.polygon_offset_fill
+        let enabled = if self.line {
+            self.polygon_offset_line
+        } else {
+            self.polygon_offset_fill
+        };
+        if !enabled
             || !matches!(
                 mode,
                 PrimitiveMode::Triangles
@@ -47,7 +60,7 @@ impl DepthState {
         wgpu::DepthBiasState {
             constant: units.round() as i32,
             slope_scale: if factor.is_finite() { factor } else { 0.0 },
-            clamp: 0.0,
+            clamp: self.offset_clamp,
         }
     }
 
@@ -87,7 +100,26 @@ impl WebGlContext {
             Command::DepthFunc(value) => self.set_depth_func(DepthFunc::from_enum(value)?),
             Command::DepthMask(enabled) => self.depth.write = enabled,
             Command::DepthRange(range) => self.set_depth_range(range)?,
-            Command::PolygonOffset(offset) => self.depth.polygon_offset = offset,
+            Command::PolygonOffset(offset) => {
+                self.depth.polygon_offset = offset;
+                self.depth.offset_clamp = 0.0;
+            },
+            Command::PolygonOffsetClamp([factor, units, clamp]) => {
+                if !self.extensions.has(extensions::OFFSET_CLAMP) {
+                    return Err(WebGlError::InvalidOperation);
+                }
+                self.depth.polygon_offset = [factor, units];
+                self.depth.offset_clamp = if clamp.is_finite() { clamp } else { 0.0 };
+            },
+            Command::PolygonMode([face, mode]) => {
+                if !self.extensions.has(extensions::POLYGON_MODE) {
+                    return Err(WebGlError::InvalidOperation);
+                }
+                if face != 0x0408 || !matches!(mode, 0x1b01 | 0x1b02) {
+                    return Err(WebGlError::InvalidEnum);
+                }
+                self.depth.line = mode == 0x1b01;
+            },
             _ => unreachable!("only depth commands enter this path"),
         }
         Ok(Reply::None)

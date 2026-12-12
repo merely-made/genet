@@ -28,6 +28,7 @@ impl WebGlContext {
                 source_revision: 0,
                 compiled: None,
                 compiled_revision: None,
+                previous_translation: String::new(),
                 compile_status: false,
                 info_log: String::new(),
             },
@@ -46,7 +47,11 @@ impl WebGlContext {
         };
         shader.source = source.to_string();
         shader.source_revision += 1;
-        shader.compiled = None;
+        // Source edits invalidate linking, but the debug extension observes
+        // the last translation until the next compile attempt.
+        if let Some(compiled) = shader.compiled.take() {
+            shader.previous_translation = compiled.into_wgsl();
+        }
         shader.compiled_revision = None;
         shader.compile_status = false;
         shader.info_log.clear();
@@ -64,6 +69,7 @@ impl WebGlContext {
         };
         // Each invocation produces an artifact for this exact source revision.
         // A failed recompile must not leave the previous artifact linkable.
+        shader.previous_translation = String::new();
         shader.compiled = None;
         shader.compiled_revision = None;
         shader.compile_status = false;

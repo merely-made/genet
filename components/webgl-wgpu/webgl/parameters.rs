@@ -228,6 +228,14 @@ impl WebGlContext {
             0x0b72 => Reply::Bool(self.depth.write),
             0x0b73 => Reply::Float(self.depth.clear),
             0x0b74 => Reply::Int(self.depth.compare as i64),
+            0x864f | 0x2a02 => Reply::Bool(*self.capability(name)?),
+            0x0b40 if self.extensions.has(extensions::POLYGON_MODE) => {
+                Reply::Int(if self.depth.line { 0x1b01 } else { 0x1b02 })
+            },
+            0x8e1b if self.extensions.has(extensions::OFFSET_CLAMP) => {
+                Reply::Float(self.depth.offset_clamp)
+            },
+            0x84ff if self.extensions.has(extensions::ANISOTROPIC) => Reply::Float(16.0),
             0x8038 => Reply::Float(self.depth.polygon_offset[0]),
             0x2a00 => Reply::Float(self.depth.polygon_offset[1]),
             0x0ba2 => Reply::Uniform(UniformValue::Int(self.viewport.to_vec())),
@@ -268,13 +276,32 @@ impl WebGlContext {
                     _ => limits.combined,
                 }))
             },
-            0x8b9a => Reply::Int(0x1401),
-            0x8b9b => Reply::Int(0x1908),
-            0x0b44 | 0x0b71 | 0x0bd0 | 0x0be2 | 0x0c11 | stencil::STENCIL_TEST
-            | depth::POLYGON_OFFSET_FILL | multisample::SAMPLE_COVERAGE
-            | multisample::SAMPLE_ALPHA_TO_COVERAGE => {
-                Reply::Bool(*self.capability(name)?)
+            0x8b9a | 0x8b9b => {
+                if self.read_framebuffer_status() != WebGlFramebufferStatus::Complete {
+                    return Err(WebGlError::InvalidOperation);
+                }
+                let image = self
+                    .read_color_attachment()
+                    .ok_or(WebGlError::InvalidOperation)?;
+                use wgpu::TextureSampleType as S;
+                let storage = image.texture.format();
+                let (format, ty) = match storage.sample_type(None, None) {
+                    Some(S::Sint) => (0x8d99, 0x1404),
+                    Some(S::Uint) => (0x8d99, 0x1405),
+                    _ if readback::is_float_color(storage) => (0x1908, 0x1406),
+                    _ => (0x1908, 0x1401),
+                };
+                Reply::Int(if name == 0x8b9a { ty } else { format })
             },
+            0x0b44
+            | 0x0b71
+            | 0x0bd0
+            | 0x0be2
+            | 0x0c11
+            | stencil::STENCIL_TEST
+            | depth::POLYGON_OFFSET_FILL
+            | multisample::SAMPLE_COVERAGE
+            | multisample::SAMPLE_ALPHA_TO_COVERAGE => Reply::Bool(*self.capability(name)?),
             0x80aa => Reply::Float(self.sample_coverage.value),
             0x80ab => Reply::Bool(self.sample_coverage.invert),
             0x80a8 => Reply::Int(i64::from(self.framebuffer_sample_count(self.bound_framebuffer) > 1)),

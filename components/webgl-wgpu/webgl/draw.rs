@@ -112,6 +112,12 @@ impl WebGlContext {
             attribute_layouts,
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             fragment_depth_attached: depth_stencil.as_ref().is_some_and(|target| target.depth),
+            unclipped_depth: self.depth.clamp,
+            polygon_mode: if self.depth.line {
+                wgpu::PolygonMode::Line
+            } else {
+                wgpu::PolygonMode::Fill
+            },
             front_face: self.raster_front_face(),
             cull_face: if self.cull_enabled {
                 self.cull_face
@@ -375,6 +381,12 @@ impl WebGlContext {
             attribute_layouts,
             depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
             fragment_depth_attached: depth_stencil.as_ref().is_some_and(|target| target.depth),
+            unclipped_depth: self.depth.clamp,
+            polygon_mode: if self.depth.line {
+                wgpu::PolygonMode::Line
+            } else {
+                wgpu::PolygonMode::Fill
+            },
             front_face: self.raster_front_face(),
             cull_face: if self.cull_enabled {
                 self.cull_face

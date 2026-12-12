@@ -53,10 +53,7 @@ pub enum Command {
     SnapshotCanvas,
     /// Host-only: hand the drawing buffer to a transferred canvas placeholder.
     PresentCanvas,
-    Resize {
-        width: u32,
-        height: u32,
-    },
+    Resize { width: u32, height: u32 },
     GetContextAttributes,
     GetParameter(u32),
     GetSupportedExtensions,
@@ -597,4 +594,7 @@ pub enum Command {
     LoseContext,
     Sampler(SamplerCommand),
     ValidateProgram(ObjectId),
+    GetTranslatedShaderSource(ObjectId),
+    PolygonOffsetClamp([f32; 3]),
+    PolygonMode([u32; 2]),
 }

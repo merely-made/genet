@@ -151,18 +151,6 @@ impl WebGlContext {
                         }
                     })
             },
-            0x8b9a | 0x8b9b => {
-                use wgpu::TextureSampleType as S;
-                let (format, ty) = match self
-                    .read_color_attachment()
-                    .and_then(|image| image.texture.format().sample_type(None, None))
-                {
-                    Some(S::Sint) => (0x8d99, 0x1404),
-                    Some(S::Uint) => (0x8d99, 0x1405),
-                    _ => (0x1908, 0x1401),
-                };
-                if name == 0x8b9a { ty } else { format }
-            },
             DRAW_BUFFER0..=0x8834 => {
                 let index = (name - DRAW_BUFFER0) as usize;
                 if index >= self.color_slot_limit() {

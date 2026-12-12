@@ -6,10 +6,11 @@ use super::*;
 use crate::extension_device_features;
 use webgl_api::ClientBytes;
 
-const BC_EXTENSIONS: [&str; 3] = [
+const BC_EXTENSIONS: [&str; 4] = [
     "WEBGL_compressed_texture_s3tc",
     "WEBGL_compressed_texture_s3tc_srgb",
     "EXT_texture_compression_rgtc",
+    "EXT_texture_compression_bptc",
 ];
 const RED_BLOCK: [u8; 8] = [0x00, 0xf8, 0, 0, 0, 0, 0, 0];
 const GREEN_BLOCK: [u8; 8] = [0xe0, 0x07, 0, 0, 0, 0, 0, 0];
@@ -170,7 +171,7 @@ fn oes_uint_index_requires_enablement_and_reaches_vertices_above_u16_range() {
 }
 
 #[test]
-fn bc1_through_bc5_sample_native_immutable_tail_mips_and_mutable_cube_array_layers() {
+fn bc1_through_bc7_sample_native_immutable_tail_mips_and_mutable_cube_array_layers() {
     let (device, queue) = make_device_with_features(extension_device_features());
     if !device
         .features()
@@ -191,7 +192,7 @@ fn bc1_through_bc5_sample_native_immutable_tail_mips_and_mutable_cube_array_laye
         };
         cases.extend(constants.into_iter().map(|(_, format)| format));
     }
-    assert_eq!(cases.len(), 12);
+    assert_eq!(cases.len(), 16);
     let Reply::UIntList(mut offered) = context.dispatch(Command::GetParameter(0x86a3)) else {
         panic!("missing compressed format list");
     };
@@ -249,6 +250,16 @@ fn bc1_through_bc5_sample_native_immutable_tail_mips_and_mutable_cube_array_laye
             0x8dbe => {
                 data.extend([64, 0, 0, 0, 0, 0, 0, 0, 96, 0, 0, 0, 0, 0, 0, 0]);
                 [129, 193, 0, 255]
+            },
+            0x8e8c | 0x8e8d => {
+                // BC7 mode 6: two zero RGBA endpoints and zero indices.
+                data.extend([0x40]);
+                data.extend([0; 15]);
+                [0, 0, 0, 0]
+            },
+            0x8e8e | 0x8e8f => {
+                data.extend([0; 16]);
+                [0, 0, 0, 255]
             },
             _ => panic!("unknown admitted compressed format {format:#06x}"),
         };

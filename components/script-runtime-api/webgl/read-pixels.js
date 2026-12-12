@@ -18,14 +18,14 @@ function installReadPixels(prototype) {
     var kind = name === null ? 0 : 2;
     var elementBytes = 1;
     if (name === 'Uint8Array' || name === 'Uint8ClampedArray') kind = 1;
-    if (name === 'Int32Array' || name === 'Uint32Array') {
-      kind = name === 'Int32Array' ? 4 : 5;
+    if (name === 'Int32Array' || name === 'Uint32Array' || name === 'Float32Array') {
+      kind = name === 'Int32Array' ? 4 : name === 'Uint32Array' ? 5 : 6;
       elementBytes = 4;
     }
     var offset = ctx.profile === 2 && arguments.length > 7
       ? (Math.trunc(number(arguments[7])) || 0) * elementBytes : 0;
     var length = 0, destBytes;
-    if (kind === 1 || kind === 4 || kind === 5) {
+    if (kind === 1 || kind === 4 || kind === 5 || kind === 6) {
       length = apply(typedByteLength, dst, []);
       if (offset < 0 || offset > length) {
         kind = 2;
@@ -41,7 +41,7 @@ function installReadPixels(prototype) {
     if (!reply) return;
     var start = reply.indexOf(';') + 1;
     var fields = reply.slice(0, start - 1).split(',');
-    var xOffset = N(fields[0]) * (pixelFormat === 0x8D99 ? 16 : 4);
+    var xOffset = N(fields[0]) * (pixelFormat === 0x8D99 || pixelType === 0x1406 ? 16 : 4);
     var yOffset = N(fields[1]), rowBytes = N(fields[2]), stride = N(fields[3]);
     var rows = (reply.length - start) / rowBytes;
     for (var row = 0; row < rows; row++) {

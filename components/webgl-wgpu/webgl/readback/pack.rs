@@ -9,6 +9,7 @@ use webgl_api::{PixelArrayKind, ReadDestination};
 #[derive(Clone, Copy)]
 enum ReadKind {
     Rgba8,
+    RgbaFloat,
     RgbaSigned,
     RgbaUnsigned,
 }
@@ -17,11 +18,14 @@ impl ReadKind {
     fn bytes(self) -> u32 {
         match self {
             Self::Rgba8 => 4,
-            Self::RgbaSigned | Self::RgbaUnsigned => 16,
+            Self::RgbaFloat | Self::RgbaSigned | Self::RgbaUnsigned => 16,
         }
     }
 
     fn valid_format(self, format: wgpu::TextureFormat) -> bool {
+        if is_float_color(format) {
+            return matches!(self, Self::RgbaFloat);
+        }
         use wgpu::TextureSampleType as S;
         matches!((self, format.sample_type(None, None)),
             (Self::Rgba8, Some(S::Float { .. }))
@@ -33,15 +37,36 @@ impl ReadKind {
         use wgpu::TextureFormat as F;
         matches!((self, format),
             (Self::Rgba8, F::Rgba8Unorm | F::Rgba8UnormSrgb)
-            | (Self::RgbaSigned, F::Rgba32Sint)
-            | (Self::RgbaUnsigned, F::Rgba32Uint))
+                | (Self::RgbaFloat, F::Rgba32Float)
+                | (Self::RgbaSigned, F::Rgba32Sint)
+                | (Self::RgbaUnsigned, F::Rgba32Uint)
+        )
     }
 
     fn valid_array(self, destination: &ReadDestination) -> bool {
         match (self, destination) {
             (Self::Rgba8, ReadDestination::Bytes(_)) => true,
-            (Self::RgbaSigned, ReadDestination::TypedArray { kind: PixelArrayKind::SignedInt, .. })
-            | (Self::RgbaUnsigned, ReadDestination::TypedArray { kind: PixelArrayKind::UnsignedInt, .. }) => true,
+            (
+                Self::RgbaFloat,
+                ReadDestination::TypedArray {
+                    kind: PixelArrayKind::Float32,
+                    ..
+                },
+            )
+            | (
+                Self::RgbaSigned,
+                ReadDestination::TypedArray {
+                    kind: PixelArrayKind::SignedInt,
+                    ..
+                },
+            )
+            | (
+                Self::RgbaUnsigned,
+                ReadDestination::TypedArray {
+                    kind: PixelArrayKind::UnsignedInt,
+                    ..
+                },
+            ) => true,
             (_, ReadDestination::Null | ReadDestination::PackBuffer(_)) => true,
             _ => false,
         }
@@ -218,6 +243,14 @@ impl WebGlContext {
     fn read_region(&mut self, kind: ReadKind, region: &ReadRegion) -> Result<Vec<u8>, WebGlError> {
         match kind {
             ReadKind::Rgba8 => self.read_webgl_rgba8(region.origin, region.size),
+            ReadKind::RgbaFloat => float::read_rgba_float(
+                &self.canvas,
+                &self
+                    .read_color_attachment()
+                    .ok_or(WebGlError::InvalidOperation)?,
+                region.origin,
+                region.size,
+            ),
             ReadKind::RgbaSigned | ReadKind::RgbaUnsigned => integer::read_rgba_integer(
                 &self.canvas,
                 &self.read_color_attachment().ok_or(WebGlError::InvalidOperation)?,
@@ -229,6 +262,9 @@ impl WebGlContext {
     }
 
     fn read_kind(&self, format: u32, ty: u32) -> Result<ReadKind, WebGlError> {
+        if format == 0x1908 && ty == 0x1406 && self.has_float_color() {
+            return Ok(ReadKind::RgbaFloat);
+        }
         if format == 0x1908 && ty == 0x1401 {
             return Ok(ReadKind::Rgba8);
         }

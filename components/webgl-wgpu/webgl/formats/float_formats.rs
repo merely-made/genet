@@ -4,7 +4,7 @@
 use super::*;
 use wgpu::TextureFormat::*;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::webgl) enum FloatPrecision {
     Full,
     Half,
@@ -209,3 +209,108 @@ pub(super) const ROWS: &[FormatRow] = &[
     )
     .sampled_only(),
 ];
+
+impl WebGlContext {
+    pub(in crate::webgl) fn float_color_enabled(&self, internal: u32) -> bool {
+        use extensions::{FLOAT_COLOR, HALF_COLOR, LEGACY_FLOAT_COLOR};
+        let enabled = |name| self.extensions.has(name);
+        match (self.profile, internal) {
+            (Profile::WebGl1, 0x8814) => enabled(LEGACY_FLOAT_COLOR),
+            (Profile::WebGl1, 0x881a) => enabled(HALF_COLOR),
+            (Profile::WebGl2, 0x822d | 0x822f | 0x881a) => {
+                enabled(HALF_COLOR) || enabled(FLOAT_COLOR)
+            },
+            (Profile::WebGl2, 0x822e | 0x8230 | 0x8814 | 0x8c3a) => enabled(FLOAT_COLOR),
+            _ => false,
+        }
+    }
+
+    pub(in crate::webgl) fn has_float_color(&self) -> bool {
+        self.float_color_enabled(0x8814) || self.float_color_enabled(0x881a)
+    }
+}
+
+impl FormatRow {
+    // A texture may have been allocated before extension activation. Reserve
+    // native attachment usage up front, but decide GL completeness at use.
+    pub(in crate::webgl) fn float_attachment_format(self) -> Option<u32> {
+        match self.internal {
+            RGBA if self.ty == FLOAT => Some(0x8814),
+            RGBA if self.ty == HALF_FLOAT_OES => Some(0x881a),
+            0x822d..=0x8230 | 0x881a | 0x8814 | 0x8c3a => Some(self.internal),
+            _ => None,
+        }
+    }
+}
+
+impl WebGlContext {
+    pub(in crate::webgl) fn copy_destination(
+        &self,
+        internal: u32,
+    ) -> Result<FormatRow, WebGlError> {
+        if self.profile == Profile::WebGl1
+            && let Some(source) = self.read_single_sample_color_attachment()
+        {
+            let ty = match source.texture.format() {
+                Rgba16Float => Some(HALF_FLOAT_OES),
+                Rgba32Float => Some(FLOAT),
+                _ => None,
+            };
+            if let Some(ty) = ty {
+                return self.image_upload_format(internal, internal, ty);
+            }
+        }
+        copy_format(self.profile, internal).ok_or(WebGlError::InvalidEnum)
+    }
+}
+
+impl FormatRow {
+    pub(in crate::webgl) fn accepts_float_copy(self, source: wgpu::TextureFormat) -> bool {
+        if source == Rg11b10Ufloat {
+            return self.storage == source;
+        }
+        let Some(precision) = FloatPrecision::for_storage(source) else {
+            return false;
+        };
+        FloatPrecision::for_storage(self.storage) == Some(precision)
+            && self.storage.components() <= source.components()
+    }
+
+    // Operate on native words rather than the upload type: for example, a
+    // FLOAT upload to RGB16F is stored as four binary16 components.
+    pub(in crate::webgl) fn project_float_copy(
+        self,
+        source: wgpu::TextureFormat,
+        pixels: &mut Vec<u8>,
+    ) {
+        if self.storage != source {
+            let src = source.block_copy_size(None).unwrap() as usize;
+            let dst = self.storage.block_copy_size(None).unwrap() as usize;
+            let count = pixels.len() / src;
+            for i in 0..count {
+                pixels.copy_within(i * src..i * src + dst, i * dst);
+            }
+            pixels.truncate(count * dst);
+        } else if matches!(self.storage, Rgba16Float | Rgba32Float) && self.external != RGBA {
+            let half = 0x3c00u16.to_ne_bytes();
+            let full = 1.0f32.to_ne_bytes();
+            let one: &[u8] = if self.storage == Rgba16Float {
+                &half
+            } else {
+                &full
+            };
+            let width = one.len();
+            for pixel in pixels.chunks_exact_mut(4 * width) {
+                if matches!(self.external, LUMINANCE | LUMINANCE_ALPHA) {
+                    pixel.copy_within(..width, width);
+                    pixel.copy_within(..width, 2 * width);
+                } else if self.external == ALPHA {
+                    pixel[..3 * width].fill(0);
+                }
+                if matches!(self.external, RGB | LUMINANCE) {
+                    pixel[3 * width..].copy_from_slice(one);
+                }
+            }
+        }
+    }
+}

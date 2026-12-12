@@ -50,6 +50,17 @@ impl WebGlContext {
                 self.get_shader_info_log(id)
                     .map_or(Reply::Null, Reply::Text)
             },
+            GetTranslatedShaderSource(shader) => {
+                if !self.extensions.has(extensions::DEBUG_SHADERS) {
+                    return Err(WebGlError::InvalidOperation);
+                }
+                let shader = &self.shaders[&self.shader_name(shader)?];
+                let translation = shader.compiled.as_ref().map_or(
+                    shader.previous_translation.as_str(),
+                    webgl_essl::CompiledShader::wgsl,
+                );
+                Reply::Text(translation.to_owned())
+            },
             GetShaderSource(shader) => {
                 Reply::Text(self.shaders[&self.shader_name(shader)?].source.clone())
             },

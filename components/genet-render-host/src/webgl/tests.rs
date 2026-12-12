@@ -32,7 +32,7 @@ fn core_and_host() -> Option<(RenderCore, WebGlHost)> {
             return None;
         },
     };
-    let host = WebGlHost::new(core.device().clone(), core.queue().clone());
+    let host = WebGlHost::from_core(&core);
     Some((core, host))
 }
 

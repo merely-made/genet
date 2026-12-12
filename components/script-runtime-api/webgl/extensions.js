@@ -25,6 +25,35 @@
     var reply = ctx.lost ? null : send(ctx, 'getSupportedExtensions');
     return reply === null ? null : parseJSON(reply);
   };
+  var methodOwners = agent.webglMethodOwners || (agent.webglMethodOwners = new W());
+  function extensionReceiver(value, name, count, required) {
+    var owner = get(methodOwners, value);
+    if (!owner || owner.name !== name || !owner.context.life.live)
+      throw new TypeError('Invalid WebGL extension receiver');
+    if (count < required) throw new TypeError('Not enough WebGL extension arguments');
+    return !owner.context.lost && owner.generation === owner.context.generation ? owner.context : null;
+  }
+  var methodPrototypes = create(null);
+  methodPrototypes.WEBGL_debug_shaders = {
+    getTranslatedShaderSource: function getTranslatedShaderSource(shader) {
+      var ctx = extensionReceiver(this, 'WEBGL_debug_shaders', arguments.length, 1);
+      return ctx ? send(ctx, 'getTranslatedShaderSource', resourceId(ctx, shader, 'shader')) : '';
+    }
+  };
+  methodPrototypes.EXT_polygon_offset_clamp = {
+    polygonOffsetClampEXT: function polygonOffsetClampEXT(factor, units, clamp) {
+      var ctx = extensionReceiver(this, 'EXT_polygon_offset_clamp', arguments.length, 3);
+      if (ctx) send(ctx, 'polygonOffsetClamp', number(factor), number(units), number(clamp));
+    }
+  };
+  methodPrototypes.WEBGL_polygon_mode = {
+    polygonModeWEBGL: function polygonModeWEBGL(face, mode) {
+      var ctx = extensionReceiver(this, 'WEBGL_polygon_mode', arguments.length, 2);
+      if (ctx) send(ctx, 'polygonMode', u32(face), u32(mode));
+    }
+  };
+  for (var extensionName in methodPrototypes)
+    define(methodPrototypes[extensionName], Symbol.toStringTag, { value: extensionName, configurable: true });
   P.getExtension = function(name) {
     var ctx = contextState(this);
     if (!arguments.length) throw new TypeError('WebGL extension name required');
@@ -42,7 +71,11 @@
       set(privateExtensions, ctx, registry);
     }
     if (registry.objects[canonical]) return registry.objects[canonical];
-    var extension = ctx.makeVertexExtension(ctx, canonical) || {};
+    var extension;
+    if (methodPrototypes[canonical]) {
+      extension = create(methodPrototypes[canonical]);
+      set(methodOwners, extension, { name: canonical, context: ctx, generation: ctx.generation });
+    } else extension = ctx.makeVertexExtension(ctx, canonical) || {};
     for (var i = 0; i < constants.length; ++i) {
       define(extension, constants[i][0], { value: constants[i][1], enumerable: true });
     }

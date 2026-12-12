@@ -227,11 +227,13 @@ impl WebGlContext {
             Sampler(command) => self.sampler_command(command)?,
             UniformBlock(command) => self.uniform_block_command(command)?,
             ClearColor(value) => {
-                self.clear_color = value.map(|channel| channel.clamp(0.0, 1.0));
+                // Conversion belongs to the attachment, not the state setter:
+                // one clear may target both floating-point and normalized stores.
+                self.clear_color = value;
                 Reply::None
             },
             command @ (ClearDepth(_) | DepthFunc(_) | DepthMask(_) | DepthRange(_)
-            | PolygonOffset(_)) => self.depth_command(command)?,
+            | PolygonOffset(_) | PolygonOffsetClamp(_) | PolygonMode(_)) => self.depth_command(command)?,
             ColorBuffers(command) => self.color_buffer_command(command)?,
             Clear(mask) => {
                 self.clear_buffers(mask)?;
@@ -353,6 +355,7 @@ impl WebGlContext {
             | GetShaderParameter { .. }
             | GetShaderInfoLog(_)
             | GetShaderSource(_)
+            | GetTranslatedShaderSource(_)
             | GetShaderPrecisionFormat(_)
             | CreateProgram
             | AttachShader { .. }
@@ -568,6 +571,8 @@ impl WebGlContext {
     pub(super) fn capability(&mut self, cap: u32) -> Result<&mut bool, WebGlError> {
         match cap {
             DEPTH_TEST => Ok(&mut self.depth.enabled),
+            0x864f if self.extensions.has(extensions::DEPTH_CLAMP) => Ok(&mut self.depth.clamp),
+            0x2a02 if self.extensions.has(extensions::POLYGON_MODE) => Ok(&mut self.depth.polygon_offset_line),
             depth::POLYGON_OFFSET_FILL => Ok(&mut self.depth.polygon_offset_fill),
             DITHER => Ok(&mut self.dither_enabled),
             SCISSOR_TEST => Ok(&mut self.scissor_test_enabled),

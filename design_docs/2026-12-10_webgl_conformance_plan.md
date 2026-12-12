@@ -929,3 +929,17 @@ O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
   visibility and one shared integer state table allow 16 units per stage
   and 32 combined on the tested device. The JS constants extend through
   `TEXTURE31`. See the [follow-up checks](2026-12-10_webgl_conformance_census.md#draw-state-follow-up-2026-12-12).
+- 2026-12-12: W7 adapter and enumeration follow-up. Production creation
+  and recovery use the owning adapter's downlevel flags as well as the
+  enabled device features. Device-only callers conservatively omit the
+  flag-dependent names. Both profiles now have paths for anisotropy, depth
+  clamp, polygon offset clamp, polygon mode, BPTC, translated shader source,
+  half-float color and float blending. Float color is named
+  `WEBGL_color_buffer_float` in WebGL 1 and `EXT_color_buffer_float`
+  in WebGL 2. Only the latter requires packed R11F_G11F_B10F rendering.
+  The separate debug renderer identity remains opt-in.
+- Float attachment permission is checked at use, including for images
+  allocated before extension activation. Typed reads, copies and clears
+  preserve native float values. Extension methods use the receiver's
+  context and generation. The [served comparison](2026-12-10_webgl_conformance_census.md#adapter-extensions-2026-12-12)
+  distinguishes enabled checks from missing branches. W7 remains open.

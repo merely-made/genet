@@ -26,7 +26,7 @@ impl WebGlContext {
         }
         let size = self.image_size(level, size)?;
         self.validate_image_definition(kind, level as u32, size)?;
-        let row = formats::copy_format(self.profile, internal).ok_or(WebGlError::InvalidEnum)?;
+        let row = self.copy_destination(internal)?;
         let destination = TextureAttachment {
             id,
             kind,
@@ -128,7 +128,13 @@ impl WebGlContext {
         let source_row = color.row.unwrap_or_else(formats::rgba8_format);
         let texture = color.texture;
         let native_copy = row.native_copy(source_row) && texture.format() == row.storage;
-        if !native_copy && !row.accepts_normalized_copy(source_row, self.profile) {
+        let float_copy = super::super::readback::is_float_color(texture.format());
+        let compatible = if float_copy {
+            row.accepts_float_copy(texture.format())
+        } else {
+            native_copy || row.accepts_normalized_copy(source_row, self.profile)
+        };
+        if !compatible {
             return Err(WebGlError::InvalidOperation);
         }
         let (x, y) = (i64::from(x), i64::from(y));
@@ -146,7 +152,7 @@ impl WebGlContext {
         let origin = [left as u32, source_y];
         let device = &self.canvas.device;
         let queue = &self.canvas.queue;
-        let bytes = if native_copy {
+        let bytes = if native_copy || float_copy {
             let mut pixels = read_texture_bytes(
                 device,
                 queue,
@@ -156,6 +162,9 @@ impl WebGlContext {
                 origin,
                 [width, height],
             )?;
+            if float_copy {
+                row.project_float_copy(texture.format(), &mut pixels);
+            }
             if !image_rows {
                 flip_rows(
                     &mut pixels,

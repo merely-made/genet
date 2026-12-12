@@ -66,6 +66,15 @@ pub(super) fn builtin_input(
     let ptr = b.type_pointer(None, StorageClass::Input, ty);
     let var = b.variable(ptr, None, StorageClass::Input, None);
     b.decorate(var, Decoration::BuiltIn, [Operand::BuiltIn(builtin)]);
+    // Keep ESSL built-in names visible in the translated stage.
+    let name = match builtin {
+        BuiltIn::FragCoord => Some(crate::ast::FRAG_COORD),
+        BuiltIn::FrontFacing => Some(crate::ast::FRONT_FACING),
+        BuiltIn::VertexIndex => Some("gl_VertexID"),
+        BuiltIn::InstanceIndex => Some("gl_InstanceID"),
+        _ => None,
+    };
+    if let Some(name) = name { b.name(var, name); }
     InputBinding {
         vars: vec![var],
         array: None,

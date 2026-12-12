@@ -182,6 +182,8 @@ pub(super) fn build_render_pipeline(
             strip_index_format: pipeline_key.strip_index_format,
             front_face: pipeline_key.front_face,
             cull_mode: pipeline_key.cull_face,
+            polygon_mode: pipeline_key.polygon_mode,
+            unclipped_depth: pipeline_key.unclipped_depth,
             ..Default::default()
         },
         depth_stencil: pipeline_key.depth_stencil.clone(),

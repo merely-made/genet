@@ -3026,40 +3026,7 @@ impl<E: ScriptEngineSnapshot> Runtime<E> {
 /// it as an ordinary writable data property, so `self = 1` sticks. Neither is a
 /// global `var` (which would be non-configurable *and* a data property) and neither
 /// is a plain assignment (which would be writable, configurable and deletable).
-const SELF_WINDOW_BOOTSTRAP: &str = r#"
-(function() {
-  // `globalThis` here is already the browsing context's WindowProxy: the host
-  // installs it as the realm's global `this` before this bootstrap runs, so
-  // every reference an author can reach - `window`, `self`, `frames`, `parent`,
-  // `top`, `contentWindow`, `globalThis` and the global `this` - is that one
-  // object, and the identity survives a navigation that replaces the realm. The
-  // proxy is transparent while this runs, so what it defines lands on the
-  // global object behind it.
-  var g = globalThis;
-  // HTML's [LegacyUnforgeable] attributes are defined on the *Window*, not
-  // through the browsing context's WindowProxy: a non-configurable property
-  // defined through a Proxy pins its descriptor on the proxy's target for good,
-  // and these have to outlive the navigations that replace the Window. The
-  // value they answer with is still the proxy.
-  var w = typeof __windowProxyGlobal === 'object' && __windowProxyGlobal
-    ? __windowProxyGlobal : g;
-  Object.defineProperty(g, 'self', {
-    enumerable: true,
-    configurable: true,
-    get: function() { return g; },
-    set: function(v) {
-      Object.defineProperty(g, 'self', {
-        value: v, writable: true, enumerable: true, configurable: true
-      });
-    }
-  });
-  Object.defineProperty(w, 'window', {
-    enumerable: true,
-    configurable: false,
-    get: function() { return g; }
-  });
-})();
-"#;
+const SELF_WINDOW_BOOTSTRAP: &str = include_str!("self_window.js");
 
 /// A worker global's `self`: an ordinary read-only attribute — an accessor with a
 /// getter, no setter and `configurable: true` — and no `window` at all.

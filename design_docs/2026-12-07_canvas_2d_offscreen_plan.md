@@ -106,11 +106,13 @@ Each drawing command becomes a netrender `SurfaceBatch` entry: shape, paint, geo
 - **Shadow.** Two composites, per the HTML drawing model: first a layer holding only the shadow (`DropShadowOnly`, `netrender-sparse-0.4.0/src/filter_effects.rs:413`) composited with `globalAlpha` and the current op, then the shape composited the same way. A single shadow-plus-shape layer would give `(A over B)·α` where the spec wants `B·α` then `A·α`. The filter is pushed under an identity transform, because shadow offset and blur ignore the current transform and `FilterData::new` scales by the layer transform (`netrender-cpu-0.4.0/src/render.rs:556`).
 - **Filters.** Single blur and drop shadow lower directly to netrender.
   Color operations that commute with coverage can shade solid paint once.
-  Other graphs rasterize only the isolated source into a netrender CPU
-  surface, apply the ordered filter operations, then send an image into the
-  normal shadow, clip and composite path. A GPU destination stays resident:
-  the source calculation never downloads the destination. A plain layer
-  uses the destination layer stack. No extra device is created.
+  Other graphs become `SurfacePaint::Filtered`: an isolated source batch
+  plus earlier-result edges, clip rectangles and typed primitives. Genet
+  resolves DOM, image provenance, CSS, filter units and named results.
+  Netrender owns both executors, intermediate lifetimes and device access
+  (see `netrender/netrender-notes/PROGRESS.md`, Surface filter graphs).
+  A GPU canvas keeps the source, results and destination on the shared
+  device. A plain layer uses the destination layer stack.
 - **Layers.** `beginLayer` saves the outer state and starts a separate
   item list. Inner draws inherit geometry and paint. Group alpha, shadow,
   filter and composite reset until `endLayer`. The layer's own filter
@@ -209,19 +211,30 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
 - 2026-12-07. Genet's page rendering drives only classic vello. netrender's `CpuSession::render` returns a fresh pixmap each call, and `HybridSession` needs a scene-sized RGBA8 target. Neither keeps a persistent target, which is why `surface` is new.
 - 2026-12-07. No performance was measured. Every policy threshold needs fleet measurement before it gets a non-`ForceCpu` default.
 
-- 2026-12-12. Netrender 0.3.1 exposes only blur and drop shadow in
-  `SurfaceFilter`. Genet now evaluates the remaining Canvas primitives on
-  isolated source pixels. Temporary bitmaps are canvas-sized: a general
-  graph can cost a full-source raster and copies per draw and loses input
-  beyond the bitmap edge. It is not a GPU implementation of those effects.
-- 2026-12-12. Same-document SVG references resolve at assignment, for
-  sequential primitives exposed by CanvasFilter and plain floods. General
-  SVG graphs (branches, primitive subregions, lighting, external documents
-  and live style changes) remain outside this binding. An unresolved list
-  draws unfiltered rather than executing a prefix. SVG paint attributes
-  referencing currentColor propagate origin taint at draw time, including
-  on unsupported lighting effects. These checks establish readback
-  protection, not lighting raster support.
+- 2026-12-12. SVG graphs and GPU execution (refines R10). With Netrender
+  0.3.1 at `5571771d2`, the Windows run passed 26 Canvas tests, three
+  presenter tests and 16 Bole/Vano runtime tests. These cover named fan-out,
+  merge, SourceAlpha, subregions, live attributes, image provenance and
+  malformed lists. The presenter test checked predicted pixels through an
+  SVG branch followed by CSS inversion: zero refusals, demotions or waits
+  until readback, one wait and demotion at the requested read. Netrender
+  passed 19 surface tests including 42 effects in two color spaces against
+  the scalar backend (maximum allowed channel delta 2). These focused
+  checks are distinct from the earlier M4 conformance walk.
+- Same-document filter URLs resolve against the live document when drawing.
+  CanvasFilter dictionaries remain snapshots. Numeric node references can
+  only target SourceGraphic, SourceAlpha or an earlier result. The decoder
+  validates every edge before replacing state. Missing references invalidate
+  the entire list. Inspect taint even in dead branches. A filter's reference
+  box is the output bitmap, independent of the current transform. Primitive
+  subregions resolve against inputs and intersect the filter region.
+- In addition to the CSS and dictionary effects, the graph supports offset,
+  blend, composite, merge, morphology, displacement, tile, flood, diffuse
+  and specular lighting, and decoded image resources. Per-node sRGB or
+  linearRGB is resolved before dispatch. Surface-sized RGBA8 intermediates
+  clip off-bitmap input and quantize between passes. External filter
+  documents and local SVG subtree images need a resource-document
+  and subtree raster path; they are not treated as same-document filters.
 - 2026-12-12. Sparse 0.4.0 squares the standard deviation in `plan_decimated_blur`, then decimates while the variance exceeds 4. A finite `1e30px` becomes infinite variance. Lowering bounds both blur and offset to the maximum surface dimension (`u16::MAX`), including the ordinary canvas shadow. The exposed values are unchanged.
 
 ## Progress

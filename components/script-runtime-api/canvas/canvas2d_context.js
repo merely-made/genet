@@ -25,6 +25,7 @@
     var s = rec.state, style = stroke ? s.stroke : s.fill, key = stroke ? 'strokeSent' : 'fillSent';
     var g = style.gradient && get(gradients, style.gradient);
     var p = style.pattern && get(patterns, style.pattern);
+    refreshFilter(rec);
     if (s.filterTaints || (p && !p.clean)) taint(rec);
     var source = g || p;
     if (!source || s[key] === source.version) return;
@@ -181,8 +182,8 @@
       if (!payload) return;
     }
     rec.state.filter = v;
-    rec.state.filterTaints = !!payload.taints;
-    emit(rec, [OP.SET_FILTER].concat(payload));
+    rec.state.liveFilter = Array.isArray(payload) ? null : payload;
+    sendFilter(rec, payload);
   });
 
   // Fill and stroke styles.
@@ -415,7 +416,6 @@
       if (source.temp) native.ReleaseImage(source.id);
       return;
     }
-    if (rec.state.filterTaints || source.clean === false) taint(rec);
     var w = source.width, h = source.height, rect;
     if (n === 3) rect = [0, 0, w, h, v[0], v[1], w, h];
     else if (n === 5) rect = [0, 0, w, h, v[0], v[1], v[2], v[3]];
@@ -424,6 +424,8 @@
       if (source.temp) native.ReleaseImage(source.id);
       return;
     }
+    refreshFilter(rec);
+    if (rec.state.filterTaints || source.clean === false) taint(rec);
     emit(rec, [OP.DRAW_IMAGE, source.id].concat(rect));
     if (source.temp) rec.temp.push(source.id);
   });
@@ -577,6 +579,7 @@
     snapshot: snapshotSource, sourceHooks: sourceHooks, records: records, query: flush, Q: Q,
     imageOp: native.Image, releaseImage: native.ReleaseImage, imageSource: imageSource, bridge: bridge,
     placeholder: native.Placeholder,
+    installFilterImage: function(load) { loadFilterImage = load; },
     OffscreenContext: OffscreenCanvasRenderingContext2D, imageData: imageData,
     newImageData: newImageData, domError: domError, enforceUnsignedLong: enforceUnsignedLong,
     enumValue: enumValue, exposeInterface: exposeInterface, method: method, attribute: attribute,

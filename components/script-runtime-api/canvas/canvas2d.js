@@ -123,7 +123,7 @@
       shadowColor: { css: 'rgba(0, 0, 0, 0)', rgba: [0, 0, 0, 0] }, font: '10px sans-serif',
       textAlign: 'start', textBaseline: 'alphabetic', direction: 'inherit', fontKerning: 'auto',
       fontStretch: 'normal', fontVariantCaps: 'normal', textRendering: 'auto',
-      letterSpacing: '0px', wordSpacing: '0px', lang: 'inherit', filter: 'none', filterTaints: false,
+      letterSpacing: '0px', wordSpacing: '0px', lang: 'inherit', filter: 'none', filterTaints: false, liveFilter: null,
       imageSmoothingEnabled: true, imageSmoothingQuality: 'low'
     };
   }

@@ -7,11 +7,12 @@
 use std::sync::Arc;
 
 mod matrix;
-mod noise;
+pub(crate) mod svg;
+pub use netrender::vello_backends::surface::graph::{Kernel, Noise, Transfer};
+pub use svg::Svg;
 mod pixels;
 #[cfg(test)]
 mod tests;
-pub(crate) use pixels::apply;
 
 use crate::color::Rgba;
 use crate::font::{FontBase, length_px};
@@ -26,6 +27,7 @@ pub enum Filter {
     Convolve(Arc<Kernel>),
     Noise(Noise),
     Chain(Arc<[Filter]>),
+    Svg(Arc<Svg>),
     Blur {
         x: f32,
         y: f32,
@@ -36,34 +38,6 @@ pub enum Filter {
         deviation: [f32; 2],
         color: Rgba,
     },
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Transfer {
-    Identity,
-    Table { values: Vec<f32>, discrete: bool },
-    Linear(f32, f32),
-    Gamma(f32, f32, f32),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Kernel {
-    pub(crate) size: [usize; 2],
-    pub(crate) target: [usize; 2],
-    pub(crate) weights: Vec<f32>,
-    pub(crate) divisor: f32,
-    pub(crate) bias: f32,
-    pub(crate) edge: usize,
-    pub(crate) preserve_alpha: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Noise {
-    pub(crate) frequency: [f32; 2],
-    pub(crate) octaves: u32,
-    pub(crate) seed: i32,
-    pub(crate) fractal: bool,
-    pub(crate) stitch: bool,
 }
 
 /// CSS syntax stays ordered until document references have resolved.

@@ -87,3 +87,38 @@ fn device_loss_drops_pixels_until_restored() {
     ctx.fill_rect(0.0, 0.0, 16.0, 16.0);
     assert_eq!(&ctx.get_image_data([4, 4, 1, 1])[..], &[255, 0, 0, 255]);
 }
+
+#[test]
+fn svg_branch_and_css_chain_stay_on_the_host_device() {
+    use genet_canvas2d::cmd::{self, op};
+    let Some(host) = host() else { return };
+    let mut ctx = Context2d::new(host.gpu(64, 32), FontSet::without_system_fonts(), false);
+    ctx.set_style_color(false, "red");
+    // invert(url(#merge)) expressed as an ordered filter list. Displace
+    // SourceAlpha, flood it green, composite in, then merge onto the input.
+    let mut wire = vec![op::SET_FILTER as f64, 10., 2., 11., 4., 1., 0.];
+    wire.extend([0.; 8]);
+    for (a, b, body) in [
+        (1., 0., &[12., 16., 0.][..]),
+        (0., 0., &[20., 0., 1., 0., 1.]),
+        (3., 2., &[13., 1., 0., 0., 0., 0.]),
+        (0., 0., &[15., 2., 0., 4.]),
+    ] {
+        wire.extend([a, b, 0.]);
+        wire.extend([0.; 8]);
+        wire.extend_from_slice(body);
+    }
+    wire.extend(cmd::encode_filter(
+        genet_canvas2d::filter::Filter::parse("invert()", Default::default()).unwrap(),
+    ));
+    cmd::run(&mut ctx, &wire, &[], &()).unwrap();
+    ctx.fill_rect(2., 2., 8., 8.);
+    ctx.flush();
+    assert!(ctx.texture_key().is_some());
+    assert_eq!((ctx.refused, ctx.demotions, host.sync_waits()), (0, 0, 0));
+    let pixels = ctx.get_image_data([0, 4, 32, 1]);
+    assert_eq!(&pixels[16..20], &[0, 255, 255, 255]);
+    assert_eq!(&pixels[48..52], &[0, 0, 0, 0]);
+    assert_eq!(&pixels[80..84], &[255, 0, 255, 255]);
+    assert_eq!((ctx.demotions, host.sync_waits()), (1, 1));
+}

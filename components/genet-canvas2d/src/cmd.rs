@@ -22,6 +22,7 @@ use netrender::vello_backends::surface::SurfacePixmap;
 use std::sync::Arc;
 
 mod filters;
+mod svg;
 pub use filters::encode_filter;
 
 /// Opcodes. Path opcodes also encode `Path2D` contents inline.
@@ -207,7 +208,7 @@ fn record(ctx: &mut Context2d, r: &mut Reader<'_>, images: &dyn ImageSource) -> 
     let code = r.u()? as u16;
     match code {
         ..=op::SET_FILTER => set_state(ctx, code, r, images)?,
-        op::BEGIN_LAYER => ctx.begin_layer(r.filter()?),
+        op::BEGIN_LAYER => ctx.begin_layer(r.filter(images)?),
         op::END_LAYER => ctx.end_layer(),
         op::BEGIN_PATH => ctx.begin_path(),
         op::FILL | op::CLIP => {
@@ -354,7 +355,7 @@ fn set_state(
             }
         },
         op::SET_LANG => ctx.states.current.text.lang = r.string()?,
-        op::SET_FILTER => ctx.states.current.filter = r.filter()?,
+        op::SET_FILTER => ctx.states.current.filter = r.filter(images)?,
         _ => return None,
     }
     Some(())

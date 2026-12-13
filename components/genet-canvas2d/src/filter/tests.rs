@@ -17,6 +17,35 @@ fn context() -> Context2d {
     )
 }
 
+fn apply(filter: &Filter, pixels: &mut [u8], (w, h): (u32, u32)) {
+    use netrender::vello_backends::surface::{
+        CpuSurface, SurfaceBatch, SurfaceDraw, SurfaceItem, SurfacePaint, SurfaceShape,
+        graph::FilteredSource, premultiplied_pixmap,
+    };
+    let mut graph = netrender::vello_backends::surface::graph::FilterGraph::new(w, h);
+    let image = premultiplied_pixmap(pixels.to_vec(), w as u16, h as u16).unwrap();
+    graph
+        .bitmap(image.into(), [0., 0., w as f32, h as f32], [0, 0, w, h])
+        .unwrap();
+    filter.append(&mut graph, w, h).unwrap();
+    let mut surface = CpuSurface::new(w, h).unwrap();
+    let paint = SurfacePaint::Filtered(
+        FilteredSource {
+            source: SurfaceBatch::default(),
+            graph,
+        }
+        .into(),
+    );
+    let item = SurfaceItem::Draw(SurfaceDraw {
+        paint,
+        shape: SurfaceShape::Rect(kurbo::Rect::new(0., 0., w.into(), h.into())),
+        transform: kurbo::Affine::IDENTITY,
+        paint_transform: kurbo::Affine::IDENTITY,
+    });
+    surface.apply(&SurfaceBatch { items: vec![item] }).unwrap();
+    surface.read([0, 0, w, h], pixels).unwrap();
+}
+
 fn filtered(text: &str, input: [u8; 4]) -> [u8; 4] {
     let mut pixels = input;
     let graph = Filter::parse(text, FontBase::default()).unwrap();
@@ -187,4 +216,28 @@ fn filtered_group_does_not_read_or_recolor_destination() {
     assert_eq!(ctx.get_image_data([2, 2, 1, 1]), [0, 255, 255, 255]);
     assert_eq!(ctx.get_image_data([4, 2, 1, 1]), [0, 0, 255, 255]);
     assert_eq!(ctx.get_image_data([11, 2, 1, 1]), [0, 0, 255, 255]);
+}
+
+#[test]
+fn malformed_svg_edges_and_resources_do_not_replace_state() {
+    let mut ctx = context();
+    let old = Filter::parse("invert()", FontBase::default()).unwrap();
+    ctx.states.current.filter = old.clone();
+    // One node, default regions. Only SourceGraphic and SourceAlpha exist.
+    for (input, body) in [
+        (2., &[12., 0., 0.][..]),
+        (0., &[15., 2., 0., 2.]),
+        (0., &[17., 1., 2., 4.]),
+        (0., &[21., 123., 0., 0.]),
+        (0., &[19., 1., 1., 1., 1., 1., 1., 1., 2., 0.]),
+        (0., &[12., 0., f64::INFINITY]),
+    ] {
+        let mut wire = vec![op::SET_FILTER as f64, 11., 1., 1., 0.];
+        wire.extend([0.; 8]);
+        wire.extend([input, 0., 1.]);
+        wire.extend([0.; 8]);
+        wire.extend_from_slice(body);
+        assert!(cmd::run(&mut ctx, &wire, &[], &()).is_err());
+        assert_eq!(ctx.states.current.filter, old);
+    }
 }

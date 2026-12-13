@@ -6,17 +6,15 @@
 
 use super::Context2d;
 use crate::{
-    filter::{self, Filter},
+    filter::Filter,
     keywords::CompositeOp,
     lower::{Geometry, Paint, lower},
     state::DrawingState,
 };
 use kurbo::{Affine, Rect};
 use netrender::vello_backends::surface::{
-    CpuSurface, SurfaceBatch, SurfaceClip, SurfaceImage, SurfaceItem, SurfaceLayer, SurfacePaint,
-    premultiplied_pixmap,
+    SurfaceBatch, SurfaceClip, SurfaceItem, SurfaceLayer, SurfacePaint, graph::FilteredSource,
 };
-use peniko::{Extend, ImageQuality};
 
 pub(super) struct Layer {
     pub(super) items: Vec<SurfaceItem>,
@@ -132,25 +130,19 @@ pub(super) fn draw_items(
     Some(lower(&dest, rect, paint))
 }
 
-fn raster(items: Vec<SurfaceItem>, size: (u32, u32)) -> Option<Vec<u8>> {
-    let (w, h) = size;
-    let mut bitmap = CpuSurface::new(w, h).ok()?;
-    let report = bitmap.apply(&SurfaceBatch { items }).ok()?;
-    if !report.refused.is_empty() {
-        return None;
-    }
-    Some(bitmap.pixmap().data_as_u8_slice().to_vec())
-}
-
-fn image(pixels: Vec<u8>, (w, h): (u32, u32)) -> Option<(Geometry, Paint)> {
-    let pixels = premultiplied_pixmap(pixels, w.try_into().ok()?, h.try_into().ok()?).ok()?;
-    let paint = SurfacePaint::Image(SurfaceImage {
-        pixels: pixels.into(),
-        extend_x: Extend::Pad,
-        extend_y: Extend::Pad,
-        quality: ImageQuality::Low,
-        alpha: 1.,
-    });
+fn filtered_image(
+    items: Vec<SurfaceItem>,
+    filter: &Filter,
+    (w, h): (u32, u32),
+) -> Option<(Geometry, Paint)> {
+    let graph = filter.surface_graph(w, h)?;
+    let paint = SurfacePaint::Filtered(
+        FilteredSource {
+            source: SurfaceBatch { items },
+            graph,
+        }
+        .into(),
+    );
     Some((
         Geometry::Rect(Rect::new(0., 0., w.into(), h.into())),
         Paint {
@@ -159,28 +151,4 @@ fn image(pixels: Vec<u8>, (w, h): (u32, u32)) -> Option<(Geometry, Paint)> {
             bounds: None,
         },
     ))
-}
-
-fn filtered_image(
-    items: Vec<SurfaceItem>,
-    filter: &Filter,
-    size: (u32, u32),
-) -> Option<(Geometry, Paint)> {
-    let mut pixels = raster(items, size)?;
-    for step in filter.steps() {
-        if matches!(step, Filter::None) {
-            continue;
-        }
-        if step.native() {
-            let (rect, paint) = image(pixels, size)?;
-            let state = DrawingState {
-                filter: step.clone(),
-                ..Default::default()
-            };
-            pixels = raster(lower(&state, rect, paint), size)?;
-        } else {
-            filter::apply(step, &mut pixels, size);
-        }
-    }
-    image(pixels, size)
 }

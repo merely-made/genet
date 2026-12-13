@@ -7,6 +7,7 @@ use crate::filter::{Kernel, Noise, Transfer};
 /// SET_FILTER payload shared by the CSS parser and CanvasFilter bindings.
 pub fn encode_filter(filter: Filter) -> Vec<f64> {
     match filter {
+        Filter::Svg(svg) => svg.wire.to_vec(),
         Filter::None => vec![0.0],
         Filter::Blur { x, y } => vec![1.0, x.into(), y.into()],
         Filter::DropShadow {
@@ -80,10 +81,10 @@ pub fn encode_filter(filter: Filter) -> Vec<f64> {
 }
 
 impl Reader<'_> {
-    pub(super) fn filter(&mut self) -> Option<Filter> {
+    pub(super) fn filter(&mut self, images: &dyn super::ImageSource) -> Option<Filter> {
         let tag = self.u()?;
         if tag != 10 {
-            return self.primitive(tag);
+            return self.step(tag, images);
         }
         let count = self.u()?;
         if count > self.values.len() - self.at {
@@ -92,12 +93,20 @@ impl Reader<'_> {
         let mut steps = Vec::new();
         for _ in 0..count {
             let tag = self.u()?;
-            steps.push(self.primitive(tag)?);
+            steps.push(self.step(tag, images)?);
         }
         Some(Filter::chain(steps))
     }
 
-    fn finite(&mut self) -> Option<f32> {
+    fn step(&mut self, tag: usize, images: &dyn super::ImageSource) -> Option<Filter> {
+        if tag == 11 {
+            self.svg(images)
+        } else {
+            self.primitive(tag)
+        }
+    }
+
+    pub(super) fn finite(&mut self) -> Option<f32> {
         let value = self.f()? as f32;
         value.is_finite().then_some(value)
     }
@@ -129,7 +138,7 @@ impl Reader<'_> {
         }
     }
 
-    fn primitive(&mut self, tag: usize) -> Option<Filter> {
+    pub(super) fn primitive(&mut self, tag: usize) -> Option<Filter> {
         let mut number = || {
             let value = self.f()? as f32;
             value.is_finite().then_some(value)

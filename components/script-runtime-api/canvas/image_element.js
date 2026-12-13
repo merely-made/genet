@@ -100,9 +100,9 @@
 
   // HTML "update the image data", without srcset selection or the pending
   // request split.
-  function update(img) {
+  function update(img, href) {
     var r = request(img), token = ++r.token;
-    var src = apply(getAttr, img, ['src']);
+    var src = href === undefined ? apply(getAttr, img, ['src']) : href;
     if (src === null) {
       r.state = 'unavailable'; r.url = ''; r.id = -1; r.width = r.height = 0;
       settleDecodes(r);
@@ -145,6 +145,17 @@
       });
     });
   }
+  // feImage shares the URL/CORS cache, request cancellation, load delay,
+  // user-agent decode and origin-clean check. Keep raw bytes private.
+  c2d.installFilterImage(function(node, href) {
+    var r = request(node), cors = corsMode(node), base = document.baseURI;
+    if (r.svgHref !== href || r.svgCors !== cors || r.svgBase !== base) {
+      r.svgHref = href; r.svgCors = cors; r.svgBase = base;
+      update(node, href);
+    }
+    return r.state === 'complete' ? { id: r.id, clean: r.clean } : null;
+  });
+  delete c2d.installFilterImage;
   var WATCHED = { src: 1, srcset: 1, crossorigin: 1, referrerpolicy: 1, sizes: 1 };
   function attributeChanged(element, name) {
     if (WATCHED[name] === 1 && element instanceof Img) update(element);

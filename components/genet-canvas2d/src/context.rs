@@ -16,7 +16,7 @@ use crate::surface::CanvasSurface;
 use crate::text::{TextEngine, TextMetrics, squeeze};
 use genet_fonts::FontSet;
 use kurbo::{Affine, BezPath, Point, Rect};
-use netrender::vello_backends::surface::{SurfaceBatch, SurfaceItem};
+use netrender::vello_backends::surface::{SurfaceBatch, SurfaceItem, SurfacePaint};
 
 mod layers;
 pub mod pixels;
@@ -175,8 +175,12 @@ impl Context2d {
             layer.items.extend(items);
             return;
         }
+        // A graph paint retains a full output texture until its segment
+        // composites. Do not accumulate thousands of such roots under the
+        // ordinary path-item limit. Keep each draw and its shadow together.
+        let filtered=items.iter().any(|item|matches!(item,SurfaceItem::Draw(draw) if matches!(draw.paint,SurfacePaint::Filtered(_))));
         self.pending.extend(items);
-        if self.pending.len() > FLUSH_ITEMS {
+        if filtered || self.pending.len() > FLUSH_ITEMS {
             self.flush();
         }
     }

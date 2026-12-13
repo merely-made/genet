@@ -2397,10 +2397,13 @@ where
                 child_parent.get_or_insert(existing);
                 continue;
             }
-            let structural_parent = boxes[box_id].parent().and_then(|parent_box| {
-                last_fragment_in_column(output.fragments, parent_box, column)
-            });
-            let parent = structural_parent.or(cursor.parent);
+            let parent = if tree.active_column_spanner(node) {
+                cursor.parent
+            } else {
+                boxes[box_id].parent().and_then(|parent_box| {
+                    last_fragment_in_column(output.fragments, parent_box, column)
+                }).or(cursor.parent)
+            };
             let line_fragments = placement
                 .as_ref()
                 .and_then(|placement| placement.fragments.get(&box_id))
@@ -2517,13 +2520,14 @@ where
                     let mut fragment =
                         TreeFragment::from_physical_with_logical(box_id, piece, logical, flow)
                             .with_baselines(baselines);
+                    let (resumed_ancestor, split_ancestor) = tree.column_slice(node);
                     if boxes.origin_node(box_id)
                         .and_then(|node| styles.get(node))
                         .is_none_or(|style| style.box_decoration_break == livery::values::BoxDecorationBreak::Slice)
                     {
                         fragment = fragment.with_sliced_block_edges(
-                            source.block_start < column.start,
-                            source.block_start + source.block_size > column.end,
+                            resumed_ancestor || source.block_start < column.start,
+                            split_ancestor || source.block_start + source.block_size > column.end,
                         );
                     }
                     if source.block_start + source.block_size > column.end {
@@ -2531,6 +2535,8 @@ where
                             block_offset: column.end - source.block_start,
                             nested_content: None,
                         });
+                    } else if split_ancestor {
+                        fragment.continuation = Some(buckram::BreakToken::ColumnSpanner);
                     }
                     output.fragments.push_in_fragmentainer(
                         fragment,

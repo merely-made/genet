@@ -45,6 +45,7 @@ pub(in crate::taffy_adapter) struct AlgorithmRun<'a> {
     pub(in crate::taffy_adapter) fixed_leaf_intrinsics_enabled: bool,
     pub(in crate::taffy_adapter) record_column_lines: bool,
     pub(in crate::taffy_adapter) column_block_limit: Option<f32>,
+    pub(in crate::taffy_adapter) column_block_start: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -341,9 +342,11 @@ impl AlgorithmRun<'_> {
         line_constraints: Option<FloatLineConstraints>,
         nested_float_state: Option<FloatContextState>,
     ) -> LayoutOutput {
-        if line_constraints.is_some() || nested_float_state.is_some() {
-            // Float geometry is not represented in Taffy's cache key. Force
-            // the nested subtree through the caller on the final pass.
+        if line_constraints.is_some() || nested_float_state.is_some()
+            || self.tree.nodes[child.index()].span_slice.previous.is_some()
+        {
+            // Earlier ancestor slices and float geometry are not represented
+            // in the cache key. Recompute with this pass's preceding sizes.
             self.tree.nodes[child.index()].cache.clear();
         }
         let previous_line_constraints =
@@ -1283,6 +1286,17 @@ impl AlgorithmRun<'_> {
             )
         });
         let mut outer_logical = logical_optional_size(style.flow, outer);
+        // Only the final slice resolves the original preferred block size.
+        // Earlier slices consumed unbalanced content, excluding the spanners
+        // themselves and their margins.
+        let split = self.tree.nodes[node_index].span_slice;
+        let consumed = split.previous.map_or(0.0, |previous| {
+            self.tree.nodes[previous.index()].span_slice.consumed
+        });
+        if consumed > 0.0 && let Some(block) = &mut outer_logical.block {
+            let edges = style.flow.logical_sides(padding_border);
+            *block = (*block - consumed).max(edges.block_start + edges.block_end);
+        }
         // A table wrapper box that nobody else sized (a layout root or an
         // out-of-flow root) takes its grid's border-edge inline size rather
         // than filling the available space.
@@ -1348,6 +1362,7 @@ impl AlgorithmRun<'_> {
             return Err(deferral);
         }
         let outer_column_limit = self.column_block_limit;
+        let outer_column_start = self.column_block_start;
         if let Some(block) = tracks.and(content_block) {
             self.column_block_limit = Some(outer_column_limit.map_or(block, |outer| outer.min(block)));
         }
@@ -1413,6 +1428,20 @@ impl AlgorithmRun<'_> {
                 ),
                 false,
             );
+            if self.column_block_limit.is_some() {
+                // A nested column owner may begin partway down an outer
+                // track, after siblings or intervening padding and margins.
+                let parent_start = if tracks.is_some() {
+                    0.0
+                } else {
+                    outer_column_start + content_padding_border.block_start
+                };
+                self.column_block_start = parent_start + formatting_context
+                    .hypothetical_in_flow_block_start(child_style, provisional_margin_state);
+                if self.tree.nodes[child.index()].columns.is_some() {
+                    self.tree.nodes[child.index()].cache.clear();
+                }
+            }
             let avoids_floats = child_style.float == FloatSide::None
                 && self.tree.nodes[child.index()].float_avoidance_enabled
                 && formatting_context.float_exclusion_count() != 0;
@@ -1715,7 +1744,7 @@ impl AlgorithmRun<'_> {
                 boundaries.push((placed_children.len(), used_content_block));
                 self.format_column_sections(
                     &mut layout, &mut placed_children, style.flow, content_block,
-                    columns.fill, boundaries,
+                    outer_column_limit.map(|limit| (limit, outer_column_start)), boundaries,
                 );
                 return layout;
             }
@@ -1784,6 +1813,14 @@ impl AlgorithmRun<'_> {
                 style.box_sizing,
             )
         });
+        if split.following {
+            let decoration = content_padding_border.block_start + content_padding_border.block_end;
+            let used = match style.box_sizing {
+                BlockBoxSizing::ContentBox => (final_block - decoration).max(0.0),
+                BlockBoxSizing::BorderBox => final_block,
+            };
+            self.tree.nodes[node_index].span_slice.consumed = consumed + used;
+        }
         let final_size = style.flow.physical_size(LogicalSize {
             inline: outer_logical
                 .inline
@@ -2000,7 +2037,18 @@ impl AlgorithmRun<'_> {
         } else {
             out[first].start = out[first].start.min(rect.block_start);
             let last = out.last_mut().expect("a descendant supplied a column run");
-            last.end = last.end.max(rect.block_start + rect.block_size);
+            let end = rect.block_start + rect.block_size;
+            let specified = if flow.is_horizontal() { node.block_style.size.height }
+                else { node.block_style.size.width };
+            if last.end < end && (nested || matches!(specified, BlockSizeValue::Length(_))) {
+                // Trailing space from a specified size is breakable in any
+                // column set. Do not make the last shaped line as tall as
+                // its containing box simply because there is no spanner.
+                let start = last.end;
+                out.push(ColumnRun { start, end, kind: ColumnRunKind::Divisible });
+            } else {
+                last.end = last.end.max(end);
+            }
         }
     }
 
@@ -2019,6 +2067,7 @@ impl AlgorithmRun<'_> {
         crate::box_tree::with_box_tree_stack(move || {
             let previous = self.record_column_lines;
             let column_block_limit = self.column_block_limit;
+            let column_block_start = self.column_block_start;
             self.record_column_lines |= self.tree.nodes
                 [AlgorithmNodeId::from_taffy(node_id).index()]
             .columns
@@ -2026,6 +2075,7 @@ impl AlgorithmRun<'_> {
             let output = self.compute_node_on_this_stack(node_id, inputs, block_context);
             self.record_column_lines = previous;
             self.column_block_limit = column_block_limit;
+            self.column_block_start = column_block_start;
             output
         })
     }

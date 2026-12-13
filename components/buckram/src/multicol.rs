@@ -6,6 +6,7 @@
 use std::ops::Range;
 
 mod nested_lines;
+pub(crate) mod rows;
 
 const MAX_SPLITS_PER_RUN: usize = 4096;
 
@@ -39,6 +40,8 @@ pub struct ColumnSection {
     pub children: Range<usize>,
     pub block_start: f32,
     pub source_start: f32,
+    /// Exclusive end of this set's piece in the original measured flow.
+    pub source_end: f32,
     pub columns: Option<LineColumns>,
 }
 
@@ -217,7 +220,9 @@ pub(crate) fn format_block_runs(
     let end = runs.last().map_or(source, |last| last.end.max(source));
     let first = runs.partition_point(|run| run.end <= source);
     let total = end - runs.get(first).map_or(source, |run| run.start.max(source));
-    let mut height = block_limit.unwrap_or(total);
+    // Even an exhausted container must make progress in overflow columns.
+    // The one-pixel floor applies to the break calculation, not its box.
+    let mut height = block_limit.map_or(total, |limit| limit.max(1.0));
     if balance && tracks.count > 1 && total > 0.0 {
         let tallest = runs[first..]
             .iter()

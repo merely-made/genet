@@ -105,7 +105,7 @@ impl AlgorithmRun<'_> {
         children: &mut [PendingBlockChildLayout],
         flow: FlowAxes,
         block_limit: Option<f32>,
-        fill: crate::MulticolFill,
+        outer_limit: Option<(f32, f32)>,
         boundaries: Vec<(usize, f32)>,
     ) {
         let mut first = 0;
@@ -118,7 +118,7 @@ impl AlgorithmRun<'_> {
             let before_span = last < children.len();
             let group = &mut children[first..last];
             let block_start = block;
-            let columns = if self.tree.nodes[group[0].child.index()].spans_columns {
+            if self.tree.nodes[group[0].child.index()].spans_columns {
                 // Consecutive spanners have already collapsed margins with
                 // one another. Translate the whole group by the block space
                 // saved by its preceding balanced sets.
@@ -126,10 +126,16 @@ impl AlgorithmRun<'_> {
                     child.logical_rect.block_start += block - source;
                 }
                 block += end - source;
-                None
+                layout.sections.push(crate::ColumnSection {
+                    children: first..last,
+                    source_start: source,
+                    source_end: end,
+                    block_start,
+                    columns: None,
+                });
             } else {
                 let mut runs = Vec::new();
-                let balance = before_span || fill != crate::MulticolFill::Auto;
+                let balance = before_span || layout.balances_columns();
                 self.collect_column_siblings(
                     group.iter().map(|child| (child.child, child.logical_rect)),
                     flow,
@@ -144,37 +150,16 @@ impl AlgorithmRun<'_> {
                 if let Some(last) = runs.last_mut() {
                     last.end = last.end.max(end);
                 }
-                let remaining = block_limit.map(|limit| (limit - block).max(0.0));
-                // Balance before a span even under column-fill:auto. A
-                // definite container reserves its unused space for later
-                // rows, rather than assigning the whole height to this set.
-                let format = |limit| {
-                    crate::multicol::format_block_runs(
-                        layout.plan.tracks,
-                        &runs,
-                        source,
-                        limit,
-                        balance,
-                        false,
-                    )
-                    .0
-                };
-                let mut plan = format(if before_span { None } else { remaining });
-                if before_span
-                    && let Some(max) = remaining
-                    && plan.block_size > max
-                {
-                    plan = format(Some(max));
-                }
-                block += plan.block_size;
-                Some(plan)
-            };
-            layout.sections.push(crate::ColumnSection {
-                children: first..last,
-                source_start: source,
-                block_start,
-                columns,
-            });
+                block = layout.push_column_rows(crate::multicol::rows::SetInput {
+                    children: first..last,
+                    block_start,
+                    source,
+                    runs: &runs,
+                    block_limit,
+                    outer_limit,
+                    before_span,
+                });
+            }
             first = last;
             source = end;
         }

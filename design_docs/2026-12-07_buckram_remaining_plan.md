@@ -46,10 +46,9 @@ rules and `box-decoration-break`, under the
 
 Open items, in order:
 
-1. Promote spanners through eligible intervening in-flow ancestors. Resume
-   an individual tall inner column set interrupted by an outer break when
-   there are also spanners. Handle forced breaks, floats, orthogonal children
-   and positioned descendants inside fragmented flow.
+1. Handle forced breaks, parallel overflowing flows, floats, orthogonal
+   children and positioned descendants inside fragmented flow. Reconcile
+   interrupted column sets with those break choices and cloned decorations.
 2. Cloned decoration sizing for the other fragmented flows; join sliced
    background images, radii and shadows across pieces.
 3. Table fragmentation: repeated headers and footers, split rowspans
@@ -155,6 +154,28 @@ the archived lane program.
   emits columns. The stateless `layout` entry for estimated text still uses
   the older block-only path. Its output is not evidence of fragmentation;
   the accessibility check projects the actual retained document layout.
+- 2026-12-12. A promoted spanner has the same CSS parent but a different
+  containing fragment. After the existing block-in-inline split,
+  `taffy_adapter/promotion.rs` splits only the ancestor's formatting work.
+  Its pieces retain one source box, share the original size budget, and
+  carry a `ColumnSpanner` break between sets. The spanner belongs to the
+  multicol container, not to the last piece of its interrupted parent.
+  Another multicol, a spanner, an independent formatting context or a
+  fixed-position containing block prevents promotion through that box.
+- 2026-12-12. `multicol/rows.rs` gives each occupied outer piece a bounded
+  range of measured runs. The next set can start at a different measured
+  block offset than the space consumed by the preceding columns; a line
+  that does not fit is still intact at the next cursor. A specified block
+  size with a short final line has breakable space after that line in both
+  ordinary and spanner-separated sets.
+- 2026-12-12. The nested row planner uses an already definite outer track
+  size, the child's normal-flow position and the existing split budget. It
+  cannot predict a later forced break or an outer size known only after
+  balancing. Separate gates remain for those inputs, parallel overflow
+  from fixed-size ancestors, and cloned edges on nested interrupted sets.
+  The existing block kernel also declines floats, out-of-flow descendants,
+  orthogonal children and non-block algorithms. Promotion leaves the
+  scratch topology alone on that fallback route.
 
 ## Progress
 
@@ -187,3 +208,21 @@ the archived lane program.
   `transactional_candidates_require_key_group_and_pass` intermittently
   failed its positive wall-time assertion both before and after the
   layout change. B1 remains open.
+- 2026-12-12. B1: nested spanners now interrupt intervening normal-flow
+  blocks. Tall sets in a spanned multicol resume in successive outer
+  columns, including when a sibling uses the top of the first column.
+  The retained K6 contracts check shared box identity, edge slicing,
+  collapsing margins, barriers, both vertical directions, resumed shaped
+  text, hit targets and raster coverage. The comparison against the
+  preceding pinned walk recovered `multicol-span-all` 013, 018 and 019,
+  block-sibling 003, children-height 001, 002, 004a, 005 and 007 through
+  010, margin 003, margin-nested 001 and 002, `non-adjacent-spanners`
+  000 and 001, and `spanner-in-opacity`. These are renderer-local matches.
+  Against `a98aa310938`, the M4 walk moved from 157 to 175 matches,
+  227 differences, 521 skips and zero losses across the same 923 files.
+  Headless Firefox at 800 by 600 independently produced identical
+  test/reference PNGs on 12 of the 18 gains. Keep 018, children-height
+  009 and 010, margin-nested 001 and 002 and the opacity case unqualified.
+  All 30 enabled K6 contracts, 110 enabled accessibility tests and the
+  test-profile library suites (302 Buckram, 485 genet-livery) passed.
+  Netrender stayed at 0.3.1 (`d1ef7b4c`).

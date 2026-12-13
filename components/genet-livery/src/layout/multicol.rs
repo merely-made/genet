@@ -447,6 +447,7 @@ where
                 &siblings[section.children.clone()],
                 section.block_start,
                 section.source_start,
+                section.source_end,
                 section.columns.as_ref(),
             )
         })
@@ -454,9 +455,9 @@ where
             layout
                 .sections
                 .is_empty()
-                .then_some((siblings, 0.0, 0.0, Some(plan))),
+                .then_some((siblings, 0.0, 0.0, source_end, Some(plan))),
         );
-    for (children, block_start, source_start, set) in sets {
+    for (children, block_start, source_start, piece_end, set) in sets {
         let Some(plan) = set else {
             output.column = outer.map(|column| ColumnVisit {
                 container: owner,
@@ -515,21 +516,15 @@ where
                 source_origin,
                 source_size: layout.source_size,
                 target,
-                start: if i == 0 && continued_from.is_none() {
+                start: if i == 0 && (continued_from.is_none() || !layout.sections.is_empty()) {
                     source_start
                 } else {
                     plan.columns[i].source_block_start
                 },
-                end: plan.columns.get(i + 1).map_or_else(
-                    || {
-                        if layout.sections.is_empty() {
-                            source_end
-                        } else {
-                            f32::INFINITY
-                        }
-                    },
-                    |next| next.source_block_start,
-                ),
+                end: plan
+                    .columns
+                    .get(i + 1)
+                    .map_or(piece_end, |next| next.source_block_start),
                 direct_group,
             });
             for &child in children {

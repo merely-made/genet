@@ -32,6 +32,7 @@ use crate::{
     solve_float_inline_size, solve_in_flow_inline_size, solve_shrink_to_fit_inline_size,
 };
 
+mod promotion;
 mod run;
 #[cfg(test)]
 mod tests;
@@ -169,6 +170,7 @@ struct AlgorithmNode {
     sequential_multicol: Option<SequentialMulticolInput>,
     columns: Option<crate::BlockColumnInput>,
     spans_columns: bool,
+    span_slice: promotion::SpanSlice,
     column_break_avoidance: crate::ColumnBreakAvoidance,
     column_layout: Option<Box<crate::BlockColumnLayout>>,
     column_lines: crate::ColumnLineMeasure,
@@ -317,6 +319,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             sequential_multicol: None,
             columns: None,
             spans_columns: false,
+            span_slice: promotion::SpanSlice::default(),
             column_break_avoidance: crate::ColumnBreakAvoidance::default(),
             column_layout: None,
             column_lines: crate::ColumnLineMeasure::default(),
@@ -410,6 +413,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             fixed_leaf_intrinsics_enabled: false,
             record_column_lines: false,
             column_block_limit: None,
+            column_block_start: 0.0,
         };
         let result = run.measure_intrinsic_inline_subtree(id, None).ok();
         run.tree.nodes[id.index()].block_style = original_style;
@@ -1164,6 +1168,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             fixed_leaf_intrinsics_enabled: false,
             record_column_lines: false,
             column_block_limit: None,
+            column_block_start: 0.0,
         };
         compute_root_layout(&mut run, root.into_taffy(), available);
         round_layout(&mut run, root.into_taffy());

@@ -958,6 +958,22 @@ any choice with more than one defensible answer.
   or normalized characters, names, literal attribute portions, comments and
   reference delimiters. It did not independently decode entities. These
   checks are separate from comparing browser testharness outcomes.
+- **B1, direct stock parser comparison** (2026-12-13). Over the encoded
+  inputs in all 63 `html5lib` fixtures, the stock and tracked parsers emitted
+  identical trees for 1,560 documents in three input modes (primary input,
+  one written chunk, scalar writes) and 192 context/namespace fragments:
+  4,872 trees, zero divergences. The comparison includes node kinds,
+  namespaces, names, attributes, text, children, template and shadow branches,
+  and quirks mode. The paired broken control exposed one changed result.
+  This bypasses the JS harness and does not count its timeouts as passes.
+- **B1, matched Bole parsing tests** (2026-12-13). Stock `9d7c70970d3` and the
+  authoring candidate ran the same 219 WPT variants with six workers and a
+  30-second case limit. Both had 17 whole-test passes; the initial runs
+  reported 189 stock and 188 candidate errors, mostly worker deadlines.
+  Six variants had passing assertions on one side and a worker deadline
+  on the other. With one worker and a 120-second case limit, both builds
+  passed all six and all 59 named assertions. No stock pass was lost after
+  replay. The shared errors still have no pass evidence.
 - **B3, source-backed sessions** (2026-12-13). The owner supplies a file key
   and revision alongside the spawn body. The session resolves its own
   parser-to-live identities, accepts only that mount and the current

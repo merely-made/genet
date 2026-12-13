@@ -28,6 +28,7 @@ pub struct Owner(pub u32);
 
 impl Owner {
     pub const SCRIPT: Owner = Owner(0);
+    pub const AUTHORED: Owner = Owner(2);
 }
 
 /// What `addEventListener` records.

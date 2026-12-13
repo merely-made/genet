@@ -35,6 +35,8 @@ pub(crate) mod a11y;
 pub mod args;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fetch;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod local_source;
 pub mod mutate;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod receipt;

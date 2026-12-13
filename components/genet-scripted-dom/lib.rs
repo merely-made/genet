@@ -39,7 +39,6 @@ use fragment_strings::{
 };
 mod custom_elements;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
-
 mod forms;
 pub use forms::FormControlValueError;
 mod forms_validation;
@@ -51,6 +50,7 @@ pub use forms_editing::{
 };
 pub mod form_encoding;
 pub mod html_encoding;
+pub mod html_source;
 mod forms_submission;
 pub use forms_submission::{
     FormEntry, FormEntryError, FormEntryValue, FormFile, FormFileBindingIdentity,

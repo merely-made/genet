@@ -6,7 +6,7 @@
 
 use std::ops::Range;
 
-use crate::{SourceFileKey, SourceRevision};
+use crate::{Source, SourceFileKey, SourceRevision};
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct AuthoredKey(pub Box<str>);
@@ -62,4 +62,35 @@ pub struct SourceAddress {
     pub revision: SourceRevision,
     pub object: AuthoredKey,
     pub pieces: Vec<Piece>,
+}
+
+/// A parser adapter can lower into a mutable tree supplied by the caller.
+/// The tree type belongs to the caller; this interface takes no Genet
+/// dependency. `Dom` and `Node` may be bound by the same DOM trait upstream.
+pub trait SourceAdapter<Dom, Node> {
+    type Error;
+
+    fn lower(
+        &self,
+        source: Source<'_>,
+        into: &mut Dom,
+    ) -> Result<SourceProjection<Node>, Self::Error>;
+}
+
+/// One script-free parse and lowering, with a single ordered piece ledger.
+/// Multiple nodes may refer to one piece without duplicating source ranges.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SourceProjection<Node> {
+    pub file: SourceFileKey,
+    pub revision: SourceRevision,
+    pub pieces: Vec<Piece>,
+    pub nodes: Vec<NodeSource<Node>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NodeSource<Node> {
+    pub node: Node,
+    pub key: Option<AuthoredKey>,
+    /// Indices into the parse's piece ledger, in the node's authored order.
+    pub pieces: Vec<usize>,
 }

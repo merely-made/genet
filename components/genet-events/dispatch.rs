@@ -48,7 +48,7 @@ pub struct Invocation<'a> {
 }
 
 /// The flags an owner reports back after a listener ran.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InvokeResult {
     pub stop_propagation: bool,
     pub stop_immediate: bool,
@@ -58,6 +58,12 @@ pub struct InvokeResult {
 pub trait Invoker {
     /// Run one listener. An owner reports its own listener failures.
     fn invoke(&mut self, call: Invocation<'_>) -> InvokeResult;
+
+    /// The installed callback generation, if an owner tracks replacements.
+    /// Trace collection reads it immediately before invoking the listener.
+    fn listener_generation(&self, _target: TargetKey, _listener: &Listener) -> Option<u64> {
+        None
+    }
 
     /// Whether `target` has an activation behaviour (asked in path order for
     /// activation events only).
@@ -78,8 +84,26 @@ pub struct DispatchOutcome {
     pub activation: Option<TargetKey>,
 }
 
-/// Walk `path` for `event`, running each matching listener through `invoker`.
+/// Walk `path` for `event`, then run the selected activation default unless
+/// a listener canceled it. Hosts with turn-boundary writes use [`dispatch_walk`].
 pub fn dispatch(
+    registry: &RefCell<Registry>,
+    path: EventPath,
+    event: &EventInit,
+    invoker: &mut dyn Invoker,
+) -> DispatchOutcome {
+    let outcome = dispatch_walk(registry, path, event, invoker);
+    if !outcome.canceled {
+        if let Some(target) = outcome.activation {
+            invoker.activate(&target);
+        }
+    }
+    outcome
+}
+
+/// Walk `path` without running the activation default. The caller can commit
+/// work collected during the walk before acting on the returned `activation`.
+pub fn dispatch_walk(
     registry: &RefCell<Registry>,
     path: EventPath,
     event: &EventInit,
@@ -155,11 +179,6 @@ pub fn dispatch(
         }
     }
     registry.borrow_mut().end_dispatch(dispatch_id);
-    if !canceled {
-        if let Some(target) = activation {
-            invoker.activate(&target);
-        }
-    }
     DispatchOutcome {
         canceled,
         clear_targets: path.clear_targets,

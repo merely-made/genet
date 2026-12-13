@@ -14,13 +14,16 @@
 #![deny(unsafe_code)]
 
 mod dispatch;
+pub mod bindings;
 mod path;
 mod registry;
+mod trace;
 #[cfg(test)]
 mod tests;
 
 pub use dispatch::{
-    dispatch, DispatchOutcome, EventInit, Invocation, InvokeResult, Invoker, Phase,
+    dispatch, dispatch_walk, DispatchOutcome, EventInit, Invocation, InvokeResult, Invoker, Phase,
 };
 pub use path::{build_path, composed_path, EventPath, PathItem};
 pub use registry::{Listener, ListenerSpec, Owner, Registry, TargetKey};
+pub use trace::{DispatchTrace, TraceCall, TraceEntry, TraceId};

@@ -731,6 +731,22 @@ order, engine outcomes, partition membership and loss coverage. Preserve
 the frozen selection for review even if a newer base has already fixed
 some of its cases.
 
+**Pre-dispatch audit notes (2026-12-13, W11 to W14):** the frozen `.list`
+files remain intact as historical triage inputs, with four verified code-owner
+adjustments in the [review queue](2026-12-10_webgl_conformance_plan.md#review-queue-2026-12-13):
+(1) all 90 Vano panics in `V` carry `nova_vm` signatures (`element_array.rs`
+`unreachable!()` x84 and `0x2000_0000` 29-bit tagged-index bounds x6), placing
+`Code/crates/vano` in scope for `V`; (2) all 68 Bole `conformance2/textures/canvas/`
+pages pass 366/366 non-text checks and fail only the 28 `'20pt Arial'`
+`fillText` checks on Linux, widening `T` to `genet-fonts`, `genet-canvas2d`
+and `support/patches/fontique`; (3) all 4 `M` losses trace to `budget.rs`'s
+256 MiB `max_buffer_size` host cap and uncollected 50-context loops; and (4) 6
+`X-joint.list` pages (including WebGL 2 `ext-disjoint-timer-query.html` at 3/3
+checks) already match Chromium's absent-branch check count while
+`1:readPixelsBadArgs.html` timed out on S-PC fetching external
+`https://get.webgl.org/...` during S-PC's network outage, while 18 of 24
+`J-joint.list` stops route to `E`, `G` or `D`.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

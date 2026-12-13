@@ -67,6 +67,38 @@ how it clips and blends, and which generation is presented. Genet owns what
   storage and sampling keep GL row zero at physical row zero. Adapt FBO
   rasterization and transfers to that storage convention. The displayed
   drawing buffer remains top-first.
+- **W11. Lane V covers `crates/vano` alongside `script-engine-nova` (2026-12-13).**
+  `vano` (`C:/Users/mark_/Code/crates/vano`) is our fork and is in scope when
+  Vano panics originate inside `nova_vm` (including `element_array.rs`
+  `unreachable!()` and `0x2000_0000` 29-bit tagged-index panics). Lane V
+  verifies VM fixes in an isolated `vano` worktree (`Code/worktrees/vano-webgl`,
+  target `C:/t/cargo-targets/vano-webgl`) against Genet before landing on
+  `vano` `main` and `genet` `main`.
+- **W12. Multi-attachment host store budget, resize drop-before-allocate and LRU context eviction (2026-12-13).**
+  Replace `WebGlDevice`'s single-buffer (`max_buffer_size`, 256 MiB) default
+  cap with a separate configurable host WebGL store budget sized to fit
+  multiple max-dimension attachments on desktop (at least 1 to 2 GiB, tunable
+  via `WebGlHost::set_webgl_memory_limit`). Drop old default-framebuffer
+  attachments before allocating replacements on resize, and evict (lose) the
+  oldest live context(s) LRU when live contexts on a host exceed a configurable
+  cap (default 16).
+- **W13. Linux fontconfig alias and scalable-outline fallback in Lane T (2026-12-13).**
+  Lane T owns `components/genet-fonts`, `components/genet-canvas2d` and
+  `support/patches/fontique` alongside
+  `components/script-runtime-api/{canvas,webgl/texture-sources.js}` and
+  `components/webgl-wgpu/webgl/texture_images` to resolve un-installed
+  fontconfig family aliases (such as `'20pt Arial'`) and select scalable
+  outline fallback faces on Linux. `<video>` and `HTMLMediaElement` decoding
+  stay out of scope for Lane T as an open media dependency.
+- **W14. Hermetic served census and reference-matched absent-extension scoring (2026-12-13).**
+  Served conformance runs block or fail fast on outbound non-WPT internet
+  fetches (such as `https://get.webgl.org/...` in `readPixelsBadArgs.html`)
+  rather than hanging on external network timeouts. In `webgl_census.py`,
+  `pass_coverage` treats an `absent_extensions` page whose passing check count
+  reaches at least Chromium's count as a reference-matched absent pass rather
+  than a Genet gap. Frozen `review-20261213/*.list` triage files stay intact as
+  historical audit inputs while the briefs route misclassified cases to their
+  code owners.
 
 ## What existed at the first census
 
@@ -221,287 +253,458 @@ denominators come from `00_test_list.txt` version rules.
 
 ## Review queue (2026-12-13)
 
-**Status: proposed briefs, not assignments.** These apply W1 to W10 and
+**Status: reviewed briefs ready for dispatch.** These apply W1 to W14 and
 D1 to D6. The [matched census](2026-12-10_webgl_conformance_census.md#matched-linux-hardware-2026-12-13)
-is a work list, not a verdict on today's tree. Send one heading below
-**together with the shared brief**. A owns measurement. The other letters
-own cases, not every defect first seen in those cases.
+is a frozen triage work list (`9a669e222b0` versus `9a7e86910fb`), not a verdict
+on current `main`. Send one heading below **together with the shared brief**. A
+owns measurement and hermetic scoring. The other letters start from frozen
+intake lists and route cross-boundary cases to the proven code owner.
 
 ### Dispatch and review
 
 | Priority | Send | Why now | Conflict or release condition |
 | --- | --- | --- | --- |
-| 1 | A. Account for lost time | Separate a blocked call from slow work across the largest family | Owns runner and watchdog only. D consumes its evidence. |
-| 2 | V. Vano failures | Primary-engine panics contaminate graphics comparisons | Owns Genet's engine adapter. Route boundary faults to J; never edit Vano upstream in this lane. |
-| 3 | E. Shader legality | Largest group of repeatable regressions | Owns ESSL front end. Serialize shared compiler edits with D and X. |
-| 4 | M. Resource lifetime | Context exhaustion, large surfaces and memory kills | First available slot. Exclusive on host registry and allocation; share memory reproductions with V. |
-| 5 | D. dEQP execution | Largest remaining clean-pass deficit | Release by measured cause after A; coordinate with V on engine-only divergence. |
-| 6 | T. Texture sources | One common pixel assertion across the Canvas family | Can run while D is blocked. Separate source diagnosis from V's crashes. |
-| 7 | J. JS binding errors | One prior pass timed out; invalid-resource throws cross families | Reserve bootstrap and conversion changes before E, T or X requests a binding change. |
-| 8 | X. Adapter coverage | Rebaseline after the capability changes | Start read-only inventory independently. Serialize catalog, query and shader changes with G, J and E. |
-| 9 | G. Remaining GL behavior | Finish state-dependent pixels and API validation | Own remaining backend files by explicit claim. Queue behind D or M on any overlap. |
+| 1 | A. Account for lost time | Separate blocked calls from JS-bound work; fix W14 hermeticity and `pass_coverage` | Owns runner, served fetch boundary, watchdog and scorer only. D, J and X consume its changes. |
+| 2 | V. Vano failures | 90 `nova_vm` panics contaminate graphics comparisons | Owns `components/script-engine-nova/` and `Code/crates/vano` (W11). Route JS WebIDL faults to J. |
+| 3 | E. Shader legality | 11 repeatable regressions across ESSL 100 and 300 | Owns `components/webgl-essl/`. Serialize shared compiler edits with D, G and X. |
+| 4 | M. Resource lifetime | 4 losses from the 256 MiB host cap, resize overlap and 50-context loop | First available slot. Exclusive on host registry and `webgl/{allocation,lifetime,presentation}` (W12). |
+| 5 | D. dEQP execution | 621 joint gaps plus `no entry found for key` panics | Release by measured cause after A; serialize `webgl-wgpu` root/submodule splits with M, T, X and G. |
+| 6 | T. Texture sources | 68 Linux `'20pt Arial'` Canvas failures share one fontconfig/outline path | Can run while D is blocked. Owns `genet-fonts`, `genet-canvas2d`, `support/patches/fontique` and texture sources (W13). |
+| 7 | J. JS binding errors | Worker `DataView` clone and true WebIDL vs GL error checks | Owns `script-runtime-api/webgl/` and `{structured_clone,worker_wire}.rs`. Route non-binding `J-joint` cases to E, G or D. |
+| 8 | X. Adapter coverage | Rebaseline after `57966237500`, `350b1af3bab` and W14 scorer parity | Start read-only inventory independently. Serialize catalog, query and shader changes with G, J and E. |
+| 9 | G. Remaining GL behavior | Finish state-dependent pixels, point sprites, `invalidateFramebuffer` and API checks | Own remaining `webgl-wgpu` modules by explicit claim. Queue behind D or M on overlap. |
 
 Open A, V and E together **only with three free slots**. Queue the rest;
-count background builds and runs as tasks too, maximum three per agent.
-Never stop a running job to free a slot. One owner per file and one timed
-GPU run per adapter at a time. The reviewer owns integration, the shared
-command contract, the capability matrix, this plan and the census record.
-A requested shared edit returns with a failing command or page, the
-proposed contract change and the current file owner. Reassign it once.
+count active subagents, background builds and test runs together, maximum three
+per agent (a coordinator running three active lanes has zero free background
+build slots until a lane pauses at a checkpoint). Never stop a running job to
+free a slot. One owner per file and one timed GPU run per adapter at a time.
+The reviewer owns integration, the shared `webgl-api` command contract, the
+capability matrix, this plan and the census record. A requested shared edit
+returns with a failing command or page, the proposed contract change and the
+current file owner. Reassign it once.
 
 ### Shared brief to send with every lane
 
-> Implement only the named lane in Genet, under review. W1: “One
-> implementation, state in the backend.” W2: “One command type across
-> the seam.” W3: “One context, two profiles.” W8: “Two reference
-> browsers.” Read the applicable rulings above. Keep the production
-> `WebGlHost`, the dependency-free W5 types and one dispatch path.
-> Preserve the import, harness verdicts, dependency pins and host
-> policy. Work in your own checkout; return a tested diff for review,
-> not a change on main. Cap work at three tasks including jobs.
+> Implement only the named lane, under review. Apply W1 to W14 (W1: "One
+> implementation, state in the backend." W2: "One command type across the
+> seam." W3: "One context, two profiles." W8: "Two reference browsers.").
+> Keep the production `WebGlHost`, the dependency-free W5 types and one
+> dispatch path. Work in an isolated collision worktree at
+> `Code/worktrees/genet-<letter>` with its own dedicated target directory
+> `CARGO_TARGET_DIR=C:/t/cargo-targets/genet-<letter>` (or per-worktree
+> equivalent on Linux peers; for Lane V's VM work, `Code/worktrees/vano-webgl`
+> and `C:/t/cargo-targets/vano-webgl`). Never share `CARGO_TARGET_DIR` across
+> worktrees. Return a tested diff for review rather than pushing unreviewed
+> changes to `main`. Cap active tasks plus background jobs at three.
 >
-> **Checkpoint 1, before edits:** identify the base and any simultaneous
-> owners. Rerun the assigned losses, a representative failing case per
-> distinct signature and adjacent passing controls on that base. Report
-> the first divergent value or stage and the files claimed. If a failure
-> is gone, retain the control and move to the next case. Return forks
-> involving semantics, another repository, device limits, settings or
-> pins to Mark with evidence before choosing. Stop on an ownership
-> collision. A symptom is not sufficient evidence to move the defect.
+> **Locks and 600-line ceiling:** `Cargo.lock` is untracked and gitignored
+> (D139). Build your unmodified `pre` runner before the first edit and your
+> `post` runner against the same local `Cargo.lock`, reporting its SHA-256;
+> never commit `Cargo.lock` or add `--locked` to tracked scripts. Owned source
+> files have a hard **600-line ceiling** (`line-ceiling.toml`). Many WebGL
+> files sit right below 600 lines (`webgl-api/src/lib.rs` 600,
+> `webgl-wgpu/webgl.rs` 599, `webgl/commands.rs` 598, `webgl/formats.rs` 598,
+> `webgl/bootstrap.js` 597, `webgl/texture_images.rs` 597, `webgl/dispatch.rs`
+> 595, `webgl-essl/reflect.rs` 595, `shader/tests.rs` 592,
+> `canvas2d_context.js` 588, `webgl/uniforms.rs` 585, `webgl-essl/parse/expr.rs`
+> 584, `webgl-essl/lib.rs` 581). Extract submodules under your owned module
+> rather than exceeding 600 lines or colliding on `webgl.rs` and `dispatch.rs`.
+>
+> **Checkpoint 1, before edits:** identify the integration base and any
+> simultaneous owners. Rerun the assigned losses, a representative failing case
+> per distinct signature and adjacent passing controls on that base. Report the
+> first divergent value or stage and the exact files claimed. Several frozen
+> `9a669e222b0` cases moved in later `main` commits (`57966237500`,
+> `350b1af3bab`); if a failure is already resolved on `HEAD`, retain the
+> control and move on. Return multi-option forks involving semantics, an
+> unowned repository, device limits or settings to Mark with concrete numbers
+> before choosing. Stop on an ownership collision.
 >
 > **Checkpoint 2, before integration:** submit one causal change at a time.
-> Include a failing-before test, a deliberately broken or invalid control
-> that still fails as expected, and passing owner tests. Replay the affected
-> family on both engines, list every outstanding case and distinguish a
-> new downstream failure from a fix. Include before/after outcomes, checks,
-> first failure and pixels where applicable. Include a screenshot for a
-> visible change. State actual adapter, base, pins and commands. Hold for
-> independent review; never change a timeout, suppress a panic, fake support
-> or edit a vendored page to achieve green.
+> Include a failing-before test, an invalid or negative control that still
+> fails as expected, and passing owner crate tests. Replay the affected slice
+> on both engines, list remaining open cases in that slice and distinguish a
+> newly exposed downstream failure from a regression. Include a screenshot
+> when a visible rendering path changes. State adapter, base commit, local
+> `Cargo.lock` SHA-256 and commands run, omitting ceremonial manifests. Never
+> inflate a timeout, suppress a panic, fake extension support or edit a
+> vendored conformance page to get green.
 
 Inputs: from `Code/testing/genet/webgl-linux-2026-12-12/review-20261213/`,
 for each intake lane take `<letter>-joint.list`, `<letter>-losses.list` and
-`<letter>-other.list`. A uses `A-crosscheck.list` instead.
-Losses are a priority subset. The other list is
-diagnostic, not a claim against a browser consensus. `cases.csv` maps the
-full manifest to hosts and outcomes. The [census](2026-12-10_webgl_conformance_census.md#case-routing)
-defines the partition so an owner can regenerate it without private paths.
+`<letter>-other.list` (kept frozen as historical triage inputs under W14).
+A uses `A-crosscheck.list` instead. Losses are a priority subset. The `other`
+list is diagnostic outside the two-browser joint-pass set. `cases.csv` maps
+all 3,823 manifest entries to hosts and outcomes.
 
-Use the [served runner](../ports/genet-wpt/upstream/webgl_census.py) with
-the release `genet-wpt` test binary and matching `genet-worker`, WPT alias and profile selection.
-Use `--no-default-features --features webgl-tests,image-decode` for the
-runner. Its `run --match` filters by substring, not by list file. For an exact
-diagnostic batch the Rust ignored test reads `GENET_WEBGL_CENSUS_LIST`
-(profile, tab, relative path), `GENET_WEBGL_CENSUS_OUT`,
-`GENET_WEBGL_CENSUS_ENGINE`, `GENET_WEBGL_CENSUS_SERVER_BASE`,
-`GENET_WEBGL_CENSUS_DEADLINE` and `GENET_WORKER_HELPER`. Use a fresh
-output per build, engine and selection; keep the external watchdog.
-Without a server the Rust test falls back to disk and cannot qualify a
-lane. Check served shader bytes, deliberate 404, worker and adapter first.
-Compare the same device and page order. Never run diagnostics into a sealed journal.
+Build the [served runner](../ports/genet-wpt/upstream/webgl_census.py) inputs
+with `cargo test --release -p genet-wpt --no-default-features --features webgl-tests,image-decode --no-run`
+and `cargo build --release -p genet-worker` (note: package `genet-worker` in
+`components/genet-worker-process` produces binary `genet-worker-process` /
+`genet-worker-process.exe` for `--worker-helper` and `GENET_WORKER_HELPER`).
+`webgl_census.py run --match` filters by substring rather than list file. For
+an exact list batch, run the ignored Rust test `webgl_census::webgl_conformance_census`
+with `GENET_WEBGL_CENSUS_LIST` (`profile<TAB>relative_path`),
+`GENET_WEBGL_CENSUS_OUT`, `GENET_WEBGL_CENSUS_ENGINE`,
+`GENET_WEBGL_CENSUS_SERVER_BASE`, `GENET_WEBGL_CENSUS_DEADLINE` (90 for scored
+comparisons, 105 external watchdog) and `GENET_WORKER_HELPER`. Without
+`GENET_WEBGL_CENSUS_SERVER_BASE` the Rust test falls back to disk mode and
+cannot qualify a lane. Use fresh output paths per build, engine and selection;
+never append diagnostics into a sealed journal.
 
 ### A. Account for lost time
 
-**Owner:** `ports/genet-wpt/src/webgl_census.rs`, its tests and
-`ports/genet-wpt/upstream/webgl_census.py`. W1, W8, D1, D6.
-The parent currently sees journal growth, not activity within one page.
-Read the reporter, `run_served` and `run_worker` before assigning blame.
+**Owner:** `ports/genet-wpt/src/webgl_census.rs`, `ports/genet-wpt/src/webgl_census/`,
+`ports/genet-wpt/src/net.rs` (served WPT outbound boundary only) and
+`ports/genet-wpt/upstream/webgl_census.py`. W1, W8, W14, D1, D6.
+`run_worker` currently watches journal byte size while the worker emits only
+`start` and a terminal record, so a 105-second watchdog kill cannot separate a
+blocked GPU/worker call from a slow JS page.
 
-- Replay `A-crosscheck.list`: under `deqp/`, use
+- Replay `A-crosscheck.list`: under `deqp/`, run
   `functional/gles3/buffercopy` (both hang),
-  `framework/opengl/simplereference/referencecontext` (Bole returns,
-  Vano hangs), `functional/gles3/draw/random` (stop versus hang),
+  `framework/opengl/simplereference/referencecontext` (Bole returns, Vano hangs),
+  `functional/gles3/draw/random` (stop versus hang),
   `functional/gles3/uniformapi/random` (panic) and
-  `data/gles3/shaders/conditionals` (clean). Repeat alone and in sequence.
-- Add opt-in bounded diagnostics outside the scored journal. Identify
-  engine, profile, path, attempt, elapsed monotonic time, last completed
-  stage, scheduled work and assertion count. Sample an unresponsive worker
-  externally. Request a scoped probe from the owning lane if JS, dispatch,
-  submit, poll or map cannot be separated. Distinguish “unknown” from
-  “blocked.” Diagnostic writes must never reset the page watchdog.
+  `data/gles3/shaders/conditionals` (clean), alone and in sequence.
+- Implement W14 in the runner and scorer:
+  1. In `webgl_census.py` `pass_coverage`, when `absent_extensions` is
+     non-empty and `ref_verdict(chromium) == "pass"` with
+     `report["pass"] >= chromium["pass"]`, classify the result as
+     reference-matched absent parity rather than a Genet gap (fixing the 6
+     false `X-joint.list` gaps, including WebGL 2
+     `ext-disjoint-timer-query.html` at 3/3 checks, ASTC, PVRTC and
+     `webgl-render-shared-exponent`). Keep genuine capability shortfalls (such
+     as WebGL 1 `ext-disjoint-timer-query.html` at 3 vs 73) flagged as
+     `extension-absent`.
+  2. In served census runs, reject outbound non-WPT internet fetches
+     immediately (such as `https://get.webgl.org/...` in
+     `readPixelsBadArgs.html`, which hung on S-PC during S-PC's network outage
+     before falling back to local `../../../resources/opengl_logo.jpg`). Verify
+     deliberate local 404s and configured WPT origins/subdomains still work.
+- Add opt-in bounded diagnostics outside the scored journal: engine, profile,
+  path, attempt, elapsed monotonic time, last completed stage, scheduled work
+  and Khronos assertion count. Sample an unresponsive worker externally.
+  Separate pure JS-interpreter time (such as the 2026-12-11 JS pixel-comparator
+  loop taking 97.5% on Bole and 99.3% on Vano) from `webgl-wgpu` submit/poll/map
+  waits. Diagnostic writes must never reset the page watchdog.
 - Exercise a stalled worker, progressing callback storm, missing reporter,
-  late WPT failure and death after a start. Prove one terminal outcome on
-  resume, including if a service kills the child. Keep host OOM distinct
-  from a GL error. Compare tracing off/on against identical controls.
-  **Done:** classify every hang family with evidence or explicit unknowns;
-  give D reproductions and a last-progress boundary. A diagnostic rerun
-  never changes the scored deadline or overwrites a primary result.
+  late WPT failure, outbound external URL rejection and child kill after start.
+  Prove one terminal outcome on resume and keep host OOM distinct from GL
+  errors. **Done:** land W14 scorer and hermetic-fetch fixes with unit tests,
+  classify every hang family in `A-crosscheck.list` (and representative dEQP
+  hangs) as GPU stall, worker stall or JS/CPU-bound execution, and hand D
+  reproducible boundaries.
 
 ### V. Vano failures
 
-**Owner:** `components/script-engine-nova/` (Genet's `genet-vano`
-adapter) and its tests. W2, W3, D3 to D5. Begin with the two V panic losses
-`gl-uniform-arrays.html` and `texture-active-bind-2.html`. Preserve the
-distinct unreachable, index and map-lookup signatures.
+**Owner:** `components/script-engine-nova/` (Genet's `genet-vano` adapter) and
+`C:/Users/mark_/Code/crates/vano` (`nova_vm`), plus their tests. W2, W3, W11,
+D3 to D5. All 90 Vano panics in `V-joint.list` and `V-other.list` carry two
+`nova_vm` signatures: 84 hit `"internal error: entered unreachable code"`
+(zero non-module parameterless `unreachable!()` calls exist in
+`script-engine-nova`, versus the `ElementArrayKey` growth/descriptor arms in
+`crates/vano/nova_vm/src/heap/element_array.rs`, previously seen at line 2943)
+and 6 (including both V losses, `1:conformance/uniforms/gl-uniform-arrays.html`
+and `2:conformance/textures/misc/texture-active-bind-2.html`) hit
+`"index out of bounds: the len is ... but the index is 536875..."`
+(`0x2000_0000 + offset`, an unmasked 29-bit tag bit in `nova_vm` heap/key
+indexing). Also include the intermittent GC mark-bitmap panic at
+`heap_bits.rs:101` (`ext-color-buffer-half-float` `Float32Array` iterator
+construction).
 
-- Capture a release backtrace and argument types; repeat fresh, in original
-  order and under allocation or GC pressure. Compare Bole on the same
-  bytes. Separate JS-only typed-array and rooting probes from replay of
-  captured plain commands. Check scoped handles across callbacks, view
-  offsets, detached storage and unexpected re-entry before inferring GC.
-- Remove invalid lifetime or conversion behavior at the proven owner.
-  Shared missing-key failures go to D. If the minimal failing program is
-  wholly inside the engine, return it with the frozen revision and stop
-  at that repository boundary. **Done:** account for every V input,
-  recover the losses, preserve exception behavior and show repeatable,
-  panic-free runs for every repaired family. Replay T and D overlaps;
-  record residual graphics failures separately.
+- Work in isolated checkouts (`Code/worktrees/vano-webgl` with
+  `C:/t/cargo-targets/vano-webgl`, tested from `Code/worktrees/genet-V` via a
+  temporary local Cargo patch that is removed before committing `genet` once
+  `vano` `main` is pushed).
+- Capture backtraces on `gl-uniform-arrays.html`, `texture-active-bind-2.html`
+  and representative `unreachable!()` pages (`tex-image-with-format-and-type`,
+  `multisample/fbo_4_samples`, `textures/canvas/*`), fresh and under GC
+  pressure. Check both `nova_vm` internal descriptor/element-array transitions
+  and `script-engine-nova` scoped handle rooting across callbacks, typed-array
+  view offsets and re-entry.
+- Route shared `no entry found for key` panics (`uniformapi/*`) to D and JS
+  WebIDL conversion bugs to J. **Done:** land standalone regression tests in
+  `vano` (and `genet-vano` where adapter rooting participates), recover both V
+  losses, eliminate all 90 panics across `V-joint.list` and `V-other.list`, and
+  replay the 25 panicking `T-font.list` Canvas pages and D overlaps so residual
+  graphics verdicts are recorded cleanly.
 
 ### E. Shader legality
 
-**Owner:** `components/webgl-essl/` (lex, preprocess, parse, check, validate, tests)
-and their root modules. W1, W3, D3, D5. Work from `E-losses.list`.
-Record compile versus link expectation, shader stage, profile and actual
-log. Extract the specific shader pair from each failing OGLES build group.
+**Owner:** `components/webgl-essl/` (`lex`, `preprocess`, `parse`, `check`,
+`validate`, `lower`, `reflect` and `tests`). W1, W3, D3, D5. Watch the 600-line
+ceiling on `webgl-essl/lib.rs` (581), `parse/expr.rs` (584) and `reflect.rs`
+(595). Work from `E-losses.list` (11 regressions) first, then classify and fix
+`E-joint.list` (94 cases, plus the 6 `gl_PointSize` / `gl_PointCoord` cases
+misrouted into `J-joint.list` if their front-end lowering is missing).
 
-- Check token length in macro definitions and expansion at the ESSL 100
-  and 300 boundaries (256/257 and 1024/1025). Cover legal adjacent lengths,
-  an attribute array versus an array in a legal storage class, and ternary
-  operands containing arrays directly and through nested structs. Check
-  `forbidden-operators` independently. Do not blanket-reject arrays.
+- Fix all four regression families in `E-losses.list`:
+  1. Unexpanded `#define` token-length validation at ESSL 100 and 300 limits
+     (`shader-with-257-character-define.html` at 256/257 and
+     `shader-with-1025-character-define.html` at 1024/1025), covering macro
+     names, unreferenced macro bodies and expanded tokens alike.
+  2. Reject `attribute` arrays in ESSL 100 (`shader-with-attrib-array.vert.html`,
+     Appendix A section 5) while keeping `varying`, `uniform` and local arrays
+     legal.
+  3. Reject ESSL 100 ternary `?:` operands whose type is an array or a struct
+     containing an array, directly or nested (`ternary-operator-on-arrays.html`).
+  4. Reject all four ESSL 300 `conformance2/glsl3/forbidden-operators.html`
+     cases: ternary `?:` on structs containing arrays, sequence `,` operator on
+     arrays, sequence `,` operator on structs containing arrays, and sequence
+     `,` operator with `void` operands (verify whether ESSL 300 sequence `,`
+     forbids array/void operands at compile/link per the spec and fixture).
+  5. Extract and fix the 2 expected-fail shader pairs in
+     `ogles/GL/build/build_041_to_048.html` and 1 in `build_145_to_152.html`.
 - Add paired positive/negative compiler tests and link through production;
-  retain legacy loop, scoping, conflicting-output, draw-buffer and LOD
-  controls. **Done:** restore every E loss on both engines, classify all
-  other E inputs by compiler stage, and retain valid reflection and draw
-  pixels. Send a valid command followed by a JS exception to J, not a
-  source blacklist.
+  retain legacy loop, scoping, conflicting-output, `invariant`, draw-buffer and
+  LOD controls from `350b1af3bab`. **Done:** restore all 11 E losses on both
+  engines, classify remaining `E-joint.list` cases by compiler stage and land
+  verified front-end fixes without breaking reflection or draw pixels.
 
 ### M. Context, surface and memory lifetime
 
-**Owner:** `components/genet-render-host/src/webgl.rs`, its handler,
-`components/webgl-wgpu/webgl/{allocation,lifetime,presentation}` and
-their tests. W1, W3, D2 to D5. Reproduce context creation/destruction and
-large-viewport stencil alone, repeated and after a full allocation.
+**Owner:** `components/genet-render-host/src/webgl.rs` and `src/webgl/`,
+`components/webgl-wgpu/lib.rs` (`WebGlCanvas::resize`),
+`components/webgl-wgpu/webgl/{allocation, allocation/budget.rs, lifetime.rs, presentation.rs}`
+and their tests. W1, W3, W12, D2 to D5. Watch `webgl-wgpu/webgl.rs` (599 lines)
+and `webgl/dispatch.rs` (595 lines).
 
-- Trace registration, handler drop, outstanding draws, retired storage and
-  `WebGlDevice::live_bytes` across resize, delete, loss and restore.
-  Compare requested and actual surface sizes and sample counts. Determine
-  why context creation returns null or a legal draw reports OOM.
+- Apply W12 to recover all 4 M losses (`1` and `2`
+  `context-creation-and-destruction.html` stopping after 7 contexts, and `1`
+  and `2` `rendering-stencil-large-viewport.html` failing with `OUT_OF_MEMORY`):
+  1. `WebGlDevice::from(wgpu::Device)` currently sets the host-wide aggregate
+     texture+buffer cap to `device.limits().max_buffer_size` (256 MiB), which
+     cannot hold even one `max_texture_dimension_2d` color+stencil pair
+     (`8192x8192` = 512 MiB; `16384x16384` = 2 GiB). Replace that default with
+     a configurable multi-attachment host WebGL store budget (sized to admit
+     multiple max-dimension surfaces on desktop, while preserving
+     `WebGlHost::set_webgl_memory_limit(bytes)` for constrained-budget tests).
+  2. In `WebGlCanvas::resize`, release old default-framebuffer color, depth and
+     presented textures before allocating large replacements (while keeping a
+     valid fallback or context loss if replacement allocation genuinely fails).
+  3. Add configurable LRU oldest-context eviction (`lose_context` and backing
+     store release) in `WebGlHost` when live contexts exceed the per-host cap
+     (default 16), and ensure page teardown in `webgl_census` drops dead
+     document contexts rather than leaking leases across a shard.
 - Separate JS/Wasm backing memory from GPU leases. Check offset plus size
-  before view materialization and command copies. Bound the large-memory
-  reproducer outside the desktop process; retain the first interrupted
-  start and the supervisor's kill reason. A host kill is not successful
-  GL validation. Do not raise the device budget or change a default.
-- **Done:** restore both profile pairs, preserve live-resource accounting
-  and failed-allocation rollback, and replay multisample corruption,
-  uninitialized storage and Wasm cases with reduced-size counterparts.
-  Prove constrained-memory recovery without a host-wide OOM. Route
-  engine allocation faults to V and isolate unavailable hardware capacity.
+  before view materialization and command copies. Bound the 2 GiB / 4 GiB Wasm
+  reproducers (`bufferdata-2gb-in-4gb`, `buffersubdata-4gb`,
+  `teximage2d-2gb-in-4gb`, `texsubimage2d-4gb`) in a child/limited process so a
+  reproducer never OOM-kills the desktop host.
+- **Done:** restore all 4 M losses on both profiles and engines, preserve
+  `WebGlDevice::live_bytes` accounting and constrained-limit unit tests, replay
+  `multisample-corruption`, `uninitialized-test-2` and reduced/full Wasm cases,
+  and coordinate any `vano` Wasm heap faults with V.
 
 ### D. dEQP execution
 
-**Owner:** `components/webgl-wgpu/webgl/` at the boundary A identifies.
-W1, W6, W9, W10, D2, D5. Own the results even when another lane owns
-the eventual fix. Include both profiles; `deqp-wgl2.list` is the WebGL 2
-cross-check, not the complete dEQP inventory.
+**Owner:** `components/webgl-wgpu/webgl/` at the boundary A identifies
+(`uniforms.rs`, `programs.rs`, `programs/`, `lifetime.rs`, `queue.rs`,
+`draw.rs`, `readback*`, `sync.rs`, `queries.rs`, `feedback*`, `samplers*`,
+`framebuffers/blit*`). W1, W6, W9, W10, D2, D5. Watch the 600-line ceiling on
+`webgl.rs` (599), `formats.rs` (598), `texture_images.rs` (597), `dispatch.rs`
+(595), `uniforms.rs` (585) and `programs.rs` (552); serialize root module edits
+with M, T, X and G.
 
-- Split shared hangs, engine divergence, stopped harnesses, panics,
-  incorrect pixels and short passes. Match the last operation to bounded
-  command sequences. Inspect `programs` and `uniforms.rs` for missing keys
-  on `uniformapi/value_initial` and `uniformapi/random` with a backtrace;
-  do not silently substitute a default. Test inactive, array and relinked
-  locations.
-- For proven GPU stalls measure submit, wait and readback counts per unit
-  of work around `queue.rs`, `draw.rs`, `readback`, `sync.rs` and
-  `queries.rs`. For JS-bound work return the reduced loop to V or J.
-  Use texture filtering/shadow, matrix/operator, framebuffer blit and
-  generated feedback groups as independent replay families.
-- **Done:** formerly stuck cases reach a real verdict on the unchanged
-  budget. Report remaining timeouts as open. Prove ordered read-after-write,
-  GL row zero, exact integer sampling and packed GPU feedback with discard,
-  query counts and four separate outputs. Run core and generated groups;
-  more callbacks alone are not a pass.
+- Fix the `no entry found for key` panics on `deqp/functional/gles3/uniformapi/value_initial.html`
+  and `uniformapi/random.html` (shared across Bole and Vano): audit unchecked
+  `HashMap` indexing (`self.programs[&...]`, `self.shaders[&...]`) in
+  `uniforms.rs:79`, `lifetime.rs:11`, `programs/commands.rs:41,57,65,97` and
+  `feedback*.rs` across deleted, relinked, inactive and array uniform locations
+  without silently inventing default values where GL specifies
+  `INVALID_OPERATION`.
+- Using A's classification of the 278 Bole and 443 Vano dEQP hangs, separate:
+  1. True `webgl-wgpu` stalls or quadratic command/submit/readback patterns
+     around `queue.rs`, `draw.rs`, `readback`, `sync.rs` and `queries.rs` (fix
+     batching, redundant GPU polls or readback copies directly).
+  2. Engine-only Vano divergence (116 pages where Bole returns a verdict and
+     Vano hangs: coordinate with V).
+  3. Pure JS-interpreter throughput limits on massive generated pages (such as
+     the 2026-12-11 JS pixel comparator taking 97.5% on Bole and 99.3% on
+     Vano): record measured phase times honestly without inflating the 90s/105s
+     scored deadline.
+- Replay texture filtering/shadow, matrix/operator, framebuffer blit and
+  generated transform-feedback groups as independent slices. **Done:** eliminate
+  all backend panics and `webgl-wgpu`-caused stalls on the unchanged 90s/105s
+  budget, report remaining JS-throughput timeouts explicitly with A's phase
+  evidence, and verify ordered read-after-write, GL row zero, exact integer
+  sampling and four-output GPU transform feedback.
 
 ### T. Canvas, media and texture sources
 
-**Owner:** `components/script-runtime-api/{canvas,webgl/texture-sources.js}`
-and `components/webgl-wgpu/webgl/texture_images`. W9, W10, D4.
-Start with `T-font.list` including V-owned panics. Inspect the 2D and 3D
-`tex-image-and-sub-image-*-with-canvas.js` predicates. “Font missing”
-means the sampled region stayed white, not that a specific font is absent.
+**Owner:** `components/genet-fonts/`, `components/genet-canvas2d/`,
+`support/patches/fontique/`,
+`components/script-runtime-api/{canvas,webgl/texture-sources.js}` and
+`components/webgl-wgpu/webgl/texture_images*`. W9, W10, W13, D4. Watch
+`webgl/texture_images.rs` (597 lines), `texture_images/tests.rs` (580 lines)
+and `canvas/canvas2d_context.js` (588 lines).
 
-- Compare the source after `fillText`, snapshot bytes, unpack conversion,
-  texture and sampled halves. Check fallback font selection, flush timing,
-  origin, premultiplication, flip and subrects. Use text versus blank,
-  asymmetric rows, direct versus subimage and 2D versus layered targets.
-- Separate video readiness/decode from ImageBitmap creation and import.
-  Capture browser disagreement or missing reference evidence before
-  asserting a GL defect. Preserve taint, closed source and transparent
-  pixel behavior. Escalate missing media dependencies at the owner boundary.
-- **Done:** score `D4-matrix.list` in both engines by source and format;
-  compare Canvas, WebGL canvas, bitmap, SVG, video and miscellaneous paths.
-  Keep the integer, cube, mip, PBO and FBO controls. A video timeout or
-  earlier V panic remains open until the upload was exercised.
+- Start with `T-font.list` (68 `conformance2/textures/canvas/` cases, plus the
+  WebGL 1 `conformance/textures/canvas/` equivalents): on Linux (`T-PC` and
+  `S-PC`), every Bole page passes all 366/366 non-text upload checks and fails
+  only the 28 `font: true` checks (`"font missing"`), whereas Windows (`O-PC`,
+  2026-12-11 D4 sweep) passed 68/68 (`394/394`). `drawTextInCanvas` sets
+  `ctx.font = '20pt Arial'` (without `, sans-serif`) and calls
+  `ctx.fillText("1234567890", width / 2, height / 4)`.
+- Inspect Linux font resolution and glyph outlining under W13:
+  1. `support/patches/fontique/src/backend/fontconfig.rs` populates `name_map`
+     only from physical installed family names (ignoring fontconfig aliases
+     mapping `Arial` to installed sans-serif faces, and `family_uncached` at
+     line 788 stops when `family_name != name.name()`).
+  2. `SystemFonts::fallback` (`fontconfig.rs:735-762`) omits
+     `FcDefaultSubstitute` and `FC_SCALABLE`; if it returns a bitmap-only X11
+     or color-emoji font, `genet-fonts/src/outline.rs:90`
+     (`font_ref.outline_glyphs().get(...)`) returns `None` and `TextEngine`
+     draws an empty `BezPath` onto the white canvas.
+  3. Fix Linux fontconfig alias substitution and scalable-outline fallback so
+     un-installed named families like `Arial` resolve cleanly to a scalable
+     system substitute on Linux without regressing explicit `@font-face`,
+     `FontSet::without_system_fonts()` determinism or Windows DirectWrite T1.
+     Verify on a Linux peer (`T-PC` or `S-PC`) as well as Windows.
+- Check remaining non-video `T-joint.list` cases (WebGL canvas sources,
+  `OffscreenCanvas`, `ImageBitmap` premultiplication/flip/crop, taint and
+  closed-bitmap rejection). Keep `<video>` / `HTMLMediaElement` decoding (the
+  136 video and `image_bitmap_from_video` stops in `T-other.list`) out of scope
+  under W13; record them cleanly as open media-stack dependencies rather than
+  building video decode in this lane.
+- **Done:** turn all 68 `T-font.list` Canvas cases green on Linux (Bole, and
+  Vano once V lands), score `D4-matrix.list` by source family on both engines,
+  and retain all integer, cube, mip, SVG, PBO and FBO controls.
 
 ### J. JS binding errors
 
-**Owner:** `components/script-runtime-api/webgl/{bootstrap.js,commands.rs,commands/}`
-and narrow JS call sites. W1 to W3, W5, D2 to D5. Reproduce
-`readPixelsBadArgs` separately from `J-resources.list`, which crosses
-E's case assignments. Find the first bad call, not just the final exception.
+**Owner:** `components/script-runtime-api/webgl/` (`bootstrap.js` at 597 lines,
+`commands.rs` at 598 lines, `commands/` and sibling `.js` modules) plus
+`components/script-runtime-api/{structured_clone.rs,worker_wire.rs}` for worker
+TypedArray/DataView transfer. W1 to W3, W5, W14, D2 to D5.
 
-- Pair wrong-interface receivers and malformed arguments with valid typed
-  objects from the wrong context, deleted objects, null bindings and stale
-  generations. Distinguish required WebIDL throws from ordered GL errors
-  and special null returns. Check state after rejection and repeated
-  `getError`. Inspect JS task completion on timeouts and test worker realms.
-- **Done:** restore the Vano timeout loss and cover each distinct stopped
-  call with a positive and a negative test. Preserve legitimate TypeErrors;
-  never swallow a whole script exception. Any wire change returns to review.
+- Account for `J-losses.list` and `J-joint.list` (24 cases) by true cause
+  rather than treating every JS stop as a `bootstrap.js` defect:
+  1. `1:conformance/more/functions/readPixelsBadArgs.html` (J's sole loss):
+     fetches `https://get.webgl.org/conformance-resources/opengl_logo.jpg`
+     before falling back to local `../../../resources/opengl_logo.jpg`, and hit
+     `harness-timeout` on Vano during S-PC's network outage (`Bole` passed 3/3
+     earlier). Retest with A's W14 outbound internet block and verify cross-origin
+     `SecurityError` throw leaves GL error state at `NO_ERROR` on both engines.
+  2. `1` and `2` `conformance/typedarrays/typed-arrays-in-workers.html`
+     (`DataView is out of bounds`): fix `DataView` / `TypedArray` byteOffset and
+     byteLength preservation across worker structured clone.
+  3. True binding/WebIDL checks across `J-other.list` and `J-resources.list`:
+     pair wrong-interface receivers and malformed arguments (must throw WebIDL
+     `TypeError`) against deleted objects, wrong-context objects, `null`
+     nullable arguments and stale generations (must reach the backend and record
+     ordered GL errors or `null` returns). Never swallow `TypeError` when a page
+     passes `null` for a non-nullable `WebGLProgram` or `WebGLShader` after an
+     earlier compile/link failure!
+  4. Re-route non-binding `J-joint.list` cases at Checkpoint 1 to their code
+     owners: `point-size`, `point-with-gl-pointcoord-in-fragment-shader` and
+     `clipping-wide-points` to E/G; `gl-get-active-attribute`,
+     `gl-get-active-uniform`, `gl-min-textures`,
+     `out-of-bounds-uniform-array-access`, `uniform-default-values` and
+     `incompatible-texture-type-for-sampler` to E/G/D;
+     `many-draw-calls` and `color-mask-preserved-during-implicit-clears` to
+     A/D/G; and coordinate the `webgl-api` wire addition for
+     `2:conformance2/renderbuffers/invalidate-framebuffer.html` with G and the
+     reviewer.
+- **Done:** restore `readPixelsBadArgs.html` on both engines, fix
+  `typed-arrays-in-workers.html` on both engines, cover every genuine WebIDL vs
+  GL-error boundary fault with positive/negative tests, and hand the verified
+  compiler/backend reproducers from `J-joint.list` to E, G and D.
 
 ### X. Extension admission and exercised coverage
 
-**Owner:** `components/webgl-wgpu/webgl/extensions.rs`, its modules and
-`queries.rs`, plus `components/script-runtime-api/webgl/extensions.js`
-after J releases adjacent files. W7, W8, D3, D5. Reprobe on today's host,
-including the newer draw-buffer and LOD paths, before proposing a feature.
+**Owner:** `components/webgl-wgpu/webgl/extensions.rs` (557 lines),
+`webgl/extensions/`, `webgl/queries.rs` and
+`components/script-runtime-api/webgl/extensions.js` (after J releases adjacent
+binding files). W7, W8, W14, D3, D5.
 
-- Track adapter support, device enablement, profile, JS exposure, activation
-  and executed assertions separately. Investigate the WebGL 2 run of the
-  legacy disjoint-timer page against the WebGL 2 spelling and the profile
-  actually requested. A missing branch is not a failed assertion. Never
-  expose a timer solely to recover coverage or change privacy policy.
-- **Done:** reconcile every discrepancy with the single capability matrix.
-  For enabled paths test disabled-before, enable, identity, wrong receiver,
-  loss/restore and observable output. Retain feature-off controls,
-  compression-group eligibility, absent branches and shorter limit-dependent
-  passes. An unsupported device does not earn a fabricated success.
+- Rebaseline `X-losses.list` and `X-joint.list` (77 cases) on `HEAD` **with A's
+  W14 `pass_coverage` fix** before writing code:
+  1. Six `X-joint.list` cases, including X's **only** loss
+     (`2:conformance/extensions/ext-disjoint-timer-query.html` at 3/3 checks,
+     where `EXT_disjoint_timer_query` is a WebGL 1-only name and Chromium also
+     runs 3 checks) plus `1` and `2` `webgl-compressed-texture-astc.html`
+     (32/32, 60/60), `1` and `2` `webgl-compressed-texture-pvrtc.html` (5/5,
+     5/5) and `2:conformance2/extensions/webgl-render-shared-exponent.html`
+     (7/7), already match Chromium's absent-branch counts and close under W14
+     without extension changes.
+  2. Commits `57966237500` (nine adapter-backed extensions per profile plus
+     `Window.name`) and `350b1af3bab` (`WEBGL_draw_buffers` and
+     `EXT_shader_texture_lod`) landed after `9a669e222b0`. Reprobe `X-joint.list`
+     on `HEAD` at Checkpoint 1 so already-landed extensions are verified rather
+     than re-implemented.
+- For remaining genuine `X-joint.list` gaps (such as Bole's `Int8Array`
+  conversion bug in `s3tc-and-rgtc` noted on 2026-12-12, short assertion counts
+  on `ext-color-buffer-float`, or withheld catalog entries wgpu can back cleanly
+  on the running adapter), track adapter support, device enablement, profile,
+  JS exposure and executed assertions separately. Route Bole engine conversion
+  defects (`components/script-engine-boa`) to a dedicated fork question for Mark
+  rather than editing Bole silently. Never expose timer queries solely for
+  coverage or weaken `WEBGL_debug_renderer_info` privacy policy.
+- **Done:** reconcile every `X-joint.list` entry against the W7 capability
+  matrix on `HEAD`, close remaining adapter-backed discrepancies with
+  disabled-before, enable, object-identity, wrong-receiver, loss/restore and
+  pixel tests, and retain feature-off and absent-branch controls.
 
 ### G. Remaining GL behavior
 
-**Owner:** remaining backend cases in `components/webgl-wgpu/webgl/`,
-starting at `dispatch.rs`, `state.rs`, `framebuffers.rs`, `readback.rs`
-or the specific command module. W1 to W3, W6, W10, D2 to D5.
+**Owner:** remaining backend cases in `components/webgl-wgpu/webgl/`
+(`dispatch.rs` at 595 lines, `state.rs`, `framebuffers.rs`, `framebuffers/`,
+`readback.rs`, `readback/`, `blend.rs`, `renderbuffers.rs`, `parameters.rs` and
+specific command modules). W1 to W3, W6, W10, D2 to D5. Queue behind D or M on
+overlapping files and respect the 600-line ceiling on `webgl.rs` (599) and
+`dispatch.rs` (595).
 
-- Replay invalid arguments, queries, buffers, blending, point coordinates,
-  renderbuffers and sampling feedback. Reduce to a valid/invalid pair
-  with expected return, error sequence, unchanged rejected state and
-  readback pixels. Hand a proven binding or compiler issue to J or E.
-- **Done:** attach a pixel-sensitive test for every reported capability.
-  Retain `tests_review.rs` coverage of discard, buffer targets, texture
-  units, location reuse, budgets and queued uniforms. Run transfer, query,
-  sync and feedback controls after any backend change. Resolve or explicitly
-  account for every remaining case against D3 and D5.
+- Cover `G-joint.list` (46 cases) plus the backend/raster cases routed from
+  `J-joint.list` (`point-size`, `point-with-gl-pointcoord-in-fragment-shader`,
+  `clipping-wide-points`, `invalidate-framebuffer`,
+  `color-mask-preserved-during-implicit-clears`, `gl-get-active-attribute`,
+  `gl-get-active-uniform` and `incompatible-texture-type-for-sampler`,
+  coordinating any ESSL built-in work with E and `webgl-api` additions with the
+  reviewer).
+- Replay invalid arguments, state queries (`DITHER`, limits, active built-ins),
+  buffer sub-sources (`INVALID_OPERATION` vs fixture `INVALID_VALUE` spec note
+  from 2026-12-11), blending, `R11F_G11F_B10F` readback/blit, `RGB` format
+  emulation, point rasterization, `framebufferTextureLayer`, multisample counts
+  and sampling feedback loops. Reduce each to a valid/invalid pair checking
+  return value, ordered GL errors, unchanged state on rejection and readback
+  pixels.
+- **Done:** attach a pixel-sensitive test for every `isEnabled` capability
+  (closing D2), retain `tests_review.rs` controls, run transfer, query, sync
+  and feedback controls after backend edits, and resolve or explicitly account
+  for every remaining case against D3 and D5.
 
 ### Independent review and integration
 
-The reviewer reruns the reproducer on the proposed base and diff, a
-neighboring passing family and the relevant negative controls. Check
-`genet-essl`, `genet-webgl`, `genet-runtime`, `genet-vano` or
-`genet-presenter` owner tests as applicable. Reject changes that turn a
-failure into a skip, a shorter path or an unreported timeout. Keep separate
-columns for recovered execution, clean transitions and outstanding failures.
-A lane may land a reviewed fix without closing the entire family.
+**Per-lane landing gate (run before each integration onto `main`):**
+- Rerun the lane's reproducers, assigned losses, a neighboring passing control
+  slice and the negative/invalid controls on the proposed base and on the
+  integrated `main` head.
+- Run crate owner tests (`genet-essl`, `genet-webgl`, `genet-runtime`,
+  `genet-vano` / `nova_vm`, `genet-fonts`, `genet-canvas2d` or
+  `genet-presenter` as applicable) plus `line-ceiling`, `clippy` and
+  `house convergence` using `CARGO_TARGET_DIR=C:/t/cargo-targets/genet`.
+- Reject changes that turn a failure into a skip, a shorter assertion path or
+  an unreported timeout, or that violate the 600-line ceiling. Keep separate
+  counts for recovered execution, clean transitions and newly exposed
+  downstream failures. A lane may land a reviewed causal fix without closing
+  its entire intake list; clean up merged collision worktrees and isolated
+  targets immediately after landing.
 
-Retest queued changes and their overlaps on the integrated head before
-landing. Check the import diff, actual resolution and device identity.
-Run all losses and both-clean controls, then the complete served hardware
-matrix on both engines with the same browser references. Require exactly
-one terminal result per (engine, profile, path) and compare to the named
-parent on matched adapters. Keep software and interrupted data separate.
-Only the reviewer updates the aggregate and D2 to D6 status. Release still
-requires the original done-conditions; an unsupported feature needs the
-actual limit or ruling, not a waiver inferred from this queue.
+**Wave rebaseline gate (run after a wave lands, particularly once A, V and D clear watchdog hangs):**
+- Check the import diff, resolved `Cargo.lock` SHA-256 (`house resolved`) and
+  adapter identity.
+- Run `all-losses.list` and `both-clean.list` controls, then the complete
+  3,823-case served hardware matrix on both engines against the browser
+  references on matched adapters (avoiding 20+ hour full-matrix sweeps on every
+  single lane commit while 446 watchdog hangs remain open). Require one
+  terminal result per `(engine, profile, path)`. Keep software and interrupted
+  runs separate.
+- Only the reviewer updates aggregate counts and D2 to D6 status. Release still
+  requires D1 to D6; an unsupported feature requires the actual wgpu/device
+  limit or a Mark ruling, never a waiver inferred from this queue.
 
 ## Closed questions
 
@@ -566,16 +769,38 @@ attachments and supported sample counts can also differ by device.
 
 ## Findings
 
+- 2026-12-13: Pre-dispatch review audit against the live codebase and
+  `linux-combined` journals established four corrections (ruled as W11 to W14):
+  1. All 90 Vano panics routed to V carry `nova_vm` signatures: 84 hit
+     `entered unreachable code` (zero non-module sites in `script-engine-nova`
+     versus `crates/vano/nova_vm/src/heap/element_array.rs`) and 6, including
+     both V losses, hit `0x2000_0000 + offset` 29-bit tagged-index bounds errors.
+  2. All 68 Bole `conformance2/textures/canvas/` cases on Linux pass 366/366
+     non-text checks and fail only the 28 `ctx.font = '20pt Arial'`
+     `fillText("1234567890")` checks (which passed 68/68 on Windows `O-PC`),
+     tracing to `fontconfig.rs` skipping un-installed `Arial` aliases and
+     `outline.rs` dropping bitmap-only fallback faces rather than texture
+     upload or sampling.
+  3. Both M losses (4 profile-page cases) regressed after `budget.rs` set
+     `WebGlDevice`'s host-wide store cap to `max_buffer_size` (256 MiB),
+     which is smaller than a single `max_texture_dimension_2d` color+stencil
+     surface (`8192x8192` = 512 MiB; `16384x16384` = 2 GiB) and fills on the
+     8th context of `context-creation-and-destruction.html`'s 50-context loop.
+  4. In `webgl_census.py`, `pass_coverage` flagged 6 `X-joint.list` cases
+     (including X's sole loss, WebGL 2 `ext-disjoint-timer-query.html` at 3/3
+     checks, plus ASTC, PVRTC and `webgl-render-shared-exponent`) as gaps
+     even though Chromium ran the identical absent-branch check count, while
+     J's sole loss (`1:readPixelsBadArgs.html`) timed out on S-PC during
+     S-PC's network outage attempting to fetch external
+     `https://get.webgl.org/conformance-resources/opengl_logo.jpg`.
 - 2026-12-13: In `ports/genet-wpt/upstream/webgl_census.py`,
   `run_worker` watches file size. In `ports/genet-wpt/src/webgl_census.rs`
   the worker emits a start and a terminal result, not a heartbeat.
   A watchdog hang cannot distinguish a long page from a blocked process.
   WebGL 2 dEQP previously stopped before reaching these waits.
-- 2026-12-13: The Canvas texture tests check for non-white output after
-  drawing text, not a named font. The source, snapshot and sampler need
-  independent checks. The production census now calls
-  `WebGlHost::from_core`; do not assume the frozen device path and
-  current extension admission are identical.
+- 2026-12-13: The production census now calls `WebGlHost::from_core`; do not
+  assume the frozen `9a669e222b0` device path and current `HEAD` extension
+  admission (after `57966237500` and `350b1af3bab`) are identical.
 
 - 2026-12-10: The pinned import contains 2,939 unique URLs. Inherited
   manifest rules select 966 cases at WebGL 1.0.4 and 2,857 at WebGL 2.0.1
@@ -1297,3 +1522,9 @@ attachments and supported sample counts can also differ by device.
   W7 remains open.
 - 2026-12-13: Added the matched hardware comparison and review briefs.
   Queue entries describe proposed work, not merged fixes.
+- 2026-12-13: Audited the nine lane briefs and reviewer gate against `HEAD`,
+  `crates/vano` and `linux-combined`, recording rulings W11 to W14 (Vano fork
+  scope, multi-attachment host budget and LRU context eviction, Linux
+  fontconfig alias/outline fallback in T, and hermetic served fetch plus
+  reference-matched absent-extension scoring in A) and separating per-lane
+  landing checks from post-wave full-matrix hardware sweeps.

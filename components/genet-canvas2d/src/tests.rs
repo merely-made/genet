@@ -271,14 +271,17 @@ fn filter_css_validates_the_whole_list_and_resolves_lengths() {
     });
     assert_eq!(parse("drop-shadow(rgba(255, 0, 0, .5) -2px 0 3px)"), shadow);
     assert_eq!(parse("drop-shadow(-2px 0 3px rgba(255, 0, 0, .5))"), shadow);
+    for valid in ["none", "url(#glow)"] {
+        assert_eq!(parse(valid), Some(Filter::None), "{valid}");
+    }
     for valid in [
-        "none",
-        "url(#glow)",
         "opacity(50%)",
         "hue-rotate(-.5turn)",
         "blur(3px) contrast()",
     ] {
-        assert_eq!(parse(valid), Some(Filter::None), "{valid}");
+        let filter = parse(valid).unwrap();
+        assert_ne!(filter, Filter::None);
+        assert!(!filter.native());
     }
     for invalid in [
         "",

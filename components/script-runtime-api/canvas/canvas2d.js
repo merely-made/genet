@@ -6,7 +6,7 @@
 // CanvasFilter, TextMetrics and ImageData. Script converts arguments and throws; drawing
 // is recorded as [opcode, args...] in a Float64Array that the host decodes
 // (genet-canvas2d's cmd.rs) at flush points and at the end of each task.
-// One script in three files (canvas2d_paint.js, canvas2d_context.js follow).
+// One script: paint, filters and context bindings follow this prelude.
 (function() {
   'use strict';
   var O = Object, F64 = Float64Array, U8 = Uint8Array, U8C = Uint8ClampedArray;
@@ -40,7 +40,7 @@
     SET_LINE_WIDTH: 7, SET_LINE_CAP: 8, SET_LINE_JOIN: 9, SET_MITER_LIMIT: 10, SET_DASH: 11,
     SET_DASH_OFFSET: 12, SET_SHADOW: 13, SET_STYLE_COLOR: 14, SET_STYLE_GRADIENT: 15,
     SET_STYLE_PATTERN: 16, SET_SMOOTHING: 17, SET_FONT: 18, SET_TEXT_ENUM: 19, SET_SPACING: 20,
-    SET_LANG: 21, SET_FILTER: 22, BEGIN_PATH: 30, MOVE_TO: 31, LINE_TO: 32, QUAD_TO: 33,
+    SET_LANG: 21, SET_FILTER: 22, BEGIN_LAYER: 23, END_LAYER: 24, BEGIN_PATH: 30, MOVE_TO: 31, LINE_TO: 32, QUAD_TO: 33,
     BEZIER_TO: 34, ARC: 35, ARC_TO: 36, ELLIPSE: 37, RECT: 38, ROUND_RECT: 39, CLOSE: 40,
     ADD_PATH: 41, FILL: 50, STROKE: 51, CLIP: 52, FILL_RECT: 53, STROKE_RECT: 54,
     CLEAR_RECT: 55, FILL_TEXT: 56, STROKE_TEXT: 57, DRAW_IMAGE: 58
@@ -123,7 +123,7 @@
       shadowColor: { css: 'rgba(0, 0, 0, 0)', rgba: [0, 0, 0, 0] }, font: '10px sans-serif',
       textAlign: 'start', textBaseline: 'alphabetic', direction: 'inherit', fontKerning: 'auto',
       fontStretch: 'normal', fontVariantCaps: 'normal', textRendering: 'auto',
-      letterSpacing: '0px', wordSpacing: '0px', lang: 'inherit', filter: 'none',
+      letterSpacing: '0px', wordSpacing: '0px', lang: 'inherit', filter: 'none', filterTaints: false,
       imageSmoothingEnabled: true, imageSmoothingQuality: 'low'
     };
   }
@@ -136,7 +136,7 @@
 
   function newRecord(canvas, ref, id, attributes) {
     return { canvas: canvas, ref: ref, id: id, attributes: attributes, buf: new F64(256), len: 0,
-      strs: [], strLen: 0, state: defaultState(), stack: [], queued: false, temp: [], lost: false,
+      strs: [], strLen: 0, state: defaultState(), stack: [], layerDepth: 0, queued: false, temp: [], lost: false,
       // The bitmap's origin-clean flag, cleared for good by drawing a
       // non-origin-clean image or pattern.
       tainted: false };

@@ -3129,6 +3129,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     engine.eval(concat!(
         include_str!("canvas/canvas2d.js"),
         include_str!("canvas/canvas2d_paint.js"),
+        include_str!("canvas/canvas2d_filters.js"),
         include_str!("canvas/canvas2d_context.js"),
     ))?;
     engine.eval(include_str!("canvas/image_element.js"))?;

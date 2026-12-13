@@ -248,6 +248,9 @@ pub fn lower(state: &DrawingState, geometry: Geometry, paint: Paint) -> Vec<Surf
                 (Some(drop_shadow(dx, dy, 0.0, color)), Some(blur(x, y)))
             }
         },
+        // A source raster extent is required: only the sized context
+        // entry point can evaluate a pixel graph.
+        _ => return Vec::new(),
     };
     let source = |items: &mut Vec<SurfaceItem>| {
         if filter.is_some() && alpha < 1.0 {

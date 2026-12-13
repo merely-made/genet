@@ -18,6 +18,7 @@ use genet_fonts::FontSet;
 use kurbo::{Affine, BezPath, Point, Rect};
 use netrender::vello_backends::surface::{SurfaceBatch, SurfaceItem};
 
+mod layers;
 pub mod pixels;
 
 /// Pending items past this many are applied without waiting for a read.
@@ -26,6 +27,7 @@ const FLUSH_ITEMS: usize = 4096;
 pub struct Context2d {
     surface: Option<Box<dyn CanvasSurface>>,
     pending: Vec<SurfaceItem>,
+    layers: Vec<layers::Layer>,
     pub states: StateStack,
     pub path: CanvasPath,
     pub text: TextEngine,
@@ -53,6 +55,7 @@ impl Context2d {
         let mut context = Self {
             surface,
             pending: Vec::new(),
+            layers: Vec::new(),
             states: StateStack::default(),
             path: CanvasPath::new(),
             text: TextEngine::new(fonts),
@@ -106,6 +109,7 @@ impl Context2d {
     pub fn replace_surface(&mut self, surface: Option<Box<dyn CanvasSurface>>) {
         self.surface = surface;
         self.pending.clear();
+        self.layers.clear();
         self.states.reset();
         self.path.clear();
         self.clear_bitmap();
@@ -115,12 +119,14 @@ impl Context2d {
     pub fn restore_surface(&mut self, surface: Box<dyn CanvasSurface>) {
         self.surface = Some(surface);
         self.pending.clear();
+        self.layers.clear();
         self.clear_bitmap();
     }
 
     /// `reset()`.
     pub fn reset(&mut self) {
         self.pending.clear();
+        self.layers.clear();
         self.states.reset();
         self.path.clear();
         self.clear_bitmap();
@@ -165,6 +171,10 @@ impl Context2d {
         if self.surface.is_none() {
             return;
         }
+        if let Some(layer) = self.layers.last_mut() {
+            layer.items.extend(items);
+            return;
+        }
         self.pending.extend(items);
         if self.pending.len() > FLUSH_ITEMS {
             self.flush();
@@ -172,8 +182,11 @@ impl Context2d {
     }
 
     fn draw(&mut self, geometry: Geometry, paint: Paint) {
-        let items = lower(&self.states.current, geometry, paint);
-        self.push(items);
+        if self.surface.is_none() {
+            return;
+        }
+        let items = layers::draw_items(&self.states.current, geometry, paint, self.size());
+        self.push_result(items);
     }
 
     fn fill_paint(&self) -> Paint {

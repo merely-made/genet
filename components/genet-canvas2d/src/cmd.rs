@@ -21,29 +21,8 @@ use kurbo::{Affine, Point};
 use netrender::vello_backends::surface::SurfacePixmap;
 use std::sync::Arc;
 
-/// SET_FILTER payload shared by the CSS parser and CanvasFilter bindings.
-pub fn encode_filter(filter: Filter) -> Vec<f64> {
-    match filter {
-        Filter::None => vec![0.0],
-        Filter::Blur { x, y } => vec![1.0, x.into(), y.into()],
-        Filter::DropShadow {
-            dx,
-            dy,
-            deviation,
-            color,
-        } => vec![
-            2.0,
-            dx.into(),
-            dy.into(),
-            deviation[0].into(),
-            deviation[1].into(),
-            color.r.into(),
-            color.g.into(),
-            color.b.into(),
-            color.a.into(),
-        ],
-    }
-}
+mod filters;
+pub use filters::encode_filter;
 
 /// Opcodes. Path opcodes also encode `Path2D` contents inline.
 pub mod op {
@@ -69,6 +48,8 @@ pub mod op {
     pub const SET_SPACING: u16 = 20;
     pub const SET_LANG: u16 = 21;
     pub const SET_FILTER: u16 = 22;
+    pub const BEGIN_LAYER: u16 = 23;
+    pub const END_LAYER: u16 = 24;
     pub const BEGIN_PATH: u16 = 30;
     pub const MOVE_TO: u16 = 31;
     pub const LINE_TO: u16 = 32;
@@ -151,36 +132,6 @@ impl Reader<'_> {
         Some(String::from_utf16_lossy(units))
     }
 
-    fn filter(&mut self) -> Option<Filter> {
-        let tag = self.u()?;
-        let mut number = || {
-            let value = self.f()? as f32;
-            value.is_finite().then_some(value)
-        };
-        match tag {
-            0 => Some(Filter::None),
-            1 => {
-                let (x, y) = (number()?, number()?);
-                (x >= 0.0 && y >= 0.0).then_some(Filter::Blur { x, y })
-            },
-            2 => {
-                let (dx, dy) = (number()?, number()?);
-                let deviation = [number()?, number()?];
-                let color = self.color()?;
-                deviation
-                    .iter()
-                    .all(|v| *v >= 0.0)
-                    .then_some(Filter::DropShadow {
-                        dx,
-                        dy,
-                        deviation,
-                        color,
-                    })
-            },
-            _ => None,
-        }
-    }
-
     fn color(&mut self) -> Option<Rgba> {
         let [r, g, b, a] = self.n::<4>()?;
         let ok = [r, g, b, a].iter().all(|v| (0.0..=1.0).contains(v));
@@ -256,6 +207,8 @@ fn record(ctx: &mut Context2d, r: &mut Reader<'_>, images: &dyn ImageSource) -> 
     let code = r.u()? as u16;
     match code {
         ..=op::SET_FILTER => set_state(ctx, code, r, images)?,
+        op::BEGIN_LAYER => ctx.begin_layer(r.filter()?),
+        op::END_LAYER => ctx.end_layer(),
         op::BEGIN_PATH => ctx.begin_path(),
         op::FILL | op::CLIP => {
             let rule = r.keyword(&[FillRule::NonZero, FillRule::EvenOdd])?;

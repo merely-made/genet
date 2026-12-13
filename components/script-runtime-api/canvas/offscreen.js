@@ -154,6 +154,7 @@
     }
     var rec = contextRecord(slot);
     if (!rec || !slot.width || !slot.height) return makeBitmap(-1, slot.width, slot.height);
+    if (rec.layerDepth) throw domError('InvalidStateError', 'Canvas has open layers.');
     var id = c2d.query(rec, Q.SNAPSHOT);
     c2d.query(rec, Q.CLEAR);
     return id === null ? makeBitmap(-1, slot.width, slot.height) : makeBitmap(+id, slot.width, slot.height, !rec.tainted);
@@ -166,6 +167,7 @@
       var quality = options && options.quality !== undefined ? +options.quality : NaN;
       if (!slot.width || !slot.height) throw domError('IndexSizeError', 'The canvas has no pixels.');
       var rec = contextRecord(slot);
+      if (rec && rec.layerDepth) throw domError('InvalidStateError', 'Canvas has open layers.');
       if (rec && rec.tainted) throw domError('SecurityError', 'The canvas has been tainted by cross-origin data.');
       var snapshot = isWebGL(slot) ? webglImage(slot, false) : null;
       var image = snapshot ? snapshot.id : canvasImage(rec, slot.width, slot.height);
@@ -206,6 +208,7 @@
   // one for a canvas without a context. Callers release it.
   function canvasImage(rec, width, height) {
     if (rec) {
+      if (rec.layerDepth) throw domError('InvalidStateError', 'Canvas has open layers.');
       var id = c2d.query(rec, Q.SNAPSHOT);
       if (id !== null) return +id;
     }
@@ -241,6 +244,7 @@
     method(HTMLCanvas.prototype, 'toDataURL', function toDataURL() {
       if (!(this instanceof HTMLCanvas)) throw new TypeError('Illegal invocation');
       var w = this.width, h = this.height, rec = elementRecord(this);
+      if (rec && rec.layerDepth) throw domError('InvalidStateError', 'Canvas has open layers.');
       if (rec && rec.tainted) throw domError('SecurityError', 'The canvas has been tainted by cross-origin data.');
       if (!w || !h) return 'data:,';
       var type = arguments.length ? String(arguments[0]) : 'image/png';
@@ -252,6 +256,7 @@
       needs(arguments, 1, 'toBlob');
       if (typeof callback !== 'function') throw new TypeError("parameter 1 is not of type 'BlobCallback'.");
       var rec = elementRecord(this);
+      if (rec && rec.layerDepth) throw domError('InvalidStateError', 'Canvas has open layers.');
       if (rec && rec.tainted) throw domError('SecurityError', 'The canvas has been tainted by cross-origin data.');
       var w = this.width, h = this.height, blob = null;
       if (w && h) {

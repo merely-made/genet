@@ -25,7 +25,7 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<super::frames::MakePlaceholder>("__canvas2dPlaceholder", 1)?;
     engine.set_function::<Run>("__canvas2dRun", 12)?;
     engine.set_function::<ParseColor>("__canvas2dColor", 2)?;
-    engine.set_function::<ParseFilter>("__canvas2dFilter", 3)?;
+    engine.set_function::<ParseFilter>("__canvas2dFilter", 6)?;
     engine.set_function::<ParseFont>("__canvas2dFont", 1)?;
     engine.set_function::<ReleaseImage>("__canvas2dReleaseImage", 1)?;
     engine.set_function::<super::images::ImageOp>("__canvas2dImage", 11)?;
@@ -368,7 +368,7 @@ impl<E: ScriptEngine> NativeFn<E> for ParseColor {
     }
 }
 
-/// `__canvas2dFilter(text, scratch, fontPx)`: validate immediately, writing
+/// `__canvas2dFilter(text, scratch, fontPx, capacity, width, height)`: validate immediately, writing
 /// the command payload to scratch and returning its length, or null.
 struct ParseFilter;
 
@@ -380,10 +380,31 @@ impl<E: ScriptEngine> NativeFn<E> for ParseFilter {
             size: number_arg(cx, 2)?,
             ..FontBase::default()
         };
-        let Some(filter) = genet_canvas2d::filter::Filter::parse(&text, font) else {
+        use genet_canvas2d::filter::{CssStep, Filter};
+        let viewport = [number_arg(cx, 4)? as f32, number_arg(cx, 5)? as f32];
+        let viewport = viewport.iter().all(|n| n.is_finite() && *n > 0.).then_some(viewport);
+        let Some(steps) = Filter::css_steps(&text, font, viewport) else {
             return Ok(cx.make_null());
         };
-        let payload = genet_canvas2d::cmd::encode_filter(filter);
+        // Each step is length-delimited. A negative length tags a UTF-16
+        // fragment reference for resolution in the calling document.
+        let mut payload = Vec::new();
+        for step in steps {
+            match step {
+                CssStep::Effect(filter) => {
+                    let values = genet_canvas2d::cmd::encode_filter(filter);
+                    payload.push(values.len() as f64);
+                    payload.extend(values);
+                }
+                CssStep::Reference(url) => {
+                    payload.push(-(url.encode_utf16().count() as f64) - 1.);
+                    payload.extend(url.encode_utf16().map(f64::from));
+                }
+            }
+        }
+        if payload.is_empty() || payload.len() > u32_arg(cx, 3)? as usize {
+            return cx.make_string(&payload.len().to_string());
+        }
         let bytes: Vec<u8> = payload.iter().flat_map(|v| v.to_ne_bytes()).collect();
         let scratch = cx.arg(1);
         cx.write_byte_array(&scratch, &bytes)?;

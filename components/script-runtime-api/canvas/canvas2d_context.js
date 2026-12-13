@@ -1,7 +1,7 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
-// Part three of the canvas2d.js script (concatenated in lib.rs): the
+// Part four of the canvas2d.js script (concatenated in lib.rs): the
 // context members and the two context interfaces.
 
   // ----- The context -------------------------------------------------------
@@ -25,7 +25,7 @@
     var s = rec.state, style = stroke ? s.stroke : s.fill, key = stroke ? 'strokeSent' : 'fillSent';
     var g = style.gradient && get(gradients, style.gradient);
     var p = style.pattern && get(patterns, style.pattern);
-    if (p && !p.clean) taint(rec);
+    if (s.filterTaints || (p && !p.clean)) taint(rec);
     var source = g || p;
     if (!source || s[key] === source.version) return;
     s[key] = source.version;
@@ -93,13 +93,17 @@
   fn('restore', function restore() {
     var rec = record(this);
     if (!rec.stack.length) return;
+    if (rec.stack[rec.stack.length - 1].layer === true)
+      throw domError('InvalidStateError', 'Use endLayer to exit a layer.');
     rec.state = rec.stack.pop();
     emit(rec, [OP.RESTORE]);
   });
+  fn('beginLayer', beginLayer);
+  fn('endLayer', endLayer);
   fn('reset', function reset() {
     var rec = record(this);
     rec.state = defaultState();
-    rec.stack = [];
+    rec.stack = []; rec.layerDepth = 0;
     emit(rec, [OP.RESET]);
   });
 
@@ -177,6 +181,7 @@
       if (!payload) return;
     }
     rec.state.filter = v;
+    rec.state.filterTaints = !!payload.taints;
     emit(rec, [OP.SET_FILTER].concat(payload));
   });
 
@@ -410,7 +415,7 @@
       if (source.temp) native.ReleaseImage(source.id);
       return;
     }
-    if (source.clean === false) taint(rec);
+    if (rec.state.filterTaints || source.clean === false) taint(rec);
     var w = source.width, h = source.height, rect;
     if (n === 3) rect = [0, 0, w, h, v[0], v[1], w, h];
     else if (n === 5) rect = [0, 0, w, h, v[0], v[1], v[2], v[3]];
@@ -437,6 +442,7 @@
   });
   fn('getImageData', function getImageData(sx, sy, sw, sh) {
     var rec = record(this); needs(arguments, 4, 'getImageData');
+    if (rec.layerDepth) throw domError('InvalidStateError', 'Canvas has open layers.');
     var rect = [enforceLong(sx, 'sx'), enforceLong(sy, 'sy'), enforceLong(sw, 'sw'), enforceLong(sh, 'sh')];
     if (!rect[2] || !rect[3]) throw domError('IndexSizeError', 'The source width or height is zero.');
     if (rec.tainted) throw domError('SecurityError', 'The canvas has been tainted by cross-origin data.');
@@ -448,6 +454,7 @@
   fn('putImageData', function putImageData(image, dx, dy) {
     var rec = record(this), n = arguments.length;
     needs(arguments, 3, 'putImageData');
+    if (rec.layerDepth) throw domError('InvalidStateError', 'Canvas has open layers.');
     var d = get(imageData, image);
     if (!d) throw new TypeError("parameter 1 is not of type 'ImageData'.");
     var at = [enforceLong(dx, 'dx'), enforceLong(dy, 'dy')], dirty = null;
@@ -501,7 +508,7 @@
   }
   function resizeRecord(rec, width, height) {
     rec.state = defaultState();
-    rec.stack = [];
+    rec.stack = []; rec.layerDepth = 0;
     rec.len = 0; rec.strs = []; rec.strLen = 0;
     flush(rec, Q.RESIZE, width, height);
   }
@@ -530,7 +537,7 @@
       }
       each(lost, function(id, context, rec) {
         rec.lost = true;
-        rec.state = defaultState(); rec.stack = []; rec.len = 0; rec.strs = []; rec.strLen = 0;
+        rec.state = defaultState(); rec.stack = []; rec.layerDepth = 0; rec.len = 0; rec.strs = []; rec.strLen = 0;
         // Cancelling the event keeps the context lost.
         if (lossEvent(context, 'contextlost', true)) native.Restore(id);
       });

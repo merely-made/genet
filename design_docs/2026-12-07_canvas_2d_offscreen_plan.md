@@ -1,6 +1,6 @@
 # Canvas 2D and OffscreenCanvas
 
-**Status 2026-12-07** Rulings R1 to R11 recorded. No code yet.
+**Status 2026-12-12** Window and worker canvases, native surfaces, ordered filters and isolated layers are live. See Progress and Findings for coverage and limits.
 
 The 2026-12-06 census (Genet `afb0f59e54e`, vendored WPT) found 3,699 files under `html/canvas`: 252 pass, 2,930 fail, 34 error and 483 skip. Bole and Vano fail identically, so the whole gap is on the host side. Per-file results are in `Code/testing/genet/canvas-lane/canvas_files_vano.tsv`. The raster research behind the rulings is in `Code/testing/genet/canvas-lane/2026-12-07_canvas_raster_research.md`.
 
@@ -104,7 +104,20 @@ pub enum CanvasCmd {
 Each drawing command becomes a netrender `SurfaceBatch` entry: shape, paint, geometry transform, paint transform, clip, compose mode, opacity and an optional shadow. Gradients and patterns take a paint transform equal to the current transform, separate from the geometry's. These canvas semantics live in Genet:
 
 - **Shadow.** Two composites, per the HTML drawing model: first a layer holding only the shadow (`DropShadowOnly`, `netrender-sparse-0.4.0/src/filter_effects.rs:413`) composited with `globalAlpha` and the current op, then the shape composited the same way. A single shadow-plus-shape layer would give `(A over B)·α` where the spec wants `B·α` then `A·α`. The filter is pushed under an identity transform, because shadow offset and blur ignore the current transform and `FilterData::new` scales by the layer transform (`netrender-cpu-0.4.0/src/render.rs:556`).
-- **Filters.** netrender implements blur, flood, offset and drop shadow only, single-primitive (`filter_effects.rs:252-256`). Other `filter` functions and multi-primitive `CanvasFilter`s draw unfiltered and are listed in Findings as a netrender gap.
+- **Filters.** Single blur and drop shadow lower directly to netrender.
+  Color operations that commute with coverage can shade solid paint once.
+  Other graphs rasterize only the isolated source into a netrender CPU
+  surface, apply the ordered filter operations, then send an image into the
+  normal shadow, clip and composite path. A GPU destination stays resident:
+  the source calculation never downloads the destination. A plain layer
+  uses the destination layer stack. No extra device is created.
+- **Layers.** `beginLayer` saves the outer state and starts a separate
+  item list. Inner draws inherit geometry and paint. Group alpha, shadow,
+  filter and composite reset until `endLayer`. The layer's own filter
+  processes the group before outer global state and clipping. Saves may
+  nest inside layers; neither restore nor endLayer may pop the other kind
+  of entry. Open layers reject reads, exports and image-source use. Reset
+  and resize discard open groups.
 - **Threading.** CPU filter layers are `unimplemented!` on the multi-threaded dispatcher (`netrender-cpu-0.4.0/src/dispatch/multi_threaded.rs:557-562`), so the CPU surface uses the single-threaded dispatcher.
 - **Unbounded ops.** For `copy`, `source-in` and the other unbounded modes, the canvas outside the shape but inside the clip is affected: the shape is rendered as an isolated layer that covers the clip region, then composited onto the target.
 - **globalAlpha** multiplies into the layer opacity, not into the paint.
@@ -196,7 +209,19 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
 - 2026-12-07. Genet's page rendering drives only classic vello. netrender's `CpuSession::render` returns a fresh pixmap each call, and `HybridSession` needs a scene-sized RGBA8 target. Neither keeps a persistent target, which is why `surface` is new.
 - 2026-12-07. No performance was measured. Every policy threshold needs fleet measurement before it gets a non-`ForceCpu` default.
 
-- 2026-12-12. The pinned netrender 0.3.1 surface exposes `Blur` and `DropShadowOnly`. Other CSS effects, SVG references, multi-function lists, and multi-primitive `CanvasFilter` graphs still draw unfiltered. That includes valid `colorMatrix`, `componentTransfer`, `convolveMatrix` and `turbulence` dictionaries. The tentative `beginLayer` tests exercise a separate missing API. CSS math functions and viewport-relative lengths are not resolved by this parser.
+- 2026-12-12. Netrender 0.3.1 exposes only blur and drop shadow in
+  `SurfaceFilter`. Genet now evaluates the remaining Canvas primitives on
+  isolated source pixels. Temporary bitmaps are canvas-sized: a general
+  graph can cost a full-source raster and copies per draw and loses input
+  beyond the bitmap edge. It is not a GPU implementation of those effects.
+- 2026-12-12. Same-document SVG references resolve at assignment, for
+  sequential primitives exposed by CanvasFilter and plain floods. General
+  SVG graphs (branches, primitive subregions, lighting, external documents
+  and live style changes) remain outside this binding. An unresolved list
+  draws unfiltered rather than executing a prefix. SVG paint attributes
+  referencing currentColor propagate origin taint at draw time, including
+  on unsupported lighting effects. These checks establish readback
+  protection, not lighting raster support.
 - 2026-12-12. Sparse 0.4.0 squares the standard deviation in `plan_decimated_blur`, then decimates while the variance exceeds 4. A finite `1e30px` becomes infinite variance. Lowering bounds both blur and offset to the maximum surface dimension (`u16::MAX`), including the ordinary canvas shadow. The exposed values are unchanged.
 
 ## Progress
@@ -245,3 +270,25 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
   translated silhouette and foreground with alpha folded into their inks.
   All 5,000 pixels matched on each engine in CPU and GPU modes. This is a
   readback check, not a newly counted reftest.
+- 2026-12-12. Added CSS brightness, contrast, grayscale, hue rotation,
+  invert, opacity, saturation and sepia, length math and viewport lengths,
+  ordered CSS and dictionary lists, color matrices, component transfer,
+  convolution and seeded turbulence. Dictionary data is snapshotted. The
+  command decoder checks lengths, numeric ranges and kernel dimensions
+  before committing state. See [Filter Effects 1](https://www.w3.org/TR/filter-effects-1/)
+  for the transforms, straight versus premultiplied operations, stitching
+  and tainted primitive rules.
+- 2026-12-12. Against `a98aa310938` (M4, Netrender 0.3.1), Bole and
+  Vano each moved from 21/36 to 36/36 runnable filter files, 12/60 to
+  60/60 layer files and 0/5 to 5/5 under element/manual/filters. Separately,
+  those harness subsets skipped 45, 182 and 16 files respectively.
+  In separate CPU and GPU readback checks on both engines, 10 of 11
+  script-backed element filter pairs met their own tolerances. The linear
+  layer reference calls `endLayer()` with no open layer after drawing.
+  A diagnostic that verified that exception also verified the pixels.
+  Keep it distinct from a clean run. Vendored files are unchanged.
+  With GPU canvases requested, both engines also passed the 37 runnable
+  element files. The 682-file shadow, state, reset and compositing
+  comparison on each engine was unchanged before the SVG taint follow-up.
+  The integrated build with the AccessKit changes at `89a0f045731` passed
+  all 25 native Canvas tests and both runtime tests.

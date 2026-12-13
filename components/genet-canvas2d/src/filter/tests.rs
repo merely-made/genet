@@ -1,0 +1,190 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+use super::*;
+use crate::{
+    CanvasBackendPolicy, Context2d,
+    cmd::{self, op},
+    make_surface,
+};
+use genet_fonts::FontSet;
+
+fn context() -> Context2d {
+    Context2d::new(
+        make_surface(CanvasBackendPolicy::ForceCpu, None, 12, 6),
+        FontSet::without_system_fonts(),
+        false,
+    )
+}
+
+fn filtered(text: &str, input: [u8; 4]) -> [u8; 4] {
+    let mut pixels = input;
+    let graph = Filter::parse(text, FontBase::default()).unwrap();
+    for step in graph.steps() {
+        apply(step, &mut pixels, (1, 1));
+    }
+    pixels
+}
+
+#[test]
+fn css_effects_preserve_premultiplication_and_order() {
+    let red = [255, 0, 0, 255];
+    assert_eq!(filtered("brightness(.5)", red), [128, 0, 0, 255]);
+    assert_eq!(filtered("contrast(0)", red), [128, 128, 128, 255]);
+    assert_eq!(filtered("grayscale()", red), [54, 54, 54, 255]);
+    assert_eq!(filtered("saturate(0%)", red), [54, 54, 54, 255]);
+    assert_eq!(filtered("sepia(200%)", red), [100, 89, 69, 255]);
+    assert_eq!(filtered("hue-rotate(.25turn)", red), [0, 91, 0, 255]);
+    assert_eq!(filtered("opacity(0.5) invert()", red), [0, 128, 128, 128]);
+    assert_eq!(
+        filtered("invert() brightness(50%)", red),
+        [0, 128, 128, 255]
+    );
+    assert_eq!(
+        filtered("brightness(50%) invert()", red),
+        [127, 255, 255, 255]
+    );
+    assert_eq!(filtered("invert()", [0; 4]), [0; 4]);
+}
+
+#[test]
+fn resolved_lengths_and_whole_list_validation() {
+    let font = FontBase {
+        size: 10.,
+        ..Default::default()
+    };
+    let steps =
+        Filter::css_steps("blur(calc(1em + 2px)) blur(1vw)", font, Some([800., 600.])).unwrap();
+    assert!(matches!(
+        &steps[..],
+        [
+            CssStep::Effect(Filter::Blur { x: 12., y: 12. }),
+            CssStep::Effect(Filter::Blur { x: 8., y: 8. })
+        ]
+    ));
+    for invalid in [
+        " ",
+        "brightness(0%) grayscale(-1)",
+        "blur(4%)",
+        "contrast(1 2)",
+    ] {
+        assert!(Filter::parse(invalid, font).is_none(), "{invalid}");
+    }
+}
+
+#[test]
+fn transfer_functions_round_trip_and_operate_on_straight_channels() {
+    let filter = Filter::Transfer(
+        [
+            Transfer::Table {
+                values: vec![0., 1., 0.],
+                discrete: false,
+            },
+            Transfer::Table {
+                values: vec![0., 1.],
+                discrete: true,
+            },
+            Transfer::Gamma(1., 2., 0.),
+            Transfer::Linear(0.5, 0.),
+        ]
+        .into(),
+    );
+    let mut ctx = context();
+    let mut wire = vec![op::SET_FILTER as f64];
+    wire.extend(cmd::encode_filter(filter.clone()));
+    cmd::run(&mut ctx, &wire, &[], &()).unwrap();
+    assert_eq!(ctx.states.current.filter, filter);
+    let mut px = [32, 64, 64, 128];
+    apply(&filter, &mut px, (1, 1));
+    assert_eq!(px, [32, 64, 16, 64]);
+    // The command is rejected before a partial chain can become current.
+    for bad in [
+        &[22., 10., 1., 10., 1.][..],
+        &[22., 7., 1., 1e15],
+        &[22., 3., 0.],
+    ] {
+        assert!(cmd::run(&mut ctx, bad, &[], &()).is_err());
+        assert_eq!(ctx.states.current.filter, filter);
+    }
+}
+
+#[test]
+fn convolution_rotates_kernel_and_honors_edges_and_preserved_alpha() {
+    for (edge, last) in [(0, 64), (1, 255), (2, 0)] {
+        let kernel = Kernel {
+            size: [3, 1],
+            target: [1, 0],
+            weights: vec![1., 0., 0.],
+            divisor: 1.,
+            bias: 0.,
+            edge,
+            preserve_alpha: false,
+        };
+        let mut px = [255, 0, 0, 255, 0, 64, 0, 64];
+        apply(&Filter::Convolve(kernel.clone().into()), &mut px, (2, 1));
+        assert_eq!(&px[..4], &[0, 64, 0, 64]);
+        assert_eq!(px[7], last);
+        let mut px = [255, 0, 0, 255, 0, 64, 0, 64];
+        apply(
+            &Filter::Convolve(
+                Kernel {
+                    preserve_alpha: true,
+                    ..kernel
+                }
+                .into(),
+            ),
+            &mut px,
+            (2, 1),
+        );
+        assert_eq!(&px[..4], &[0, 255, 0, 255]);
+    }
+}
+
+#[test]
+fn turbulence_depends_on_parameters_but_not_source() {
+    let base = Noise {
+        frequency: [0.11, 0.17],
+        octaves: 3,
+        seed: 3,
+        fractal: false,
+        stitch: false,
+    };
+    let render = |n: Noise, start| {
+        let mut pixels = [start; 256];
+        apply(&Filter::Noise(n), &mut pixels, (8, 8));
+        for p in pixels.chunks_exact(4) {
+            assert!(p[..3].iter().all(|&v| v <= p[3]));
+        }
+        pixels
+    };
+    assert_eq!(render(base, 0), render(base, 255));
+    for changed in [
+        Noise { seed: 4, ..base },
+        Noise { octaves: 1, ..base },
+        Noise {
+            fractal: true,
+            ..base
+        },
+        Noise {
+            stitch: true,
+            ..base
+        },
+    ] {
+        assert_ne!(render(base, 0), render(changed, 0));
+    }
+}
+
+#[test]
+fn filtered_group_does_not_read_or_recolor_destination() {
+    let mut ctx = context();
+    ctx.set_style_color(false, "blue");
+    ctx.fill_rect(0., 0., 12., 6.);
+    ctx.begin_layer(Filter::parse("invert()", FontBase::default()).unwrap());
+    ctx.set_style_color(false, "red");
+    ctx.fill_rect(2., 1., 8., 4.);
+    ctx.clear_rect(4., 2., 2., 2.);
+    ctx.end_layer();
+    assert_eq!(ctx.get_image_data([2, 2, 1, 1]), [0, 255, 255, 255]);
+    assert_eq!(ctx.get_image_data([4, 2, 1, 1]), [0, 0, 255, 255]);
+    assert_eq!(ctx.get_image_data([11, 2, 1, 1]), [0, 0, 255, 255]);
+}

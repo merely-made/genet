@@ -27,7 +27,7 @@ fn apply(filter: &Filter, pixels: &mut [u8], (w, h): (u32, u32)) {
     graph
         .bitmap(image.into(), [0., 0., w as f32, h as f32], [0, 0, w, h])
         .unwrap();
-    filter.append(&mut graph, w, h).unwrap();
+    filter.append(&mut graph, w, h, [0.; 2]).unwrap();
     let mut surface = CpuSurface::new(w, h).unwrap();
     let paint = SurfacePaint::Filtered(
         FilteredSource {
@@ -240,4 +240,81 @@ fn malformed_svg_edges_and_resources_do_not_replace_state() {
         assert!(cmd::run(&mut ctx, &wire, &[], &()).is_err());
         assert_eq!(ctx.states.current.filter, old);
     }
+}
+
+#[test]
+fn single_effects_sample_outside_the_canvas_too() {
+    let mut ctx = context();
+    ctx.states.current.filter = Filter::parse("blur(1px)", Default::default()).unwrap();
+    ctx.set_style_color(false, "white");
+    ctx.fill_rect(12., 0., 8., 6.);
+    let edge = ctx.get_image_data([11, 3, 1, 1]);
+    assert!(edge[3] > 0 && edge[3] < 128, "{edge:?}");
+    ctx.states.current.filter =
+        Filter::parse("drop-shadow(5px 0px red)", Default::default()).unwrap();
+    ctx.fill_rect(-4., 0., 3., 3.);
+    assert_eq!(ctx.get_image_data([2, 1, 1, 1]), [255, 0, 0, 255]);
+    assert_eq!(ctx.refused, 0);
+}
+
+#[test]
+fn chain_samples_off_bitmap_source_before_final_clipping() {
+    let mut ctx = context();
+    ctx.states.current.filter =
+        Filter::parse("invert() drop-shadow(5px 0px red)", Default::default()).unwrap();
+    ctx.set_style_color(false, "blue");
+    ctx.fill_rect(-4., 0., 3., 3.);
+    assert_eq!(ctx.get_image_data([2, 1, 1, 1]), [255, 0, 0, 255]);
+    assert_eq!(ctx.get_image_data([4, 1, 1, 1]), [0; 4]);
+    assert_eq!(ctx.refused, 0);
+}
+
+#[test]
+fn blur_reaches_the_visible_edge_inside_a_filtered_group() {
+    let mut ctx = context();
+    let graph = Filter::parse("blur(1px) brightness(0.5)", Default::default()).unwrap();
+    ctx.begin_layer(graph);
+    ctx.set_style_color(false, "white");
+    ctx.fill_rect(12., 0., 8., 6.);
+    ctx.end_layer();
+    let px = ctx.get_image_data([11, 3, 1, 1]);
+    assert!((70..=80).contains(&px[3]), "{px:?}");
+    assert!((125..=130).contains(&px[0]), "{px:?}");
+    assert_eq!(ctx.get_image_data([8, 3, 1, 1]), [0; 4]);
+}
+
+#[test]
+fn excessive_scratch_is_rejected_before_allocating() {
+    let mut ctx = context();
+    ctx.states.current.filter =
+        Filter::parse("blur(100000px) invert(1)", Default::default()).unwrap();
+    ctx.fill_rect(0., 0., 5., 5.);
+    assert_eq!(ctx.refused, 1);
+    assert_eq!(ctx.get_image_data([2, 2, 1, 1]), [0; 4]);
+}
+
+#[test]
+fn clipping_an_image_to_the_scratch_surface_does_not_rescale_it() {
+    use super::svg::{Node, Op, Region};
+    use netrender::vello_backends::surface::premultiplied_pixmap;
+
+    // The left half of the image is outside the canvas, not the left
+    // half of the visible bitmap. Only blue should reach the destination.
+    let pixels = [[255u8, 0, 0, 255].repeat(12), [0, 0, 255, 255].repeat(12)].concat();
+    let image = premultiplied_pixmap(pixels, 24, 1).unwrap();
+    let filter = Svg {
+        wire: Box::default(),
+        region: Region(true, [(1, -1.), (1, 0.), (1, 2.), (1, 1.)]),
+        object: false,
+        nodes: vec![Node {
+            inputs: [0; 2],
+            linear: false,
+            region: Region(false, [(0, 0.); 4]),
+            op: Op::Bitmap(image.into(), 0, false),
+        }],
+    };
+    let mut ctx = context();
+    ctx.states.current.filter = Filter::Svg(filter.into());
+    ctx.fill_rect(0., 0., 12., 6.);
+    assert_eq!(ctx.get_image_data([2, 3, 1, 1]), [0, 0, 255, 255]);
 }

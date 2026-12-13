@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+pub(crate) mod extent;
 mod matrix;
 pub(crate) mod svg;
 pub use netrender::vello_backends::surface::graph::{Kernel, Noise, Transfer};

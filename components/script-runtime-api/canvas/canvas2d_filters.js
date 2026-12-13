@@ -38,10 +38,10 @@
     return live ? { steps: effects } : filterList(effects);
   }
 
-  function resolveFilter(definition) {
+  function resolveFilter(definition, rec) {
     if (Array.isArray(definition)) return definition;
     var steps = definition.steps, effects = [], valid = true;
-    var security = { taints: false };
+    var security = { taints: false, temp: [], canvas: rec.canvas };
     for (var i = 0; i < steps.length; i++) {
       if (typeof steps[i] !== 'string') effects.push(steps[i]);
       else {
@@ -53,13 +53,17 @@
     }
     var payload = valid ? filterList(effects) : [0];
     payload.taints = security.taints;
+    payload.temp = security.temp;
     return payload;
   }
 
   function sendFilter(rec, definition) {
-    var payload = resolveFilter(definition);
+    var payload = resolveFilter(definition, rec);
     rec.state.filterTaints = !!payload.taints;
     emit(rec, [OP.SET_FILTER].concat(payload));
+    // reserve() can flush the previous buffer. Attach temporary registry
+    // handles only after emitting the command that owns their lifetime.
+    if (payload.temp) for (var id of payload.temp) rec.temp.push(id);
   }
 
   function refreshFilter(rec) {
@@ -194,7 +198,7 @@
       payload = filterObject(filter) ? dictionaryFilter(filter) :
         cssFilter(String(filter), fontSizePx(rec.state.font)) || [0];
     }
-    payload = resolveFilter(payload);
+    payload = resolveFilter(payload, rec);
     refreshFilter(rec);
     var defaults = defaultState();
     rec.stack.push({ layer: true, outer: copyState(rec.state), taints: !!payload.taints });
@@ -202,6 +206,7 @@
     ['composite', 'globalAlpha', 'filter', 'filterTaints', 'liveFilter', 'shadowOffsetX', 'shadowOffsetY', 'shadowBlur',
      'shadowColor'].forEach(function(k) { rec.state[k] = defaults[k]; });
     emit(rec, [OP.BEGIN_LAYER].concat(payload));
+    if (payload.temp) for (var id of payload.temp) rec.temp.push(id);
   }
   function endLayer() {
     var rec = record(this);

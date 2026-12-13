@@ -122,3 +122,43 @@ fn svg_branch_and_css_chain_stay_on_the_host_device() {
     assert_eq!(&pixels[80..84], &[255, 0, 255, 255]);
     assert_eq!((ctx.demotions, host.sync_waits()), (1, 1));
 }
+
+#[test]
+fn off_bitmap_inputs_survive_both_axes_on_the_shared_device() {
+    use genet_canvas2d::cmd::{self, op};
+    let Some(host) = host() else { return };
+    let mut gpu = Context2d::new(host.gpu(16, 8), FontSet::without_system_fonts(), false);
+    let surface = make_surface(CanvasBackendPolicy::ForceCpu, None, 16, 8);
+    let mut cpu = Context2d::new(surface, FontSet::without_system_fonts(), false);
+    for ctx in [&mut gpu, &mut cpu] {
+        for (x, y, dx, dy) in [(-5., -6., 6., 7.), (20., 12., -8., -8.)] {
+            let mut wire = vec![op::SET_FILTER as f64, 11., 1., 1., 0.];
+            wire.extend([0.; 8]);
+            wire.extend([0., 0., 0.]);
+            wire.extend([0.; 8]);
+            wire.extend([12., dx, dy]);
+            cmd::run(ctx, &wire, &[], &()).unwrap();
+            ctx.set_style_color(false, "red");
+            ctx.fill_rect(x, y, 3., 3.);
+        }
+        ctx.flush();
+        assert_eq!(ctx.refused, 0);
+    }
+    assert!(gpu.texture_key().is_some());
+    assert_eq!(host.sync_waits(), 0);
+    let pixels = gpu.get_image_data([0, 0, 16, 8]);
+    assert_eq!(pixels, cpu.get_image_data([0, 0, 16, 8]));
+    for y in 0..8 {
+        for x in 0..16 {
+            let expected = if ((1..4).contains(&x) && (1..4).contains(&y))
+                || ((12..15).contains(&x) && (4..7).contains(&y))
+            {
+                [255, 0, 0, 255]
+            } else {
+                [0; 4]
+            };
+            let pos = 4 * (y * 16 + x);
+            assert_eq!(&pixels[pos..pos + 4], &expected, "{x},{y}");
+        }
+    }
+}

@@ -231,10 +231,37 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
 - In addition to the CSS and dictionary effects, the graph supports offset,
   blend, composite, merge, morphology, displacement, tile, flood, diffuse
   and specular lighting, and decoded image resources. Per-node sRGB or
-  linearRGB is resolved before dispatch. Surface-sized RGBA8 intermediates
-  clip off-bitmap input and quantize between passes. External filter
-  documents and local SVG subtree images need a resource-document
-  and subtree raster path; they are not treated as same-document filters.
+  linearRGB is resolved before dispatch. RGBA8 intermediates quantize
+  between passes.
+- 2026-12-12. Filter resource and raster boundaries (applies R3, refines
+  R10). Check pending, failed and successful anonymous CORS loads, URL
+  identity after redirects, fragment snapshots, off-bitmap input on both
+  axes, and stable device coordinates. The focused tests are
+  `canvas_filter_resources`, `canvas2d_gpu`, the Canvas library tests and
+  Netrender's `vello_backends::surface` suite.
+  - In a window, `url(effects.svg#green)` requests one SVG document per
+    absolute resource URL. The private fetch path uses anonymous CORS and
+    requires a successful non-opaque SVG response. Parsed XML is detached
+    and inert. The response URL resolves relative images. Pending or failed
+    filters disable the entire list for that draw; completion affects later
+    draws, never earlier pixels. See [HTML Canvas filters](https://html.spec.whatwg.org/multipage/canvas.html#filters)
+    and [Filter Effects origin restrictions](https://drafts.csswg.org/filter-effects-1/#origin-restrictions).
+  - `feImage href="#shape"` snapshots the owning SVG as definitions and
+    instantiates only the requested element via `use`. The static decoder
+    has external and embedded image resolvers disabled. Geometry stays in
+    user units or the canvas reference box. The command owns a temporary
+    registry handle through flush; the graph then holds the pixmap.
+    A bitmap image fits its logical primitive rectangle before cropping.
+    Clipping the left half of a two-color image must not squeeze it into
+    the remaining half of the canvas.
+  - Genet walks live edges backwards from the destination, including
+    intermediate offsets, kernel support, outer shadows and parent layers.
+    Translate the source batch into a checked scratch rectangle and
+    translate its image back before the final clip and composite. Netrender
+    `4b669a551` takes the scratch extent independently of the destination.
+    Procedural noise and light coordinates account for its origin. The
+    existing 16-megapixel Canvas limit applies to scratch too; excessive
+    extents are refused before allocation.
 - 2026-12-12. Sparse 0.4.0 squares the standard deviation in `plan_decimated_blur`, then decimates while the variance exceeds 4. A finite `1e30px` becomes infinite variance. Lowering bounds both blur and offset to the maximum surface dimension (`u16::MAX`), including the ordinary canvas shadow. The exposed values are unchanged.
 
 ## Progress
@@ -305,3 +332,10 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
   comparison on each engine was unchanged before the SVG taint follow-up.
   The integrated build with the AccessKit changes at `89a0f045731` passed
   all 25 native Canvas tests and both runtime tests.
+- 2026-12-13. External filter documents, SVG fragment images and off-bitmap
+  inputs: 31 Canvas library tests, four shared-device GPU tests and 18
+  runtime tests across Bole and Vano passed on Windows. The resource tests
+  use the runtime fetch handler with controlled responses. Netrender passed
+  20 surface tests. Shifting pixels in from opposite corners matched CPU
+  byte for byte with zero host waits before explicit readback. These are
+  focused checks, not a new WPT census.

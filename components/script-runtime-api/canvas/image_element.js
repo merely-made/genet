@@ -145,6 +145,43 @@
       });
     });
   }
+  // Filter resource documents use anonymous CORS, not the image request's
+  // default no-cors mode. Cache the document by absolute URL (not fragment).
+  // Detached XML stays inert; no script or image requests are activated.
+  var documents = new Map(), Parser = globalThis.DOMParser, Decoder = globalThis.TextDecoder;
+  var parseDocument = Parser && Parser.prototype.parseFromString, decodeText = Decoder.prototype.decode;
+  function filterDocument(url) {
+    var cached = apply(mapGet, documents, [url]);
+    if (cached) return cached.document;
+    var entry = { document: null }, held = hold();
+    apply(mapSet, documents, [url, entry]);
+    // Even an in-memory host can complete synchronously. Expose the new
+    // document from a subsequent task, never partway through a draw.
+    fetchRaw(url, { mode: 'cors', credentials: 'same-origin' }, function(o) {
+      task(function() { complete(o); });
+    });
+    return null;
+    function complete(o) {
+      try {
+        if (!o || o.networkError || o.status < 200 || o.status >= 300 ||
+            (o.type !== 'basic' && o.type !== 'cors' && o.type !== 'default')) return;
+        var mime = '';
+        for (var i = 0; i < o.headers.length; i++) {
+          if (apply(lowerCase, o.headers[i][0], []) === 'content-type') mime = o.headers[i][1];
+        }
+        if (mime.split(';')[0].trim().toLowerCase() !== 'image/svg+xml') return;
+        var bytes = new U8(o.body.length);
+        for (var j = 0; j < bytes.length; j++) bytes[j] = apply(charCodeAt, o.body, [j]) & 255;
+        var text = apply(decodeText, new Decoder('utf-8', { fatal: true }), [bytes]);
+        var doc = apply(parseDocument, new Parser(), [text, 'image/svg+xml']);
+        var root = doc.documentElement;
+        if (!root || root.namespaceURI !== 'http://www.w3.org/2000/svg' || root.localName !== 'svg') return;
+        entry.document = { doc: doc, base: o.url || url };
+      } catch (_) {
+        // Failed XML decoding is a missing filter, not a script exception.
+      } finally { release(held); }
+    }
+  }
   // feImage shares the URL/CORS cache, request cancellation, load delay,
   // user-agent decode and origin-clean check. Keep raw bytes private.
   c2d.installFilterImage(function(node, href) {
@@ -154,7 +191,7 @@
       update(node, href);
     }
     return r.state === 'complete' ? { id: r.id, clean: r.clean } : null;
-  });
+  }, filterDocument);
   delete c2d.installFilterImage;
   var WATCHED = { src: 1, srcset: 1, crossorigin: 1, referrerpolicy: 1, sizes: 1 };
   function attributeChanged(element, name) {

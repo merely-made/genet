@@ -85,19 +85,10 @@
     });
     return rect;
   }
-  function svgFilterElement(url) {
-    if (!isWindow || url.indexOf('#') === -1) badGraph();
-    var hash = url.indexOf('#');
-    if (hash && new svgURL(url, document.baseURI).href.split('#')[0] !== document.URL.split('#')[0])
-      badGraph();
-    var id = decodeURIComponent(url.slice(hash + 1));
-    var element = id && document.getElementById(id);
-    if (!element || element.namespaceURI !== svgNamespace || element.localName.toLowerCase() !== 'filter')
-      badGraph();
-    return element;
-  }
   function svgGraph(url, security) {
-    var filter = svgFilterElement(url), entries = [];
+    var ref = svgResource(url, document, document.baseURI, true);
+    var filter = ref.target, entries = [];
+    if (!filter || filter.localName.toLowerCase() !== 'filter') badGraph();
     for (var node = filter.firstElementChild; node; node = node.nextElementSibling) {
       var tag = node.localName.toLowerCase();
       if (node.namespaceURI !== svgNamespace || tag.slice(0, 2) !== 'fe') continue;
@@ -109,7 +100,7 @@
           entry.paint = svgPaint(node, false, security);
         if (tag === 'fediffuselighting' || tag === 'fespecularlighting')
           entry.paint = svgPaint(node, true, security);
-        if (tag === 'feimage') entry.image = svgImage(node, security);
+        if (tag === 'feimage') entry.image = svgImage(node, security, ref, filter);
       } catch (_) { entry.invalid = true; }
       entries.push(entry);
     }
@@ -142,12 +133,16 @@
     return result;
   }
 
-  function svgImage(node, security) {
+  function svgImage(node, security, ref, filter) {
     var href = svgAttr(node, 'href', '') || node.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-    // Element references need SVG subtree rasterization, not a fetch of
-    // the enclosing document. Never substitute a page-visible fetch.
-    if (!href || href.charAt(0) === '#' || !loadFilterImage) badGraph();
-    var image = loadFilterImage(node, href);
+    var clear = [20, 0, 0, 0, 0];
+    if (!href || !loadFilterImage) return clear;
+    if (href.indexOf('#') !== -1) {
+      var resource = svgResource(href, ref.doc, ref.base, false);
+      if (!resource || !resource.target) return clear;
+      return svgFragment(resource.target, filter, security) || clear;
+    }
+    var image = loadFilterImage(node, new svgURL(href, ref.base).href);
     if (!image) return [20, 0, 0, 0, 0];
     if (!image.clean) security.taints = true;
     var aspect = svgAttr(node, 'preserveAspectRatio', 'xMidYMid meet').split(/\s+/);

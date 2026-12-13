@@ -73,6 +73,7 @@ impl Reader<'_> {
                     }
                     Op::Bitmap(image, align, self.flag()?)
                 },
+                22 => Op::Fragment(images.image(self.u()? as u32)?, self.vals()?),
                 tag => Op::Effect(self.svg_effect(tag)?),
             };
             nodes.push(Node {

@@ -6,7 +6,7 @@
 
 use super::Context2d;
 use crate::{
-    filter::Filter,
+    filter::{Filter, extent::before_shadow},
     keywords::CompositeOp,
     lower::{Geometry, Paint, lower},
     state::DrawingState,
@@ -20,13 +20,27 @@ pub(super) struct Layer {
     pub(super) items: Vec<SurfaceItem>,
     filter: Filter,
     depth: usize,
+    input: Rect,
 }
 
 impl Context2d {
+    pub(super) fn output_rect(&self) -> Rect {
+        let (w, h) = self.size();
+        self.layers
+            .last()
+            .map_or(Rect::new(0., 0., w.into(), h.into()), |l| l.input)
+    }
+
     pub(crate) fn begin_layer(&mut self, filter: Filter) {
+        let outer = &self.states.current;
+        let before = outer
+            .filter
+            .extent(before_shadow(outer, self.output_rect()), self.size());
+        let input = filter.extent(before, self.size());
         self.states.save();
         self.layers.push(Layer {
             items: vec![],
+            input,
             filter,
             depth: self.states.depth(),
         });
@@ -79,8 +93,8 @@ impl Context2d {
         }
         outer.transform = Affine::IDENTITY;
         let size = self.size();
-        let result = filtered_image(layer.items, &layer.filter, size)
-            .and_then(|(rect, paint)| draw_items(&outer, rect, paint, size));
+        let result = filtered_image(layer.items, &layer.filter, size, layer.input)
+            .and_then(|(rect, paint)| draw_items(&outer, rect, paint, size, self.output_rect()));
         self.push_result(result);
     }
 
@@ -98,6 +112,7 @@ pub(super) fn draw_items(
     geometry: Geometry,
     paint: Paint,
     size: (u32, u32),
+    output: Rect,
 ) -> Option<Vec<SurfaceItem>> {
     if state.filter.native() {
         return Some(lower(state, geometry, paint));
@@ -122,7 +137,8 @@ pub(super) fn draw_items(
     if items.is_empty() {
         return Some(items);
     }
-    let (rect, paint) = filtered_image(items, &state.filter, size)?;
+    let extent = state.filter.extent(before_shadow(state, output), size);
+    let (rect, paint) = filtered_image(items, &state.filter, size, extent)?;
     let mut dest = state.clone();
     dest.transform = Affine::IDENTITY;
     dest.global_alpha = 1.;
@@ -131,11 +147,22 @@ pub(super) fn draw_items(
 }
 
 fn filtered_image(
-    items: Vec<SurfaceItem>,
+    mut items: Vec<SurfaceItem>,
     filter: &Filter,
-    (w, h): (u32, u32),
+    size: (u32, u32),
+    extent: Rect,
 ) -> Option<(Geometry, Paint)> {
-    let graph = filter.surface_graph(w, h)?;
+    let graph = filter.surface_graph(size, extent)?;
+    // The complete isolated batch, including inner clips and image paints,
+    // moves together. Composite in the original space only after filtering.
+    let shift = Affine::translate((-extent.x0, -extent.y0));
+    for item in &mut items {
+        match item {
+            SurfaceItem::Draw(draw) => draw.transform = shift * draw.transform,
+            SurfaceItem::PushLayer(layer) => layer.transform = shift * layer.transform,
+            SurfaceItem::PopLayer => {},
+        }
+    }
     let paint = SurfacePaint::Filtered(
         FilteredSource {
             source: SurfaceBatch { items },
@@ -144,10 +171,10 @@ fn filtered_image(
         .into(),
     );
     Some((
-        Geometry::Rect(Rect::new(0., 0., w.into(), h.into())),
+        Geometry::Rect(extent),
         Paint {
             paint,
-            transform: Affine::IDENTITY,
+            transform: Affine::translate((extent.x0, extent.y0)),
             bounds: None,
         },
     ))

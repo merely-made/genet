@@ -189,7 +189,13 @@ impl Context2d {
         if self.surface.is_none() {
             return;
         }
-        let items = layers::draw_items(&self.states.current, geometry, paint, self.size());
+        let items = layers::draw_items(
+            &self.states.current,
+            geometry,
+            paint,
+            self.size(),
+            self.output_rect(),
+        );
         self.push_result(items);
     }
 

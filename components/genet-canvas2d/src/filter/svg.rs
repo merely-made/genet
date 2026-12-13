@@ -4,6 +4,7 @@
 //! Canvas filter regions use the output bitmap as the reference box. Keep
 //! subregions separate from intermediate texture sizes (especially for tile).
 use super::Filter;
+use kurbo::Rect;
 use netrender::vello_backends::surface::{SurfacePixmap, graph::*};
 use std::sync::Arc;
 
@@ -22,7 +23,8 @@ impl PartialEq for Svg {
                 .iter()
                 .zip(&other.nodes)
                 .all(|(a, b)| match (&a.op, &b.op) {
-                    (Op::Bitmap(a, ..), Op::Bitmap(b, ..)) => Arc::ptr_eq(a, b),
+                    (Op::Bitmap(a, ..), Op::Bitmap(b, ..))
+                    | (Op::Fragment(a, ..), Op::Fragment(b, ..)) => Arc::ptr_eq(a, b),
                     _ => true,
                 })
     }
@@ -41,6 +43,7 @@ pub(crate) enum Op {
     Effect(Effect),
     Merge(Vec<usize>),
     Bitmap(Arc<SurfacePixmap>, usize, bool),
+    Fragment(Arc<SurfacePixmap>, [f32; 2]),
 }
 impl Region {
     fn resolve(&self, d: [f32; 4], size: [f32; 2]) -> [f32; 4] {
@@ -102,18 +105,33 @@ impl Filter {
             Self::Chain(_) | Self::Svg(_) => return None,
         })
     }
-    pub(crate) fn surface_graph(&self, w: u32, h: u32) -> Option<FilterGraph> {
-        let mut g = FilterGraph::new(w, h);
-        self.append(&mut g, w, h)?;
+    pub(crate) fn surface_graph(&self, size: (u32, u32), extent: Rect) -> Option<FilterGraph> {
+        if !extent.is_finite()
+            || extent.is_zero_area()
+            || extent.width() > f64::from(u16::MAX)
+            || extent.height() > f64::from(u16::MAX)
+            || extent.area() > crate::MAX_PIXELS as f64
+        {
+            return None;
+        }
+        let origin = [extent.x0 as i32, extent.y0 as i32];
+        let mut g = FilterGraph::at(extent.width() as u32, extent.height() as u32, origin);
+        self.append(&mut g, size.0, size.1, origin.map(|v| v as f32))?;
         Some(g)
     }
-    pub(super) fn append(&self, g: &mut FilterGraph, w: u32, h: u32) -> Option<()> {
+    pub(super) fn append(
+        &self,
+        g: &mut FilterGraph,
+        w: u32,
+        h: u32,
+        origin: [f32; 2],
+    ) -> Option<()> {
         for step in self.steps() {
             match step {
                 Self::None => {},
-                Self::Svg(s) => s.append(g, [w as f32, h as f32])?,
+                Self::Svg(s) => s.append(g, [w as f32, h as f32], origin)?,
                 _ => {
-                    g.push([g.output(); 2], [0, 0, w, h], false, step.effect()?)?;
+                    g.push([g.output(); 2], g.bounds(0)?, false, step.effect()?)?;
                 },
             }
         }
@@ -122,15 +140,26 @@ impl Filter {
 }
 
 impl Svg {
-    fn append(&self, g: &mut FilterGraph, size: [f32; 2]) -> Option<()> {
+    pub(super) fn filter_rect(&self, size: [f32; 2]) -> Rect {
         let [w, h] = size;
+        let [x, y, w, h] = self
+            .region
+            .resolve([-0.1 * w, -0.1 * h, 1.2 * w, 1.2 * h], size);
+        Rect::new(x.into(), y.into(), (x + w).into(), (y + h).into())
+    }
+    fn append(&self, g: &mut FilterGraph, size: [f32; 2], origin: [f32; 2]) -> Option<()> {
+        let f = self.filter_rect(size);
         let full = clip(
-            self.region
-                .resolve([-0.1 * w, -0.1 * h, 1.2 * w, 1.2 * h], size),
+            [
+                f.x0 as f32 - origin[0],
+                f.y0 as f32 - origin[1],
+                f.width() as f32,
+                f.height() as f32,
+            ],
             g.bounds(0)?,
         );
         let source = g.output();
-        let alpha = g.push([source; 2], full, false, Effect::Alpha)?;
+        let alpha = g.push([source; 2], g.bounds(0)?, false, Effect::Alpha)?;
         let mut ids = vec![source, alpha];
         for n in &self.nodes {
             let [a, b] = n.inputs.map(|i| ids[i]);
@@ -146,9 +175,9 @@ impl Svg {
                 Op::Effect(Effect::Blend(_) | Effect::Composite(_) | Effect::Displace { .. }) => {
                     &n.inputs
                 },
-                Op::Effect(Effect::Flood(_) | Effect::Noise(_) | Effect::Tile) | Op::Bitmap(..) => {
-                    &[]
-                },
+                Op::Effect(Effect::Flood(_) | Effect::Noise(_) | Effect::Tile)
+                | Op::Bitmap(..)
+                | Op::Fragment(..) => &[],
                 _ => &n.inputs[..1],
             };
             let union = inputs
@@ -164,7 +193,20 @@ impl Svg {
                     ]
                 })
                 .unwrap_or(full);
-            let rect = n.region.resolve(dims(union), size);
+            // The filter region is a logical rectangle, not its intersection
+            // with the scratch surface. In particular feImage fits its content
+            // before cropping, even when only part of the image is needed.
+            let defaults = if inputs.is_empty() || inputs.iter().any(|&id| id < 2) {
+                [f.x0, f.y0, f.width(), f.height()].map(|v| v as f32)
+            } else {
+                let mut rect = dims(union);
+                rect[0] += origin[0];
+                rect[1] += origin[1];
+                rect
+            };
+            let mut rect = n.region.resolve(defaults, size);
+            rect[0] -= origin[0];
+            rect[1] -= origin[1];
             let region = clip(rect, full);
             let id = match &n.op {
                 Op::Effect(op) => {
@@ -191,6 +233,16 @@ impl Svg {
                     }
                     id
                 },
+                Op::Fragment(img, [x, y]) => g.bitmap(
+                    img.clone(),
+                    [
+                        x - origin[0],
+                        y - origin[1],
+                        x + f32::from(img.width()) - origin[0],
+                        y + f32::from(img.height()) - origin[1],
+                    ],
+                    region,
+                )?,
                 Op::Bitmap(img, align, slice) => {
                     if region[2] == region[0] || region[3] == region[1] {
                         g.push([0; 2], region, false, Effect::Flood([0.; 4]))?
@@ -204,7 +256,7 @@ impl Svg {
         Some(())
     }
 }
-fn scale_units(op: &mut Effect, [w, h]: [f32; 2]) {
+pub(super) fn scale_units(op: &mut Effect, [w, h]: [f32; 2]) {
     let scale = |v: &mut [f32; 2]| {
         v[0] *= w;
         v[1] *= h;

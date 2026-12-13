@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Largest canvas bitmap, in pixels, a context will allocate.
-pub(crate) const MAX_PIXELS: u64 = 16 * 1024 * 1024;
+pub(crate) use genet_canvas2d::MAX_PIXELS;
 
 pub(crate) struct CanvasEntry {
     pub(crate) context: Context2d,

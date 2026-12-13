@@ -579,7 +579,7 @@
     snapshot: snapshotSource, sourceHooks: sourceHooks, records: records, query: flush, Q: Q,
     imageOp: native.Image, releaseImage: native.ReleaseImage, imageSource: imageSource, bridge: bridge,
     placeholder: native.Placeholder,
-    installFilterImage: function(load) { loadFilterImage = load; },
+    installFilterImage: function(load, filters) { loadFilterImage = load; loadFilterDocument = filters; },
     OffscreenContext: OffscreenCanvasRenderingContext2D, imageData: imageData,
     newImageData: newImageData, domError: domError, enforceUnsignedLong: enforceUnsignedLong,
     enumValue: enumValue, exposeInterface: exposeInterface, method: method, attribute: attribute,

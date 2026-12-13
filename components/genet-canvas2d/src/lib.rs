@@ -5,6 +5,9 @@
 //! links neither a script engine nor wgpu: drawing lowers to netrender
 //! surface batches applied to a `CanvasSurface`.
 
+/// Largest canvas bitmap, including isolated filter scratch, in pixels.
+pub const MAX_PIXELS: u64 = 16 * 1024 * 1024;
+
 pub mod cmd;
 pub mod color;
 pub mod context;

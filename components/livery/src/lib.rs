@@ -14,6 +14,7 @@
 
 pub mod cascade;
 mod css_comments;
+pub mod css_source;
 pub mod custom;
 pub mod media;
 pub mod selector;

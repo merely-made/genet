@@ -138,6 +138,7 @@ pub use scroll_geometry::{
     ScrollMetrics, ancestor_scroll, inline_boxes, is_scroll_container, scroll_metrics,
 };
 pub use style::{
+    DraftRefusal, explain_element_cascade, prepare_stylesheet_draft, write_inline_stylesheet,
     AuthorStylesheet, CssomImportOwner, CssomImportRule, StylePlane, StyleSet, UsedValueContext,
     resolve_styles, resolve_styles_with_presentational_hints,
 };

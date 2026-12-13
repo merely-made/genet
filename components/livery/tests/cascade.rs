@@ -32,6 +32,7 @@ fn matched(
         specificity: Specificity(specificity),
         source_order,
         source_url: None,
+        occurrence: None,
     }
 }
 

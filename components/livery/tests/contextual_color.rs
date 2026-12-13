@@ -42,6 +42,7 @@ fn matched(css: &str, source_order: u64) -> MatchedDeclaration {
         specificity: Specificity(1),
         source_order,
         source_url: None,
+        occurrence: None,
     }
 }
 
@@ -159,6 +160,7 @@ fn c1_keeps_one_contextual_value_through_cascade_paths_and_nested_owners() {
             specificity: Specificity(1),
             source_order: index as u64,
             source_url: None,
+            occurrence: None,
         });
     let custom = block
         .custom

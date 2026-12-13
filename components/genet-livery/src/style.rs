@@ -65,6 +65,7 @@ pub struct UsedValueContext {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AuthorStylesheet {
     sheet_id: u64,
+    document_order: u64,
     owner: StylesheetOwner,
     owner_node: Option<u64>,
     source_url: Option<String>,
@@ -82,6 +83,7 @@ impl AuthorStylesheet {
     fn from_resolved(sheet: &ResolvedStylesheet, cssom_key: String) -> Self {
         Self {
             sheet_id: sheet.sheet_id,
+            document_order: sheet.document_order,
             owner: sheet.owner,
             owner_node: sheet.owner_node,
             source_url: sheet.source_url.clone(),
@@ -434,25 +436,6 @@ impl StyleSet {
         self.rebuild();
     }
 
-    /// Base for an element's inline `style` attribute and document images.
-    /// Linked and imported rules retain their own final response URLs.
-    pub fn set_document_base_url(&mut self, base_url: Option<&str>) {
-        if self.document_base_url.as_deref() != base_url {
-            self.document_base_url = base_url.map(str::to_owned);
-            self.rebuild();
-        }
-    }
-
-    pub fn document_base_url(&self) -> Option<&str> {
-        self.document_base_url.as_deref()
-    }
-
-    fn source_url_for_rule(&self, position: usize) -> Option<&str> {
-        let sheet = self.rule_sheets.get(position).copied().flatten()?;
-        let author = self.authors.get(sheet)?;
-        author.source_url().or(self.document_base_url.as_deref())
-    }
-
     /// Rebuild the flattened cascade views from the retained sheets, with
     /// author source order running across sheets in document order.
     fn rebuild(&mut self) {
@@ -733,6 +716,12 @@ impl StyleSet {
     }
 }
 
+mod author_sheets;
+pub use author_sheets::{DraftRefusal, prepare_stylesheet_draft, write_inline_stylesheet};
+mod explanation;
+pub use explanation::explain_element_cascade;
+use explanation::{ExplanationProbe, with_source_url};
+
 /// Concrete Livery computed styles keyed by the source DOM node.
 #[derive(Clone, Debug)]
 pub struct StylePlane<Id> {
@@ -746,6 +735,7 @@ pub struct StylePlane<Id> {
     // Elements whose cascade, or a generated pseudo's, copied a non-inherited
     // property from its parent through `inherit`.
     explicit_inheritance: HashSet<Id>,
+    explanation_probe: Option<ExplanationProbe<Id>>,
     color_context: ColorComputeContext,
     // Derived numeric paint view. Every mutation gateway below invalidates it;
     // clones share only this immutable view, never mutable computed styles.
@@ -788,6 +778,7 @@ impl<Id> Default for StylePlane<Id> {
             presentational_hint_diagnostics: HashMap::new(),
             legacy_descendant_alignment: HashMap::new(),
             explicit_inheritance: HashSet::new(),
+            explanation_probe: None,
             color_context: ColorComputeContext::default(),
             used_colors: OnceLock::new(),
         }
@@ -2019,7 +2010,7 @@ where
             let rule = &style_set.rules[position as usize];
             matched.extend(with_source_url(
                 rule.matched_declarations_with_containers(&element, device, candidates),
-                style_set.source_url_for_rule(position as usize),
+                style_set, position as usize,
             ));
             matched_custom.extend(
                 rule.matched_custom_declarations_with_containers(&element, device, candidates),
@@ -2048,7 +2039,7 @@ where
             let host = rule_scope.and_then(|(_, host)| selector_tree.element(host));
             matched.extend(with_source_url(
                 rule.matched_declarations_scoped(&element, device, candidates, same_scope, host),
-                style_set.source_url_for_rule(index),
+                style_set, index,
             ));
             matched_custom.extend(rule.matched_custom_declarations_scoped(
                 &element, device, candidates, same_scope, host,
@@ -2073,6 +2064,7 @@ where
                 specificity: Specificity(0),
                 source_order: index as u64,
                 source_url: None,
+                occurrence: None,
             },
         ));
     }
@@ -2099,6 +2091,11 @@ where
                     specificity: Specificity::INLINE,
                     source_order: inline_order.saturating_add(index as u64),
                     source_url: style_set.document_base_url.clone(),
+                    occurrence: block.declaration_occurrences.get(index)
+                        .and_then(|occurrence| block.authored.get(*occurrence))
+                        .map(|authored| livery::cascade::DeclarationOccurrence::Inline {
+                            node: selector_tree.dom().opaque_id(id), occurrence: authored.ranges.name.start,
+                        }),
                 }),
         );
         matched_custom.extend(
@@ -2116,6 +2113,8 @@ where
         );
     }
 
+    let explained = plane.explanation_probe.as_ref().filter(|probe| probe.node == id)
+        .map(|_| matched.clone());
     let (mut computed, custom, mut explicit_inheritance) = cascade_reporting_logical_properties(
         parent,
         parent_custom,
@@ -2123,6 +2122,9 @@ where
         matched_custom,
         ColorComputeContext::from_device(device),
     );
+    if let Some((probe, declarations)) = plane.explanation_probe.as_mut().zip(explained) {
+        probe.record(declarations, &computed, &custom, parent.is_some());
+    }
     resolve_viewport_units(&mut computed, device, tree_counts);
     resolve_font_metrics(&mut computed, parent);
     if !crate::TABLE_LAYOUT {
@@ -2167,7 +2169,7 @@ where
                     host,
                     Some(*selector_pseudo),
                 ),
-                style_set.source_url_for_rule(position as usize),
+                style_set, position as usize,
             ));
             pseudo_custom.extend(rule.matched_custom_declarations_scoped_for_pseudo(
                 &element,
@@ -2250,18 +2252,6 @@ where
         plane.explicit_inheritance.remove(&id);
     }
     (computed, custom)
-}
-
-/// Bind each matched declaration to the sheet that supplied it before the
-/// cascade selects a winner or substitutes custom properties.
-fn with_source_url(
-    mut declarations: Vec<MatchedDeclaration>,
-    source_url: Option<&str>,
-) -> Vec<MatchedDeclaration> {
-    for declaration in &mut declarations {
-        declaration.source_url = source_url.map(str::to_owned);
-    }
-    declarations
 }
 
 /// Resolve generated logical properties after the winning writing mode and
@@ -2552,6 +2542,7 @@ mod tests {
             specificity: Specificity::INLINE,
             source_order,
             source_url: None,
+            occurrence: None,
         }
     }
 

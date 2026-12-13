@@ -1,5 +1,8 @@
 # WebGL conformance census and gap map (2026-12-10)
 
+**Latest full hardware comparison:** [2026-12-13 matched results](#matched-linux-hardware-2026-12-13).
+The opening headline and failure buckets below are the historical disk run.
+
 First full run of the Khronos WebGL conformance suite against Genet's WebGL.
 A measurement, not a plan: the plan it feeds is
 `netrender/netrender-notes/2026-05-06_webgl_over_wgpu_plan.md` (G1 to G6), and
@@ -634,6 +637,99 @@ Local evidence under `Code/testing/genet/webgl-w7-2026-12-12/`:
 `mrt-only.log` and `decoder-probe.{rs,log}`. The separate frozen
 `9a669e222b0` binary, worker, manifest and lock retain their original
 hashes. These focused results do not update the full census totals.
+
+## Matched Linux hardware 2026-12-13
+
+**Question:** did the newer implementation improve the same cases?
+Yes. Both builds ran the same 3,823 profile/path pairs on each engine.
+This compares the served **9a7e86910fb** baseline with **9a669e222b0**,
+not the original disk survey, pre-dispatch build, or current main.
+The same case stayed on the same adapter: T-PC (Renoir) ran even
+manifest indices, S-PC (Raven) odd. Both used Vulkan. The original
+Chromium and Firefox references are headed Windows runs of the same
+import, not a claim of identical adapter capabilities.
+
+| Engine and scope | Cases | Clean before | Clean after | Gained | Lost | Hangs before / after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bole WebGL 1 | 966 | 373 | 805 | 439 | 7 | 1 / 1 |
+| Bole WebGL 2 | 2,857 | 786 | 1,818 | 1,041 | 9 | 54 / 280 |
+| Bole total | 3,823 | 1,159 | 2,623 | 1,480 | 16 | 55 / 281 |
+| Vano WebGL 1 | 966 | 370 | 792 | 431 | 9 | 1 / 1 |
+| Vano WebGL 2 | 2,857 | 794 | 1,697 | 913 | 10 | 46 / 445 |
+| Vano total | 3,823 | 1,164 | 2,489 | 1,344 | 19 | 47 / 446 |
+
+Clean means the pinned scorer's `all-pass` classification, applied to
+**both** builds. Shorter assertion counts, short or empty catalogs and
+reported absent branches are separate. These flags remove 148 apparent
+candidate passes on Bole and 113 on Vano. An equal assertion count is
+not proof that every branch executed.
+
+Both browsers pass 3,531 cases. On that set Bole improved from 1,142
+to 2,581 clean, Vano from 1,148 to 2,453. Both engines are clean on
+2,448. Another 133 are clean on Bole only, five on Vano only and 945
+on neither. The other references comprise 50 disagreements, eight joint
+failures and 234 unscored cases. Do not charge these to the joint gap.
+
+**Losses:** the pinned comparator reports 15 Bole and 18 Vano outright
+regressions on joint passes. One additional case on each engine,
+WebGL 2's run of `conformance/extensions/ext-disjoint-timer-query.html`,
+now takes the absent path. All 16 Bole clean losses are among Vano's
+19. Vano alone lost WebGL 1 `gl-uniform-arrays` and `readPixelsBadArgs`
+and WebGL 2 `texture-active-bind-2`. Count each case once across owners.
+
+**dEQP:** all 793 WebGL 2 cases stopped early in the baseline. Now
+195 pass cleanly on Bole, 100 on Vano. Of the 278 Bole and 443 Vano
+watchdog hangs, 268 hang on both. Another 116 return a page verdict on
+Bole but hang on Vano. This is a change in how far execution gets, not
+proof of a GPU deadlock. On this runner a hang means no journal growth
+within the watchdog window. The 31 WebGL 1 dEQP cases are separate.
+
+**Triage evidence.** Of 91 Vano panics, 84 report unreachable code,
+six an index error and one a missing key. Both Bole panics report a
+missing key. These messages are symptoms, not fault ownership.
+On the 925-case D4 matrix, 708 Bole and 686 Vano results were clean.
+All 68 Bole Canvas cases and the 43 non-panicking Vano Canvas cases
+reported only “font missing” in their retained failure samples. The
+other 25 Vano Canvas cases panicked. Each engine stopped on 68 video
+and 68 ImageBitmap-from-video pages. These 136 are outside the joint
+pass set but still matter to D4.
+
+**Limits:** repeated S-PC host OOM kills left nine Vano Wasm cases
+unscored. The supervisor was allowed to survive a runner kill, retaining
+the first 1,902 results byte for byte. A temporary 2,794 MiB service
+limit during recovery produced five passes and four recorded crashes.
+Treat those crashes as resource-limited, not established engine faults.
+The limit was lifted. Y-PC's llvmpipe comparison and the interrupted
+Windows RTX run are separate. Later extension, host and runtime work
+requires a fresh base replay; see [focused checks](#legacy-draw-buffers-and-explicit-lod-2026-12-12).
+
+### Case routing
+
+The [review queue](2026-12-10_webgl_conformance_plan.md#review-queue-2026-12-13)
+uses first match below for any case not clean on both engines. The
+letters are **intake owners**. Cross-check lists can overlap; intake
+totals cannot. A is diagnostic only. “Other” is the open subset outside
+the browser joint-pass set. Losses are a subset of joint, not additive.
+
+| Letter | Selector, in order | Joint | Other | Losses |
+| --- | --- | ---: | ---: | ---: |
+| V | Vano panic except the exact missing-key message `no entry found for key` | 84 | 6 | 2 |
+| D | `deqp/` in either profile | 621 | 51 | 0 |
+| E | `conformance/glsl/`, `conformance/ogles/`, `conformance2/glsl3/` | 94 | 2 | 11 |
+| M | Both context directories, `conformance2/wasm/`, rendering-stencil-large-viewport, multisample-corruption, uninitialized-test-2 | 26 | 1 | 4 |
+| X | `/extensions/` | 77 | 3 | 1 |
+| T | `/textures/`, `/canvas/`, `/offscreencanvas/` | 111 | 185 | 0 |
+| J | Either engine stopped with invalid-webgl-resource, noncallable-value, harness-error or harness-timeout | 24 | 6 | 1 |
+| G | Remaining API and rendering cases | 46 | 2 | 0 |
+| Total | Distinct (profile, relative URL) | 1,083 | 256 | 19 |
+
+Under `Code/testing/genet/webgl-linux-2026-12-12/`,
+`linux-combined/` holds the sealed inputs, per-page journals, coverage
+ledger, comparison, clean summary and losses. `review-20261213/` holds
+the derived lists, case map and generator. The generator checks manifest
+order, engine outcomes, partition membership and loss coverage. Preserve
+the frozen selection for review even if a newer base has already fixed
+some of its cases.
 
 ## Manifest and runner
 

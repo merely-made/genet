@@ -1,7 +1,8 @@
 # WebGL conformance plan (2026-12-10)
 
-**Status (2026-12-12): in progress.** The D1 matched production census is
-sealed. D2 through D6 are not closed for release.
+**Status (2026-12-13): in progress.** The D1 matched production census is
+sealed. The [review queue](#review-queue-2026-12-13) applies the matched
+hardware comparison to the open work. D2 through D6 remain open.
 
 Carries Genet's WebGL from the first census
 ([2026-12-10_webgl_conformance_census.md](2026-12-10_webgl_conformance_census.md):
@@ -218,6 +219,290 @@ denominators come from `00_test_list.txt` version rules.
   under `Code/testing/genet/`, and the versioned Khronos suites are the
   release evidence.
 
+## Review queue (2026-12-13)
+
+**Status: proposed briefs, not assignments.** These apply W1 to W10 and
+D1 to D6. The [matched census](2026-12-10_webgl_conformance_census.md#matched-linux-hardware-2026-12-13)
+is a work list, not a verdict on today's tree. Send one heading below
+**together with the shared brief**. A owns measurement. The other letters
+own cases, not every defect first seen in those cases.
+
+### Dispatch and review
+
+| Priority | Send | Why now | Conflict or release condition |
+| --- | --- | --- | --- |
+| 1 | A. Account for lost time | Separate a blocked call from slow work across the largest family | Owns runner and watchdog only. D consumes its evidence. |
+| 2 | V. Vano failures | Primary-engine panics contaminate graphics comparisons | Owns Genet's engine adapter. Route boundary faults to J; never edit Vano upstream in this lane. |
+| 3 | E. Shader legality | Largest group of repeatable regressions | Owns ESSL front end. Serialize shared compiler edits with D and X. |
+| 4 | M. Resource lifetime | Context exhaustion, large surfaces and memory kills | First available slot. Exclusive on host registry and allocation; share memory reproductions with V. |
+| 5 | D. dEQP execution | Largest remaining clean-pass deficit | Release by measured cause after A; coordinate with V on engine-only divergence. |
+| 6 | T. Texture sources | One common pixel assertion across the Canvas family | Can run while D is blocked. Separate source diagnosis from V's crashes. |
+| 7 | J. JS binding errors | One prior pass timed out; invalid-resource throws cross families | Reserve bootstrap and conversion changes before E, T or X requests a binding change. |
+| 8 | X. Adapter coverage | Rebaseline after the capability changes | Start read-only inventory independently. Serialize catalog, query and shader changes with G, J and E. |
+| 9 | G. Remaining GL behavior | Finish state-dependent pixels and API validation | Own remaining backend files by explicit claim. Queue behind D or M on any overlap. |
+
+Open A, V and E together **only with three free slots**. Queue the rest;
+count background builds and runs as tasks too, maximum three per agent.
+Never stop a running job to free a slot. One owner per file and one timed
+GPU run per adapter at a time. The reviewer owns integration, the shared
+command contract, the capability matrix, this plan and the census record.
+A requested shared edit returns with a failing command or page, the
+proposed contract change and the current file owner. Reassign it once.
+
+### Shared brief to send with every lane
+
+> Implement only the named lane in Genet, under review. W1: “One
+> implementation, state in the backend.” W2: “One command type across
+> the seam.” W3: “One context, two profiles.” W8: “Two reference
+> browsers.” Read the applicable rulings above. Keep the production
+> `WebGlHost`, the dependency-free W5 types and one dispatch path.
+> Preserve the import, harness verdicts, dependency pins and host
+> policy. Work in your own checkout; return a tested diff for review,
+> not a change on main. Cap work at three tasks including jobs.
+>
+> **Checkpoint 1, before edits:** identify the base and any simultaneous
+> owners. Rerun the assigned losses, a representative failing case per
+> distinct signature and adjacent passing controls on that base. Report
+> the first divergent value or stage and the files claimed. If a failure
+> is gone, retain the control and move to the next case. Return forks
+> involving semantics, another repository, device limits, settings or
+> pins to Mark with evidence before choosing. Stop on an ownership
+> collision. A symptom is not sufficient evidence to move the defect.
+>
+> **Checkpoint 2, before integration:** submit one causal change at a time.
+> Include a failing-before test, a deliberately broken or invalid control
+> that still fails as expected, and passing owner tests. Replay the affected
+> family on both engines, list every outstanding case and distinguish a
+> new downstream failure from a fix. Include before/after outcomes, checks,
+> first failure and pixels where applicable. Include a screenshot for a
+> visible change. State actual adapter, base, pins and commands. Hold for
+> independent review; never change a timeout, suppress a panic, fake support
+> or edit a vendored page to achieve green.
+
+Inputs: from `Code/testing/genet/webgl-linux-2026-12-12/review-20261213/`,
+for each intake lane take `<letter>-joint.list`, `<letter>-losses.list` and
+`<letter>-other.list`. A uses `A-crosscheck.list` instead.
+Losses are a priority subset. The other list is
+diagnostic, not a claim against a browser consensus. `cases.csv` maps the
+full manifest to hosts and outcomes. The [census](2026-12-10_webgl_conformance_census.md#case-routing)
+defines the partition so an owner can regenerate it without private paths.
+
+Use the [served runner](../ports/genet-wpt/upstream/webgl_census.py) with
+the release `genet-wpt` test binary and matching `genet-worker`, WPT alias and profile selection.
+Use `--no-default-features --features webgl-tests,image-decode` for the
+runner. Its `run --match` filters by substring, not by list file. For an exact
+diagnostic batch the Rust ignored test reads `GENET_WEBGL_CENSUS_LIST`
+(profile, tab, relative path), `GENET_WEBGL_CENSUS_OUT`,
+`GENET_WEBGL_CENSUS_ENGINE`, `GENET_WEBGL_CENSUS_SERVER_BASE`,
+`GENET_WEBGL_CENSUS_DEADLINE` and `GENET_WORKER_HELPER`. Use a fresh
+output per build, engine and selection; keep the external watchdog.
+Without a server the Rust test falls back to disk and cannot qualify a
+lane. Check served shader bytes, deliberate 404, worker and adapter first.
+Compare the same device and page order. Never run diagnostics into a sealed journal.
+
+### A. Account for lost time
+
+**Owner:** `ports/genet-wpt/src/webgl_census.rs`, its tests and
+`ports/genet-wpt/upstream/webgl_census.py`. W1, W8, D1, D6.
+The parent currently sees journal growth, not activity within one page.
+Read the reporter, `run_served` and `run_worker` before assigning blame.
+
+- Replay `A-crosscheck.list`: under `deqp/`, use
+  `functional/gles3/buffercopy` (both hang),
+  `framework/opengl/simplereference/referencecontext` (Bole returns,
+  Vano hangs), `functional/gles3/draw/random` (stop versus hang),
+  `functional/gles3/uniformapi/random` (panic) and
+  `data/gles3/shaders/conditionals` (clean). Repeat alone and in sequence.
+- Add opt-in bounded diagnostics outside the scored journal. Identify
+  engine, profile, path, attempt, elapsed monotonic time, last completed
+  stage, scheduled work and assertion count. Sample an unresponsive worker
+  externally. Request a scoped probe from the owning lane if JS, dispatch,
+  submit, poll or map cannot be separated. Distinguish “unknown” from
+  “blocked.” Diagnostic writes must never reset the page watchdog.
+- Exercise a stalled worker, progressing callback storm, missing reporter,
+  late WPT failure and death after a start. Prove one terminal outcome on
+  resume, including if a service kills the child. Keep host OOM distinct
+  from a GL error. Compare tracing off/on against identical controls.
+  **Done:** classify every hang family with evidence or explicit unknowns;
+  give D reproductions and a last-progress boundary. A diagnostic rerun
+  never changes the scored deadline or overwrites a primary result.
+
+### V. Vano failures
+
+**Owner:** `components/script-engine-nova/` (Genet's `genet-vano`
+adapter) and its tests. W2, W3, D3 to D5. Begin with the two V panic losses
+`gl-uniform-arrays.html` and `texture-active-bind-2.html`. Preserve the
+distinct unreachable, index and map-lookup signatures.
+
+- Capture a release backtrace and argument types; repeat fresh, in original
+  order and under allocation or GC pressure. Compare Bole on the same
+  bytes. Separate JS-only typed-array and rooting probes from replay of
+  captured plain commands. Check scoped handles across callbacks, view
+  offsets, detached storage and unexpected re-entry before inferring GC.
+- Remove invalid lifetime or conversion behavior at the proven owner.
+  Shared missing-key failures go to D. If the minimal failing program is
+  wholly inside the engine, return it with the frozen revision and stop
+  at that repository boundary. **Done:** account for every V input,
+  recover the losses, preserve exception behavior and show repeatable,
+  panic-free runs for every repaired family. Replay T and D overlaps;
+  record residual graphics failures separately.
+
+### E. Shader legality
+
+**Owner:** `components/webgl-essl/` (lex, preprocess, parse, check, validate, tests)
+and their root modules. W1, W3, D3, D5. Work from `E-losses.list`.
+Record compile versus link expectation, shader stage, profile and actual
+log. Extract the specific shader pair from each failing OGLES build group.
+
+- Check token length in macro definitions and expansion at the ESSL 100
+  and 300 boundaries (256/257 and 1024/1025). Cover legal adjacent lengths,
+  an attribute array versus an array in a legal storage class, and ternary
+  operands containing arrays directly and through nested structs. Check
+  `forbidden-operators` independently. Do not blanket-reject arrays.
+- Add paired positive/negative compiler tests and link through production;
+  retain legacy loop, scoping, conflicting-output, draw-buffer and LOD
+  controls. **Done:** restore every E loss on both engines, classify all
+  other E inputs by compiler stage, and retain valid reflection and draw
+  pixels. Send a valid command followed by a JS exception to J, not a
+  source blacklist.
+
+### M. Context, surface and memory lifetime
+
+**Owner:** `components/genet-render-host/src/webgl.rs`, its handler,
+`components/webgl-wgpu/webgl/{allocation,lifetime,presentation}` and
+their tests. W1, W3, D2 to D5. Reproduce context creation/destruction and
+large-viewport stencil alone, repeated and after a full allocation.
+
+- Trace registration, handler drop, outstanding draws, retired storage and
+  `WebGlDevice::live_bytes` across resize, delete, loss and restore.
+  Compare requested and actual surface sizes and sample counts. Determine
+  why context creation returns null or a legal draw reports OOM.
+- Separate JS/Wasm backing memory from GPU leases. Check offset plus size
+  before view materialization and command copies. Bound the large-memory
+  reproducer outside the desktop process; retain the first interrupted
+  start and the supervisor's kill reason. A host kill is not successful
+  GL validation. Do not raise the device budget or change a default.
+- **Done:** restore both profile pairs, preserve live-resource accounting
+  and failed-allocation rollback, and replay multisample corruption,
+  uninitialized storage and Wasm cases with reduced-size counterparts.
+  Prove constrained-memory recovery without a host-wide OOM. Route
+  engine allocation faults to V and isolate unavailable hardware capacity.
+
+### D. dEQP execution
+
+**Owner:** `components/webgl-wgpu/webgl/` at the boundary A identifies.
+W1, W6, W9, W10, D2, D5. Own the results even when another lane owns
+the eventual fix. Include both profiles; `deqp-wgl2.list` is the WebGL 2
+cross-check, not the complete dEQP inventory.
+
+- Split shared hangs, engine divergence, stopped harnesses, panics,
+  incorrect pixels and short passes. Match the last operation to bounded
+  command sequences. Inspect `programs` and `uniforms.rs` for missing keys
+  on `uniformapi/value_initial` and `uniformapi/random` with a backtrace;
+  do not silently substitute a default. Test inactive, array and relinked
+  locations.
+- For proven GPU stalls measure submit, wait and readback counts per unit
+  of work around `queue.rs`, `draw.rs`, `readback`, `sync.rs` and
+  `queries.rs`. For JS-bound work return the reduced loop to V or J.
+  Use texture filtering/shadow, matrix/operator, framebuffer blit and
+  generated feedback groups as independent replay families.
+- **Done:** formerly stuck cases reach a real verdict on the unchanged
+  budget. Report remaining timeouts as open. Prove ordered read-after-write,
+  GL row zero, exact integer sampling and packed GPU feedback with discard,
+  query counts and four separate outputs. Run core and generated groups;
+  more callbacks alone are not a pass.
+
+### T. Canvas, media and texture sources
+
+**Owner:** `components/script-runtime-api/{canvas,webgl/texture-sources.js}`
+and `components/webgl-wgpu/webgl/texture_images`. W9, W10, D4.
+Start with `T-font.list` including V-owned panics. Inspect the 2D and 3D
+`tex-image-and-sub-image-*-with-canvas.js` predicates. “Font missing”
+means the sampled region stayed white, not that a specific font is absent.
+
+- Compare the source after `fillText`, snapshot bytes, unpack conversion,
+  texture and sampled halves. Check fallback font selection, flush timing,
+  origin, premultiplication, flip and subrects. Use text versus blank,
+  asymmetric rows, direct versus subimage and 2D versus layered targets.
+- Separate video readiness/decode from ImageBitmap creation and import.
+  Capture browser disagreement or missing reference evidence before
+  asserting a GL defect. Preserve taint, closed source and transparent
+  pixel behavior. Escalate missing media dependencies at the owner boundary.
+- **Done:** score `D4-matrix.list` in both engines by source and format;
+  compare Canvas, WebGL canvas, bitmap, SVG, video and miscellaneous paths.
+  Keep the integer, cube, mip, PBO and FBO controls. A video timeout or
+  earlier V panic remains open until the upload was exercised.
+
+### J. JS binding errors
+
+**Owner:** `components/script-runtime-api/webgl/{bootstrap.js,commands.rs,commands/}`
+and narrow JS call sites. W1 to W3, W5, D2 to D5. Reproduce
+`readPixelsBadArgs` separately from `J-resources.list`, which crosses
+E's case assignments. Find the first bad call, not just the final exception.
+
+- Pair wrong-interface receivers and malformed arguments with valid typed
+  objects from the wrong context, deleted objects, null bindings and stale
+  generations. Distinguish required WebIDL throws from ordered GL errors
+  and special null returns. Check state after rejection and repeated
+  `getError`. Inspect JS task completion on timeouts and test worker realms.
+- **Done:** restore the Vano timeout loss and cover each distinct stopped
+  call with a positive and a negative test. Preserve legitimate TypeErrors;
+  never swallow a whole script exception. Any wire change returns to review.
+
+### X. Extension admission and exercised coverage
+
+**Owner:** `components/webgl-wgpu/webgl/extensions.rs`, its modules and
+`queries.rs`, plus `components/script-runtime-api/webgl/extensions.js`
+after J releases adjacent files. W7, W8, D3, D5. Reprobe on today's host,
+including the newer draw-buffer and LOD paths, before proposing a feature.
+
+- Track adapter support, device enablement, profile, JS exposure, activation
+  and executed assertions separately. Investigate the WebGL 2 run of the
+  legacy disjoint-timer page against the WebGL 2 spelling and the profile
+  actually requested. A missing branch is not a failed assertion. Never
+  expose a timer solely to recover coverage or change privacy policy.
+- **Done:** reconcile every discrepancy with the single capability matrix.
+  For enabled paths test disabled-before, enable, identity, wrong receiver,
+  loss/restore and observable output. Retain feature-off controls,
+  compression-group eligibility, absent branches and shorter limit-dependent
+  passes. An unsupported device does not earn a fabricated success.
+
+### G. Remaining GL behavior
+
+**Owner:** remaining backend cases in `components/webgl-wgpu/webgl/`,
+starting at `dispatch.rs`, `state.rs`, `framebuffers.rs`, `readback.rs`
+or the specific command module. W1 to W3, W6, W10, D2 to D5.
+
+- Replay invalid arguments, queries, buffers, blending, point coordinates,
+  renderbuffers and sampling feedback. Reduce to a valid/invalid pair
+  with expected return, error sequence, unchanged rejected state and
+  readback pixels. Hand a proven binding or compiler issue to J or E.
+- **Done:** attach a pixel-sensitive test for every reported capability.
+  Retain `tests_review.rs` coverage of discard, buffer targets, texture
+  units, location reuse, budgets and queued uniforms. Run transfer, query,
+  sync and feedback controls after any backend change. Resolve or explicitly
+  account for every remaining case against D3 and D5.
+
+### Independent review and integration
+
+The reviewer reruns the reproducer on the proposed base and diff, a
+neighboring passing family and the relevant negative controls. Check
+`genet-essl`, `genet-webgl`, `genet-runtime`, `genet-vano` or
+`genet-presenter` owner tests as applicable. Reject changes that turn a
+failure into a skip, a shorter path or an unreported timeout. Keep separate
+columns for recovered execution, clean transitions and outstanding failures.
+A lane may land a reviewed fix without closing the entire family.
+
+Retest queued changes and their overlaps on the integrated head before
+landing. Check the import diff, actual resolution and device identity.
+Run all losses and both-clean controls, then the complete served hardware
+matrix on both engines with the same browser references. Require exactly
+one terminal result per (engine, profile, path) and compare to the named
+parent on matched adapters. Keep software and interrupted data separate.
+Only the reviewer updates the aggregate and D2 to D6 status. Release still
+requires the original done-conditions; an unsupported feature needs the
+actual limit or ruling, not a waiver inferred from this queue.
+
 ## Closed questions
 
 O1 to O4 were ruled as W5 to W8. O5 refines W6. O6 and O7 are W9 and W10.
@@ -280,6 +565,17 @@ count comparison, not proof of an absent extension: the number of tested
 attachments and supported sample counts can also differ by device.
 
 ## Findings
+
+- 2026-12-13: In `ports/genet-wpt/upstream/webgl_census.py`,
+  `run_worker` watches file size. In `ports/genet-wpt/src/webgl_census.rs`
+  the worker emits a start and a terminal result, not a heartbeat.
+  A watchdog hang cannot distinguish a long page from a blocked process.
+  WebGL 2 dEQP previously stopped before reaching these waits.
+- 2026-12-13: The Canvas texture tests check for non-white output after
+  drawing text, not a named font. The source, snapshot and sampler need
+  independent checks. The production census now calls
+  `WebGlHost::from_core`; do not assume the frozen device path and
+  current extension admission are identical.
 
 - 2026-12-10: The pinned import contains 2,939 unique URLs. Inherited
   manifest rules select 966 cases at WebGL 1.0.4 and 2,857 at WebGL 2.0.1
@@ -999,3 +1295,5 @@ attachments and supported sample counts can also differ by device.
   projected coordinates. See the [G5 capability matrix](#w7-capability-matrix-2026-12-12)
   and [served checks](2026-12-10_webgl_conformance_census.md#legacy-draw-buffers-and-explicit-lod-2026-12-12).
   W7 remains open.
+- 2026-12-13: Added the matched hardware comparison and review briefs.
+  Queue entries describe proposed work, not merged fixes.

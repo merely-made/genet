@@ -8,7 +8,7 @@
 //! the `preserve-3d` depth sort, the backface cull and the perspective gap.
 
 use genet_livery::{
-    Device, InteractionStates, LiveryPaintList, StyleSet, TransformGapKind, emit_paint_list,
+    Device, InteractionStates, LiveryPaintList, StyleSet, emit_paint_list,
     layout, resolve_styles,
 };
 use genet_static_dom::StaticDocument;
@@ -269,19 +269,16 @@ fn backface_visibility_hidden_culls_a_box_whose_normal_turned_away() {
 }
 
 #[test]
-fn a_perspective_divide_is_reported_as_a_named_gap_and_approximated() {
+fn the_paint_stream_keeps_projective_w_across_flat_boundaries() {
     // The `perspective()` function inside the list.
     let list = render(
         "<html><body><div id=a></div></body></html>",
         "#a { background: rgb(0, 255, 0); transform-origin: 0 0; \
          transform: perspective(400px) translateZ(100px); }",
     );
-    let gaps = list.transform_gaps();
-    assert_eq!(gaps.len(), 1, "expected one named gap, got {gaps:?}");
-    assert_eq!(gaps[0].kind, TransformGapKind::PerspectiveDivide);
-    close(gaps[0].projection[2], -1.0 / 400.0, "m34");
-    assert!(gaps[0].message().contains("orthographic"));
-    // The affine approximation is still painted, so the box is not lost.
+    let [matrix] = transforms(&list).try_into().expect("one transform");
+    close(matrix.m44, 0.75, "the perspective divide remains in paint");
+    assert!(list.transform_gaps().is_empty());
     assert_eq!(fill_order(&list), vec![(0, 255, 0)]);
 
     // The `perspective` property on the parent reaches the child's matrix.
@@ -290,9 +287,8 @@ fn a_perspective_divide_is_reported_as_a_named_gap_and_approximated() {
         "#p { perspective: 400px; perspective-origin: 0 0; } \
          #c { transform-origin: 0 0; transform: translateZ(100px); }",
     );
-    let gaps = from_property.transform_gaps();
-    assert_eq!(gaps.len(), 1, "expected one named gap, got {gaps:?}");
-    close(gaps[0].projection[2], -1.0 / 400.0, "property m34");
+    let matrices = transforms(&from_property);
+    close(matrices.last().unwrap().m44, 0.75, "the child receives its parent's perspective");
 
     // An affine 3D transform reports nothing.
     let orthographic = render(

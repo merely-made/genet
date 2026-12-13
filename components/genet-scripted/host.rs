@@ -12,6 +12,8 @@ use script_runtime_api::{ValidationMessageCatalog, WebGlFactory, WorkerPolicy};
 /// owned by the document's `ScriptResourceBridge`.
 #[derive(Default)]
 pub struct ScriptedDocumentOptions {
+    /// Observe the actual parser only for an opted-in source-backed mount.
+    pub source_capture: Option<genet_scripted_dom::html_authoring::LiveHtmlSourceCapture>,
     /// Initial CSS-pixel viewport, installed before the first authored script.
     pub viewport: Option<(u32, u32)>,
     /// Shared native outer size and scale for this top-level window and its child realms.

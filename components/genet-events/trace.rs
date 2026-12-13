@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use crate::{
     DispatchOutcome, EventInit, EventPath, Invocation, InvokeResult, Invoker, Owner, Phase,
-    Registry, TargetKey, dispatch,
+    Registry, TargetKey, dispatch, dispatch_walk,
 };
 
 /// The position of a dispatch or call in one trace's ordered entries.
@@ -74,29 +74,65 @@ impl DispatchTrace {
         event: &EventInit,
         invoker: &mut dyn Invoker,
     ) -> DispatchOutcome {
-        let id = {
-            let mut log = self.0.borrow_mut();
-            let id = TraceId(log.entries.len());
-            let parent = log.active_calls.last().copied();
-            log.entries.push(TraceEntry::Dispatch {
-                action: event.event_type.clone(),
-                target: path.items.first().map(|item| item.target),
-                parent,
-            });
-            id
-        };
+        let id = self.begin(&path, event);
         let mut traced = TracedInvoker {
             trace: self,
             id,
             inner: invoker,
         };
         let outcome = dispatch(registry, path, event, &mut traced);
+        self.record_completion(id, &outcome);
+        outcome
+    }
+
+    /// Trace listeners but leave command application and activation to the
+    /// caller; it records their completion after the event turn is settled.
+    pub fn walk(
+        &self,
+        registry: &RefCell<Registry>,
+        path: EventPath,
+        event: &EventInit,
+        invoker: &mut dyn Invoker,
+    ) -> (TraceId, DispatchOutcome) {
+        let id = self.begin(&path, event);
+        let mut traced = TracedInvoker { trace: self, id, inner: invoker };
+        (id, dispatch_walk(registry, path, event, &mut traced))
+    }
+
+    fn begin(&self, path: &EventPath, event: &EventInit) -> TraceId {
+        let mut log = self.0.borrow_mut();
+        let id = TraceId(log.entries.len());
+        let parent = log.active_calls.last().copied();
+        log.entries.push(TraceEntry::Dispatch {
+            action: event.event_type.clone(),
+            target: path.items.first().map(|item| item.target),
+            parent,
+        });
+        id
+    }
+
+    pub fn current_call(&self) -> Option<TraceId> {
+        self.0.borrow().active_calls.last().copied()
+    }
+
+    /// Attribute a raised action to the earlier call whose batch is now
+    /// being applied, rather than recording it as a second root dispatch.
+    pub fn with_parent_call<R>(&self, parent: TraceId, apply: impl FnOnce() -> R) -> R {
+        self.0.borrow_mut().active_calls.push(parent);
+        let _active = ActiveCall { trace: self, id: parent };
+        apply()
+    }
+
+    pub fn record_activation(&self, dispatch: TraceId, target: TargetKey) {
+        self.0.borrow_mut().entries.push(TraceEntry::Activation { dispatch, target });
+    }
+
+    pub fn record_completion(&self, id: TraceId, outcome: &DispatchOutcome) {
         self.0.borrow_mut().entries.push(TraceEntry::Complete {
             dispatch: id,
             canceled: outcome.canceled,
             activation_target: outcome.activation,
         });
-        outcome
     }
 }
 
@@ -157,14 +193,7 @@ impl Invoker for TracedInvoker<'_> {
     }
 
     fn activate(&mut self, target: &TargetKey) {
-        self.trace
-            .0
-            .borrow_mut()
-            .entries
-            .push(TraceEntry::Activation {
-                dispatch: self.id,
-                target: *target,
-            });
+        self.trace.record_activation(self.id, *target);
         self.inner.activate(target);
     }
 }

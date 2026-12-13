@@ -156,7 +156,12 @@ struct LiveFrame {
     shifts: HashMap<NodeId, (f32, f32)>,
 }
 
+mod author_sheets;
+mod authoring_geometry;
+use author_sheets::{DraftOverride, overlay_stylesheet_drafts};
+
 struct LiveStylesheetSource {
+    draft_overrides: Vec<DraftOverride>,
     document_url: String,
     arena_id: u32,
     fetcher: Rc<dyn ResourceFetcher>,
@@ -385,12 +390,20 @@ fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
                 &pending[offset..],
             );
         }
-        let resources = live.acquisition.reconcile(
+        let resolved = live.acquisition.reconcile(
             &host.dom,
             Some(&document_url),
             live.fetcher.as_ref(),
             live.limits,
         );
+        let mut edited;
+        let resources = if live.draft_overrides.is_empty() {
+            resolved
+        } else {
+            edited = resolved.clone();
+            overlay_stylesheet_drafts(&mut live.draft_overrides, &mut edited);
+            &edited
+        };
         let changed = resources != &live.resources;
         if changed {
             let resource_delta = resources.resource_delta_from(&live.resources);
@@ -409,19 +422,12 @@ fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
     };
     if changed || arena_changed {
         let resources = resources.expect("changed live resource ledger");
-        replace_resource_ledger(state, &resources);
-        state.styles.replace_author_sheets(&resources.stylesheets);
-        state
-            .styles
-            .set_document_base_url(resources.document_url.as_deref());
-        state.document_sheets = state.styles.document_sheet_indexes();
-        state.session.invalidate();
+        state.apply_resolved_author_sheets(&resources);
         if arena_changed {
             // Sequence numbers are local to a DOM, so an equal cursor cannot
             // carry retained styles or geometry across document identities.
             state.mutation_cursor = base;
         }
-        state.invalidate_frame();
     }
 }
 
@@ -653,6 +659,7 @@ impl LiveryCssom {
             selection_anchor: None,
             selection_range: None,
             live_sheets: Some(LiveStylesheetSource {
+                draft_overrides: Vec::new(),
                 document_url,
                 arena_id,
                 fetcher,
@@ -791,27 +798,6 @@ impl LiveryCssom {
         let mut state = self.state.borrow_mut();
         state.device.set_viewport_sizes(sizes);
         state.device_moved();
-    }
-
-    /// The retained generation stamp for one author sheet.
-    pub fn generation(&self, sheet: usize) -> Option<u64> {
-        let state = self.state.borrow();
-        let sheet = *state.document_sheets.get(sheet)?;
-        state
-            .styles
-            .author_sheets()
-            .get(sheet)
-            .map(|sheet| sheet.generation())
-    }
-
-    /// The shared resource ledger for a live CSSOM installation. Static
-    /// `install` sessions have no resource owner and return `None`.
-    pub fn resource_set(&self) -> Option<ResolvedDocumentResources> {
-        self.state
-            .borrow()
-            .live_sheets
-            .as_ref()
-            .map(|live| live.resources.clone())
     }
 
     /// Work performed by the latest scripted computed-style read.

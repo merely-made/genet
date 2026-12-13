@@ -20,6 +20,8 @@ pub enum Quote {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PieceRole {
+    HtmlTrivia,
+    HtmlDoctype,
     HtmlStartTagName,
     HtmlEndTagName,
     HtmlAttrName,

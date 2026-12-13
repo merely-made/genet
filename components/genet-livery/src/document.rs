@@ -39,11 +39,13 @@ use crate::{
 };
 
 mod animation;
+mod authoring;
 #[cfg(test)]
 mod damage_tests;
 mod frame;
 #[cfg(all(test, windows))]
 mod line_scroll_tests;
+mod author_sheets;
 mod nested_scroll;
 mod resources;
 #[cfg(test)]
@@ -470,34 +472,6 @@ where
         self.layout
             .as_ref()
             .map(|layout| layout.fragments.table_shadow_ledger())
-    }
-
-    /// CSSOM `insertRule` on one retained author sheet (harvest H3). The
-    /// next frame restyles, relays out, and repaints.
-    pub fn insert_author_rule(
-        &mut self,
-        sheet: usize,
-        rule: &str,
-        index: usize,
-    ) -> Result<usize, livery::stylesheet::RuleMutationError> {
-        let inserted = self.style_set.insert_author_rule(sheet, rule, index)?;
-        self.rebuild_font_resources();
-        self.record_full_layout_damage(LayoutDamageKind::Stylesheet);
-        self.retain_layout_identity();
-        Ok(inserted)
-    }
-
-    /// CSSOM `deleteRule` on one retained author sheet (harvest H3).
-    pub fn delete_author_rule(
-        &mut self,
-        sheet: usize,
-        index: usize,
-    ) -> Result<(), livery::stylesheet::RuleMutationError> {
-        self.style_set.delete_author_rule(sheet, index)?;
-        self.rebuild_font_resources();
-        self.record_full_layout_damage(LayoutDamageKind::Stylesheet);
-        self.retain_layout_identity();
-        Ok(())
     }
 
     /// The retained style set, for CSSOM reads (rule counts, object model).

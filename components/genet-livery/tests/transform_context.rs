@@ -8,7 +8,7 @@
 //! and paint. A non-`none` individual property establishes that context even
 //! when its matrix is the identity.
 
-use genet_livery::{Device, LiveryDocument, LiveryPaintList, StyleSet, TransformGapKind};
+use genet_livery::{Device, LiveryDocument, LiveryPaintList, StyleSet};
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind, QualName};
 use paint_list_api::{ClipKind, ColorF, LayoutTransform, PaintCmd, PaintList};
@@ -484,7 +484,8 @@ fn table_caption_uses_its_wrapper_owners_3d_context() {
             })
             .collect::<Vec<_>>();
         assert_eq!(matrices.len(), 1, "only the caption is transformed");
-        (matrices[0], frame.transform_gaps().to_vec())
+        assert!(frame.transform_gaps().is_empty());
+        matrices[0]
     };
 
     let flat_perspective = capture("", "transform-style: preserve-3d;");
@@ -492,18 +493,15 @@ fn table_caption_uses_its_wrapper_owners_3d_context() {
         "perspective: 400px; perspective-origin: 0 0;",
         "transform-style: preserve-3d;",
     );
-    assert_ne!(with_perspective.0, flat_perspective.0);
+    assert_ne!(with_perspective, flat_perspective);
     assert!(
-        with_perspective
-            .1
-            .iter()
-            .any(|gap| gap.kind == TransformGapKind::PerspectiveDivide),
-        "the existing affine perspective gap remains reported"
+        with_perspective.m24 != 0.0 || with_perspective.m34 != 0.0,
+        "the caption uses the table wrapper's projective context"
     );
 
     let flat_preserve = capture("", "");
     let with_preserve = capture("transform-style: preserve-3d;", "");
-    assert_ne!(with_preserve.0, flat_preserve.0);
+    assert_ne!(with_preserve, flat_preserve);
 }
 
 #[test]

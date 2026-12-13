@@ -525,7 +525,7 @@ where
         self.sticky_layout_with_styles(layout, &layout.styles)
     }
 
-    fn sticky_layout_with_styles<'a>(
+    pub(in crate::document) fn sticky_layout_with_styles<'a>(
         &self,
         layout: &'a LayoutState<D::NodeId>,
         styles: &StylePlane<D::NodeId>,

@@ -86,6 +86,7 @@ mod hit_testing;
 mod multicol;
 mod positioned;
 mod query;
+mod retained_geometry;
 mod retained;
 mod retained_session;
 mod scroll_batch;
@@ -2086,32 +2087,7 @@ where
     }
 }
 
-/// Record flow-relative fragment geometry without changing the physical
-/// rectangle consumed by the retained text and paint lanes.
-fn fragment_for_box<Id>(
-    boxes: &GeneratedBoxTree<Id>,
-    box_id: BoxId,
-    physical: Fragment,
-    relative: Fragment,
-    containing: Fragment,
-) -> TreeFragment
-where
-    Id: Copy + Eq + Hash,
-{
-    let flow = boxes[box_id].flow;
-    if flow.is_horizontal() {
-        TreeFragment::from_horizontal_physical(box_id, physical)
-    } else {
-        let logical = flow.logical_rect(
-            relative,
-            PhysicalSize {
-                width: containing.width,
-                height: containing.height,
-            },
-        );
-        TreeFragment::from_physical_with_logical(box_id, physical, logical, flow)
-    }
-}
+use retained_geometry::fragment_for_box;
 
 /// The structural fragments Buckram emitted for each live table, keyed by the
 /// grid box that owns them.
@@ -2201,7 +2177,8 @@ where
                     );
                     let id = output.fragments.push(
                         fragment
-                            .with_baselines(fragment_baselines(tree, boxes, node, box_id, rect)),
+                            .with_baselines(fragment_baselines(tree, boxes, node, box_id, rect))
+                            .with_used_margins(tree.used_margins(node)),
                         parent,
                         parent,
                     );
@@ -2519,7 +2496,8 @@ where
                     };
                     let mut fragment =
                         TreeFragment::from_physical_with_logical(box_id, piece, logical, flow)
-                            .with_baselines(baselines);
+                            .with_baselines(baselines)
+                            .with_used_margins(tree.used_margins(node));
                     let (resumed_ancestor, split_ancestor) = tree.column_slice(node);
                     if boxes.origin_node(box_id)
                         .and_then(|node| styles.get(node))
@@ -2547,7 +2525,8 @@ where
                 } else {
                     output.fragments.push(
                         fragment_for_box(boxes, box_id, rect, relative_rect, cursor.containing)
-                            .with_baselines(baselines),
+                            .with_baselines(baselines)
+                            .with_used_margins(tree.used_margins(node)),
                         parent,
                         parent,
                     )

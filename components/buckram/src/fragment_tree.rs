@@ -15,10 +15,11 @@ use std::{
 use crate::{
     BoxId, BreakToken, ContainingBlock, CssBoxTree, FlowAxes, Fragmentainer, FragmentainerId,
     FragmentainerKind, FragmentationContext, FragmentationContextId, LogicalRect, PhysicalOffset,
-    PhysicalRect, PhysicalSize,
+    PhysicalRect, PhysicalSides, PhysicalSize,
 };
 
 mod splice;
+mod retained_geometry;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FragmentId(u32);
@@ -117,6 +118,7 @@ pub struct Fragment {
     pub overflow: LogicalRect,
     flow: FlowAxes,
     physical_rect: PhysicalRect,
+    used_margins: Option<PhysicalSides<f32>>,
 }
 
 impl Fragment {
@@ -140,6 +142,7 @@ impl Fragment {
             overflow: logical_rect,
             flow: FlowAxes::HORIZONTAL_LTR,
             physical_rect: rect,
+            used_margins: None,
         }
     }
 
@@ -167,6 +170,7 @@ impl Fragment {
             overflow: logical_rect,
             flow,
             physical_rect: flow.physical_rect(logical_rect, containing_block),
+            used_margins: None,
         }
     }
 
@@ -196,6 +200,7 @@ impl Fragment {
             overflow: logical_rect,
             flow,
             physical_rect,
+            used_margins: None,
         }
     }
 
@@ -253,14 +258,6 @@ impl Fragment {
         self.physical_rect
     }
 
-    /// Attach formatting-context baseline outputs before the fragment enters
-    /// the tree. The values remain logical offsets and are not derived from
-    /// the physical rectangle.
-    pub fn with_baselines(mut self, baselines: Baselines) -> Self {
-        debug_assert!(Baselines::new(baselines.first, baselines.last).is_some());
-        self.baselines = baselines;
-        self
-    }
 }
 
 /// K0 compatibility for physical consumers. The fragment tree still owns the

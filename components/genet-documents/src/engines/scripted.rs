@@ -19,6 +19,10 @@ use document_session_api::session_engine::{
 use netrender::Scene;
 
 use super::*;
+mod authoring;
+#[cfg(feature = "scripted")]
+mod authored_events;
+pub use authored_events::{AuthoredScriptedCallback, DeferredDomWork};
 
 #[cfg(feature = "scripted")]
 type ScriptedOptionsFactory =
@@ -114,7 +118,9 @@ where
         if request.viewport.0 > 0 && request.viewport.1 > 0 {
             options.viewport = Some(request.viewport);
         }
-        let doc = match (&request.body, &request.http_response) {
+        let source = authoring::ScriptedSourceMount::new(request, &mut options);
+        let body = source.as_ref().map(authoring::ScriptedSourceMount::body).or(request.body.as_deref());
+        let doc = match (body, &request.http_response) {
             (Some(body), Some(response)) => {
                 let final_address = genet_livery::NavigationFragment::response_address(
                     &request.address,
@@ -149,18 +155,8 @@ where
             ),
         }
         .map_err(SessionError::SpawnFailed)?;
-        let mut session = ScriptedDocumentSession {
-            doc,
-            address: navigation.script_visible_url,
-            pressed_target: None,
-            pointer_active: false,
-            pending_key_text: None,
-            external_textures: Vec::new(),
-            collection_stats: (0, 0),
-            a11y_revision: std::cell::Cell::new(0),
-            a11y_cache: std::cell::RefCell::new(None),
-            validation_alert_id: std::cell::Cell::new(None),
-        };
+        let mut session = ScriptedDocumentSession::new_at(doc, navigation.script_visible_url);
+        session.source_mount = source.map(|source| source.finish(&mut session.doc));
         if request.hidden {
             session.doc.set_hidden(true);
         }
@@ -175,6 +171,8 @@ where
 pub struct ScriptedDocumentSession<E: script_engine_api::ScriptEngine> {
     doc: genet_scripted::LiveryScriptedDocument<E>,
     address: String,
+    authored_events: Option<authored_events::BindingsHandle>,
+    source_mount: Option<super::source_mount::SourceMount>,
     pressed_target: Option<genet_scripted_dom::NodeId>,
     pointer_active: bool,
     /// Whether the Text item paired with the last keydown may insert text.
@@ -202,24 +200,6 @@ impl<E: script_engine_api::ScriptEngine + 'static> ScriptedDocumentSession<E> {
     /// The latest frame's layout or paint translation failure, if any.
     pub fn last_error(&self) -> Option<&str> {
         self.doc.last_error()
-    }
-
-    pub fn new_at(
-        doc: genet_scripted::LiveryScriptedDocument<E>,
-        address: impl Into<String>,
-    ) -> Self {
-        Self {
-            doc,
-            address: address.into(),
-            pressed_target: None,
-            pointer_active: false,
-            pending_key_text: None,
-            collection_stats: (0, 0),
-            external_textures: Vec::new(),
-            a11y_revision: std::cell::Cell::new(0),
-            a11y_cache: std::cell::RefCell::new(None),
-            validation_alert_id: std::cell::Cell::new(None),
-        }
     }
 
     /// The neutral accessibility projection of the **top** browsing context's
@@ -334,18 +314,12 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
     }
 
     fn frame(&mut self, width: u32, height: u32) -> Scene {
-        let frame = self.doc.frame_with_external_textures(width, height);
-        self.external_textures = frame
-            .external_textures
-            .into_iter()
-            .map(|draw| document_session_api::SessionExternalTextureDraw {
-                texture_key: draw.texture_key,
-                dest_rect: draw.dest_rect,
-                opacity: draw.opacity,
-                scene_op_boundary: draw.scene_op_boundary,
-            })
-            .collect();
-        frame.scene
+        self.frame_with_authoring(width, height)
+    }
+    fn apply_host_mutations(&mut self, mutations: &[document_session_api::session_engine::HostMutation])
+        -> Result<document_session_api::session_engine::HostMutationReport, SessionError>
+    {
+        Ok(self.apply_live_mutation_batch(mutations))
     }
     fn try_frame(&mut self, width: u32, height: u32) -> Result<Scene, String> {
         let scene = self.frame(width, height);
@@ -608,9 +582,18 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
             }),
         })
     }
-    /// Observation extras (extract, dom_snapshot, dispatch_event, dom stats)
-    /// stay on the concrete type until the observation contract lands
-    /// (session-engines plan phase 3 rescope); hosts reach them here.
+    fn authoring_reads(&self) -> Option<&dyn document_session_api::authoring_reads::AuthoringReads> {
+        Some(self)
+    }
+
+    fn source_revision_editing(&mut self) -> Option<&mut dyn document_session_api::source_revisions::SourceRevisionEditing> {
+        self.has_current_source_mount().then_some(self)
+    }
+
+    fn author_stylesheet_editing(&mut self) -> Option<&mut dyn document_session_api::authoring_stylesheet::AuthorStylesheetEditing> {
+        Some(self)
+    }
+
     fn as_any_ref(&self) -> &dyn Any {
         self
     }

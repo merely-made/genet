@@ -1327,7 +1327,10 @@ T3's ordinary image-composition receipt.
 ## Deliberate exclusions
 
 - A perspective-correct rasterization path. Vello is affine; a perspective
-  divide that cannot be expressed affinely is reported as a gap.
+  divide that cannot be expressed affinely is reported as a gap in this
+  plan. The separate [authoring lane](2026-12-07_live_authoring_plan.md)
+  takes that gap with Netrender under live-authoring D47 so paint and guides
+  agree, including at CSS flat boundaries.
 - Extending the browsing-context tree, child-document loading, or anything else
   the iframes plan owns. T3 reuses the existing custom-leaf slot, not a new
   browsing context.

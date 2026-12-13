@@ -89,8 +89,7 @@ pub struct LiveryPaintList {
     canvas_slots: Vec<CanvasSlot>,
     #[serde(skip)]
     next_slot_order: u64,
-    /// T1's named lowering gaps. The renderer is affine, so a perspective
-    /// divide is reported here and approximated, never silently dropped.
+    /// Deliberate losses of meaning in the current lowering.
     #[serde(skip)]
     transform_gaps: Vec<TransformGap>,
 }
@@ -107,8 +106,8 @@ pub struct TransformGap {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TransformGapKind {
-    /// The accumulated matrix has a perspective divide. Vello reads the planar
-    /// six cells, so the orthographic projection of the same matrix is used.
+    /// Legacy report from the affine-only lowering, which used the
+    /// orthographic projection in place of the perspective divide.
     PerspectiveDivide,
 }
 
@@ -1043,9 +1042,6 @@ fn emit_node<D>(
             fragments.get(id).and_then(|fragment| {
                 let parent = transform_parent(dom, styles, fragments, id);
                 let context = transform_context_for_node(dom, styles, fragments, id)?;
-                if let Some((_, unflattened)) = element_matrix(style, fragment, parent, context) {
-                    record_transform_gap(&unflattened, fragment, list);
-                }
                 transform_spec(style, fragment, parent, context)
             })
         });
@@ -1388,7 +1384,7 @@ where
 /// fixup boxes carry no style; the owned table wrapper carries its table's
 /// transform context around both the grid and captions. `display: contents`
 /// contributes no box at all.
-fn generated_parent_node<Id>(fragments: &LiveryLayout<Id>, id: Id) -> Option<Id>
+pub(crate) fn generated_parent_node<Id>(fragments: &LiveryLayout<Id>, id: Id) -> Option<Id>
 where
     Id: Copy + Eq + Hash,
 {
@@ -3003,11 +2999,12 @@ impl<'a> DeferredCollapsedBorders<'a> {
 /// context is keyed off each item's own `preserve-3d` parent rather than off
 /// the walk's parent: a context whose own box establishes no stacking context
 /// still owns its children's depth order.
-fn sort_preserve_3d_runs<D>(
+pub(crate) fn sort_preserve_3d_runs<D, Item>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
     fragments: &LiveryLayout<D::NodeId>,
-    items: &mut [StackingItem<D::NodeId>],
+    items: &mut [Item],
+    stacking_key: impl Fn(&Item) -> (i32, D::NodeId),
 ) where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
@@ -3018,17 +3015,18 @@ fn sort_preserve_3d_runs<D>(
                 .is_some_and(TransformContextFacts::preserves_3d)
         })
     };
+    let run_key = |item: &Item| { let (level, id) = stacking_key(item); (level, context(id)) };
     let mut start = 0;
     while start < items.len() {
-        let key = (items[start].level, context(items[start].id));
+        let key = run_key(&items[start]);
         let mut end = start + 1;
-        while end < items.len() && (items[end].level, context(items[end].id)) == key {
+        while end < items.len() && run_key(&items[end]) == key {
             end += 1;
         }
         if key.1.is_some() && end - start > 1 {
             items[start..end].sort_by(|left, right| {
-                let left = transformed_depth(dom, styles, fragments, left.id);
-                let right = transformed_depth(dom, styles, fragments, right.id);
+                let left = transformed_depth(dom, styles, fragments, stacking_key(left).1);
+                let right = transformed_depth(dom, styles, fragments, stacking_key(right).1);
                 left.partial_cmp(&right)
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
@@ -3067,7 +3065,7 @@ fn emit_children_in_stacking_order<D>(
         None,
     );
     items.sort_by_key(|item| item.level);
-    sort_preserve_3d_runs(dom, styles, fragments, &mut items);
+    sort_preserve_3d_runs(dom, styles, fragments, &mut items, |item| (item.level, item.id));
     let roots = items
         .iter()
         .filter(|item| item.pseudo.is_none())
@@ -3777,8 +3775,7 @@ fn flattens_own_matrix(
 /// order — translate, rotate, scale, then the `transform` list.
 ///
 /// The result is unflattened. `transform_spec` flattens it when the element is
-/// outside a 3D rendering context, and the perspective gap is read from the
-/// unflattened form because flattening is what discards the divide.
+/// outside a 3D rendering context.
 pub(crate) fn element_matrix(
     style: &ComputedValues,
     fragment: &Fragment,
@@ -3858,11 +3855,18 @@ pub(crate) fn transform_spec(
     // its transform flattened. The renderer composes the pushed 4x4s, so the
     // flattening has to happen here rather than at rasterization.
     let matrix = if flattens_own_matrix(context, parent) {
-        Matrix3D::from(matrix.to_affine_2d())
+        flatten_onto_plane(matrix)
     } else {
         matrix
     };
-    let transform = Matrix3D::translation(-origin.x, -origin.y, 0.0).multiply(&matrix);
+    // Affine consumers can factor the origin into a separate translation.
+    // A projective origin acts on the whole homogeneous row, so keep that
+    // translation in the resolved matrix instead of adding it to two cells.
+    let (origin, transform) = if matrix.is_affine() {
+        (origin, Matrix3D::translation(-origin.x, -origin.y, 0.0).multiply(&matrix))
+    } else {
+        (LayoutPoint::new(0.0, 0.0), matrix)
+    };
     Some(TransformSpec {
         origin,
         transform: layout_transform(&transform),
@@ -3915,7 +3919,7 @@ where
         };
         if let Some((_, matrix)) = element_matrix(style, fragment, parent, context) {
             let matrix = if flattens_own_matrix(context, parent) {
-                Matrix3D::from(matrix.to_affine_2d())
+                flatten_onto_plane(matrix)
             } else {
                 matrix
             };
@@ -4026,22 +4030,14 @@ where
     if depth.is_finite() { depth } else { 0.0 }
 }
 
-/// Record the affine approximation of a non-affine matrix as a named gap.
-fn record_transform_gap(matrix: &Matrix3D, fragment: &Fragment, list: &mut PaintBuilder<'_>) {
-    if matrix.is_affine() {
-        return;
-    }
-    let gap = TransformGap {
-        kind: TransformGapKind::PerspectiveDivide,
-        border_rect: LayoutRect::new(
-            LayoutPoint::new(fragment.x, fragment.y),
-            LayoutPoint::new(fragment.x + fragment.width, fragment.y + fragment.height),
-        ),
-        projection: [matrix.at(3, 0), matrix.at(3, 1), matrix.at(3, 2)],
-    };
-    if !list.transform_gaps.contains(&gap) {
-        list.transform_gaps.push(gap);
-    }
+/// Flatten depth at a flat rendering-context boundary, while keeping the
+/// projective mapping of both planes (the fourth row is not an affine row).
+fn flatten_onto_plane(matrix: Matrix3D) -> Matrix3D {
+    let m = matrix.0;
+    Matrix3D([
+        m[0], m[1], 0.0, m[3], m[4], m[5], 0.0, m[7], 0.0, 0.0, 1.0, 0.0,
+        m[12], m[13], 0.0, m[15],
+    ])
 }
 
 pub(crate) fn descendant_clip(

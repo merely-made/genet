@@ -1,6 +1,6 @@
 # Live document authoring
 
-**Status (2026-12-08): plan. Rulings D1 to D45 stand and no question is open; lanes are defined and none is cut.**
+**Status (2026-12-12): implementation underway. Rulings D1 to D47 stand.**
 Successor to the
 [2026-12-05 plan](archive_docs/2026-12-07/2026-12-05_live_authoring_plan.md),
 which is archived whole. That file holds the 28 rulings in Mark's words, five
@@ -8,7 +8,7 @@ passes of findings, and the comparisons with HyperCard, Decker, Djot, Makepad,
 WIT and the markup dialects. This plan keeps the rulings as a digest, the
 contracts as the rulings left them, the feature targets, the lanes and the
 open questions. A new ruling is recorded in [Decisions](#decisions) and
-takes the next key, `live-authoring D46`. Checkpoints that return to Mark are listed in
+takes the next key, `live-authoring D48`. Checkpoints that return to Mark are listed in
 [Open design questions](#open-design-questions).
 
 ## Outcome
@@ -31,7 +31,7 @@ repositories' own plans.
 
 ## Rulings
 
-A digest of `live-authoring D1` to `D45`, each as it stands after the rulings
+A digest of `live-authoring D1` to `D47`, each as it stands after the rulings
 that refined it. The records of D1 to D28, with Mark's words, outcomes and
 `Links:` lines, exist once, in the archived plan's Decisions section; D29
 on are in [Decisions](#decisions) below. A lane brief quotes the record.
@@ -50,11 +50,11 @@ Source and Save:
   the HTML, CSS and script adapters. Inker's `nematic` and `illume` own Djot,
   Markdown and the smolweb formats. The splice crate and the adapter trait
   sit in Genet's `components/shared`, and Knot consumes both.
-- **D5, D17.** HTML byte ranges come from a patch-only fork of html5ever
-  under `mark-ik`, cut at the 0.40.1 release commit and named by branch in
-  Genet's manifests. It reports each token's start and end in the primary
-  stream and each attribute's name and value ranges, and leaves tokenization
-  unchanged. Turnstone, Inker and Knot get it through Genet.
+- **D5, D17, D46.** HTML byte ranges come from a source-patched html5ever
+  vendored by Genet as a path library, with its upstream release revision
+  recorded and no separate publication. It reports each token's start and end
+  in the primary stream and each attribute's name and value ranges, and leaves
+  tokenization unchanged. Turnstone, Inker and Knot get it through Genet.
 - **D18.** The first token whose extents differ between the live parse and
   the script-free parse ends their join. Pieces after it carry no range and
   are edited through source only. Nothing rejoins.
@@ -93,6 +93,9 @@ Applying a change:
   `addEventListener`'s duplicate check.
 - **D20.** Authoring reads sit on their own trait, reached by one
   `DocumentSession` method. The functions underneath take a `ScriptedDom`.
+- **D47.** Genet and Netrender own perspective-correct painting and the
+  matching authoring coordinates together. An affine match to today's paint
+  or a perspective guide over orthographic paint does not qualify.
 
 Handlers:
 
@@ -370,6 +373,27 @@ D41 Inker's and D43 the WebAssembly pages plan's.
   Cambium can use the same call.
   Links: area Authoring · amends live-authoring D33 · summary Dispatch returns after the walk so the caller applies batches before activation.
 
+- **live-authoring D46. Vendor html5ever in Genet (Mark, 2026-12-12):**
+  after checking the latest release and the local Taffy precedent, Mark ruled:
+  “Vendor html5ever as a Genet path library under support/patches, recording its upstream revision. No separate publication.”
+  Outcome: *refines*. The cached html5ever 0.40.1 release records upstream
+  `d7232d746d3112f08926d169591576bd12fe2fdf`, with crates.io checksum
+  `456a1a377e608e555d22ddab27ac0114bc7a7b4199078108e34c2aeae6c9b130`.
+  Retain the upstream dual license and crates.io `markup5ever`.
+  Links: area Authoring · amends live-authoring D5 · amends live-authoring D17 · summary Vendor html5ever in Genet and record the upstream release revision.
+
+- **live-authoring D47. Qualify painted perspective with the guides (Mark,
+  2026-12-12):** “Include Netrender and fix the painted perspective and guide
+  coordinates together.” Outcome: *refines* D20. The [Genet transforms
+  plan](2026-09-12_css_3d_transforms_and_first_frame_plan.md#deliberate-exclusions)
+  intentionally stopped at an affine approximation. Genet's flat boundary
+  also dropped the homogeneous row before Netrender saw it. This lane extends
+  both owners. Mark selected same-device element surface projection across
+  Classic, sparse GPU and sparse CPU, while leaving room to reconsider if
+  provider-level changes prove meaningfully better. Paint and authoring
+  queries share the same homogeneous plane math through `paint_list_api`.
+  Links: area Authoring · amends live-authoring D20 · summary Painted perspective and authoring guides must agree across Genet and Netrender.
+
 ## Contracts
 
 The names below describe responsibilities, not crate names or a frozen API.
@@ -488,7 +512,7 @@ finished trees. A source token may feed several live instances, and a live
 node may have distinct markup, style, and behavior owners. Associate ranges
 with the parser operation that actually consumed them; parser recovery may
 create or relocate nodes without introducing a new writable origin. HTML
-ranges come from the html5ever fork (D5, D17): each token's start and end in
+ranges come from vendored html5ever (D5, D17, D46): each token's start and end in
 the primary stream and each attribute's name and value ranges, in decoded
 text. A5's map takes them to file bytes.
 
@@ -903,7 +927,7 @@ and return at any choice with more than one defensible answer.
 | A8 File owner for Ortet | haiku | `ports/ortet`: new module | none | A local-file owner issues file keys and revisions, stages on the same volume, refuses a save whose expected revision is stale, acknowledges per file, and writes nothing for an unchanged file. Tests cover a stale revision, a failed write beside a successful one and an edit made during a save. |
 | A9 Mutation cost at authoring sizes | haiku | none (measurement) | none | Ortet `--mutate --timing-json` at 500, 2,000 and 10,000 elements for one attribute, one text and one child mutation, on the Livery session, the only one that takes host mutations today. One Findings line with the work per mutating frame at each size. |
 | A10 Engine writes on a scripted page (D13) | opus | `genet-scripted`: new module | none | A write the engine makes for reconcile on a page with JavaScript queues mutation-observer records, runs custom-element reactions, re-evaluates a changed `<style>`, and leaves dirty form-control state alone when a default attribute changes. One test for each on Bole and on Vano. |
-| B1 HTML token ranges (D5, D17, D18) | sonnet | patch-only html5ever fork under `mark-ik`, cut at the 0.40.1 release commit and named by branch in Genet's manifests; `genet-scripted-dom`: new module | A5 | Every start tag, end tag, attribute name, attribute value, text run, character reference, comment and raw-text body the tokenizer consumes from the primary byte stream has a `Piece`. `document.write` input and parser-inserted elements have none. Each parsed element records its origin, `Token` or `Implied { reason }`, and an `implied_end`, the start of the token that closed it (D35). Offsets hold across `reclaim_input` and interleaved `document.write`: each queued chunk carries its primary-stream base, or none. The fork keeps crates.io `markup5ever`. Over the 73,135 WPT `.html` files pieces tile each file and decode to the tokenizer's values; a piece whose tree value differs carries the reason. After the first token whose extents differ between the live and script-free parses, pieces carry no range and name the reason; a test writes an unclosed tag through `document.write`. The WPT parsing directories show zero `pass -> anything else`. |
+| B1 HTML token ranges (D5, D17, D18) | sonnet | vendored html5ever 0.40.1 path library under `support/patches/html5ever` (D46); `genet-scripted-dom`: new module | A5 | Every start tag, end tag, attribute name, attribute value, text run, character reference, comment and raw-text body the tokenizer consumes from the primary byte stream has a `Piece`. `document.write` input and parser-inserted elements have none. Each parsed element records its origin, `Token` or `Implied { reason }`, and an `implied_end`, the start of the token that closed it (D35). Offsets hold across `reclaim_input` and interleaved `document.write`: each queued chunk carries its primary-stream base, or none. The vendored library keeps crates.io `markup5ever`. Over the 73,135 WPT `.html` files pieces tile each file and decode to the tokenizer's values; a piece whose tree value differs carries the reason. After the first token whose extents differ between the live and script-free parses, pieces carry no range and name the reason; a test writes an unclosed tag through `document.write`. The WPT parsing directories show zero `pass -> anything else`. |
 | B2 HTML text map | sonnet | `genet-scripted-dom`: new module | A5, B1 | A DOM text byte offset maps to a source byte and back across character references and newline normalization, in text and in attribute values (D34). One rendered run built from several pieces resolves each caret position to one piece. With A7's display-to-DOM map, a shaped position under indented, collapsed or transformed text reaches the right source byte. |
 | B3 Reconcile (D3, D13) | opus | `genet-scripted-dom`: new modules for the core over `LayoutDomMut`; one capability method in `document-session-api`; session wiring | A1, B1; A10 for a scripted page | The four steps under "Source changes against a tree scripts have changed", applied through `LayoutDomMut` with the script-change mark per node for moves and removals and per field for attributes and text (D30). A changed `data-on-*`, `data-oncapture-*` or `data-handlers` attribute binds, retargets or unbinds through D37's map (D32, D36). An attribute or structural edit on an implied element is refused with reason `implied-element`, and a `WriteTag` intention writes the tag visibly; an insertion after an implicitly closed element writes its end tag first (D35). Shadow roots and template contents reconcile in place as extra child lists. A `<script>` reconcile inserts or changes enters the runtime's `already_started` set. A before-remove hook lets a host park a region before its enclosing element goes. The core takes a `ScriptedDom` and needs no session, so Cambium can call it. Tests cover a script-removed node, a script-moved node, a reordered keyed list that keeps per-instance form values through a move, a handler-written class kept beside an inspector class edit, a region parked through a removal and its undo, and a typed intention whose prediction disagrees with the reparse. |
 | B4 Listener rebind and binding map (D19, D26) | opus | `script-runtime-api/events.rs` and the listener bootstrap in `lib.rs`, `genet-events` | A4, B5's binding map (D37) | `genet-events`' binding map covers `Owner::SCRIPT` listeners per mount and handler generation. Rebinding swaps the callable in place on Bole and Vano. The next dispatch calls the new function, and A4's trace records the generation of each call. A timer the old function scheduled runs its old closure. After a rebind, `removeEventListener` with the old or the new function removes the listener and `addEventListener` with either is a duplicate; a function that has been collected leaves no entry. An old trace cannot open the new definition. |
@@ -918,13 +942,46 @@ and return at any choice with more than one defensible answer.
 
 ## Open design questions
 
-None. Every question was answered as D3 to D45; D34 to D45 closed the last
+None in the original Genet scope. D34 to D45 closed the previously listed
 eleven and one fork found while researching them (2026-12-08). Graphshell
 carries D38, D39, D40 and D42, and Inker D41, under their own plans; the
 WebAssembly pages plan carries D43. A lane brief still stops and returns at
 any choice with more than one defensible answer.
 
 ## Findings
+
+- **B1, current WPT source census** (2026-12-13). All 69,460 tracked HTML
+  fixtures tile the file in 21,179,831 pieces. The fixed tokenizer has zero
+  bounds or overlap failures and zero unmapped fields; the broken control
+  had 83,558 unmapped fields across 5,466 files. An independent value audit
+  over 9,594,457 tokenizer callbacks found zero mismatches for checked raw
+  or normalized characters, names, literal attribute portions, comments and
+  reference delimiters. It did not independently decode entities. These
+  checks are separate from comparing browser testharness outcomes.
+- **B3, source-backed sessions** (2026-12-13). The owner supplies a file key
+  and revision alongside the spawn body. The session resolves its own
+  parser-to-live identities, accepts only that mount and the current
+  revision, and applies `Patch` plus transported opening-tag identities.
+  Rejected predictions never reach the live tree. A before-remove hook can
+  park a region by its live handle; the core typed entry stays usable on
+  `ScriptedDom`. The owner, rather than the engine, handles file persistence.
+- **A9, headed Ortet mutation cost** (2026-12-13). Median work per frame,
+  attribute / text / child: 500 elements **0.459 / 0.510 / 0.598 s**, 2,000
+  **3.677 / 2.566 / 2.557 s**, 10,000 **40.727 / 34.810 / 33.679 s**. Each of
+  the nine runs applied one write on all 20 measured frames. In the
+  instrument used for the captures the child stream missed an initial
+  removal in warmup; the stream now starts with the paired append. These
+  are unoptimized headed Grid fixtures, not release throughput. Timing JSON
+  is under `Code/testing/genet/authoring-20261212/`.
+- **Paint and authoring coordinates share projective space** (2026-12-13).
+  The headed Ortet fixture uses `perspective(160px) translateZ(42px) rotateY(45deg)`
+  on a box with an image and text. A 480 × 360 capture at 1.5× display scale
+  shows the margin, border, padding, content and DOM-text caret guides. At
+  device pixel (161, 273) the box fill is RGB (213, 88, 71) both with and without
+  the guides; the old affine six-cell control gives paper RGB (245, 243, 236).
+  See `Code/testing/genet/authoring-20261212/ortet-projective-authoring.png`
+  and `ortet-affine-negative.png`. The projective renderer is Netrender
+  `47aacf552`. This establishes geometry, not a comparative speed claim.
 
 Facts the lanes stand on. Each was read in the tree on the date given, in
 the archived plan's passes, and every Genet citation was re-read for this cut
@@ -1051,7 +1108,7 @@ a host-side `already_started` set already exists.
   `document.write` chunks. A count of bytes popped, upstream pull request
   745's approach, drifts there. `layout-dom-api` re-exports `markup5ever`'s
   names ([lib.rs](../components/shared/layout-dom/lib.rs#L23)) and
-  `xml5ever` uses crates.io `markup5ever`, so the fork must not fork it.
+  `xml5ever` uses crates.io `markup5ever`, so the vendored library must keep the registry copy.
 - **Reconcile on a scripted page must not start scripts** (2026-12-08).
   `parser_created_scripts` covers the parse only
   ([parser.rs](../components/genet-scripted-dom/parser.rs#L92)). The runtime
@@ -1236,6 +1293,12 @@ Nine files a lane would touch are over the 600-line ceiling (measured
 code goes in new modules; a lane does not grow an excepted file.
 
 ## Progress
+
+- 2026-12-12: A1 passed its six tests, including 2,048 generated patch cases,
+  and landed on main. The A4, A5 and A8 runtime-independent gates passed in
+  the lane checkout; their commit hooks were not complete in that pass.
+  D46 changes B1's source custody to a vendored path library. D47 extends
+  A7/B9 to the actual painted perspective path in Netrender.
 
 - 2026-12-07: cut from the 2026-12-05 plan under `DOC_POLICY` section 8, on
   Mark's word ("sure"). The old plan moved whole to

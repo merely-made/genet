@@ -89,6 +89,7 @@ pub struct MarkupState {
     /// both for the document's own parse and for a post-parse
     /// `document.open`. `None` = nothing is parsing.
     pub open_stream: Option<OpenStream>,
+    pub(crate) next_source_capture: Option<genet_scripted_dom::html_authoring::LiveHtmlSourceCapture>,
     /// How many `document.write` calls re-entered the token stream, for the
     /// parse report.
     pub writes_applied: usize,
@@ -128,27 +129,8 @@ pub struct OpenStream {
 }
 
 /// Empty the document and begin a source stream over it.
-pub(crate) fn open_stream_begin(host: &mut HostState) {
-    let document = host.dom.document();
-    let children: Vec<NodeId> = host.dom.dom_children(document).collect();
-    for child in children {
-        host.dom.remove_child(child);
-    }
-    // The tree builder caches a handle to the document node at construction, so
-    // the *real* arena is parked before `DocumentParser::new`; a handle minted
-    // from a placeholder carries the placeholder's document tag and trips the
-    // arena's cross-document fence on the first append.
-    let cell = Rc::new(RefCell::new(std::mem::replace(
-        &mut host.dom,
-        ScriptedDom::new(),
-    )));
-    let parser = DocumentParser::new(ParkedDom(Rc::clone(&cell)), Rc::new(ParserPolicy::new()));
-    host.dom = std::mem::replace(&mut *cell.borrow_mut(), ScriptedDom::new());
-    host.dom.set_parsing(true);
-    host.markup.open_stream = Some(OpenStream { cell, parser });
-    host.markup.ready_state = ReadyState::Loading;
-    host.markup.parsed_body_load = None;
-}
+mod source_capture;
+pub(crate) use source_capture::open_stream_begin;
 
 /// Append `source` at the **end** of the stream's input — the document's own
 /// bytes, not a `document.write`.

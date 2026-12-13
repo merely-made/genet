@@ -18,7 +18,7 @@ default = ["image-decode"]
 image-decode = ["genet-livery?/image-decode", "genet-render?/image-decode"]
 # Clean-room Livery implementation of the static HTML session lane.
 livery = [
-    "dep:genet-livery", "dep:genet-scripted-dom", "dep:paint_list_render",
+    "dep:genet-livery", "dep:genet-scripted-dom", "dep:genet-events", "dep:paint_list_render",
     "dep:paint_list_api",
     "dep:genet-render", "dep:url",
 ]
@@ -35,6 +35,7 @@ livery-scripted = ["scripted"]
 genet-browsing = { version = ">=0.1.0,<0.2.0", path = "../shared/browsing-context" }
 # The engine contracts this component implements (SessionEngine<Scene>).
 document-session-api = { workspace = true }
+genet-events = { version = ">=0.1.0,<0.2.0", path = "../genet-events", optional = true }
 # The product-neutral host fetch seam.
 genet-host-api = { workspace = true }
 genet-document-resources = { workspace = true }

@@ -5,11 +5,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Pointer candidates follow the same bounded stacking phases and inverse
-//! 2D geometry as paint, including flattened descendants of scroll containers.
+//! plane geometry as paint, including flattened descendants of scroll containers.
 
 use super::*;
 use crate::{
-    paint::{StackingOrder, stacking_order},
+    paint::{StackingOrder, sort_preserve_3d_runs, stacking_order},
     placement::PlacementState,
 };
 
@@ -223,6 +223,7 @@ where
         let mut items = Vec::new();
         self.collect_stacking(id, &entered.children, &mut items);
         items.sort_by_key(|item| item.order.level());
+        sort_preserve_3d_runs(self.dom, self.styles, self.fragments, &mut items, |item| (item.order.level(), item.id));
         let roots = items
             .iter()
             .filter(|item| !item.pseudo)

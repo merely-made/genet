@@ -32,23 +32,23 @@ mod adoption;
 mod attributes;
 mod character_data;
 pub mod fragment_strings;
-pub use adoption::SubtreeTransferError;
-pub use character_data::CharacterData;
+pub use {adoption::SubtreeTransferError, character_data::CharacterData};
 use fragment_strings::{
     fragment_key, key_projection, map_name, name_projection, scalar_key, scalar_name_key,
 };
 mod custom_elements;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
 mod forms;
-pub use forms::FormControlValueError;
 mod forms_validation;
-pub use forms_validation::{ValidationMessageCatalog, ValidationMessageKind};
+pub use {forms::FormControlValueError, forms_validation::{ValidationMessageCatalog, ValidationMessageKind}};
 mod forms_editing;
 pub use forms_editing::{
     FormEditCommand, FormEditOutcome, form_edit_byte_offset_from_utf16,
     form_edit_utf16_offset_from_byte,
 };
 pub mod form_encoding;
+pub mod html_authoring;
+pub mod source_reconcile;
 pub mod html_encoding;
 pub mod html_source;
 mod forms_submission;
@@ -62,7 +62,6 @@ mod forms_directionality_data;
 pub mod parser;
 mod serialize;
 mod shadow;
-
 pub use shadow::{
     AttachShadowError, ShadowRootInit, ShadowRootMode, SlotAssignmentMode, may_host_shadow_tree,
 };
@@ -330,6 +329,7 @@ pub struct ScriptedDom {
     /// image request.
     image_births: Vec<NodeId>,
     mutations: Vec<DomMutation<NodeId>>,
+    reconcile_observation: Option<source_reconcile::ReconcileObservation>,
     /// Absolute sequence number of the first pending mutation. A second
     /// observer can pair this base with [`Self::pending_mutations`] to read new
     /// facts without stealing them from layout and detect a range it missed.
@@ -536,6 +536,7 @@ impl ScriptedDom {
             root: NodeId(0),
             image_births: Vec::new(),
             mutations: Vec::new(),
+            reconcile_observation: None,
             mutation_base: 0,
             observed: Vec::new(),
             observing: false,
@@ -998,7 +999,7 @@ impl ScriptedDom {
             self.record_disconnected(child);
         }
         if let Some(former_parent) = former_parent {
-            self.mutations.push(DomMutation::Removed {
+            self.record_source_sensitive_mutation(DomMutation::Removed {
                 node: child,
                 former_parent,
             });
@@ -1036,8 +1037,7 @@ impl ScriptedDom {
         let old = self.observing.then(|| value.clone());
         value.push_str(text);
         self.node_mut(node).text = Some(value);
-        self.mutations
-            .push(DomMutation::CharacterDataChanged { node });
+        self.record_source_sensitive_mutation(DomMutation::CharacterDataChanged { node });
         self.record_character_data(node, old);
         self.form_control_children_changed(node);
     }
@@ -1065,8 +1065,7 @@ impl ScriptedDom {
                 | NodeKind::ProcessingInstruction
         ) {
             let old = self.node_mut(node).text.replace(data);
-            self.mutations
-                .push(DomMutation::CharacterDataChanged { node });
+            self.record_source_sensitive_mutation(DomMutation::CharacterDataChanged { node });
             self.record_character_data(node, old);
             self.form_control_children_changed(node);
             return;
@@ -1096,7 +1095,7 @@ impl ScriptedDom {
             self.attach_silent(node, text);
             added.push(text);
         }
-        self.mutations.push(DomMutation::SubtreeReplaced { node });
+        self.record_source_sensitive_mutation(DomMutation::SubtreeReplaced { node });
         self.record_child_list(node, added, removed.clone(), None, None);
         self.reassign_for(node);
         self.form_control_children_changed(node);
@@ -1405,7 +1404,7 @@ impl ScriptedDom {
         for &child in &added {
             self.attach_silent(node, child);
         }
-        self.mutations.push(DomMutation::SubtreeReplaced { node });
+        self.record_source_sensitive_mutation(DomMutation::SubtreeReplaced { node });
         self.record_child_list(node, added.clone(), removed.clone(), None, None);
         self.reassign_for(node);
         self.form_control_children_changed(node);
@@ -2262,7 +2261,7 @@ impl LayoutDomMut for ScriptedDom {
         if let Some(former_parent) = former_parent {
             let previous = self.sibling(child, -1);
             let next = self.sibling(child, 1);
-            self.mutations.push(DomMutation::Removed {
+            self.record_source_sensitive_mutation(DomMutation::Removed {
                 node: child,
                 former_parent,
             });
@@ -2284,7 +2283,7 @@ impl LayoutDomMut for ScriptedDom {
         if self.reaction_recording && self.is_connected(child) {
             self.record_connected(child);
         }
-        self.mutations.push(DomMutation::Inserted {
+        self.record_source_sensitive_mutation(DomMutation::Inserted {
             node: child,
             parent,
         });
@@ -2312,7 +2311,7 @@ impl LayoutDomMut for ScriptedDom {
         if let Some(former_parent) = former_parent {
             let previous = self.sibling(child, -1);
             let next = self.sibling(child, 1);
-            self.mutations.push(DomMutation::Removed {
+            self.record_source_sensitive_mutation(DomMutation::Removed {
                 node: child,
                 former_parent,
             });
@@ -2327,7 +2326,7 @@ impl LayoutDomMut for ScriptedDom {
         if self.reaction_recording && self.is_connected(child) {
             self.record_connected(child);
         }
-        self.mutations.push(DomMutation::Inserted {
+        self.record_source_sensitive_mutation(DomMutation::Inserted {
             node: child,
             parent,
         });
@@ -2393,7 +2392,7 @@ impl LayoutDomMut for ScriptedDom {
         self.form_control_option_subtree_inserted(child, former_select);
         self.form_control_children_changed(parent);
         match from_parent {
-            Some(from_parent) => self.mutations.push(DomMutation::Moved {
+            Some(from_parent) => self.record_source_sensitive_mutation(DomMutation::Moved {
                 node: child,
                 from_parent,
                 to_parent: parent,
@@ -2401,7 +2400,7 @@ impl LayoutDomMut for ScriptedDom {
             // A disconnected node has no subtree state to preserve; record the
             // plain insert this actually is. (The DOM-level `moveBefore` throws
             // there; this layout-side contract stays total.)
-            None => self.mutations.push(DomMutation::Inserted {
+            None => self.record_source_sensitive_mutation(DomMutation::Inserted {
                 node: child,
                 parent,
             }),
@@ -2425,7 +2424,7 @@ impl LayoutDomMut for ScriptedDom {
             self.record_disconnected(node);
         }
         if let Some(former_parent) = former_parent {
-            self.mutations.push(DomMutation::Removed {
+            self.record_source_sensitive_mutation(DomMutation::Removed {
                 node,
                 former_parent,
             });
@@ -2447,8 +2446,7 @@ impl LayoutDomMut for ScriptedDom {
 
     fn set_text(&mut self, node: NodeId, data: &str) {
         let old = self.node_mut(node).text.replace(data.into());
-        self.mutations
-            .push(DomMutation::CharacterDataChanged { node });
+        self.record_source_sensitive_mutation(DomMutation::CharacterDataChanged { node });
         self.record_character_data(node, old);
         self.form_control_children_changed(node);
     }

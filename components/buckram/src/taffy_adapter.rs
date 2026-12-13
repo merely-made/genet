@@ -33,6 +33,7 @@ use crate::{
 };
 
 mod promotion;
+mod retained_geometry;
 mod run;
 #[cfg(test)]
 mod tests;
@@ -853,16 +854,6 @@ impl AlgorithmCore {
 
     pub fn children(&self, id: AlgorithmNodeId) -> &[AlgorithmNodeId] {
         &self.nodes[id.index()].children
-    }
-
-    pub fn layout(&self, id: AlgorithmNodeId) -> AlgorithmLayout {
-        let layout = self.nodes[id.index()].final_layout;
-        AlgorithmLayout {
-            x: layout.location.x,
-            y: layout.location.y,
-            width: layout.size.width,
-            height: layout.size.height,
-        }
     }
 
     /// The formatting coordinate assigned before CSS positioning applies

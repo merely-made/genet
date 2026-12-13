@@ -5,10 +5,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Clean-room Parley adapter for Livery inline formatting.
-
+mod authoring;
 mod cache;
 mod first_letter;
 mod frame_splice;
+pub(crate) use authoring::DisplayOffsets;
 pub(crate) use cache::ShapeKey;
 #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
 mod parallel;
@@ -16,7 +17,6 @@ pub(crate) mod prepared;
 mod shaping;
 mod stats;
 pub use stats::{TextShapingOptions, TextShapingStats};
-
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
@@ -4264,52 +4264,6 @@ where
         self.password_offsets
             .get(&source)
             .map_or(display, |offsets| offsets.source_offset(display))
-    }
-
-    pub(crate) fn caret_rect<F>(
-        &self,
-        source: Id,
-        offset: usize,
-        mut transform: F,
-    ) -> Option<TextRect>
-    where
-        F: FnMut(Id, Fragment) -> TextRect,
-    {
-        let offset = self
-            .password_offsets
-            .get(&source)
-            .map_or(offset, |offsets| offsets.display_offset(offset, false));
-        let cluster = self
-            .text_clusters
-            .iter()
-            .filter(|cluster| cluster.source == source)
-            // Distance from the offset to the cluster, zero when inside it.
-            .min_by_key(|cluster| {
-                cluster
-                    .range
-                    .start
-                    .saturating_sub(offset)
-                    .max(offset.saturating_sub(cluster.range.end))
-            })?;
-        let rect = transform(source, cluster.fragment);
-        let length = cluster.range.end.saturating_sub(cluster.range.start);
-        let fraction = if length == 0 {
-            0.0
-        } else {
-            (offset.clamp(cluster.range.start, cluster.range.end) - cluster.range.start) as f32
-                / length as f32
-        };
-        let fraction = if cluster.rtl {
-            1.0 - fraction
-        } else {
-            fraction
-        };
-        Some(TextRect {
-            x: rect.x + rect.width * fraction,
-            y: rect.y,
-            width: 1.0,
-            height: rect.height,
-        })
     }
 
     pub(crate) fn text_selection<F>(

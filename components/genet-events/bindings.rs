@@ -81,6 +81,34 @@ impl Bindings {
             .filter(|slot| slot.generation == generation)
     }
 
+    /// Attach source tooling to a script slot already installed in the same
+    /// dispatch registry. JavaScript owns callable identity and weak aliases.
+    pub fn record_script(&mut self, target: TargetKey, token: u64, event_type: &str, capture: bool) {
+        self.slots.entry((Owner::SCRIPT, token)).or_insert_with(|| BindingSlot {
+            target, owner: Owner::SCRIPT, token, event_type: event_type.into(), capture, generation: 1,
+        });
+    }
+
+    pub fn script_keys(&self, target: TargetKey, event_type: &str, capture: bool) -> Vec<BindingKey> {
+        let mut keys: Vec<_> = self.slots.values().filter(|slot| {
+            slot.owner == Owner::SCRIPT && slot.target == target && slot.event_type.as_ref() == event_type && slot.capture == capture
+        }).map(|slot| BindingKey { mount: self.mount, owner: slot.owner, token: slot.token }).collect();
+        keys.sort_by_key(|key| key.token);
+        keys
+    }
+
+    pub fn forget_script(&mut self, token: u64) {
+        self.slots.remove(&(Owner::SCRIPT, token));
+    }
+
+    pub fn forget_script_target(&mut self, target: TargetKey) {
+        self.slots.retain(|_, slot| slot.owner != Owner::SCRIPT || slot.target != target);
+    }
+
+    pub fn retain_script_slots(&mut self, mut live: impl FnMut(&BindingSlot) -> bool) {
+        self.slots.retain(|_, slot| slot.owner != Owner::SCRIPT || live(slot));
+    }
+
     pub fn bind(
         &mut self,
         registry: &mut Registry,

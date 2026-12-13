@@ -246,6 +246,15 @@ where
         let Some(target) = self.hit_test(x, y) else {
             return ClickOutcome::None;
         };
+        self.click_on_node(target)
+    }
+
+    /// Apply the click behavior to a node selected before a cancelable walk.
+    /// A handler may have invalidated the old layout or removed this node.
+    pub fn click_on_node(&mut self, target: D::NodeId) -> ClickOutcome {
+        if !self.dom.is_live(target) {
+            return ClickOutcome::None;
+        }
         let focus_target = self.focusable_ancestor(target);
         let focused = focus_target.is_some_and(|id| self.focus(id));
         let href = self.link_ancestor(target);

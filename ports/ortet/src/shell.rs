@@ -48,6 +48,7 @@ use crate::fetch::OrtetFetcher;
 use crate::mutate::MutationPlan;
 use crate::receipt;
 use crate::timing::{FrameTiming, Phase, TimingLog, TimingSummary, json_string};
+mod authoring_guides;
 mod nested_scroll;
 #[cfg(test)]
 mod nested_scroll_tests;
@@ -558,9 +559,7 @@ impl Ortet {
             .then_some(start + config.receipt_timeout);
         #[cfg(not(feature = "scripted"))]
         let _ = wake;
-        let mutations = MutationPlan::resolve(&config.mutations, |prefix| {
-            session.element_ids_with_prefix(prefix)
-        });
+        let mutations = MutationPlan::resolve_for_session(&config.mutations, session.as_ref());
         let timing = TimingLog::new(config.warmup_frames);
         let mut host = Self {
             #[cfg(feature = "scripted")]
@@ -638,7 +637,7 @@ impl Ortet {
         if self.frames == 0 || self.mutations.is_empty() {
             return;
         }
-        let batch = self.mutations.batch(self.frames);
+        let batch = self.mutations.batch(self.frames - 1);
         if batch.is_empty() {
             return;
         }
@@ -1161,6 +1160,7 @@ impl Ortet {
             // session). Present that, not the geometry probe above.
             scene = self.driver_frame(width, height);
         }
+        self.add_authoring_guides(&mut scene);
         timing.frame_us = phase.lap();
         // Drain the engine's phase spans for this frame. On the first frame
         // the parse span, recorded during document spawn, comes with them.
@@ -1378,9 +1378,7 @@ impl ApplicationHandler for Ortet {
                 Ok(page) => {
                     let outcome = self.session_driver().install(page, address);
                     self.present_driver_outcome(&outcome);
-                    self.mutations = MutationPlan::resolve(&self.config.mutations, |prefix| {
-                        self.session.element_ids_with_prefix(prefix)
-                    });
+                    self.mutations = MutationPlan::resolve_for_session(&self.config.mutations, self.session.as_ref());
                     self.start = Instant::now();
                     if self.receipt_deadline.is_some() {
                         self.receipt_deadline = Some(self.start + self.config.receipt_timeout);

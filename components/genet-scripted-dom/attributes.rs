@@ -198,7 +198,7 @@ impl ScriptedDom {
         let old_type = (content_attribute && name.local.as_str() == "type")
             .then(|| old_value.clone())
             .flatten();
-        self.mutations.push(DomMutation::AttributeChanged {
+        self.record_source_sensitive_mutation(DomMutation::AttributeChanged {
             node: element,
             name: crate::name_projection(&name).map_or_else(|| name.clone(), |n| *n),
             old_value: old_value.as_deref().map(|s| crate::key_projection(s).into_owned()),

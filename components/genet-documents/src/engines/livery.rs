@@ -38,13 +38,17 @@ use genet_scripted_dom::{
     FormEditCommand, form_edit_byte_offset_from_utf16, form_edit_utf16_offset_from_byte,
 };
 use layout_dom_api::{
-    FormControlState, LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind, QualName,
+    FormControlState, LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind,
     SelectionDirection,
 };
 use netrender::Scene;
 
 use super::*;
 
+mod author_sheets;
+mod authoring_reads;
+mod authored_events;
+pub use authored_events::{AuthoredDispatchRefusal, AuthoredDocumentCallback, DeferredDocumentWork};
 mod nested_scroll;
 mod root_scroll;
 pub use nested_scroll::NestedScrollPaint;
@@ -249,7 +253,7 @@ impl<Fetch: ResourceFetcher + Send + Sync> SessionEngine<Scene> for LiverySessio
                     .content_type
                     .clone()
                     .or_else(|| Some("text/html".to_string())),
-                bytes: body.as_bytes().to_vec(),
+                bytes: if request.source_revision.is_some() { request.body_bytes().unwrap_or_default() } else { body.as_bytes() }.to_vec(),
             },
             None => self
                 .fetcher
@@ -264,6 +268,9 @@ impl<Fetch: ResourceFetcher + Send + Sync> SessionEngine<Scene> for LiverySessio
             .map_or(source_response.final_url.as_str(), |(resource, _)| resource)
             .to_owned();
         let decoded = match &request.body {
+            Some(_) if request.source_revision.is_some() && request.body_bytes.is_some() => decode_html_document(
+                &source_response.bytes, request.content_type.as_deref(), self.decode_options,
+            ),
             Some(source) => genet_scripted_dom::html_encoding::DecodedHtmlDocument {
                 source: source.clone(),
                 encoding: DocumentEncoding::default(),
@@ -316,25 +323,6 @@ pub(crate) fn element_with_id<D: LayoutDom>(dom: &D, id: &str) -> Option<D::Node
 }
 
 /// One detached element with an optional class and one optional text child.
-#[cfg(feature = "livery")]
-fn new_element<D: LayoutDomMut>(
-    dom: &mut D,
-    qual: &dyn Fn(&str) -> QualName,
-    tag: &str,
-    class: Option<&str>,
-    text: Option<&str>,
-) -> D::NodeId {
-    let child = dom.create_element(qual(tag));
-    if let Some(class) = class {
-        dom.set_attribute(child, qual("class"), class);
-    }
-    if let Some(text) = text {
-        let text_node = dom.create_text(text);
-        dom.append_child(child, text_node);
-    }
-    child
-}
-
 /// Every element `id` beginning with `prefix`, in document order.
 #[cfg(feature = "livery")]
 fn collect_ids_with_prefix<D: LayoutDom>(
@@ -466,7 +454,7 @@ impl<Fetch> LiverySessionEngine<Fetch> {
     fn spawn_livery_document_with_resources(
         &self,
         request: &SessionSpawnRequest,
-        dom: genet_scripted_dom::ScriptedDom,
+        mut dom: genet_scripted_dom::ScriptedDom,
         source_response: ResourceResponse,
         navigation: genet_livery::NavigationFragment,
         resources: ResolvedDocumentResources,
@@ -475,6 +463,13 @@ impl<Fetch> LiverySessionEngine<Fetch> {
     ) -> Result<Box<dyn DocumentSession<Scene>>, SessionError> {
         let encoding = dom.document_encoding(dom.document()).unwrap_or_default();
         let decode_options = dom.html_decode_options();
+        let source_mount = (request.body_bytes() == Some(source_response.bytes.as_slice()))
+            .then(|| super::source_mount::PendingSourceMount::new(request, decode_options))
+            .flatten().map(|pending| {
+                let mount = pending.finish(&dom, None);
+                mount.state.observe_live(&mut dom);
+                mount
+            });
         let layer = self
             .host_layer
             .as_ref()
@@ -554,6 +549,7 @@ impl<Fetch> LiverySessionEngine<Fetch> {
             editor: None,
             pending_key_text: None,
             editor_drag: None,
+            events: None,
             active_form: None,
             pressed_submit: None,
             pressed_target: None,
@@ -566,6 +562,7 @@ impl<Fetch> LiverySessionEngine<Fetch> {
             last_error: None,
             resources,
             source_response,
+            source_mount,
             find_state: DocumentFindState::empty(DocumentFindQuery::default()),
             find_ranges: Vec::new(),
             pending_fragment: (!navigation.text_directives.is_empty()
@@ -680,6 +677,7 @@ pub struct LiveryDocumentSession {
     pub(crate) editor: Option<EditableControl>,
     pending_key_text: Option<bool>,
     editor_drag: Option<EditableDrag>,
+    events: Option<authored_events::AuthoredEvents>,
     pub(crate) active_form: Option<genet_scripted_dom::NodeId>,
     pressed_submit: Option<genet_scripted_dom::NodeId>,
     pressed_target: Option<genet_scripted_dom::NodeId>,
@@ -692,6 +690,7 @@ pub struct LiveryDocumentSession {
     last_error: Option<String>,
     pub(crate) resources: ResolvedDocumentResources,
     source_response: ResourceResponse,
+    source_mount: Option<super::source_mount::SourceMount>,
     find_state: DocumentFindState,
     find_ranges: Vec<genet_livery::TextRange<genet_scripted_dom::NodeId>>,
     pending_fragment: Option<genet_livery::NavigationFragment>,
@@ -1208,8 +1207,13 @@ impl LiveryDocumentSession {
 
     fn commit_active_edit(&mut self) {
         if let Some(node) = self.editor.as_ref().map(|editor| editor.node).or(self.focused_node) {
+            if !self.doc.dom().is_live(node) { return; }
+            let changed = self.events.is_some() && self.doc.dom().form_control_interaction_state(node)
+                .is_some_and(|state| state.user_edit_pending && state.user_edit_initial_value.as_deref()
+                    != self.doc.dom().form_control_value(node).as_deref());
             self.doc
                 .mutate_dom(|dom| dom.commit_form_control_user_edit(node));
+            if changed { let _ = self.dispatch_authored_action(node.raw(), "change", &[]); }
         }
     }
 
@@ -1355,8 +1359,23 @@ impl LiveryDocumentSession {
         let hit = self.doc.hit_test(x, y);
         let submit = hit.and_then(|node| self.submit_ancestor(node))
             .map(|node| (node, self.submit_position(node, x, y)));
+        if let Some(target) = hit.filter(|_| self.events.is_some()) {
+            return self.authored_click(target, |session| session.click_default(target, submit));
+        }
         self.activate_hit(x, y);
-        match self.doc.click_at(x, y) {
+        let click = self.doc.click_at(x, y);
+        self.resolve_click(click, submit)
+    }
+
+    fn click_default(&mut self, target: genet_scripted_dom::NodeId, submit: Option<(genet_scripted_dom::NodeId, (u32, u32))>) -> SessionClick {
+        if !self.doc.dom().is_live(target) { return SessionClick::Handled; }
+        self.activate_node(Some(target));
+        let click = self.doc.click_on_node(target);
+        self.resolve_click(click, submit)
+    }
+
+    fn resolve_click(&mut self, click: genet_livery::ClickOutcome, submit: Option<(genet_scripted_dom::NodeId, (u32, u32))>) -> SessionClick {
+        match click {
             genet_livery::ClickOutcome::None => SessionClick::Miss,
             genet_livery::ClickOutcome::Focused | genet_livery::ClickOutcome::Scrolled => {
                 submit.map_or(SessionClick::Handled, |(submit, position)| self.submit_click(submit, position))
@@ -1366,7 +1385,11 @@ impl LiveryDocumentSession {
     }
 
     fn activate_hit(&mut self, x: f32, y: f32) {
-        let Some(hit) = self.doc.hit_test(x, y) else {
+        self.activate_node(self.doc.hit_test(x, y));
+    }
+
+    fn activate_node(&mut self, node: Option<genet_scripted_dom::NodeId>) {
+        let Some(hit) = node else {
             self.commit_active_edit();
             self.focused_node = None;
             self.editor = None;
@@ -1410,8 +1433,8 @@ impl LiveryDocumentSession {
             encode_text_plain, encode_multipart_auto, UTF_8};
         use genet_scripted_dom::FormEntryValue;
         let dom = self.doc.dom();
-        if dom.tree_root(form) != Some(dom.document()) || submitter.is_some_and(|id|
-            !dom.is_form_submit_button(id) || dom.form_control_form_owner(id) != Some(form)
+        if !dom.is_live(form) || dom.tree_root(form) != Some(dom.document()) || submitter.is_some_and(|id|
+            !dom.is_live(id) || !dom.is_form_submit_button(id) || dom.form_control_form_owner(id) != Some(form)
                 || dom.form_control_is_disabled(id).unwrap_or(true)) {
             return SessionClick::Handled;
         }
@@ -1437,6 +1460,11 @@ impl LiveryDocumentSession {
                 return SessionClick::Handled;
             }
         }
+        if self.events.is_some() && !matches!(self.dispatch_authored_action(form.raw(), "submit", &[]), Ok(true)) {
+            return SessionClick::Handled;
+        }
+        let dom = self.doc.dom();
+        if !dom.is_live(form) { return SessionClick::Handled; }
         let choose = |name: &str, override_name: &str| submitter
             .and_then(|id| self.attribute(id, override_name)).or_else(|| self.attribute(form, name));
         let method = choose("method", "formmethod").unwrap_or("get");
@@ -1526,10 +1554,7 @@ impl LiveryDocumentSession {
         let Some(node) = self.editor.as_ref().map(|editor| editor.node) else {
             return false;
         };
-        self.doc
-            .mutate_dom(|dom| dom.apply_form_control_user_edit(node, command))
-            .0
-            .accepted()
+        self.edit_with_authored_events(node, command)
     }
 
     fn insert_text(&mut self, text: &str) -> bool {
@@ -2082,6 +2107,14 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
                 && Some(submit) == pressed_submit
             {
                 let position = self.submit_position(submit, x, y);
+                if self.events.is_some() && let Some(target) = self.doc.hit_test(x, y) {
+                    return self.authored_click(target, |session| {
+                        if !session.doc.dom().is_live(target) { return SessionClick::Handled; }
+                        let _ = session.doc.click_on_node(target);
+                        session.activate_node(Some(target));
+                        session.submit_click(submit, position)
+                    });
+                }
                 let _ = self.doc.click_at(x, y);
                 self.activate_hit(x, y);
                 self.submit_click(submit, position)
@@ -2437,126 +2470,9 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
         document_session_api::session_engine::HostMutationReport,
         document_session_api::session_engine::SessionError,
     > {
-        use document_session_api::session_engine::{
-            HostMutationOp, HostMutationReport, HostNewNode, HostTarget,
-        };
-
-        let mut report = HostMutationReport::default();
-        if mutations.is_empty() {
-            return Ok(report);
-        }
-        // Resolution happens first and against the tree as it stands: a batch
-        // that appends children must not have a later target resolve to one of
-        // them.
-        let mut plan: Vec<(genet_scripted_dom::NodeId, &HostMutationOp)> =
-            Vec::with_capacity(mutations.len());
-        for mutation in mutations {
-            let dom = self.doc.dom();
-            let node = match &mutation.target {
-                HostTarget::Id(id) => element_with_id(dom, id),
-                HostTarget::Node(raw) => {
-                    let node = genet_scripted_dom::NodeId::from_raw(*raw);
-                    dom.is_live(node).then_some(node)
-                },
-            };
-            match node {
-                Some(node) => plan.push((node, &mutation.op)),
-                None => report.missed += 1,
-            }
-        }
-        if plan.is_empty() {
-            return Ok(report);
-        }
-        let qual = |name: &str| QualName::new(None, Namespace::default(), LocalName::from(name));
-        let (counts, stats) = self.doc.mutate_dom(|dom| {
-            let mut applied = 0usize;
-            let mut missed = 0usize;
-            for (node, op) in &plan {
-                // An earlier op in the batch may have removed this target.
-                if !dom.is_live(*node) {
-                    missed += 1;
-                    continue;
-                }
-                match op {
-                    HostMutationOp::SetAttribute { name, value } => {
-                        dom.set_attribute(*node, qual(name), value);
-                        applied += 1;
-                    },
-                    HostMutationOp::RemoveAttribute { name } => {
-                        dom.remove_attribute(*node, qual(name));
-                        applied += 1;
-                    },
-                    HostMutationOp::AppendChild { tag, class, text } => {
-                        let child =
-                            new_element(dom, &qual, tag, class.as_deref(), text.as_deref());
-                        dom.append_child(*node, child);
-                        applied += 1;
-                    },
-                    HostMutationOp::AppendNode { node: new } => {
-                        let child = match new {
-                            HostNewNode::Element { tag, class, text } => {
-                                new_element(dom, &qual, tag, class.as_deref(), text.as_deref())
-                            },
-                            HostNewNode::Text(data) => dom.create_text(data),
-                            HostNewNode::Comment(data) => dom.create_comment(data),
-                        };
-                        dom.append_child(*node, child);
-                        applied += 1;
-                    },
-                    HostMutationOp::InsertBefore { node: new } => match dom.parent(*node) {
-                        Some(parent) => {
-                            let child = match new {
-                                HostNewNode::Element { tag, class, text } => new_element(
-                                    dom,
-                                    &qual,
-                                    tag,
-                                    class.as_deref(),
-                                    text.as_deref(),
-                                ),
-                                HostNewNode::Text(data) => dom.create_text(data),
-                                HostNewNode::Comment(data) => dom.create_comment(data),
-                            };
-                            dom.insert_before(parent, child, Some(*node));
-                            applied += 1;
-                        },
-                        None => missed += 1,
-                    },
-                    HostMutationOp::SetText { text } => {
-                        if matches!(dom.kind(*node), NodeKind::Text | NodeKind::Comment) {
-                            dom.set_text(*node, text);
-                            applied += 1;
-                        } else {
-                            missed += 1;
-                        }
-                    },
-                    HostMutationOp::Remove => {
-                        if dom.parent(*node).is_some() {
-                            dom.remove(*node);
-                            applied += 1;
-                        } else {
-                            missed += 1;
-                        }
-                    },
-                    HostMutationOp::RemoveLastChild => {
-                        let children: Vec<_> = dom.dom_children(*node).collect();
-                        let last = children
-                            .into_iter()
-                            .filter(|child| dom.kind(*child) == NodeKind::Element)
-                            .next_back();
-                        match last {
-                            Some(child) => {
-                                dom.remove(child);
-                                applied += 1;
-                            },
-                            None => missed += 1,
-                        }
-                    },
-                }
-            }
-            (applied, missed)
-        });
-        report.applied = counts.0;
-        report.missed += counts.1;
+        let plan = super::host_mutations::MutationPlan::resolve(self.doc.dom(), mutations);
+        if let Some(report) = plan.empty_report() { return Ok(report); }
+        let (mut report, stats) = self.doc.mutate_dom(|dom| plan.apply(dom));
         report.restyled_elements = stats.restyled_elements;
         Ok(report)
     }
@@ -2706,6 +2622,18 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
 
     fn as_any_ref(&self) -> &dyn Any {
         self
+    }
+
+    fn authoring_reads(&self) -> Option<&dyn document_session_api::authoring_reads::AuthoringReads> {
+        Some(self)
+    }
+
+    fn source_revision_editing(&mut self) -> Option<&mut dyn document_session_api::source_revisions::SourceRevisionEditing> {
+        self.source_mount.is_some().then_some(self)
+    }
+
+    fn author_stylesheet_editing(&mut self) -> Option<&mut dyn document_session_api::authoring_stylesheet::AuthorStylesheetEditing> {
+        Some(self)
     }
 
     fn as_any(&mut self) -> &mut dyn Any {

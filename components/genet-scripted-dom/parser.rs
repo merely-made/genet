@@ -28,7 +28,7 @@
 //! is re-entrant into a live tokenizer.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
 
@@ -40,7 +40,6 @@ use layout_dom_api::{
     LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind, ShadowRootInit, ShadowRootMode,
     SlotAssignmentMode, may_host_shadow_tree,
 };
-use markup5ever::TokenizerResult;
 
 use crate::{NodeId, ScriptedDom};
 
@@ -222,6 +221,7 @@ pub struct ScriptedTreeSink<A: DomAccess> {
     anchor: RefCell<Option<NodeId>>,
     /// The tree builder's *form element pointer*.
     form_element: RefCell<Option<NodeId>>,
+    text_source: Option<document_parser::TextSourceCapture>,
 }
 
 impl<A: DomAccess> ScriptedTreeSink<A> {
@@ -235,6 +235,7 @@ impl<A: DomAccess> ScriptedTreeSink<A> {
             created_unpopped: RefCell::new(HashSet::new()),
             anchor: RefCell::new(None),
             form_element: RefCell::new(None),
+            text_source: None,
         }
     }
 
@@ -254,16 +255,20 @@ impl<A: DomAccess> ScriptedTreeSink<A> {
     fn append_node_or_text(&self, parent: NodeId, child: NodeOrText<NodeId>) {
         match child {
             NodeOrText::AppendNode(node) => self.access.with(|dom| dom.append_child(parent, node)),
-            NodeOrText::AppendText(text) => self.access.with(|dom| {
+            NodeOrText::AppendText(text) => {
+                let node = self.access.with(|dom| {
                 if let Some(last) = dom.dom_children(parent).last() {
                     if dom.kind(last) == NodeKind::Text {
                         dom.append_parser_text(last, &text);
-                        return;
+                        return last;
                     }
                 }
                 let node = dom.create_text(&text);
                 dom.append_child(parent, node);
-            }),
+                node
+                });
+                if let Some(capture) = &self.text_source { capture.note(node, &text); }
+            },
         }
     }
 }
@@ -379,10 +384,9 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
                 };
                 dom.insert_before(parent, node, Some(sibling));
             }),
-            NodeOrText::AppendText(text) => self.access.with(|dom| {
-                let Some(parent) = dom.parent(sibling) else {
-                    return;
-                };
+            NodeOrText::AppendText(text) => {
+                let node = self.access.with(|dom| {
+                let parent = dom.parent(sibling)?;
                 // The sibling itself is never a text node here, but its old
                 // previous sibling may be; merge into that one if so.
                 let kids: Vec<NodeId> = dom.dom_children(parent).collect();
@@ -390,12 +394,15 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
                     if pos > 0 && dom.kind(kids[pos - 1]) == NodeKind::Text {
                         let previous = kids[pos - 1];
                         dom.append_parser_text(previous, &text);
-                        return;
+                        return Some(previous);
                     }
                 }
                 let node = dom.create_text(&text);
                 dom.insert_before(parent, node, Some(sibling));
-            }),
+                Some(node)
+                });
+                if let Some(capture) = &self.text_source && let Some(node) = node { capture.note(node, &text); }
+            },
         }
     }
 
@@ -563,298 +570,8 @@ pub enum ParsePause {
 }
 
 /// Cut `source` just past each `>`, so the tokenizer sees one tag at a time.
-fn split_after_tags(source: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = source;
-    while let Some(cut) = rest.find('>') {
-        let (head, tail) = rest.split_at(cut + 1);
-        out.push(head.to_owned());
-        rest = tail;
-    }
-    if !rest.is_empty() {
-        out.push(rest.to_owned());
-    }
-    out
-}
-
-/// html5ever driven a pause at a time, over the live arena.
-pub struct DocumentParser<A: DomAccess> {
-    parser: driver::Parser<ScriptedTreeSink<A>>,
-    policy: Rc<ParserPolicy>,
-    /// Source pushed but not yet handed to the tokenizer. Ordinarily the whole
-    /// remainder goes in on the first `feed`; while
-    /// [`ParserPolicy::upgrade_at_creation`] is set it is fed a tag at a time
-    /// so the driver regains control at element creation.
-    pending: RefCell<VecDeque<StrTendril>>,
-    /// How many chunks at the front of `pending` are `document.write` source
-    /// still to tokenize. While a custom element is defined, written source is
-    /// queued a tag at a time like the document's own, so [`Self::pump_written`]
-    /// can hand control back at element creation inside the write.
-    written_chunks: Cell<usize>,
-    blocked_write: RefCell<Option<BlockedWrite>>,
-}
-
-/// A script discovered inside a write, not yet handed to the parser driver.
-/// Its tail and later writes by the same caller precede the document's unread
-/// input, but cannot be consumed until the driver handles this script.
-struct BlockedWrite {
-    script: NodeId,
-    tail: VecDeque<StrTendril>,
-}
-
-impl<A: DomAccess> DocumentParser<A> {
-    /// Start a document parse into `access`'s arena.
-    pub fn new(access: A, policy: Rc<ParserPolicy>) -> Self {
-        let sink = ScriptedTreeSink::new(access, Rc::clone(&policy));
-        let parser = driver::parse_document(sink, ParseOpts::default());
-        Self {
-            parser,
-            policy,
-            pending: RefCell::new(VecDeque::new()),
-            written_chunks: Cell::new(0),
-            blocked_write: RefCell::new(None),
-        }
-    }
-
-    /// The policy table the host refreshes at each pause.
-    pub fn policy(&self) -> &Rc<ParserPolicy> {
-        &self.policy
-    }
-
-    /// Append source at the **end** of the input stream. This is the document's
-    /// own bytes as they arrive, not `document.write`.
-    pub fn push_source(&self, source: &str) {
-        if !source.is_empty() {
-            self.pending
-                .borrow_mut()
-                .push_back(StrTendril::from(source));
-        }
-    }
-
-    /// Insert source **at the insertion point** — immediately after the
-    /// currently executing script's position in the input stream. This is
-    /// `document.write` during parsing, and it is why the parser has to own its
-    /// own buffer queue rather than being handed one string.
-    /// Unread source is handed back to `pending` so [`Self::pump_written`]
-    /// can stop after the inserted characters. While a written script awaits
-    /// the driver, later writes append at the same caller's insertion point.
-    pub fn write_at_insertion_point(&self, source: &str) {
-        if source.is_empty() {
-            return;
-        }
-        if let Some(blocked) = self.blocked_write.borrow_mut().as_mut() {
-            blocked.tail.push_back(StrTendril::from(source));
-            return;
-        }
-        self.reclaim_input();
-        if !self.policy.upgrade_at_creation() {
-            self.parser.input_buffer.push_back(StrTendril::from(source));
-            return;
-        }
-        let chunks = split_after_tags(source);
-        let mut pending = self.pending.borrow_mut();
-        for chunk in chunks.iter().rev() {
-            pending.push_front(StrTendril::from(chunk.as_str()));
-        }
-        self.written_chunks
-            .set(self.written_chunks.get() + chunks.len());
-    }
-
-    /// Tokenize written characters up to the insertion point or a script.
-    /// Return true at an element creation pause so the caller can upgrade it.
-    ///
-    /// HTML's `document.write` has the parser process the inserted characters
-    /// during the call, and *only* those: the source after the insertion point
-    /// is not consumed, or a second write in the same script would land after
-    /// markup that follows the first one in the document.
-    pub fn pump_written(&self) -> bool {
-        if self.blocked_write.borrow().is_some() {
-            return false;
-        }
-        loop {
-            match self.parser.tokenizer.feed(&self.parser.input_buffer) {
-                TokenizerResult::Script(script) => {
-                    let mut tail = VecDeque::new();
-                    while let Some(chunk) = self.parser.input_buffer.pop_front() {
-                        tail.push_back(chunk);
-                    }
-                    let count = self.written_chunks.replace(0);
-                    tail.extend(self.pending.borrow_mut().drain(..count));
-                    self.blocked_write
-                        .replace(Some(BlockedWrite { script, tail }));
-                    return false;
-                },
-                TokenizerResult::Done => {
-                    if self.policy.upgrade_at_creation() && self.policy.has_custom_candidates() {
-                        return true;
-                    }
-                    if !self.feed_written_chunk() {
-                        return false;
-                    }
-                },
-                _ => continue,
-            }
-        }
-    }
-
-    /// Move the next queued chunk of written source into the tokenizer.
-    fn feed_written_chunk(&self) -> bool {
-        if self.written_chunks.get() == 0 {
-            return false;
-        }
-        let Some(chunk) = self.pending.borrow_mut().pop_front() else {
-            self.written_chunks.set(0);
-            return false;
-        };
-        self.written_chunks.set(self.written_chunks.get() - 1);
-        self.parser.input_buffer.push_back(chunk);
-        true
-    }
-
-    /// Whether the tokenizer has consumed everything pushed so far.
-    pub fn input_is_empty(&self) -> bool {
-        self.parser.input_buffer.is_empty()
-            && self.pending.borrow().is_empty()
-            && self
-                .blocked_write
-                .borrow()
-                .as_ref()
-                .is_none_or(|blocked| blocked.tail.is_empty())
-    }
-
-    /// Move the next slice of pushed source into the tokenizer's buffer queue.
-    /// Returns whether anything was moved.
-    ///
-    /// Whole-remainder ordinarily. While a custom element is defined, one tag
-    /// at a time — cut just past the next `>` — so [`resume`](Self::resume) can
-    /// hand control back at element creation. `document.write` pushes straight
-    /// onto `input_buffer` (the insertion point), which is drained first, so
-    /// the two orders compose.
-    fn feed_next_chunk(&self) -> bool {
-        let mut pending = self.pending.borrow_mut();
-        let Some(chunk) = pending.pop_front() else {
-            return false;
-        };
-        // Written chunks sit at the front and are already a tag each.
-        if self.written_chunks.get() > 0 {
-            self.written_chunks.set(self.written_chunks.get() - 1);
-            self.parser.input_buffer.push_back(chunk);
-            return true;
-        }
-        if !self.policy.upgrade_at_creation() {
-            self.parser.input_buffer.push_back(chunk);
-            return true;
-        }
-        match chunk.find('>') {
-            Some(cut) if cut + 1 < chunk.len() => {
-                let cut = (cut + 1) as u32;
-                let head = chunk.subtendril(0, cut);
-                let tail = chunk.subtendril(cut, chunk.len32() - cut);
-                pending.push_front(tail);
-                self.parser.input_buffer.push_back(head);
-            },
-            _ => self.parser.input_buffer.push_back(chunk),
-        }
-        true
-    }
-
-    /// Move everything the tokenizer has not consumed back into `pending`,
-    /// preserving order. The buffer queue only ever holds unread text, so this
-    /// is a pure hand-back.
-    fn reclaim_input(&self) {
-        let mut taken = Vec::new();
-        while let Some(chunk) = self.parser.input_buffer.pop_front() {
-            taken.push(chunk);
-        }
-        if taken.is_empty() {
-            return;
-        }
-        // Unread text taken back mid-write is written source still owed.
-        if self.written_chunks.get() > 0 {
-            self.written_chunks
-                .set(self.written_chunks.get() + taken.len());
-        }
-        let mut pending = self.pending.borrow_mut();
-        for chunk in taken.into_iter().rev() {
-            pending.push_front(chunk);
-        }
-    }
-
-    /// Tokenize until a `<script>` is popped, an upgrade is owed, or the input
-    /// runs out.
-    pub fn resume(&self) -> ParsePause {
-        if let Some(BlockedWrite { script, tail }) = self.blocked_write.take() {
-            // The new script can write ahead of this tail, but its write pump
-            // must stop before consuming any of the caller's remaining input.
-            let mut pending = self.pending.borrow_mut();
-            for chunk in tail.into_iter().rev() {
-                pending.push_front(chunk);
-            }
-            return ParsePause::Script(script);
-        }
-        // A definition may have appeared since the last pause, and the
-        // tokenizer is usually holding the whole rest of the document. Take
-        // back what it has not read yet so it can be handed over a tag at a
-        // time; otherwise the next `feed` would build the entire remainder
-        // before the driver could upgrade anything.
-        if self.policy.upgrade_at_creation() {
-            self.reclaim_input();
-        }
-        loop {
-            match self.parser.tokenizer.feed(&self.parser.input_buffer) {
-                TokenizerResult::Script(node) => return ParsePause::Script(node),
-                TokenizerResult::Done => {
-                    if self.policy.upgrade_at_creation() && self.policy.has_custom_candidates() {
-                        return ParsePause::Created;
-                    }
-                    if !self.feed_next_chunk() {
-                        return ParsePause::Done;
-                    }
-                },
-                // An encoding indicator on an already-decoded string stream is
-                // nothing to act on; keep tokenizing.
-                _ => continue,
-            }
-        }
-    }
-
-    /// Whether this `<script>` was marked "already started" (EOF inside it), in
-    /// which case HTML says it must not execute.
-    /// What the tree builder is currently holding: the elements it created and
-    /// has not popped, the current node those are narrowed against, and the
-    /// form element pointer. The host mirrors this into the arena at every
-    /// point script can run, so a cross-document adoption during a parse can
-    /// refuse precisely the subtrees the parser still has handles on instead of
-    /// refusing every subtree in a parsing document.
-    pub fn parser_guard(&self) -> (Vec<NodeId>, Option<NodeId>, Option<NodeId>) {
-        let sink = &self.parser.tokenizer.sink.sink;
-        (
-            sink.created_unpopped.borrow().iter().copied().collect(),
-            *sink.anchor.borrow(),
-            *sink.form_element.borrow(),
-        )
-    }
-
-    pub fn script_already_started(&self, node: NodeId) -> bool {
-        self.parser
-            .tokenizer
-            .sink
-            .sink
-            .already_started
-            .borrow()
-            .contains(&node)
-    }
-
-    /// End the parse: flush the tokenizer's EOF handling.
-    pub fn end(self) {
-        // `Parser::finish` would loop to done and assert the buffer is empty;
-        // the caller has already driven it to `Done`, and an abandoned parse
-        // (a `document.open` mid-stream) may deliberately leave input behind.
-        self.pending.borrow_mut().clear();
-        while self.parser.input_buffer.pop_front().is_some() {}
-        self.parser.tokenizer.end();
-    }
-}
+mod document_parser;
+pub use document_parser::DocumentParser;
 
 #[cfg(test)]
 mod tests {

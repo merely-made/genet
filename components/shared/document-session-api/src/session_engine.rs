@@ -107,6 +107,9 @@ pub struct SessionSpawnRequest {
     /// In-process only, like `http_response`.
     #[serde(skip)]
     pub body_bytes: Option<Vec<u8>>,
+    /// Opt in to keeping this owner-issued source revision beside the live tree.
+    #[serde(skip)]
+    pub source_revision: Option<crate::source_revisions::SourceDocumentRevision>,
     pub content_type: Option<String>,
     /// In-process response metadata accompanying a body acquired by the host.
     #[serde(skip)]
@@ -124,6 +127,7 @@ impl SessionSpawnRequest {
             address: address.into(),
             body: None,
             body_bytes: None,
+            source_revision: None,
             content_type: None,
             http_response: None,
             viewport: (0, 0),
@@ -134,22 +138,9 @@ impl SessionSpawnRequest {
     pub fn with_body(mut self, body: impl Into<String>) -> Self {
         self.body = Some(body.into());
         self.body_bytes = None;
+        self.source_revision = None;
         self.http_response = None;
         self
-    }
-
-    /// Carry the exact fetched bytes beside the decoded body. Call after
-    /// `with_body`, which clears them so the two views stay coherent.
-    pub fn with_body_bytes(mut self, bytes: Vec<u8>) -> Self {
-        self.body_bytes = Some(bytes);
-        self
-    }
-
-    /// The exact bytes when carried, else the UTF-8 bytes of `body`, else none.
-    pub fn body_bytes(&self) -> Option<&[u8]> {
-        self.body_bytes
-            .as_deref()
-            .or_else(|| self.body.as_deref().map(str::as_bytes))
     }
 
     pub fn with_content_type(mut self, content_type: impl Into<String>) -> Self {
@@ -949,15 +940,16 @@ pub trait SessionEngine<F>: Send + Sync {
 
 /// A live document: a retained layout session producing paint frames.
 ///
-/// All methods take `&mut self`; the session is single-owner, driven from the
-/// host's content thread — exactly how the lane types are driven today. Not
-/// `Send` by default (scripted lanes hold JS engine state).
+/// Sessions are single-owner on the host's content thread and need not be
+/// `Send`: scripted lanes may retain JavaScript engine state.
 pub trait DocumentSession<F>: Any {
+    fn source_revision_editing(&mut self) -> Option<&mut dyn crate::source_revisions::SourceRevisionEditing> { None }
+    fn author_stylesheet_editing(&mut self) -> Option<&mut dyn crate::authoring_stylesheet::AuthorStylesheetEditing> { None }
+    fn authoring_reads(&self) -> Option<&dyn crate::authoring_reads::AuthoringReads> { None }
     /// Consume the encoded request paired with the latest input's Submit.
     fn take_encoded_form_submission(&mut self) -> Option<SessionEncodedFormSubmission> { None }
     /// Visible top-document identity, distinct from an effective resource base.
     fn current_address(&self) -> Option<String> { None }
-
     /// Document-facing controls this retained session can presently serve.
     ///
     /// A session can expose find while leaving page zoom and raster capture to
@@ -1777,7 +1769,7 @@ mod tests {
     fn phase_c_t5_api_legacy_spawn_unicode_body() {
         let request = SessionSpawnRequest { address: "https://forms.test/".into(),
             body: Some("café".into()), content_type: Some("text/html".into()),
-            body_bytes: None, http_response: None, viewport: (320, 240), hidden: false };
+            body_bytes: None, source_revision: None, http_response: None, viewport: (320, 240), hidden: false };
         assert_eq!(request.body.as_deref(), Some("café"));
         assert_eq!(request.body_bytes(), Some("café".as_bytes()));
         assert_eq!(SessionSpawnRequest::new("a").with_body("café").body, request.body);

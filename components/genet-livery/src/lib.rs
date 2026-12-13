@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod authoring;
 mod box_tree;
 mod document;
 mod dom;

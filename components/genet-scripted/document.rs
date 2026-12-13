@@ -775,6 +775,8 @@ impl ResourceFetcher for EmptyResourceFetcher {
     }
 }
 
+#[cfg(feature = "livery")]
+mod authoring;
 /// A live script runtime rendered entirely by its Livery CSSOM session.
 ///
 /// The mutable `ScriptedDom` remains inside `Runtime`; this type deliberately
@@ -1154,7 +1156,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let mut rt =
             Runtime::<E>::new().map_err(|error| format!("script runtime init: {error:?}"))?;
         rt.set_document_response_headers(response_headers);
-        rt.set_document_encoding(encoding);
+        rt.set_document_encoding(options.source_capture.as_ref().map_or(encoding, |capture| capture.document_encoding()));
         rt.set_html_decode_options(decode_options);
         rt.set_validation_message_catalog(options.validation_message_catalog);
         rt.host().borrow_mut().window_metrics = options.window_metrics.clone();
@@ -1233,7 +1235,13 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         // position — including the stylesheets parsed so far, through the live
         // CSSOM installed above.
         let loader: Option<(&dyn ResourceFetcher, &str)> = Some((&fetcher, base_url));
-        rt.parse_document_interleaved(html, &DocumentScriptLoader { loader });
+        let loader = DocumentScriptLoader { loader };
+        if let Some(capture) = options.source_capture {
+            rt.parse_document_with_source_capture(html, &loader, capture)
+                .ok_or_else(|| "source capture does not match the mounted HTML".to_owned())?;
+        } else {
+            rt.parse_document_interleaved(html, &loader);
+        }
         rt.run_microtasks();
 
         // The capture recorder is opened after the parse, over the built tree,
@@ -1759,8 +1767,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.flush_dom_capture();
         !allowed
     }
-    pub fn finish_host_key(&mut self) { self.rt.finish_host_input(); self.drain_validation_reports(); self.flush_dom_capture(); }
-
     pub fn click_at(&mut self, x: f32, y: f32) -> bool {
         !matches!(self.click_at_result(x, y), ScriptedClick::Miss)
     }
@@ -1857,25 +1863,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.cssom
             .with_retained_frame(|fragments, scroll, viewport| {
                 read(&host.dom, fragments, scroll, viewport)
-            })
-    }
-
-    /// Inspect top-context DOM, styles and geometry from the last rendered frame.
-    /// This read neither resolves styles nor computes a frame.
-    pub fn with_retained_styled_frame_and_dom<R>(
-        &self,
-        read: impl FnOnce(
-            &ScriptedDom,
-            &genet_livery::StylePlane<NodeId>,
-            &genet_livery::LiveryLayout<NodeId>,
-            (f32, f32),
-            (u32, u32),
-        ) -> R,
-    ) -> Option<R> {
-        let host = self.rt.host().borrow();
-        self.cssom
-            .with_retained_styled_frame(|styles, fragments, scroll, viewport| {
-                read(&host.dom, styles, fragments, scroll, viewport)
             })
     }
 

@@ -26,6 +26,20 @@ Bounded DOM names/descriptions and retained generated text work in scripted Boa/
 - October 7 Forms F3: native input/textarea accessibility values come from the shared form-control arena record; authored child text is default content, not native live value. Cambium app fields and committed value projection are Mere-owned. AccName family A consumes current values without taking ownership of Forms C.
 - October 21 Taproot contract: borrowed owner-computed semantic lookup, flattened DOM or complete AccessKit child order as appropriate; `SemanticTarget` distinguishes DOM nodes from contributed IDs. Role spelling bridge belongs to optional document-session-api/accesskit; target lifetime, coordinates and action admission belong to the host. Generated targets use owner routes, never fabricated DOM identities. Scoped matching host Hits are authoritative only for their family; Miss/Unsupported use existing preflight and no stale DOM fallback. Mere diagnostics plan owns ordered consumer migration and target generations.
 
+## Decisions
+
+### accessible_names_roles D1 (2026-12-12, new)
+
+Mark: "Keep TextRun (Recommended). Genet derives the run value and character lengths from the supplied text, preserving text-range access."
+
+Links: area accessibility · summary Preserve static text in AccessKit document ranges
+
+## Findings and progress
+
+2026-12-12 (landed): Inker Smolweb supplies name-only static leaves for text beside links, among other blocks. AccessKit reads a run's value even for a collapsed range. The shared lowering in `components/shared/document-session-api/src/a11y/accesskit_text.rs` serves genet-render and Ortet. It preserves an explicit value (including empty), otherwise uses the name or empty text. UTF-8 lengths follow grapheme boundaries, splitting only clusters too long for one AccessKit length at scalar boundaries. This changes neither editable values nor DOM name computation.
+
+Verified: the consumer reads name-only, explicit and empty runs without losing text, lengths cover the bytes, and Turnstone's Windows browser chords and map labels scenarios finish with UI Automation attached on the synthesis checkout with the lowering fix applied to its held Genet source. Human screen-reader acceptance remains separate.
+
 ## Open work and done-conditions
 
 1. **Name failure families and generated content.** Re-baseline named assertions on both engines with identical corpus/runner/lock settings before selecting slices. Resolve slot `aria-label` versus slotted content (I); hidden-child and directly referenced hidden-target edges (H); `aria-owns`, including externally owned popup options (G); CSS `content` alternative text (D); and tentative marker text (C). K exposed generated content (15), block-child spacing (6), text transforms (3), nested labelledby/image (1); map overlap with current cases by assertion identity rather than add counts. When repeating family A, identify the historical 484 assertion identities, preserve all prior passes, require zero file errors, and record the 159 manual skips separately; if the corpus has changed, identify and reconcile an updated reference rather than forcing those old totals. The K CSS guard remains its own dated receipt. For the label hook, preserve the control in which an intentionally wrong expected string fails and the absent-projection control rejects with the distinct message. F and E are completed bounded slices, not candidates to redo. For each slice, the proposed future gate is failing-first focused tests and controls, name every new/lost/missing assertion, preserve prior passes on matched Boa/Vano maps, record failures/skips separately and run affected render/harness gates. Verify full generated-content behavior with Livery's owner rather than inventing strings in accessibility.

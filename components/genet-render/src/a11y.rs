@@ -34,6 +34,9 @@ mod session_tests;
 #[cfg(test)]
 #[path = "a11y/table_fixture.rs"]
 mod table_fixture;
+#[cfg(all(test, feature = "accesskit"))]
+#[path = "a11y/text_run_tests.rs"]
+mod text_run_tests;
 #[cfg(test)]
 #[path = "a11y/traversal_tests.rs"]
 mod traversal_tests;
@@ -439,15 +442,7 @@ pub fn accesskit_tree_from_projection(projection: DocumentA11yProjection) -> Tre
                 // AccessKit levels are zero-based; ARIA's are one-based.
                 access.set_level(usize::from(level) - 1);
             }
-            if let Some(name) = &node.name {
-                access.set_label(name.clone());
-            }
-            if let Some(description) = &node.description {
-                access.set_description(description.clone());
-            }
-            if let Some(value) = &node.value {
-                access.set_value(value.clone());
-            }
+            document_session_api::a11y::lower_accesskit_text(&mut access, node);
             if node.state.disabled {
                 access.set_disabled();
             }

@@ -43,7 +43,7 @@ bench = false
 [dependencies]
 # The session contracts ortet drives: SessionEngine, DocumentSession, the
 # neutral input vocabulary.
-document-session-api = { workspace = true }
+document-session-api = { workspace = true, features = ["accesskit"] }
 # ResourceFetcher / ResourceResponse and host-owned href resolution.
 genet-host-api = { workspace = true }
 # The Livery lane as a session engine. Ortet needs the engine half only; no

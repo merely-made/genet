@@ -87,8 +87,27 @@ fn rebind_retains_order_aliases_and_pending_old_work<E: ScriptEngine>() {
     assert_ne!(second.token, key.token);
     let next = runtime.eval("next").unwrap();
     runtime.rebind_script_listener(second, next).unwrap();
+    // Both callback globals go away. The live registration must keep its
+    // replacement alive without retaining the original via the alias map.
+    // End the WeakRef construction job before testing either direction.
     runtime
-        .eval("node.removeEventListener('authoring', next)")
+        .eval(
+            "globalThis.firstRef = new WeakRef(old); globalThis.liveRef = new WeakRef(next);
+             old = next = null; Promise.resolve().then(() => { globalThis.jobDone = true; }); 0",
+        )
+        .unwrap();
+    runtime.run_microtasks();
+    runtime.collect_garbage();
+    runtime.collect_garbage();
+    let state = runtime
+        .eval("[jobDone, typeof firstRef.deref(), typeof liveRef.deref()].join('/')")
+        .unwrap();
+    assert_eq!(
+        runtime.value_to_string(&state).unwrap(),
+        "true/undefined/function"
+    );
+    runtime
+        .eval("node.removeEventListener('authoring', liveRef.deref())")
         .unwrap();
     assert!(
         runtime

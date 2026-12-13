@@ -1,6 +1,7 @@
 # Live document authoring
 
-**Status (2026-12-12): implementation underway. Rulings D1 to D47 stand.**
+**Status (2026-12-13): Genet implementation landed. Cross-host integration and
+the outstanding qualification checks below remain open. Rulings D1 to D48 stand.**
 Successor to the
 [2026-12-05 plan](archive_docs/2026-12-07/2026-12-05_live_authoring_plan.md),
 which is archived whole. That file holds the 28 rulings in Mark's words, five
@@ -8,7 +9,7 @@ passes of findings, and the comparisons with HyperCard, Decker, Djot, Makepad,
 WIT and the markup dialects. This plan keeps the rulings as a digest, the
 contracts as the rulings left them, the feature targets, the lanes and the
 open questions. A new ruling is recorded in [Decisions](#decisions) and
-takes the next key, `live-authoring D48`. Checkpoints that return to Mark are listed in
+takes the next key, `live-authoring D49`. Checkpoints that return to Mark are listed in
 [Open design questions](#open-design-questions).
 
 ## Outcome
@@ -31,7 +32,7 @@ repositories' own plans.
 
 ## Rulings
 
-A digest of `live-authoring D1` to `D47`, each as it stands after the rulings
+A digest of `live-authoring D1` to `D48`, each as it stands after the rulings
 that refined it. The records of D1 to D28, with Mark's words, outcomes and
 `Links:` lines, exist once, in the archived plan's Decisions section; D29
 on are in [Decisions](#decisions) below. A lane brief quotes the record.
@@ -93,7 +94,7 @@ Applying a change:
   `addEventListener`'s duplicate check.
 - **D20.** Authoring reads sit on their own trait, reached by one
   `DocumentSession` method. The functions underneath take a `ScriptedDom`.
-- **D47.** Genet and Netrender own perspective-correct painting and the
+- **D47, D48.** Genet and Netrender own perspective-correct painting and the
   matching authoring coordinates together. An affine match to today's paint
   or a perspective guide over orthographic paint does not qualify.
 
@@ -388,11 +389,18 @@ D41 Inker's and D43 the WebAssembly pages plan's.
   plan](2026-09-12_css_3d_transforms_and_first_frame_plan.md#deliberate-exclusions)
   intentionally stopped at an affine approximation. Genet's flat boundary
   also dropped the homogeneous row before Netrender saw it. This lane extends
-  both owners. Mark selected same-device element surface projection across
-  Classic, sparse GPU and sparse CPU, while leaving room to reconsider if
-  provider-level changes prove meaningfully better. Paint and authoring
+  both owners. Paint and authoring
   queries share the same homogeneous plane math through `paint_list_api`.
   Links: area Authoring · amends live-authoring D20 · summary Painted perspective and authoring guides must agree across Genet and Netrender.
+
+- **live-authoring D48. Project the element surface (Mark, 2026-12-13):**
+  “1, but also, i don't mind change if 2 happens to be meaningfully better”.
+  Outcome: *refines* D47. Use one projected surface for text, images and
+  shapes across Classic, sparse GPU and sparse CPU. The GPU paths reuse
+  the rendering device. The CPU path remains device-free. Provider changes
+  remain possible if they offer a material advantage. See
+  `netrender/netrender-notes/2026-12-13_perspective_plan.md` for the tradeoff.
+  Links: area Authoring · amends live-authoring D47 · summary Project the element surface consistently across the three backends.
 
 ## Contracts
 
@@ -981,6 +989,12 @@ any choice with more than one defensible answer.
   Rejected predictions never reach the live tree. A before-remove hook can
   park a region by its live handle; the core typed entry stays usable on
   `ScriptedDom`. The owner, rather than the engine, handles file persistence.
+- **B4, listener lifetime** (2026-12-13). The alias table in
+  `components/script-runtime-api/event_target.js` uses weak keys. In
+  `tests/authoring_rebind.rs` the two callback globals are cleared after a
+  rebind. Following a real Promise job and forced collection on Bole and
+  Vano, a weak reference loses the old function but still returns the
+  replacement. That replacement can remove the live registration.
 - **A9, headed Ortet mutation cost** (2026-12-13). Median work per frame,
   attribute / text / child: 500 elements **0.459 / 0.510 / 0.598 s**, 2,000
   **3.677 / 2.566 / 2.557 s**, 10,000 **40.727 / 34.810 / 33.679 s**. Each of
@@ -1310,6 +1324,14 @@ code goes in new modules; a lane does not grow an excepted file.
 
 ## Progress
 
+- 2026-12-13: The Genet host APIs, parser and style ranges, staged file
+  writes, cascade queries, dispatch tracing, listener updates, live source
+  edits and projected guides landed on main. For an embedding example see
+  [the live session tests](../components/genet-documents/tests/live_authoring.rs);
+  for the guide controls see [Ortet](../ports/ortet/README.md#--authoring-guide).
+  Scripted editing ran on Bole and Vano. The stylesheet checks cover edits
+  to admitted sheets; loading newly introduced external sheets was not
+  independently verified. B6–B8 and B10–B11 remain with Graphshell and Inker.
 - 2026-12-12: A1 passed its six tests, including 2,048 generated patch cases,
   and landed on main. The A4, A5 and A8 runtime-independent gates passed in
   the lane checkout; their commit hooks were not complete in that pass.

@@ -56,6 +56,7 @@ impl BlockColumnLayout {
         let edges = flow.physical_sides(block_edges);
         Some(Self {
             plan,
+            sections: Vec::new(),
             content_offset: crate::PhysicalOffset {
                 x: edges.left,
                 y: edges.top,

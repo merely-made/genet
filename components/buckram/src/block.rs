@@ -1848,6 +1848,15 @@ impl BlockFormattingContext {
             }
     }
 
+    /// Column sets and spanners cannot share adjoining margins. Preserve
+    /// ordinary collapsing within each set and between adjacent spanners.
+    pub(crate) fn finish_column_section(&mut self) -> f32 {
+        self.block_cursor = self.used_block_size();
+        self.active_margin = CollapsedMargin::ZERO;
+        self.active_margin_has_clearance = false;
+        self.block_cursor
+    }
+
     pub fn used_block_size(&self) -> f32 {
         self.used_block_size_with_margin_collapse(false)
     }

@@ -29,6 +29,7 @@ use crate::{LiveryLayout, StylePlane, layout::content_box_rect, paint};
 pub struct ElementGeometry {
     pub content_rect: (f32, f32, f32, f32),
     border_rect: (f32, f32, f32, f32),
+    continued_borders: Vec<(f32, f32, f32, f32)>,
     matrix: Matrix2D,
     inverse: Option<Matrix2D>,
     clips: Vec<GeometryClip>,
@@ -49,13 +50,14 @@ impl ElementGeometry {
     /// border box in document space, the rectangle `getBoundingClientRect`
     /// reports before the viewport scroll is removed.
     pub fn border_bounds(&self) -> Option<[f32; 4]> {
-        let (x, y, w, h) = self.border_rect;
         let mut min = (f32::INFINITY, f32::INFINITY);
         let mut max = (f32::NEG_INFINITY, f32::NEG_INFINITY);
-        for corner in [(x, y), (x + w, y), (x, y + h), (x + w, y + h)] {
-            let (px, py) = map_point(self.matrix, corner.0, corner.1)?;
-            min = (min.0.min(px), min.1.min(py));
-            max = (max.0.max(px), max.1.max(py));
+        for (x, y, w, h) in self.border_pieces() {
+            for corner in [(x, y), (x + w, y), (x, y + h), (x + w, y + h)] {
+                let (px, py) = map_point(self.matrix, corner.0, corner.1)?;
+                min = (min.0.min(px), min.1.min(py));
+                max = (max.0.max(px), max.1.max(py));
+            }
         }
         Some([min.0, min.1, max.0 - min.0, max.1 - min.1])
     }
@@ -88,14 +90,24 @@ impl ElementGeometry {
         contains((0.0, 0.0, self.content_rect.2, self.content_rect.3), local).then_some(local)
     }
 
+    fn border_pieces(&self) -> impl Iterator<Item = (f32, f32, f32, f32)> + '_ {
+        std::iter::once(self.border_rect).chain(self.continued_borders.iter().copied())
+    }
+
     pub(crate) fn hits_border(&self, x: f32, y: f32) -> bool {
         self.clips[..self.border_clip_count]
             .iter()
             .all(|clip| clip.contains(x, y))
-            && self.map_to_border_local(x, y).is_some_and(|(x, y)| {
-                border_axis_contains(self.border_rect.2, x)
-                    && border_axis_contains(self.border_rect.3, y)
-            })
+            && self
+                .inverse
+                .and_then(|m| map_point(m, x, y))
+                .is_some_and(|(x, y)| {
+                    // A column gap belongs to the container, not to either
+                    // fragment, even when both pieces have the same DOM owner.
+                    self.border_pieces().any(|(left, top, w, h)| {
+                        border_axis_contains(w, x - left) && border_axis_contains(h, y - top)
+                    })
+                })
     }
 }
 
@@ -249,7 +261,8 @@ impl PlacementState {
             if style.display == Display::None || style.visibility != Visibility::Visible {
                 return None;
             }
-            if let Some(fragment) = fragments.get(id) {
+            let mut pieces = fragments.outer_box_fragments(id);
+            if let Some(fragment) = pieces.next() {
                 let parent = paint::transform_parent(dom, styles, fragments, id);
                 let context = paint::transform_context_for_node(dom, styles, fragments, id)?;
                 if let Some(transform) = paint::transform_spec(style, fragment, parent, context) {
@@ -273,6 +286,9 @@ impl PlacementState {
                 geometry = Some(ElementGeometry {
                     content_rect: content_box_rect(style, fragment),
                     border_rect: (fragment.x, fragment.y, fragment.width, fragment.height),
+                    continued_borders: pieces
+                        .map(|part| (part.x, part.y, part.width, part.height))
+                        .collect(),
                     matrix: next.matrix,
                     inverse,
                     clips: next.clips.clone(),

@@ -196,6 +196,15 @@ pub(super) fn register_columns(
     plan: &buckram::LineColumns,
 ) -> Vec<buckram::FragmentainerId> {
     let owned = fragments.create_owned_fragmentation_context(owner, flow);
+    register_set(fragments, owned, 0.0, plan)
+}
+
+fn register_set(
+    fragments: &mut FragmentTree,
+    owned: buckram::FragmentationContextId,
+    block_start: f32,
+    plan: &buckram::LineColumns,
+) -> Vec<buckram::FragmentainerId> {
     plan.columns
         .iter()
         .enumerate()
@@ -204,7 +213,7 @@ pub(super) fn register_columns(
                 owned,
                 LogicalRect {
                     inline_start: plan.tracks.inline_start(index),
-                    block_start: 0.0,
+                    block_start,
                     inline_size: plan.tracks.inline_size,
                     block_size: plan.block_size,
                 },
@@ -357,6 +366,7 @@ where
     let mut content_offset = layout.content_offset;
     let mut source_end = f32::INFINITY;
     let mut resumed = None;
+    let mut section_size = layout.plan.block_size;
     if block_offset.is_some() || continued_from.is_some() {
         let mut edges = layout.block_edges;
         if continued_from.is_some() && !layout.clone_block_edges {
@@ -376,11 +386,20 @@ where
                 height: target_rect.height,
             })
             .block;
-        let (plan, next) = layout.resume_in_outer_column(
-            continued_from.unwrap_or(0.0),
-            (block_size - edges.block_start - edges.block_end).max(0.0),
-            block_offset.is_some(),
-        );
+        section_size = (block_size - edges.block_start - edges.block_end).max(0.0);
+        let next = if layout.sections.is_empty() {
+            let (plan, next) = layout.resume_in_outer_column(
+                continued_from.unwrap_or(0.0),
+                section_size,
+                block_offset.is_some(),
+            );
+            resumed = Some(plan);
+            next
+        } else {
+            // A spanned flow resumes in its *formatted* block coordinate.
+            // The retained column sets already contain their source cursors.
+            continued_from.unwrap_or(0.0) + section_size
+        };
         if let Some(block_offset) = block_offset {
             source_end = next;
             output.fragments.set_continuation(
@@ -391,13 +410,14 @@ where
                 },
             );
         }
-        resumed = Some(plan);
     }
     let plan = resumed.as_ref().unwrap_or(&layout.plan);
-    if plan.columns.is_empty() {
+    if plan.columns.is_empty() && layout.sections.is_empty() {
         return Ok(());
     }
-    let columns = register_columns(output.fragments, owner, flow, plan);
+    let owned = output
+        .fragments
+        .create_owned_fragmentation_context(owner, flow);
     let source_origin = Point {
         x: rect.x + layout.content_offset.x,
         y: rect.y + layout.content_offset.y,
@@ -408,58 +428,131 @@ where
     };
     let size = flow.physical_size(buckram::LogicalSize {
         inline: layout.available_inline,
-        block: plan.block_size,
+        block: if layout.sections.is_empty() {
+            plan.block_size
+        } else {
+            section_size
+        },
     });
     let direct_group = layout.is_direct_inline().then(|| tree.children(node)[0]);
-    for (i, id) in columns.into_iter().enumerate() {
-        let logical = output
-            .fragments
-            .fragmentainer(id)
-            .expect("registered column")
-            .logical_rect();
-        let mut target = flow.physical_rect(logical, size);
-        target.x += content.x;
-        target.y += content.y;
-        let column = TreeFragment::from_physical_with_logical(box_id, target, logical, flow);
-        let container = output.fragments.push_column_container(column, owner, id);
-        output.column = Some(ColumnVisit {
-            id,
-            container,
-            flow,
-            source_origin,
-            source_size: layout.source_size,
-            target,
-            start: if i == 0 && continued_from.is_none() {
-                0.0
-            } else {
-                plan.columns[i].source_block_start
-            },
-            end: plan
-                .columns
-                .get(i + 1)
-                .map_or(source_end, |next| next.source_block_start),
-            direct_group,
-        });
-        for &child in tree.children(node) {
-            if let Err(error) = collect_inline_fragments(
-                tree,
-                boxes,
-                child,
-                FragmentCursor {
-                    origin: Point {
-                        x: rect.x,
-                        y: rect.y,
+    // Spanners follow the outer flow, outside their own multicol tracks.
+    // Only visit siblings from the current set, even for empty spanners or
+    // negative margins that put two sets at the same source offset.
+    let siblings = tree.children(node);
+    let sets = layout
+        .sections
+        .iter()
+        .map(|section| {
+            (
+                &siblings[section.children.clone()],
+                section.block_start,
+                section.source_start,
+                section.columns.as_ref(),
+            )
+        })
+        .chain(
+            layout
+                .sections
+                .is_empty()
+                .then_some((siblings, 0.0, 0.0, Some(plan))),
+        );
+    for (children, block_start, source_start, set) in sets {
+        let Some(plan) = set else {
+            output.column = outer.map(|column| ColumnVisit {
+                container: owner,
+                ..column
+            });
+            for &child in children {
+                let result = collect_inline_fragments(
+                    tree,
+                    boxes,
+                    child,
+                    FragmentCursor {
+                        origin: Point {
+                            x: rect.x,
+                            y: rect.y,
+                        },
+                        containing: rect,
+                        parent: Some(owner),
                     },
-                    containing: rect,
-                    parent: Some(container),
+                    tables,
+                    output,
+                    text,
+                    styles,
+                );
+                if let Err(error) = result {
+                    output.column = outer;
+                    return Err(error);
+                }
+            }
+            continue;
+        };
+        let block_start = if layout.sections.is_empty() {
+            block_start
+        } else {
+            if continued_from.is_some_and(|start| block_start < start) || block_start >= source_end
+            {
+                continue;
+            }
+            block_start - continued_from.unwrap_or(0.0)
+        };
+        let columns = register_set(output.fragments, owned, block_start, plan);
+        for (i, id) in columns.into_iter().enumerate() {
+            let logical = output
+                .fragments
+                .fragmentainer(id)
+                .expect("registered column")
+                .logical_rect();
+            let mut target = flow.physical_rect(logical, size);
+            target.x += content.x;
+            target.y += content.y;
+            let column = TreeFragment::from_physical_with_logical(box_id, target, logical, flow);
+            let container = output.fragments.push_column_container(column, owner, id);
+            output.column = Some(ColumnVisit {
+                id,
+                container,
+                flow,
+                source_origin,
+                source_size: layout.source_size,
+                target,
+                start: if i == 0 && continued_from.is_none() {
+                    source_start
+                } else {
+                    plan.columns[i].source_block_start
                 },
-                tables,
-                output,
-                text,
-                styles,
-            ) {
-                output.column = outer;
-                return Err(error);
+                end: plan.columns.get(i + 1).map_or_else(
+                    || {
+                        if layout.sections.is_empty() {
+                            source_end
+                        } else {
+                            f32::INFINITY
+                        }
+                    },
+                    |next| next.source_block_start,
+                ),
+                direct_group,
+            });
+            for &child in children {
+                if let Err(error) = collect_inline_fragments(
+                    tree,
+                    boxes,
+                    child,
+                    FragmentCursor {
+                        origin: Point {
+                            x: rect.x,
+                            y: rect.y,
+                        },
+                        containing: rect,
+                        parent: Some(container),
+                    },
+                    tables,
+                    output,
+                    text,
+                    styles,
+                ) {
+                    output.column = outer;
+                    return Err(error);
+                }
             }
         }
     }

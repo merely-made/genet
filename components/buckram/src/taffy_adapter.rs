@@ -168,6 +168,7 @@ struct AlgorithmNode {
     baselines: Baselines,
     sequential_multicol: Option<SequentialMulticolInput>,
     columns: Option<crate::BlockColumnInput>,
+    spans_columns: bool,
     column_break_avoidance: crate::ColumnBreakAvoidance,
     column_layout: Option<Box<crate::BlockColumnLayout>>,
     column_lines: crate::ColumnLineMeasure,
@@ -315,6 +316,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             baselines: Baselines::default(),
             sequential_multicol: None,
             columns: None,
+            spans_columns: false,
             column_break_avoidance: crate::ColumnBreakAvoidance::default(),
             column_layout: None,
             column_lines: crate::ColumnLineMeasure::default(),
@@ -427,6 +429,10 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
 
     pub fn set_block_columns(&mut self, id: AlgorithmNodeId, columns: crate::BlockColumnInput) {
         self.nodes[id.index()].columns = Some(columns);
+    }
+
+    pub fn set_column_span_all(&mut self, id: AlgorithmNodeId) {
+        self.nodes[id.index()].spans_columns = true;
     }
 
     pub fn set_column_break_avoidance(

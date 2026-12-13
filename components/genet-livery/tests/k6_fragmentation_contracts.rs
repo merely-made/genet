@@ -19,6 +19,9 @@ use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 use paint_list_api::{PaintCmd, PaintList};
 
+#[path = "k6/spanners.rs"]
+mod spanners;
+
 type NodeId = <StaticDocument as LayoutDom>::NodeId;
 
 const COLUMNS: &str =

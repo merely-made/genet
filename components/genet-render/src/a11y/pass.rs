@@ -105,14 +105,24 @@ where
         node: D::NodeId,
         inherited: AncestorScroll,
     ) -> Option<DocumentA11yBounds> {
-        self.fragments.get(node).map(|fragment| {
-            let (scroll_x, scroll_y) = inherited.offset;
-            DocumentA11yBounds {
-                x: fragment.x - scroll_x,
-                y: fragment.y - scroll_y,
-                width: fragment.width,
-                height: fragment.height,
-            }
+        // Accessibility exposes one envelope per node. Union the actual
+        // fragments first and subtract inherited scrolling exactly once.
+        let mut pieces = self.fragments.outer_box_fragments(node);
+        let first = pieces.next()?;
+        let (mut x, mut y) = (first.x, first.y);
+        let (mut right, mut bottom) = (x + first.width, y + first.height);
+        for part in pieces {
+            x = x.min(part.x);
+            y = y.min(part.y);
+            right = right.max(part.x + part.width);
+            bottom = bottom.max(part.y + part.height);
+        }
+        let (scroll_x, scroll_y) = inherited.offset;
+        Some(DocumentA11yBounds {
+            x: x - scroll_x,
+            y: y - scroll_y,
+            width: right - x,
+            height: bottom - y,
         })
     }
 

@@ -32,9 +32,22 @@ pub struct ColumnBreakAvoidance {
     pub inside: bool,
 }
 
+/// A contiguous set of sibling boxes in the multicolumn source flow.
+/// Spanners are ordinary in-flow boxes between sets, not fragmentainers.
+#[derive(Clone, Debug)]
+pub struct ColumnSection {
+    pub children: Range<usize>,
+    pub block_start: f32,
+    pub source_start: f32,
+    pub columns: Option<LineColumns>,
+}
+
 #[derive(Clone, Debug)]
 pub struct BlockColumnLayout {
+    /// Tracks and used container extent. With spanners each individual
+    /// column set supplies its own break positions and occupied extent.
     pub plan: LineColumns,
+    pub sections: Vec<ColumnSection>,
     pub content_offset: crate::PhysicalOffset,
     pub source_size: crate::PhysicalSize,
     pub available_inline: f32,
@@ -103,6 +116,7 @@ impl BlockColumnLayout {
         };
         Self {
             plan,
+            sections: Vec::new(),
             content_offset,
             source_size,
             available_inline,
@@ -192,7 +206,7 @@ impl BlockColumnLayout {
     }
 }
 
-fn format_block_runs(
+pub(crate) fn format_block_runs(
     tracks: ColumnTracks,
     runs: &[ColumnRun],
     source: f32,

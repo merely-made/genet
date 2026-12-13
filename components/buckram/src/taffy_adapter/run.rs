@@ -13,6 +13,8 @@
 
 use super::*;
 
+mod spanners;
+
 /// The leaf measure callback, type-erased.
 ///
 /// Erased on purpose (2026-09-02). Taken by value as a type parameter, every
@@ -1203,7 +1205,11 @@ impl AlgorithmRun<'_> {
         // contents. The regular Livery block style records only properties
         // authored on the item itself, so retain that parent-derived fact for
         // the narrow Buckram route above.
-        style.establishes_bfc |= measured_content_flex_item;
+        let current = &self.tree.nodes[node_index];
+        let spanner = current.spans_columns && current.parent.is_some_and(|parent| {
+            self.tree.nodes[parent.index()].columns.is_some()
+        });
+        style.establishes_bfc |= measured_content_flex_item || spanner;
         let is_layout_root = self.tree.nodes[node_index].parent.is_none();
         if let Some(deferral) = style.deferral() {
             let resolved_shrink_to_fit = self.resolved_shrink_to_fit == Some(node)
@@ -1368,8 +1374,17 @@ impl AlgorithmRun<'_> {
         );
         let children = self.tree.nodes[node_index].children.clone();
         let mut placed_children = Vec::with_capacity(children.len());
+        let mut boundaries = Vec::new();
+        let mut spanning = false;
         for (order, child) in children.into_iter().enumerate() {
-            let child_style = self.tree.nodes[child.index()].block_style;
+            let spans = tracks.is_some() && self.tree.nodes[child.index()].spans_columns;
+            if spans != spanning {
+                boundaries.push((order, formatting_context.finish_column_section()));
+                spanning = spans;
+            }
+            let content_inline = if spans { container_inline } else { content_inline };
+            let mut child_style = self.tree.nodes[child.index()].block_style;
+            child_style.establishes_bfc |= spans;
             let child_containing_block_size =
                 logical_optional_size(child_style.flow, content_physical).block;
             let inline = if self.tree.nodes[child.index()].intrinsic_shrink_to_fit_enabled {
@@ -1686,6 +1701,24 @@ impl AlgorithmRun<'_> {
             let nested = std::iter::successors(self.tree.nodes[node_index].parent, |id| {
                 self.tree.nodes[id.index()].parent
             }).any(|id| self.tree.nodes[id.index()].columns.is_some());
+            if !boundaries.is_empty() {
+                let mut layout = crate::BlockColumnLayout::new(
+                    tracks, runs, content_block, columns.fill,
+                    style.flow.physical_size(LogicalSize {
+                        inline: content_inline,
+                        block: used_content_block,
+                    }),
+                    crate::PhysicalOffset { x: padding_border.left, y: padding_border.top },
+                    container_inline,
+                    content_padding_border,
+                );
+                boundaries.push((placed_children.len(), used_content_block));
+                self.format_column_sections(
+                    &mut layout, &mut placed_children, style.flow, content_block,
+                    columns.fill, boundaries,
+                );
+                return layout;
+            }
             self.collect_column_siblings(
                 placed_children
                     .iter()
@@ -1695,19 +1728,7 @@ impl AlgorithmRun<'_> {
                 nested,
                 &mut runs,
             );
-            use crate::multicol::{ColumnRun, ColumnRunKind};
-            runs.sort_by(|a, b| a.start.total_cmp(&b.start));
-            let mut merged: Vec<ColumnRun> = Vec::with_capacity(runs.len());
-            for run in runs {
-                if let Some(last) = merged.last_mut()
-                    && run.start < last.end
-                {
-                    last.end = last.end.max(run.end);
-                    last.kind = ColumnRunKind::Atomic;
-                } else {
-                    merged.push(run);
-                }
-            }
+            let merged = spanners::merge_runs(runs);
             let natural = merged
                 .last()
                 .map_or(used_content_block, |last| last.end.max(used_content_block));
@@ -1782,9 +1803,16 @@ impl AlgorithmRun<'_> {
             |columns| columns.source_size,
         );
         for child in placed_children {
-            let rect = style
-                .flow
-                .physical_rect(child.logical_rect, final_content_box);
+            let containing = if tracks.is_some() && self.tree.nodes[child.child.index()].spans_columns {
+                style.flow.physical_size(LogicalSize {
+                    inline: container_inline,
+                    block: (final_block - content_padding_border.block_start
+                        - content_padding_border.block_end).max(0.0),
+                })
+            } else {
+                final_content_box
+            };
+            let rect = style.flow.physical_rect(child.logical_rect, containing);
             let mut child_layout = Layout::with_order(child.order);
             child_layout.location = taffy::Point {
                 x: padding_border.left + rect.x,
@@ -1899,6 +1927,12 @@ impl AlgorithmRun<'_> {
         let run = |kind| ColumnRun { start: rect.block_start, end: rect.block_start + rect.block_size, kind };
         if node.column_break_avoidance.inside {
             out.push(run(ColumnRunKind::Atomic));
+            return;
+        }
+        if let Some(layout) = node.column_layout.as_ref()
+            && !layout.sections.is_empty()
+        {
+            self.collect_section_runs(id, rect, flow, layout, keep_avoided_breaks, out);
             return;
         }
         if let Some(layout) = node.column_layout.as_ref()

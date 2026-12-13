@@ -2554,7 +2554,7 @@ where
         }
     }
     if let Some(column_layout) = tree.block_columns(node)
-        && !column_layout.plan.columns.is_empty()
+        && (!column_layout.plan.columns.is_empty() || !column_layout.sections.is_empty())
         && let [box_id] = tree.source(node).as_slice()
         && let Some(owner) = last_fragment_in_column(output.fragments, *box_id, column)
         && (!column_layout.is_direct_inline()

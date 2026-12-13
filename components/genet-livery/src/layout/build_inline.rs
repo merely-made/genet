@@ -192,6 +192,13 @@ where
                 );
                 self.tree
                     .set_column_break_avoidance(node, multicol::break_avoidance(&computed));
+                if computed.column_span == livery::values::ColumnSpan::All
+                    && self.boxes[box_id].display.outside == Some(DisplayOutside::Block)
+                    && self.boxes[box_id].positioning.is_in_flow()
+                    && block_style.float == FloatSide::None
+                {
+                    self.tree.set_column_span_all(node);
+                }
                 if kind == AlgorithmKind::Block
                     && matches!(
                         self.boxes[box_id].display.inside,

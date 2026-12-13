@@ -197,3 +197,41 @@ fn scroll_projection_uses_flat_slot_ancestors() {
     assert_eq!(second_bounds.y, first_bounds.y - 16.0);
     assert!(second.state.focused);
 }
+
+#[test]
+fn bounds_join_continued_columns_but_not_the_spanner() {
+    let mut dom = ScriptedDom::new();
+    let root = dom.document();
+    dom.set_inner_html(root, "<div class=cols><div class=part aria-label=part></div><div class=span aria-label=span></div></div>");
+    let cols = dom.first_with_class(root, "cols").unwrap();
+    let part = dom.first_with_class(root, "part").unwrap();
+    let span = dom.first_with_class(root, "span").unwrap();
+    // The stateless layout helper uses estimated text and does not emit
+    // column continuations. Project the retained layout used by the host.
+    let mut session = genet_livery::LiveryDocument::new(
+        dom,
+        genet_livery::StyleSet::cambium(&[
+            "*{margin:0} div{display:block} .cols{width:220px;columns:2;column-gap:20px}
+          .part{height:80px} .span{column-span:all;height:10px}",
+        ]),
+        genet_livery::Device::screen(400.0, 300.0),
+    );
+    session.frame(400, 300).unwrap();
+    let dom = session.dom();
+    let fragments = session.retained_layout().unwrap();
+    assert_eq!(fragments.fragments_for_node(part).count(), 2);
+    let offsets = ScrollOffsets::from([(cols, (3.0, 5.0))]);
+    let projection = document_a11y_projection_with_scroll(dom, fragments, None, 1, &offsets);
+    for (id, y, height) in [(part, -5.0, 40.0), (span, 35.0, 10.0)] {
+        let bounds = projection
+            .nodes()
+            .iter()
+            .find(|node| node.id.get() == dom.opaque_id(id))
+            .and_then(|node| node.bounds)
+            .unwrap();
+        assert_eq!(
+            (bounds.x, bounds.y, bounds.width, bounds.height),
+            (-3.0, y, 220.0, height)
+        );
+    }
+}

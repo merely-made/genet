@@ -5114,6 +5114,11 @@ fn emit_fragment_column_rules(
         };
         let first = first.logical_rect();
         let second = second.logical_rect();
+        // Inline offsets restart after each spanner, including empty ones.
+        // A rule separates adjacent tracks in one set, never two sets.
+        if second.inline_start <= first.inline_start {
+            continue;
+        }
         let gap_middle = (first.inline_start + first.inline_size).midpoint(second.inline_start);
         let physical = flow.physical_rect(
             buckram::LogicalRect {

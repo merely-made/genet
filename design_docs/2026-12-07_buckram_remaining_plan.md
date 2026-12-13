@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-07
 
-**Status (2026-12-07):** plan. Successor cut from the
+**Status (2026-12-12):** in progress. Successor cut from the
 [Buckram master](archive_docs/2026-12-07/2026-07-26_buckram_css_layout_engine_plan.md),
 the [lane program](archive_docs/2026-12-07/2026-08-21_buckram_livery_lane_program_plan.md),
 the [K6 execution plan](archive_docs/2026-12-07/2026-08-15_buckram_k6_fragmentation_execution_plan.md),
@@ -46,9 +46,10 @@ rules and `box-decoration-break`, under the
 
 Open items, in order:
 
-1. Spanners (`column-span: all`), forced breaks, floats, orthogonal children
-   and positioned descendants inside fragmented flow. `column-span` has no
-   implementation in Buckram or Livery today.
+1. Promote spanners through eligible intervening in-flow ancestors. Resume
+   an individual tall inner column set interrupted by an outer break when
+   there are also spanners. Handle forced breaks, floats, orthogonal children
+   and positioned descendants inside fragmented flow.
 2. Cloned decoration sizing for the other fragmented flows; join sliced
    background images, radii and shadows across pieces.
 3. Table fragmentation: repeated headers and footers, split rowspans
@@ -139,8 +140,50 @@ the archived lane program.
 - 2026-12-07. Code read for this cut: `column-span` and `shape-margin` have
   no layout implementation; 15 `BlockDeferral` variants are live; the
   fragment planes are still referenced from five Livery layout files.
+- 2026-12-12. `taffy_adapter/run/spanners.rs` uses two block coordinates.
+  A set's measured child offsets index shaped lines and block runs, while
+  the balanced height advances the next set. A spanner uses the multicol
+  content inline size. Its margins can collapse with another spanner's,
+  but not through a set boundary. A zero-height spanner still ends a set.
+- 2026-12-12. The CSSOM client-rect query read all pieces. Pointer placement
+  and accessibility used only the first. `LiveryLayout::outer_box_fragments`
+  now distinguishes continuations from other boxes with the same DOM owner.
+  Hit testing checks the individual pieces, so a gap stays with the container.
+  Accessibility reports the enclosing bounds with ancestor scroll applied once.
+- 2026-12-12. `layout/transaction.rs` has two entries. The retained document
+  and scripted browser use `layout_with_text_system`, which measures and
+  emits columns. The stateless `layout` entry for estimated text still uses
+  the older block-only path. Its output is not evidence of fragmentation;
+  the accessibility check projects the actual retained document layout.
 
 ## Progress
 
 - 2026-12-07. Cut from the master, lane program, K6 plan, K7 note and Row 12
   reconciliations, which moved to `archive_docs/2026-12-07/`.
+- 2026-12-12. B1: Livery parses `column-span: none | all`. Buckram formats
+  in-flow block children in independently balanced column sets and full-width
+  spanners. The retained fragment tree gives each set its own rule extents,
+  including the remaining block size for the final set. Sets preceding a
+  spanner balance even under `column-fill: auto`. The K6 spanner contracts
+  cover retained identity, line placement, vertical writing, margins, hits
+  and rasterized rules. For a nested container, each outer piece retains
+  only its own completed sets. A spanner can continue in the outer flow.
+  The accessibility traversal test checks the bounds of a continued box
+  adjacent to a spanner.
+- 2026-12-12. Local matches recovered in `css/css-multicol` include
+  `always-balancing-before-column-span`, `multicol-fill-auto-block-children`
+  001 and 002, `multicol-span-all` 012 and 020, the children-height 003,
+  margin 001 and margin-bottom 001 cases, `multicol-list-item` 003 through
+  005, `column-balancing-paged-001-print`, and `spanner-fragmentation` 000
+  through 003. A screen-renderer match of a print fixture does not qualify
+  pagination. On the M4 the 923-file walk moved from 141 to 157 local
+  matches with zero losses (245 mismatches and 521 skips). Independently
+  serving the 15 screen gains and their references to headless Firefox
+  at 800 by 600 produced 13 byte-identical PNG pairs. The two margin
+  pairs differed, so keep those and the print fixture unqualified.
+  The 20 enabled K6 contracts, 110 enabled accessibility tests, 44 Livery
+  value tests and 302 Buckram library tests passed. All 485 enabled
+  genet-livery library tests passed in the test profile. In release,
+  `transactional_candidates_require_key_group_and_pass` intermittently
+  failed its positive wall-time assertion both before and after the
+  layout change. B1 remains open.

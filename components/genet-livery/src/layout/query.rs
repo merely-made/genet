@@ -726,6 +726,20 @@ where
         self.buckram.fragments_for_node(node)
     }
 
+    /// The outer box used by placement, including all of its column
+    /// continuations. Anonymous wrappers and pseudo boxes can share a DOM
+    /// owner, but they are not additional pieces of the same box.
+    pub fn outer_box_fragments(&self, node: Id) -> impl Iterator<Item = &TreeFragment> {
+        let mut parts = self.fragments_for_node(node);
+        let first = parts.next();
+        let continued = first
+            .filter(|piece| piece.fragmentainer().is_some())
+            .map(TreeFragment::box_id);
+        first.into_iter().chain(
+            parts.take_while(move |piece| Some(piece.box_id()) == continued),
+        )
+    }
+
     pub fn get(&self, node: Id) -> Option<&TreeFragment> {
         self.buckram.get(node)
     }

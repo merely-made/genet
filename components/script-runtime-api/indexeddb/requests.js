@@ -20,6 +20,7 @@
   var eventCore = globalThis.__eventCore;
   var dispatch = eventCore.dispatch, addListener = eventCore.add;
   var eventTrust = globalThis.__agentTimers.domEventTrust;
+  var eventTask = globalThis.__agentTimers.eventTask;
   var SymbolToStringTag = typeof Symbol === 'function' ? Symbol.toStringTag : undefined;
 
   // ---- the wire ----
@@ -117,7 +118,12 @@
   // Dispatch to `target` with `parents` on the path. Reports whether a
   // listener threw and whether the event was canceled.
   function fire(target, event, parents) {
-    var notCanceled = dispatch(target, undefined, event, '', false, parents || []);
+    // IDB delivery is a host event, even though its queue shares the timer
+    // driver. Let the dispatch walk checkpoint after each outer listener.
+    // A listener's own dispatchEvent still runs on that listener's stack.
+    var notCanceled = eventTask(function() {
+      return dispatch(target, undefined, event, '', false, parents || []);
+    });
     return { threw: event.__listenerThrew === true, canceled: !notCanceled };
   }
 

@@ -201,6 +201,86 @@ fn message_delivery_checkpoints_after_each_listener<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "log.join(',')"), "a,a-micro,b,b-micro");
 }
 
+/// The delivering transaction spans the dispatch, while a transaction
+/// created by a listener lasts through just that listener's checkpoint.
+fn indexeddb_request_listener_cleanup<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_base_url("https://example.test/").unwrap();
+    rt.eval(
+        r#"
+        globalThis.log = [];
+        var open = indexedDB.open('listener-cleanup');
+        open.onupgradeneeded = function() { open.result.createObjectStore('store'); };
+        open.onsuccess = function() {
+          var db = open.result;
+          var tx = db.transaction('store');
+          var store = tx.objectStore('store');
+          var req = store.get(0);
+          var other;
+          req.addEventListener('nested', function() {
+            Promise.resolve().then(function() {
+              other.get(1);
+              log.push('micro');
+            });
+          });
+          req.onsuccess = function() {
+            other = db.transaction('store').objectStore('store');
+            req.dispatchEvent(new Event('nested'));
+            log.push('returned');
+          };
+          req.addEventListener('success', function() {
+            store.get(2);
+            log.push('active');
+            try { other.get(3); log.push('unexpected request'); }
+            catch (e) { log.push(e.name); }
+          });
+          tx.oncomplete = function() { log.push('complete'); db.close(); };
+        };
+    "#,
+    )
+    .expect("request");
+    rt.run_event_loop(50).expect("drain");
+    assert_eq!(
+        read(&mut rt, "log.join(',')"),
+        "returned,micro,active,TransactionInactiveError,complete"
+    );
+}
+
+/// Cancellation during callback cleanup reaches the bubbling event and
+/// prevents the default action (aborting the delivering transaction).
+fn indexeddb_error_listener_can_cancel_in_microtask<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_base_url("https://example.test/").unwrap();
+    rt.eval(
+        r#"
+        globalThis.log = [];
+        var open = indexedDB.open('listener-cancel');
+        open.onupgradeneeded = function() { open.result.createObjectStore('store'); };
+        open.onsuccess = function() {
+          var db = open.result;
+          var tx = db.transaction('store', 'readwrite');
+          var store = tx.objectStore('store');
+          store.add('first', 1);
+          store.add('duplicate', 1).onerror = function(e) {
+            Promise.resolve().then(function() {
+              log.push(e.target.error.name);
+              e.preventDefault();
+            });
+          };
+          tx.addEventListener('error', function(e) { log.push(e.defaultPrevented); });
+          tx.onabort = function() { log.push('abort'); db.close(); };
+          tx.oncomplete = function() { log.push('complete'); db.close(); };
+        };
+    "#,
+    )
+    .expect("request");
+    rt.run_event_loop(50).expect("drain");
+    assert_eq!(
+        read(&mut rt, "log.join(',')"),
+        "ConstraintError,true,complete"
+    );
+}
+
 /// A timer callback is script: a dispatch it makes keeps its microtasks.
 fn timer_dispatch_keeps_microtasks_for_the_timer<E: ScriptEngine>() {
     let (mut rt, _) = runtime::<E>();
@@ -253,6 +333,14 @@ macro_rules! backend {
             #[test]
             fn message_delivery_checkpoints_after_each_listener() {
                 super::message_delivery_checkpoints_after_each_listener::<$engine>();
+            }
+            #[test]
+            fn indexeddb_request_listener_cleanup() {
+                super::indexeddb_request_listener_cleanup::<$engine>();
+            }
+            #[test]
+            fn indexeddb_error_listener_can_cancel_in_microtask() {
+                super::indexeddb_error_listener_can_cancel_in_microtask::<$engine>();
             }
             #[test]
             fn timer_dispatch_keeps_microtasks_for_the_timer() {

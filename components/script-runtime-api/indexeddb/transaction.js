@@ -126,9 +126,9 @@
       r.result = value; r.error = null;
       out = idb.fire(rec.request, idb.makeEvent('success', false, false), [txn, t.db]);
     }
-    // Microtasks the listeners queued run while the transaction is still
-    // active (HTML runs them as the callback returns); it goes inactive at
-    // the end of this task's checkpoint.
+    // Only now put the delivering transaction on the cleanup list. It
+    // stays active across the listeners' checkpoints; transactions created
+    // inside them are cleaned up separately as each listener returns.
     deactivateAtCheckpoint(txn);
     // A transaction that commit() or abort() moved on is past these checks.
     if (t.state !== 'active') return;

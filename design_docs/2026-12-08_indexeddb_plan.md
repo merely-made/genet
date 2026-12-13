@@ -1,8 +1,9 @@
 # IndexedDB
 
-**Status (2026-12-08):** in progress; P1 to P3 landed on the lane branch, P4 next. Q1 to Q4 put to Mark; work follows the recommended answers until he rules. Lane
-worktree `Code/worktrees/genet-indexeddb`, branch `indexeddb`, cut from
-`origin/main` at `f6e6c6dd7fb`.
+**Status (2026-12-12):** in progress. P1 to P6 landed on main. The separate
+event-loop lane connects IndexedDB delivery to the shared listener
+checkpoint. See Progress for the evidence and Findings for the earlier
+WPT failures.
 
 Carries the IndexedDB half of the
 [deferred lanes scoping](2026-09-07_deferred_web_platform_lanes_scoping.md#indexeddb-and-storage)
@@ -129,10 +130,13 @@ semantic that is not a JS-value conversion.
   the reply into a string. Keys cross as Latin-1 `KeyBytes`; values as the
   clone record's JSON.
 - **Timing.** Requests on a running transaction execute in order; each
-  result is delivered by a task. Transactions created during a task are
-  deactivated at the end of its microtask checkpoint (`__idbCleanup`, added
-  beside `__moPump`), and a transaction with no pending requests and no
-  active flag autocommits there.
+  result is delivered by a task. The host dispatch walk runs a microtask
+  checkpoint after each outer listener, including IndexedDB cleanup.
+  A transaction created in a listener deactivates after that listener's
+  microtasks; the delivering transaction remains active across the dispatch
+  and enters cleanup only after it returns. An inactive transaction with
+  no pending requests can then autocommit. A scripted dispatch waits for
+  its caller's checkpoint.
 - **Workers.** A worker runtime's natives send the same commands over the
   worker link to the page that owns the service, the route resource loads
   already take.
@@ -439,3 +443,20 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
   routes transient keys away from the provider. Unit tests for each spelling
   and integration tests for local files (three settings) and a frame under a
   `data:` top, on Boa and Nova.
+- 2026-12-12: Event-loop lane. The runtime already checkpointed host
+  events, but IndexedDB shared the timer driver without identifying its
+  dispatch as a host event. The binding now invokes its private event-task
+  hook around dispatch. Paired listener tests cover nested script dispatch,
+  cleanup of a second transaction, and cancellation of a request error
+  during the listener's microtask checkpoint.
+  On the M4 at `350b1af3bab`, the pinned
+  `IndexedDB/transaction-deactivation-timing.any.js` scored 4/5 in the
+  window and 4/5 in the dedicated worker on both Bole and Vano:
+  "microtasks ran before second listener" was false. With this change
+  each engine passed 5/5 in each global. Netrender stayed at 0.3.1
+  (`d1ef7b4c`).
+  The 24 listener and 8 partition tests passed on Windows and the M4.
+  In the M4's matched 445-file IndexedDB sweep, Bole moved from 399 to
+  403 all-pass files and Vano from 394 to 396. Neither engine lost an
+  all-pass file. The two timing cases improved on both; the additional
+  Bole gains were previously errors and are not credited to this fix.

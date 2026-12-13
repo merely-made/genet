@@ -4,6 +4,7 @@
 //! Canvas colours: CSS parsing through Livery, straight alpha, and the
 //! canvas serialization (`#rrggbb` when opaque, `rgba(...)` otherwise).
 
+use livery::media::{ColorScheme, SystemPalette};
 use livery::values::Color;
 
 /// Straight-alpha sRGB, every channel in 0..=1.
@@ -27,9 +28,12 @@ impl Rgba {
     /// anything that is not a colour, which canvas setters ignore.
     pub fn parse(source: &str, current: Self) -> Option<Self> {
         let color: Color = source.parse().ok()?;
-        if color == Color::CurrentColor {
-            return Some(current);
-        }
+        let color = match color {
+            Color::CurrentColor => return Some(current),
+            // Detached and worker canvases have no document palette.
+            Color::System(name) => SystemPalette::default().get(ColorScheme::Light, name),
+            other => other,
+        };
         let (r, g, b, a) = color.to_srgb()?;
         let clamp = |v: f32| {
             if v.is_finite() {

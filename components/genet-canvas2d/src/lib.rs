@@ -8,6 +8,7 @@
 pub mod cmd;
 pub mod color;
 pub mod context;
+pub mod filter;
 pub mod font;
 pub mod keywords;
 pub mod lower;

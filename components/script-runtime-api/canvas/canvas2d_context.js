@@ -169,9 +169,15 @@
     smoothing(rec);
   });
   attr('filter', function() { return record(this).state.filter; }, function(v) {
-    var rec = record(this), s = String(v);
-    rec.state.filter = s;
-    emitString(rec, OP.SET_FILTER, [], s);
+    var rec = record(this), payload = get(canvasFilters, v);
+    if (!payload) {
+      if (typeof v === 'symbol') throw new TypeError('Invalid filter');
+      v = String(v);
+      payload = cssFilter(v, fontSizePx(rec.state.font));
+      if (!payload) return;
+    }
+    rec.state.filter = v;
+    emit(rec, [OP.SET_FILTER].concat(payload));
   });
 
   // Fill and stroke styles.

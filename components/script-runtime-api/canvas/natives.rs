@@ -25,6 +25,7 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<super::frames::MakePlaceholder>("__canvas2dPlaceholder", 1)?;
     engine.set_function::<Run>("__canvas2dRun", 12)?;
     engine.set_function::<ParseColor>("__canvas2dColor", 2)?;
+    engine.set_function::<ParseFilter>("__canvas2dFilter", 3)?;
     engine.set_function::<ParseFont>("__canvas2dFont", 1)?;
     engine.set_function::<ReleaseImage>("__canvas2dReleaseImage", 1)?;
     engine.set_function::<super::images::ImageOp>("__canvas2dImage", 11)?;
@@ -364,6 +365,29 @@ impl<E: ScriptEngine> NativeFn<E> for ParseColor {
         let scratch = cx.arg(1);
         cx.write_byte_array(&scratch, &bytes)?;
         cx.make_string(&color.serialize())
+    }
+}
+
+/// `__canvas2dFilter(text, scratch, fontPx)`: validate immediately, writing
+/// the command payload to scratch and returning its length, or null.
+struct ParseFilter;
+
+impl<E: ScriptEngine> NativeFn<E> for ParseFilter {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let value = cx.arg(0);
+        let text = cx.value_to_string(&value)?;
+        let font = FontBase {
+            size: number_arg(cx, 2)?,
+            ..FontBase::default()
+        };
+        let Some(filter) = genet_canvas2d::filter::Filter::parse(&text, font) else {
+            return Ok(cx.make_null());
+        };
+        let payload = genet_canvas2d::cmd::encode_filter(filter);
+        let bytes: Vec<u8> = payload.iter().flat_map(|v| v.to_ne_bytes()).collect();
+        let scratch = cx.arg(1);
+        cx.write_byte_array(&scratch, &bytes)?;
+        cx.make_string(&payload.len().to_string())
     }
 }
 

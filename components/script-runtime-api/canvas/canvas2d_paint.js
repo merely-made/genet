@@ -338,3 +338,112 @@
     var id = flush(rec, Q.SNAPSHOT);
     return id === null ? null : { id: +id, width: width, height: height, temp: true, clean: !rec.tainted };
   }
+
+  // ----- Canvas filters -----------------------------------------------------
+  // Snapshots hold only the resolved SET_FILTER payload; save/restore and
+  // assignment between contexts retain the original CanvasFilter object.
+  var canvasFilters = new WeakMap();
+  function cssFilter(text, size) {
+    var count = native.Filter(text, scratchBytes, size);
+    return count === null ? null : Array.prototype.slice.call(scratch, 0, +count);
+  }
+  function filterObject(v) {
+    return v !== null && (typeof v === 'object' || typeof v === 'function');
+  }
+  function filterNumber(v) { return finiteDouble(Math.fround(v), 'filter value'); }
+  function filterField(o, key, fallback) {
+    return key in o ? filterNumber(o[key]) : fallback;
+  }
+  function filterSequence(v, convert) {
+    if (!filterObject(v) || typeof v[Symbol.iterator] !== 'function')
+      throw new TypeError('Expected a filter sequence');
+    return Array.from(v, convert);
+  }
+  function filterPair(v) {
+    if (filterObject(v) && typeof v[Symbol.iterator] === 'function') {
+      var pair = filterSequence(v, filterNumber);
+      if (pair.length === 2) return pair;
+      if (pair.length > 2) throw new TypeError('Expected one or two numbers');
+    }
+    // [] and [number] also convert as scalar WebIDL floats.
+    var n = filterNumber(v);
+    return [n, n];
+  }
+  function filterEnum(o, key, choices) {
+    return key in o ? enumValue(o[key], choices, key) : choices[0];
+  }
+  function transferFunction(o) {
+    if (!filterObject(o)) throw new TypeError('Invalid component transfer function');
+    filterEnum(o, 'type', ['identity', 'table', 'discrete', 'linear', 'gamma']);
+    if ('tableValues' in o) filterSequence(o.tableValues, filterNumber);
+    ['slope', 'intercept', 'amplitude', 'exponent', 'offset'].forEach(function(key) {
+      filterField(o, key);
+    });
+  }
+  // Valid but unsupported effects still undergo argument conversion. Never
+  // apply just the supported portion of a multi-primitive graph.
+  function filterPrimitive(o) {
+    if (!filterObject(o)) throw new TypeError('Expected a filter dictionary');
+    switch (String(o.name)) {
+      case 'gaussianBlur':
+        var blur = filterPair(o.stdDeviation);
+        return [1, Math.max(0, blur[0]), Math.max(0, blur[1])];
+      case 'dropShadow':
+        var dx = filterField(o, 'dx', 2), dy = filterField(o, 'dy', 2);
+        var sigma = filterPair('stdDeviation' in o ? o.stdDeviation : 2);
+        var flood = parseColor('floodColor' in o ? o.floodColor : 'black');
+        if (!flood) throw new TypeError('Invalid floodColor');
+        var opacity = filterField(o, 'floodOpacity', 1);
+        flood.rgba[3] *= Math.min(1, Math.max(0, opacity));
+        return [2, dx, dy, Math.max(0, sigma[0]), Math.max(0, sigma[1])].concat(flood.rgba);
+      case 'colorMatrix':
+        var type = filterEnum(o, 'type', ['matrix', 'hueRotate', 'saturate', 'luminanceToAlpha']);
+        if (type === 'matrix') {
+          if (filterSequence(o.values, filterNumber).length !== 20)
+            throw new TypeError('Expected a 4 by 5 color matrix');
+        } else if (type !== 'luminanceToAlpha') filterNumber(o.values);
+        break;
+      case 'convolveMatrix':
+        var rows = filterSequence(o.kernelMatrix, function(row) {
+          return filterSequence(row, filterNumber);
+        });
+        if (!rows.length || (rows.length > 1 && !rows[0].length) ||
+            rows.some(function(row) { return row.length !== rows[0].length; }))
+          throw new TypeError('Expected a rectangular kernel matrix');
+        ['divisor', 'bias', 'targetX', 'targetY'].forEach(function(key) { filterField(o, key); });
+        filterEnum(o, 'edgeMode', ['duplicate', 'wrap', 'none']);
+        break;
+      case 'turbulence':
+        var freq = filterPair('baseFrequency' in o ? o.baseFrequency : 0);
+        if (freq[0] < 0 || freq[1] < 0 || filterField(o, 'numOctaves', 1) < 0)
+          throw new TypeError('Invalid turbulence frequency or octaves');
+        filterField(o, 'seed');
+        filterEnum(o, 'type', ['turbulence', 'fractalNoise']);
+        filterEnum(o, 'stitchTiles', ['noStitch', 'stitch']);
+        break;
+      case 'componentTransfer':
+        ['funcR', 'funcG', 'funcB', 'funcA'].forEach(function(key) {
+          if (key in o) transferFunction(o[key]);
+        });
+        break;
+      default:
+        throw new TypeError('Unknown CanvasFilter primitive');
+    }
+    return [0];
+  }
+  function CanvasFilter(input) {
+    if (!new.target) throw new TypeError('CanvasFilter requires new');
+    needs(arguments, 1, 'CanvasFilter');
+    var payload;
+    if (typeof input === 'string') {
+      payload = cssFilter(input, 10);
+      if (!payload) throw new TypeError('Invalid CSS filter');
+    } else if (filterObject(input) && typeof input[Symbol.iterator] === 'function') {
+      var effects = filterSequence(input, filterPrimitive);
+      payload = effects.length === 1 ? effects[0] : [0];
+    } else {
+      payload = filterPrimitive(input);
+    }
+    set(canvasFilters, this, payload);
+  }
+  exposeInterface('CanvasFilter', CanvasFilter);

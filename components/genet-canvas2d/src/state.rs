@@ -162,7 +162,7 @@ pub struct DrawingState {
     pub composite: CompositeOp,
     pub image_smoothing: bool,
     pub smoothing_quality: SmoothingQuality,
-    pub filter: String,
+    pub filter: crate::filter::Filter,
     /// Shared so `save` is cheap; `clip` copies on write.
     pub clips: Arc<Vec<Clip>>,
     pub text: TextState,
@@ -180,7 +180,7 @@ impl Default for DrawingState {
             composite: CompositeOp::SourceOver,
             image_smoothing: true,
             smoothing_quality: SmoothingQuality::Low,
-            filter: "none".to_owned(),
+            filter: Default::default(),
             clips: Arc::new(Vec::new()),
             text: TextState::default(),
         }

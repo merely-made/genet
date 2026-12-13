@@ -3,7 +3,7 @@
 
 // Canvas 2D for window and worker realms: CanvasRenderingContext2D,
 // OffscreenCanvasRenderingContext2D, Path2D, CanvasGradient, CanvasPattern,
-// TextMetrics and ImageData. Script converts arguments and throws; drawing
+// CanvasFilter, TextMetrics and ImageData. Script converts arguments and throws; drawing
 // is recorded as [opcode, args...] in a Float64Array that the host decodes
 // (genet-canvas2d's cmd.rs) at flush points and at the end of each task.
 // One script in three files (canvas2d_paint.js, canvas2d_context.js follow).
@@ -23,7 +23,7 @@
   function domError(name, message) { return new DOMExceptionCtor(message, name); }
 
   var native = create(null);
-  ['Create', 'Run', 'Color', 'Font', 'ReleaseImage', 'Image', 'Placeholder', 'Restore'].forEach(function(name) {
+  ['Create', 'Run', 'Color', 'Filter', 'Font', 'ReleaseImage', 'Image', 'Placeholder', 'Restore'].forEach(function(name) {
     var key = '__canvas2d' + name;
     native[name] = globalThis[key];
     if (typeof native[name] !== 'function' || !delete globalThis[key])

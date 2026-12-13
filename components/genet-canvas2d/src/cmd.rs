@@ -9,6 +9,7 @@
 
 use crate::color::Rgba;
 use crate::context::Context2d;
+use crate::filter::Filter;
 use crate::keywords::{
     CompositeOp, Direction, FillRule, FontKerning, FontStretch, FontVariantCaps, LineCap, LineJoin,
     SmoothingQuality, TextAlign, TextBaseline, TextRendering,
@@ -19,6 +20,30 @@ use crate::state::Style;
 use kurbo::{Affine, Point};
 use netrender::vello_backends::surface::SurfacePixmap;
 use std::sync::Arc;
+
+/// SET_FILTER payload shared by the CSS parser and CanvasFilter bindings.
+pub fn encode_filter(filter: Filter) -> Vec<f64> {
+    match filter {
+        Filter::None => vec![0.0],
+        Filter::Blur { x, y } => vec![1.0, x.into(), y.into()],
+        Filter::DropShadow {
+            dx,
+            dy,
+            deviation,
+            color,
+        } => vec![
+            2.0,
+            dx.into(),
+            dy.into(),
+            deviation[0].into(),
+            deviation[1].into(),
+            color.r.into(),
+            color.g.into(),
+            color.b.into(),
+            color.a.into(),
+        ],
+    }
+}
 
 /// Opcodes. Path opcodes also encode `Path2D` contents inline.
 pub mod op {
@@ -124,6 +149,36 @@ impl Reader<'_> {
         let (start, len) = (self.u()?, self.u()?);
         let units = self.strings.get(start..start.checked_add(len)?)?;
         Some(String::from_utf16_lossy(units))
+    }
+
+    fn filter(&mut self) -> Option<Filter> {
+        let tag = self.u()?;
+        let mut number = || {
+            let value = self.f()? as f32;
+            value.is_finite().then_some(value)
+        };
+        match tag {
+            0 => Some(Filter::None),
+            1 => {
+                let (x, y) = (number()?, number()?);
+                (x >= 0.0 && y >= 0.0).then_some(Filter::Blur { x, y })
+            },
+            2 => {
+                let (dx, dy) = (number()?, number()?);
+                let deviation = [number()?, number()?];
+                let color = self.color()?;
+                deviation
+                    .iter()
+                    .all(|v| *v >= 0.0)
+                    .then_some(Filter::DropShadow {
+                        dx,
+                        dy,
+                        deviation,
+                        color,
+                    })
+            },
+            _ => None,
+        }
     }
 
     fn color(&mut self) -> Option<Rgba> {
@@ -346,7 +401,7 @@ fn set_state(
             }
         },
         op::SET_LANG => ctx.states.current.text.lang = r.string()?,
-        op::SET_FILTER => ctx.states.current.filter = r.string()?,
+        op::SET_FILTER => ctx.states.current.filter = r.filter()?,
         _ => return None,
     }
     Some(())
@@ -523,7 +578,11 @@ fn path_op(path: &mut CanvasPath, t: Affine, code: u16, r: &mut Reader<'_>) -> O
 /// A `Path2D`'s recorded contents (path records only), for queries that
 /// take a path outside the command stream.
 pub fn decode_path(values: &[f64]) -> Option<CanvasPath> {
-    let mut r = Reader { values, at: 0, strings: &[] };
+    let mut r = Reader {
+        values,
+        at: 0,
+        strings: &[],
+    };
     let mut path = CanvasPath::new();
     while r.at < values.len() {
         let code = r.u()? as u16;

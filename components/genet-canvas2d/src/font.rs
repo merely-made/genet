@@ -224,26 +224,30 @@ fn parse_size(input: &mut Parser<'_>, base: FontBase) -> Option<f64> {
         },
         Token::Percentage { unit_value, .. } => f64::from(unit_value) * base.size,
         Token::Number { value: 0.0, .. } => 0.0,
-        Token::Dimension { value, unit, .. } => {
-            let value = f64::from(value);
-            value
-                * match &*unit.to_ascii_lowercase() {
-                    "px" => 1.0,
-                    "pt" => 4.0 / 3.0,
-                    "pc" => 16.0,
-                    "in" => 96.0,
-                    "cm" => 96.0 / 2.54,
-                    "mm" => 96.0 / 25.4,
-                    "q" => 96.0 / 101.6,
-                    "em" => base.size,
-                    "rem" => base.root_size,
-                    "ex" | "ch" => base.size / 2.0,
-                    _ => return None,
-                }
-        },
+        Token::Dimension { value, unit, .. } => length_px(value, &unit, base)?,
         _ => return None,
     };
     (size >= 0.0 && size.is_finite()).then_some(size)
+}
+
+/// Signed CSS lengths in the context's font space.
+pub(crate) fn length_px(value: f32, unit: &str, base: FontBase) -> Option<f64> {
+    Some(
+        f64::from(value)
+            * match &*unit.to_ascii_lowercase() {
+                "px" => 1.0,
+                "pt" => 4.0 / 3.0,
+                "pc" => 16.0,
+                "in" => 96.0,
+                "cm" => 96.0 / 2.54,
+                "mm" => 96.0 / 25.4,
+                "q" => 96.0 / 101.6,
+                "em" => base.size,
+                "rem" => base.root_size,
+                "ex" | "ch" => base.size / 2.0,
+                _ => return None,
+            },
+    )
 }
 
 const WIDE_KEYWORDS: [&str; 6] = [

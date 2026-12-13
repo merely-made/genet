@@ -8,6 +8,7 @@
 //! everything outside the shape (inside the clip) as transparent source.
 
 use crate::color::Rgba;
+use crate::filter::Filter;
 use crate::keywords::{CompositeOp, SmoothingQuality};
 use crate::paint::Repetition;
 use crate::state::{DrawingState, Style};
@@ -104,6 +105,67 @@ pub fn style_paint(style: &Style, state: &DrawingState) -> Paint {
     }
 }
 
+// Sparse surfaces have u16 dimensions. Bound parameters at the raster
+// boundary only: extreme but finite sigma can overflow sigma² to infinity
+// in the sparse decimator, and extreme offsets can overflow pixel indices.
+const SURFACE_LIMIT: f32 = u16::MAX as f32;
+
+fn blur(x: f32, y: f32) -> SurfaceFilter {
+    SurfaceFilter::Blur {
+        std_dev_x: x.min(SURFACE_LIMIT),
+        std_dev_y: y.min(SURFACE_LIMIT),
+    }
+}
+
+fn drop_shadow(dx: f32, dy: f32, sigma: f32, color: Rgba) -> SurfaceFilter {
+    SurfaceFilter::DropShadowOnly {
+        dx: dx.clamp(-SURFACE_LIMIT, SURFACE_LIMIT),
+        dy: dy.clamp(-SURFACE_LIMIT, SURFACE_LIMIT),
+        std_dev: sigma.min(SURFACE_LIMIT),
+        color: color.to_peniko(),
+    }
+}
+
+fn push_filter(items: &mut Vec<SurfaceItem>, effect: SurfaceFilter) {
+    let mut layer = SurfaceLayer::new(BlendMode::default());
+    layer.filter = Some(effect);
+    items.push(SurfaceItem::PushLayer(layer));
+}
+
+/// For a solid shape displaced by whole pixels, coverage is unchanged.
+/// Paint the translated silhouette directly: converting it to an 8-bit
+/// mask before tinting would round its premultiplied channels twice.
+fn solid_shadow(draw: &SurfaceDraw, filter: SurfaceFilter, alpha: f32) -> Option<[SurfaceDraw; 2]> {
+    let SurfaceFilter::DropShadowOnly {
+        dx,
+        dy,
+        std_dev: 0.0,
+        mut color,
+    } = filter
+    else {
+        return None;
+    };
+    let SurfacePaint::Solid(source) = &draw.paint else {
+        return None;
+    };
+    if dx.fract() != 0.0 || dy.fract() != 0.0 {
+        return None;
+    }
+    let mut ink = *source;
+    ink.components[3] *= alpha;
+    color.components[3] *= ink.components[3];
+    let offset = Affine::translate((f64::from(dx), f64::from(dy)));
+    let shadow = SurfaceDraw {
+        shape: draw.shape.clone(),
+        transform: offset * draw.transform,
+        paint: SurfacePaint::Solid(color),
+        paint_transform: Affine::IDENTITY,
+    };
+    let mut foreground = draw.clone();
+    foreground.paint = SurfacePaint::Solid(ink);
+    Some([shadow, foreground])
+}
+
 /// The surface items for one drawing operation, or none when nothing can
 /// be drawn (a stroke under a singular matrix).
 pub fn lower(state: &DrawingState, geometry: Geometry, paint: Paint) -> Vec<SurfaceItem> {
@@ -146,7 +208,7 @@ pub fn lower(state: &DrawingState, geometry: Geometry, paint: Paint) -> Vec<Surf
         });
         layer
     });
-    let body = |items: &mut Vec<SurfaceItem>| match &bounded {
+    let draw_shape = |items: &mut Vec<SurfaceItem>| match &bounded {
         Some(layer) => {
             items.push(SurfaceItem::PushLayer(layer.clone()));
             items.push(SurfaceItem::Draw(draw.clone()));
@@ -165,24 +227,83 @@ pub fn lower(state: &DrawingState, geometry: Geometry, paint: Paint) -> Vec<Surf
         .collect();
     let op = state.composite;
     let alpha = state.global_alpha as f32;
+    // CSS filters see the alpha-adjusted shape. A drop shadow composites
+    // its source over its own shadow, so scaling the combined result would
+    // give the wrong alpha where the two overlap. Both passes are inside
+    // the ordinary canvas shadow and the final clip/composite.
+    let (filter, extra_blur) = match state.filter {
+        Filter::None | Filter::Blur { x: 0.0, y: 0.0 } => (None, None),
+        Filter::Blur { x, y } => (Some(blur(x, y)), None),
+        Filter::DropShadow {
+            dx,
+            dy,
+            deviation: [x, y],
+            color,
+        } => {
+            // DropShadowOnly takes one sigma. An asymmetric shadow needs
+            // a separate two-axis blur on just the tinted, offset pass.
+            if x == y {
+                (Some(drop_shadow(dx, dy, x, color)), None)
+            } else {
+                (Some(drop_shadow(dx, dy, 0.0, color)), Some(blur(x, y)))
+            }
+        },
+    };
+    let source = |items: &mut Vec<SurfaceItem>| {
+        if filter.is_some() && alpha < 1.0 {
+            let mut layer = SurfaceLayer::new(BlendMode::default());
+            layer.opacity = alpha;
+            items.push(SurfaceItem::PushLayer(layer));
+            draw_shape(items);
+            items.push(SurfaceItem::PopLayer);
+        } else {
+            draw_shape(items);
+        }
+    };
+    let body = |items: &mut Vec<SurfaceItem>| {
+        if let Some(effect) = filter {
+            if extra_blur.is_none()
+                && bounded.is_none()
+                && let Some(pair) = solid_shadow(&draw, effect, alpha)
+            {
+                items.extend(pair.map(SurfaceItem::Draw));
+                return;
+            }
+            if let Some(blur) = extra_blur {
+                push_filter(items, blur);
+            }
+            push_filter(items, effect);
+            source(items);
+            items.push(SurfaceItem::PopLayer);
+            if extra_blur.is_some() {
+                items.push(SurfaceItem::PopLayer);
+            }
+            if matches!(effect, SurfaceFilter::DropShadowOnly { .. }) {
+                source(items);
+            }
+        } else {
+            source(items);
+        }
+    };
     let composite = || {
         let mut layer = SurfaceLayer::new(op.blend_mode());
         layer.clips = clips.clone();
-        layer.opacity = alpha;
+        layer.opacity = if filter.is_some() { 1.0 } else { alpha };
         layer
     };
     let mut items = Vec::new();
     let shadow = state.shadow;
     if shadow.is_drawn() {
         items.push(SurfaceItem::PushLayer(composite()));
-        let mut filter = SurfaceLayer::new(BlendMode::default());
-        filter.filter = Some(SurfaceFilter::DropShadowOnly {
-            dx: shadow.offset_x as f32,
-            dy: shadow.offset_y as f32,
-            std_dev: (shadow.blur / 2.0) as f32,
-            color: shadow.color.to_peniko(),
-        });
-        items.push(SurfaceItem::PushLayer(filter));
+        push_filter(
+            &mut items,
+            drop_shadow(
+                shadow.offset_x as f32,
+                shadow.offset_y as f32,
+                (shadow.blur / 2.0) as f32,
+                shadow.color,
+            ),
+        );
         body(&mut items);
         items.push(SurfaceItem::PopLayer);
         items.push(SurfaceItem::PopLayer);

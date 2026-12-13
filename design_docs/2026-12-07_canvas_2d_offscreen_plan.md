@@ -196,6 +196,9 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
 - 2026-12-07. Genet's page rendering drives only classic vello. netrender's `CpuSession::render` returns a fresh pixmap each call, and `HybridSession` needs a scene-sized RGBA8 target. Neither keeps a persistent target, which is why `surface` is new.
 - 2026-12-07. No performance was measured. Every policy threshold needs fleet measurement before it gets a non-`ForceCpu` default.
 
+- 2026-12-12. The pinned netrender 0.3.1 surface exposes `Blur` and `DropShadowOnly`. Other CSS effects, SVG references, multi-function lists, and multi-primitive `CanvasFilter` graphs still draw unfiltered. That includes valid `colorMatrix`, `componentTransfer`, `convolveMatrix` and `turbulence` dictionaries. The tentative `beginLayer` tests exercise a separate missing API. CSS math functions and viewport-relative lengths are not resolved by this parser.
+- 2026-12-12. Sparse 0.4.0 squares the standard deviation in `plan_decimated_blur`, then decimates while the variance exceeds 4. A finite `1e30px` becomes infinite variance. Lowering bounds both blur and offset to the maximum surface dimension (`u16::MAX`), including the ordinary canvas shadow. The exposed values are unchanged.
+
 ## Progress
 
 - 2026-12-07. Census triage, raster research and rulings R1 to R7. Branch `canvas-2d` in Genet.
@@ -227,3 +230,18 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
   - GPU canvases: a lost slot drops queued ops and the host drops its renderer; a slot draws early at a configurable queue limit (`Canvas2dGpuHost::set_queue_limit`, default 256); `failed_batches` reports refused batches; reads count `sync_waits` only on a live device; draw and stage happen under one lock. The GPU path checks `MAX_PIXELS`. Restoration keeps state set after the loss (HTML resets once, at loss); a resize while lost waits for restoration at the new size; loss events go through a captured task hook.
   - Ortet streams opaque bodies to the user agent and answers local-file image requests (`ResourceRequest::is_url_only_get`).
   - `html/canvas` after these fixes: identical per file to the run before them on Vano and Bole (2,681 of 3,699 files). Two older runtime failures are fixed on the way: the name-validation unit test now expects the relaxed DOM names WPT accepts (`f<oo`, `a:b:c`), and a WebSocket URL with an empty fragment throws. The third, `retained_base_uri`, is open: frame teardown drops a discarded document's whole store, so its nodes stop resolving after GC. Fixed 2026-12-10: removed and navigated-away documents keep their stores while script reaches them (realms frontier plan, R2 progress).
+- 2026-12-12. Canvas filters (R1, R3, R7, R10). Window and worker bindings preserve accepted CSS text or the `CanvasFilter` object across save and restore. Invalid CSS leaves both the JS mirror and queued state alone. Dictionary inputs are validated and snapshotted at construction. The numeric command carries the resolved operation. The shared lowering applies global alpha before blur or drop shadow, then the canvas shadow and final clip/composite. A two-axis drop shadow uses a separate blur on the shadow pass. `clearRect` bypasses filters. Both effects use the existing netrender layers without switching backends.
+- 2026-12-12. Matched M4 filter testharness runs against `350b1af3bab`
+  (Netrender 0.3.1) moved from 1/12 to 7/12 on element canvases and
+  2/24 to 14/24 offscreen on each of Bole and Vano. These are binding
+  and input-validation gains. The 45 skipped files per engine are outside
+  those counts. The 351-file shadow, state and reset comparison per engine
+  kept every status. The 19 native Canvas and two runtime tests passed.
+- 2026-12-12. The reftest renderer skips scripted references. In a separate
+  pixel check, the two scripts from `2d.filter.drop-shadow-globalAlpha`
+  and its expected file drew into separate 100 by 50 canvases. The original
+  build differed in 6,650 channels. The first filter implementation rounded
+  the shadow tint twice. Solid, unblurred whole-pixel shadows now paint a
+  translated silhouette and foreground with alpha folded into their inks.
+  All 5,000 pixels matched on each engine in CPU and GPU modes. This is a
+  readback check, not a newly counted reftest.

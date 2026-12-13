@@ -248,3 +248,191 @@ fn command_buffers_decode_in_order() {
     );
     assert_eq!(ctx.states.depth(), 1);
 }
+
+#[test]
+fn filter_css_validates_the_whole_list_and_resolves_lengths() {
+    use crate::filter::Filter;
+    use crate::font::FontBase;
+    let parse = |s| {
+        Filter::parse(
+            s,
+            FontBase {
+                size: 12.0,
+                ..FontBase::default()
+            },
+        )
+    };
+    assert_eq!(parse("BLUR( .5em )"), Some(Filter::Blur { x: 6.0, y: 6.0 }));
+    let shadow = Some(Filter::DropShadow {
+        dx: -2.0,
+        dy: 0.0,
+        deviation: [3.0; 2],
+        color: Rgba::new(1.0, 0.0, 0.0, 0.5),
+    });
+    assert_eq!(parse("drop-shadow(rgba(255, 0, 0, .5) -2px 0 3px)"), shadow);
+    assert_eq!(parse("drop-shadow(-2px 0 3px rgba(255, 0, 0, .5))"), shadow);
+    for valid in [
+        "none",
+        "url(#glow)",
+        "opacity(50%)",
+        "hue-rotate(-.5turn)",
+        "blur(3px) contrast()",
+    ] {
+        assert_eq!(parse(valid), Some(Filter::None), "{valid}");
+    }
+    for invalid in [
+        "",
+        "inherit",
+        "none blur()",
+        "blur(-1px)",
+        "blur(2)",
+        "blur(2%)",
+        "blur(1px) blur(1px 2px)",
+        "invert(-5%)",
+        "hue-rotate(1px)",
+        "bogus()",
+        "drop-shadow(red 1px)",
+        "drop-shadow(1px 0 -1px)",
+        "drop-shadow(red 1px 0 red)",
+    ] {
+        assert_eq!(parse(invalid), None, "{invalid}");
+    }
+}
+
+#[test]
+fn filter_drop_shadow_sees_global_alpha_before_compositing() {
+    use crate::filter::Filter;
+    let mut ctx = context(80, 40);
+    ctx.set_style_color(false, "red");
+    ctx.set_global_alpha(0.5);
+    ctx.states.current.filter =
+        Filter::parse("drop-shadow(20px 0 lime)", Default::default()).unwrap();
+    ctx.fill_rect(5.0, 5.0, 40.0, 30.0);
+    let src = px(&mut ctx, 10, 15);
+    let both = px(&mut ctx, 35, 15);
+    let shadow = px(&mut ctx, 55, 15);
+    assert!(src[0] == 255 && (126..=129).contains(&src[3]), "{src:?}");
+    assert!(
+        shadow[1] == 255 && (126..=129).contains(&shadow[3]),
+        "{shadow:?}"
+    );
+    assert!(
+        (188..=194).contains(&both[3]) && (166..=174).contains(&both[0]),
+        "{both:?}"
+    );
+    ctx.clear_rect(5.0, 5.0, 10.0, 20.0);
+    assert_eq!(px(&mut ctx, 10, 15), NONE);
+    assert_eq!(px(&mut ctx, 30, 15), both);
+}
+
+#[test]
+fn filter_solid_shadow_uses_device_offsets_and_rounds_tint_once() {
+    use crate::filter::Filter;
+    let mut ctx = context(100, 50);
+    ctx.scale(2.0, 2.0);
+    ctx.set_style_color(false, "purple");
+    ctx.set_global_alpha(0.5);
+    ctx.states.current.filter =
+        Filter::parse("drop-shadow(10px 5px orange)", Default::default()).unwrap();
+    ctx.fill_rect(5.0, 5.0, 30.0, 15.0);
+    let mut reference = context(100, 50);
+    reference.set_style_color(false, "rgba(255,165,0,0.5)");
+    reference.fill_rect(20.0, 15.0, 60.0, 30.0);
+    reference.set_style_color(false, "rgba(128,0,128,0.5)");
+    reference.fill_rect(10.0, 10.0, 60.0, 30.0);
+    for (x, y) in [(15, 12), (30, 20), (75, 42), (85, 42)] {
+        assert_eq!(px(&mut ctx, x, y), px(&mut reference, x, y));
+    }
+}
+
+#[test]
+fn filter_before_clip_and_canvas_shadow() {
+    use crate::filter::Filter;
+    let mut ctx = context(100, 40);
+    ctx.path.rect(ctx.ctm(), 30.0, 0.0, 70.0, 40.0);
+    ctx.clip(None, FillRule::NonZero);
+    ctx.states.current.filter =
+        Filter::parse("drop-shadow(30px 0 lime)", Default::default()).unwrap();
+    ctx.set_shadow_color("red");
+    ctx.set_shadow_offset(Some(40.0), None);
+    ctx.fill_rect(4.0, 5.0, 10.0, 30.0);
+    assert_eq!(px(&mut ctx, 8, 15), NONE);
+    assert_eq!(px(&mut ctx, 38, 15), GREEN);
+    assert_eq!(px(&mut ctx, 48, 15), RED);
+    assert_eq!(px(&mut ctx, 78, 15), RED);
+}
+
+#[test]
+fn filter_blur_spreads_alpha_and_restore_removes_it() {
+    use crate::filter::Filter;
+    let mut ctx = context(80, 40);
+    ctx.states.save();
+    ctx.states.current.filter = Filter::Blur { x: 3.0, y: 2.0 };
+    ctx.fill_rect(10.0, 10.0, 20.0, 20.0);
+    ctx.states.restore();
+    ctx.fill_rect(50.0, 10.0, 20.0, 20.0);
+    assert!((1..128).contains(&px(&mut ctx, 8, 20)[3]));
+    assert_eq!(px(&mut ctx, 48, 20), NONE);
+}
+
+#[test]
+fn filter_extreme_radius_is_bounded_before_sparse_decimation() {
+    use crate::filter::Filter;
+    use crate::lower::{Geometry, Paint, lower};
+    use netrender::vello_backends::surface::{SurfaceFilter, SurfaceItem};
+
+    // The control would hang the sparse variance loop. Inspect the real
+    // draw command before executing it so a regression fails immediately.
+    let mut ctx = context(40, 40);
+    let effect = Filter::parse("blur(1e30px)", Default::default()).unwrap();
+    let Filter::Blur { x, .. } = effect else {
+        panic!("lost valid CSS")
+    };
+    assert!((x * x).is_infinite());
+    ctx.states.current.filter = effect;
+    ctx.set_shadow_color("red");
+    ctx.set_shadow_blur(f64::MAX);
+    ctx.set_shadow_offset(Some(-f64::MAX), None);
+    let items = lower(
+        &ctx.states.current,
+        Geometry::Rect(kurbo::Rect::new(0.0, 0.0, 10.0, 10.0)),
+        Paint::solid(Rgba::BLACK),
+    );
+    let mut checked = 0;
+    for item in items {
+        let SurfaceItem::PushLayer(layer) = item else {
+            continue;
+        };
+        match layer.filter {
+            Some(SurfaceFilter::Blur {
+                std_dev_x,
+                std_dev_y,
+            }) => {
+                assert!((std_dev_x * std_dev_x + std_dev_y * std_dev_y).is_finite());
+                checked += 1;
+            },
+            Some(SurfaceFilter::DropShadowOnly { dx, std_dev, .. }) => {
+                assert!(dx.is_finite() && (std_dev * std_dev).is_finite());
+                checked += 1;
+            },
+            None => {},
+        }
+    }
+    assert_eq!(checked, 3);
+}
+
+#[test]
+fn filter_asymmetric_drop_shadow_blurs_only_one_axis() {
+    use crate::filter::Filter;
+    let mut ctx = context(80, 40);
+    ctx.states.current.filter = Filter::DropShadow {
+        dx: 40.0,
+        dy: 0.0,
+        deviation: [3.0, 0.0],
+        color: Rgba::BLACK,
+    };
+    ctx.fill_rect(10.0, 10.0, 20.0, 20.0);
+    assert!((1..128).contains(&px(&mut ctx, 48, 20)[3]));
+    assert_eq!(px(&mut ctx, 60, 8), NONE);
+    assert_eq!(px(&mut ctx, 8, 20), NONE);
+}

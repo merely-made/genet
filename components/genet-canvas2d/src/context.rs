@@ -363,7 +363,7 @@ impl Context2d {
         self.draw(Geometry::Stroke(rect.bez().clone()), paint);
     }
 
-    /// Clear to transparent black inside the clip, ignoring shadows,
+    /// Clear to transparent black inside the clip, ignoring filters, shadows,
     /// globalAlpha and the composite operator.
     pub fn clear_rect(&mut self, x: f64, y: f64, w: f64, h: f64) {
         if !finite(&[x, y, w, h]) || w == 0.0 || h == 0.0 {
@@ -372,6 +372,7 @@ impl Context2d {
         let state = &self.states.current;
         let mut clearing = state.clone();
         clearing.shadow = Default::default();
+        clearing.filter = Default::default();
         clearing.global_alpha = 1.0;
         clearing.composite = CompositeOp::DestinationOut;
         let rect = Rect::new(x, y, x + w, y + h).abs();

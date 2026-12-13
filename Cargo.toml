@@ -513,7 +513,10 @@ sonic-rs = { path = "support/patches/sonic-rs-0.5.8" }
 
 [workspace.lints.rust]
 # `--cfg genet_vano` compiles the genet-vano test rows; genet-vano is a test-only dependency.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(genet_vano)"] }
+# `--cfg genet_no_form_patterns` treats every `pattern` attribute as satisfied, so
+# a build with no pattern-constrained forms (the read-only Graphshell viewer)
+# links no regex engine.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(genet_vano)", "cfg(genet_no_form_patterns)"] }
 
 [workspace.lints.clippy]
 missing_errors_doc = "warn"

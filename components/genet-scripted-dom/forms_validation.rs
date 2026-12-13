@@ -979,6 +979,11 @@ fn input_type_supports_pattern(kind: &str) -> bool {
 }
 
 fn pattern_mismatch(pattern: &str, value: &str, multiple_email: bool) -> bool {
+    // A build that ships no pattern-constrained forms opts out of the regex
+    // engine (`--cfg genet_no_form_patterns`); the dead branch drops it at link.
+    if cfg!(genet_no_form_patterns) {
+        return false;
+    }
     // HTML first validates the attribute as a standalone v-mode expression.
     // Invalid expressions are omitted from constraint validation.
     let flags = Flags {

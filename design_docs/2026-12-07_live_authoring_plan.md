@@ -982,6 +982,13 @@ any choice with more than one defensible answer.
   on the other. With one worker and a 120-second case limit, both builds
   passed all six and all 59 named assertions. No stock pass was lost after
   replay. The shared errors still have no pass evidence.
+- **B1, previously passing assertions** (2026-12-13). A separate in-process
+  Bole comparison covered the 45 parsing files with earlier passing results.
+  Only `html5lib_innerHTML_tests_innerHTML_1.html` lost passes under the
+  four-second drive deadline. With the same 120-second drive deadline on
+  each side it passed all 81 assertions on both. Including that replay,
+  both retained the same 39 whole-file passes and 2,932 named passes.
+  Four files had failures and two exceeded the deadline on both builds.
 - **B3, source-backed sessions** (2026-12-13). The owner supplies a file key
   and revision alongside the spawn body. The session resolves its own
   parser-to-live identities, accepts only that mount and the current

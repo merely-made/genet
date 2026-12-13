@@ -6,6 +6,7 @@ members = [
     "components/shared/engine-observables-api",
     "components/shared/webgl-api",
     "components/shared/document-session-api",
+    "components/shared/source-splice",
     "components/shared/paint-types",
     "components/shared/css-flow",
     "components/xpath",

@@ -419,12 +419,45 @@ pub(in crate::layout) fn commit_table_structure<Id>(
     if !crate::TABLE_LAYOUT {
         return;
     }
+    let grid = output
+        .fragments
+        .get(grid_fragment)
+        .expect("committed table grid");
+    let grid_origin = if output.column.is_some() {
+        Point {
+            x: grid.physical_rect().x,
+            y: grid.physical_rect().y,
+        }
+    } else {
+        grid_origin
+    };
+    let piece = output.column.map(|_| {
+        let mut offset = 0.0;
+        let mut count = 0;
+        for previous in output
+            .fragments
+            .fragments_for_box(grid.box_id())
+            .take_while(|item| item.id() != grid_fragment)
+        {
+            offset += previous.physical_rect().height;
+            count += 1;
+        }
+        buckram::TableSlice::from_grid(
+            emitted.fragments(),
+            offset,
+            count,
+            grid.physical_rect().height,
+        )
+    });
     let mut ids: Vec<Option<FragmentId>> = vec![None; emitted.fragments().len()];
     for (index, fragment) in emitted.fragments().iter().enumerate() {
         // The walk already pushed the grid's own fragment; record it so
         // children can hang from it.
         if fragment.role == TableFragmentRole::Grid {
             ids[index] = Some(grid_fragment);
+            if piece.is_some() {
+                continue;
+            }
             output.fragments.set_overflow(
                 grid_fragment,
                 LogicalRect {
@@ -445,17 +478,27 @@ pub(in crate::layout) fn commit_table_structure<Id>(
             .parent
             .and_then(|at| ids.get(at).copied().flatten())
             .unwrap_or(grid_fragment);
-        let rect = Fragment {
-            x: grid_origin.x + fragment.rect.inline_start,
-            y: grid_origin.y + fragment.rect.block_start,
-            width: fragment.rect.inline_size,
-            height: fragment.rect.block_size,
+        let Some(local) = piece.map_or(Some(fragment.rect), |piece| piece.project(fragment.rect))
+        else {
+            continue;
         };
-        record_static_position(boxes, box_id, Some(parent), fragment.rect, None, output);
-        ids[index] = Some(output.fragments.push(
-            TreeFragment::from_horizontal_physical(box_id, rect),
-            Some(parent),
-            Some(parent),
-        ));
+        let rect = Fragment {
+            x: grid_origin.x + local.inline_start,
+            y: grid_origin.y + local.block_start,
+            width: local.inline_size,
+            height: local.block_size,
+        };
+        record_static_position(boxes, box_id, Some(parent), local, None, output);
+        let fragment = TreeFragment::from_horizontal_physical(box_id, rect);
+        ids[index] = Some(if let Some(column) = output.column {
+            output.fragments.push_in_fragmentainer(
+                fragment,
+                Some(parent),
+                Some(column.container),
+                column.id,
+            )
+        } else {
+            output.fragments.push(fragment, Some(parent), Some(parent))
+        });
     }
 }

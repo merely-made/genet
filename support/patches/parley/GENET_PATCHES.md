@@ -43,6 +43,15 @@ Retire this fork when an upstream Parley release makes default-ignorable join
 controls non-covering during fallback selection while retaining them in the
 shaping buffer.
 
+## Cluster coverage excludes non-contributing characters
+
+In original and normalized forms, count only characters that contribute
+to shaping, both in the coverage denominator and among mapped glyphs. A
+variation selector must not make a face without the base glyph look complete.
+An all-control cluster still accepts the selected face and retains glyph
+IDs. An empty normalization result contributes no candidate. See the tests in
+`src/analysis/cluster.rs`.
+
 ## Line-break data reports the line's trailing whitespace
 
 `LineBreakData` carries `advance`, which includes trailing whitespace that

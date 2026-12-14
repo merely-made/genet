@@ -1,6 +1,6 @@
 # IndexedDB
 
-**Status (2026-12-12):** in progress. P1 to P6 landed on main. The separate
+**Status (2026-12-14):** in progress. P1 to P6 landed on main. The separate
 event-loop lane connects IndexedDB delivery to the shared listener
 checkpoint. See Progress for the evidence and Findings for the earlier
 WPT failures.
@@ -216,9 +216,9 @@ opaque-origin files pass in a served WPT run.
 ## Residuals named now
 
 `back-forward-cache-*` (no bfcache), `storage-buckets.https` (Storage Buckets
-API), `serialize-sharedarraybuffer-throws.https` (no SharedArrayBuffer),
-`blob-*` reads that need FileReader over stored blobs until the clone
-record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
+API) and `serialize-sharedarraybuffer-throws.https` (SharedArrayBuffer
+support). Distinguish reading cloned Blob bytes with FileReader from
+fetching an object URL. The latter also exercises the URL and XHR paths.
 
 ## Questions for Mark (2026-12-08)
 
@@ -403,6 +403,15 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
   setter in the September census
   ([census](2026-09-06_web_platform_wpt_census.md)); recheck once `File`
   values are stored.
+- 2026-12-14. The clone record already held Blob bytes. The missing
+  consumer was FileReader. In `script-runtime-api/file_reader.js`, the
+  owning realm schedules read events; abort invalidates pending tasks, and
+  a replacement read suppresses the old completion. Only workers expose
+  FileReaderSync. In `indexeddb/store.js`, detached methods now recognize
+  stores and indexes via agent-private brands and dispatch to the receiver's
+  implementation. Requests and transaction state stay with the owner.
+  The Vano binary-key failure is missing Float16Array support, separate
+  from storage or byte ordering.
 
 ## Progress
 
@@ -460,3 +469,5 @@ record carries blob bytes (it does: `{ t: 'BL', b, ty }`), to be confirmed.
   403 all-pass files and Vano from 394 to 396. Neither engine lost an
   all-pass file. The two timing cases improved on both; the additional
   Bole gains were previously errors and are not credited to this fix.
+- 2026-12-14. FileReader for stored Blob and File values, worker synchronous
+  reads, and cross-realm IDBObjectStore, IDBIndex and key range handling.

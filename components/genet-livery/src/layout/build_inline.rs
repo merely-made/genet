@@ -210,20 +210,9 @@ where
                             .is_some_and(|context| context.formatting_owner == box_id)),
                     )
                 {
-                    self.tree
-                        .set_column_line_reader(multicol::measured_column_lines);
-                    self.tree.set_block_columns(node, columns);
-                    if columns.direct_inline.is_none() {
-                        let boxes = self.boxes;
-                        let styles = self.styles;
-                        self.tree.promote_column_spanners(node, |source| {
-                            let [id] = source.as_slice() else { return (true, false) };
-                            let clone_edges = boxes.origin_node(*id)
-                                .and_then(|node| styles.get(node))
-                                .is_some_and(|style| style.box_decoration_break == livery::values::BoxDecorationBreak::Clone);
-                            (boxes[*id].containing_block_establishment.fixed, clone_edges)
-                        });
-                    }
+                    multicol::install(
+                        &mut self.tree, self.dom, self.boxes, self.styles, node, dom_node, columns,
+                    );
                 }
                 if let Some((grid, cell_nodes, out_of_flow_parts)) = table_handoff {
                     self.pending_tables.push(PendingTable {

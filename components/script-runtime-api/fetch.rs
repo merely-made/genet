@@ -590,7 +590,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   // This bridge exists only during synchronous host installation. Shared weak
   // brands preserve body identity across realms; author code never sees slots.
   var streamsBridge = globalThis.__streamsFetch;
-  delete globalThis.__streamsFetch;
   var parseResponseDocument = globalThis.__domParseDocumentForFetch;
   delete globalThis.__domParseDocumentForFetch;
   var Core = streamsBridge.core, ReadableOps = streamsBridge.readable;
@@ -2207,45 +2206,9 @@ const FETCH_BOOTSTRAP: &str = concat!(
     var doc = xhrDocHref();
     return (doc && doc !== 'about:blank') ? null : href;
   }
-  // MIME Sniffing keeps the first valid charset parameter. A quoted empty
-  // value is present; an unquoted empty value is skipped.
-  function mimeCharset(s, semi) {
-    while (semi >= 0) {
-      var start = semi + 1, i = start;
-      while (i < s.length && s[i] !== ';' && s[i] !== '=') i++;
-      if (s[i] !== '=') {
-        semi = i < s.length ? i : -1;
-        continue;
-      }
-      var name = s.slice(start, i).replace(/^[\t\n\r ]+/, '').toLowerCase();
-      i++;
-      var value;
-      if (s[i] === '"') {
-        value = '';
-        i++;
-        while (i < s.length) {
-          var ch = s[i++];
-          if (ch === '"') break;
-          if (ch === '\\' && i < s.length) ch = s[i++];
-          value += ch;
-        }
-        semi = s.indexOf(';', i);
-      } else {
-        semi = s.indexOf(';', i);
-        value = s.slice(i, semi < 0 ? s.length : semi).replace(/[\t\n\r ]+$/, '');
-        if (!value) continue;
-      }
-      if (name === 'charset' && !/[^\t\x20-\x7e\x80-\xff]/.test(value)) return value.toLowerCase();
-    }
-    return null;
-  }
-  function parseMime(s) {
-    s = String(s).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
-    var semi = s.indexOf(';');
-    var essence = (semi < 0 ? s : s.slice(0, semi)).replace(/[\t\n\r ]+$/, "");
-    if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+\/[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(essence)) return null;
-    return { essence: essence.toLowerCase(), charset: mimeCharset(s, semi) };
-  }
+"#,
+    include_str!("fetch/mime.js"),
+    r#"
   var hasAnyListener = globalThis.__agentTimers.eventHasListeners;
   function xhrFire(target, type) { target.dispatchEvent(new Event(type)); }
   function xhrProgress(target, type, loaded, total, computable) {

@@ -59,6 +59,7 @@ pub use intrinsic::{
     IntrinsicSizeQuery, IntrinsicSizes, block_intrinsic_sizes_for_definite_inline,
 };
 pub use multicol::{
+    TableSlice,
     BlockColumnInput, BlockColumnLayout, ColumnBreakAvoidance, ColumnLineMeasure, ColumnSection, ColumnTracks,
     LineColumn, LineColumns,
 };

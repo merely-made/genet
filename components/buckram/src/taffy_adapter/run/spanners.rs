@@ -14,7 +14,11 @@ pub(super) fn merge_runs(mut runs: Vec<ColumnRun>) -> Vec<ColumnRun> {
             && run.start < last.end
         {
             last.end = last.end.max(run.end);
-            last.kind = ColumnRunKind::Atomic;
+            last.force_before |= run.force_before;
+            last.force_after |= run.force_after;
+            if run.kind != ColumnRunKind::Divisible || last.kind != ColumnRunKind::Divisible {
+                last.kind = ColumnRunKind::Atomic;
+            }
         } else {
             merged.push(run);
         }
@@ -46,6 +50,8 @@ impl AlgorithmRun<'_> {
             if let Some(plan) = &section.columns {
                 let start = rect.block_start + layout.block_edges.block_start + section.block_start;
                 out.push(ColumnRun {
+                    force_before: false,
+                    force_after: false,
                     start,
                     end: start + plan.block_size,
                     kind: ColumnRunKind::Atomic,
@@ -78,8 +84,11 @@ impl AlgorithmRun<'_> {
                     && previous.kind == ColumnRunKind::Divisible
                     && run.kind == ColumnRunKind::Divisible
                     && previous.end == run.start
+                    && !previous.force_after
+                    && !run.force_before
                 {
                     previous.end = run.end;
+                    previous.force_after = run.force_after;
                 } else {
                     out.push(run);
                 }
@@ -88,6 +97,8 @@ impl AlgorithmRun<'_> {
         let end = rect.block_start + rect.block_size;
         if first == out.len() {
             out.push(ColumnRun {
+                force_before: false,
+                force_after: false,
                 start: rect.block_start,
                 end,
                 kind: ColumnRunKind::Atomic,

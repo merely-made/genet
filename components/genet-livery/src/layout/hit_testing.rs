@@ -187,21 +187,14 @@ impl<D: LayoutDom> HitTestState<'_, D>
 where
     D::NodeId: Copy + Eq + Hash,
 {
-    fn visit(
-        &mut self,
-        id: D::NodeId,
-        placement: &PlacementState,
-        roots: Option<&HashSet<D::NodeId>>,
-    ) {
-        let Some(entered) = placement.enter(
+    fn enter(&mut self, id: D::NodeId, placement: &PlacementState) -> Option<PlacementState> {
+        let entered = placement.enter(
             self.dom,
             self.styles,
             self.fragments,
             self.scroll_offsets,
             id,
-        ) else {
-            return;
-        };
+        )?;
         if self
             .styles
             .get(id)
@@ -212,8 +205,19 @@ where
         {
             (self.record)(id);
         }
+        Some(entered.children)
+    }
+    fn visit(
+        &mut self,
+        id: D::NodeId,
+        placement: &PlacementState,
+        roots: Option<&HashSet<D::NodeId>>,
+    ) {
+        let Some(children) = self.enter(id, placement) else {
+            return;
+        };
         if let Some(roots) = roots {
-            self.visit_in_flow_children(id, &entered.children, roots);
+            self.visit_in_flow_children(id, &children, roots);
             return;
         }
 
@@ -221,9 +225,11 @@ where
         // their inherited placement, but visit them in the owning context's
         // negative / normal / nonnegative phases, not at their DOM depth.
         let mut items = Vec::new();
-        self.collect_stacking(id, &entered.children, &mut items);
+        self.collect_stacking(id, &children, &mut items);
         items.sort_by_key(|item| item.order.level());
-        sort_preserve_3d_runs(self.dom, self.styles, self.fragments, &mut items, |item| (item.order.level(), item.id));
+        sort_preserve_3d_runs(self.dom, self.styles, self.fragments, &mut items, |item| {
+            (item.order.level(), item.id)
+        });
         let roots = items
             .iter()
             .filter(|item| !item.pseudo)
@@ -232,7 +238,7 @@ where
         for item in items.iter().filter(|item| item.order.level() < 0) {
             self.visit_entry(item, None);
         }
-        self.visit_in_flow_children(id, &entered.children, &roots);
+        self.visit_in_flow_children(id, &children, &roots);
         for item in items.iter().filter(|item| item.order.level() >= 0) {
             let excluded = (item.order == StackingOrder::Positioned).then_some(&roots);
             self.visit_entry(item, excluded);
@@ -257,7 +263,34 @@ where
         placement: &PlacementState,
         roots: &HashSet<D::NodeId>,
     ) {
-        for child in order_modified_children(self.dom, self.styles, parent) {
+        let children =
+            crate::paint::in_flow_children(self.dom, self.styles, self.fragments, parent);
+        // The table paint plane emits all row backgrounds before cells.
+        // Visiting each row's descendants immediately lets the next row's
+        // background steal a pointer hit from a cell spanning both rows.
+        if self.styles.get(parent).is_some_and(|s| {
+            matches!(
+                s.display,
+                CssDisplay::TableRowGroup
+                    | CssDisplay::TableHeaderGroup
+                    | CssDisplay::TableFooterGroup
+            )
+        }) {
+            let mut rows = Vec::new();
+            for child in children {
+                if roots.contains(&child) {
+                    continue;
+                }
+                if let Some(state) = self.enter(child, placement) {
+                    rows.push((child, state));
+                }
+            }
+            for (row, placement) in rows {
+                self.visit_in_flow_children(row, &placement, roots);
+            }
+            return;
+        }
+        for child in children {
             if !roots.contains(&child) {
                 self.visit(child, placement, Some(roots));
             }

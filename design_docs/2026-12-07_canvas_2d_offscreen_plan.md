@@ -1,6 +1,6 @@
 # Canvas 2D and OffscreenCanvas
 
-**Status 2026-12-12** Window and worker canvases, native surfaces, ordered filters and isolated layers are live. See Progress and Findings for coverage and limits.
+**Status 2026-12-14** Window and worker canvases, native surfaces, ordered filters and isolated layers are live. See Progress and Findings for coverage and limits.
 
 The 2026-12-06 census (Genet `afb0f59e54e`, vendored WPT) found 3,699 files under `html/canvas`: 252 pass, 2,930 fail, 34 error and 483 skip. Bole and Vano fail identically, so the whole gap is on the host side. Per-file results are in `Code/testing/genet/canvas-lane/canvas_files_vano.tsv`. The raster research behind the rulings is in `Code/testing/genet/canvas-lane/2026-12-07_canvas_raster_research.md`.
 
@@ -263,6 +263,14 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
     existing 16-megapixel Canvas limit applies to scratch too; excessive
     extents are refused before allocation.
 - 2026-12-12. Sparse 0.4.0 squares the standard deviation in `plan_decimated_blur`, then decimates while the variance exceeds 4. A finite `1e30px` becomes infinite variance. Lowering bounds both blur and offset to the maximum surface dimension (`u16::MAX`), including the ordinary canvas shadow. The exposed values are unchanged.
+- 2026-12-14. On Linux, uninstalled Arial and an unmatched family list
+  both left Parley free to prefer color emoji for ordinary digits. Scalable
+  and outline flags alone did not guarantee ink: the selected color font
+  had empty base paths. Fontique now resolves system aliases after registered
+  and installed names. `genet-fonts/src/run.rs` supplies a text fallback for
+  an otherwise unresolved list in shaping and metrics. Parley's cluster
+  coverage excludes variation selectors from both counts; a selector cannot
+  stand in for a missing base. CSS Font Loading remains separate.
 
 ## Progress
 
@@ -339,3 +347,5 @@ pub enum CanvasFrame { Cpu { pixels: Arc<[u8]>, size: (u32, u32), generation: u6
   20 surface tests. Shifting pixels in from opposite corners matched CPU
   byte for byte with zero host waits before explicit readback. These are
   focused checks, not a new WPT census.
+- 2026-12-14. Linux Canvas text fallback and selector coverage landed under
+  [WebGL W13](2026-12-10_webgl_conformance_plan.md).

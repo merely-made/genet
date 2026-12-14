@@ -83,6 +83,7 @@ mod crypto;
 mod dom;
 mod events;
 mod fetch;
+mod file_reader;
 pub mod form_encoding;
 mod form_data;
 mod form_submission;
@@ -3104,7 +3105,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     streams::install_streams_surface(engine)?;
     // The `fetch()` / `Response` / `Headers` surface over the host fetch seam.
     fetch::install_fetch_surface(engine)?;
-
+    file_reader::install(engine)?;
     // `WebSocket` + `CloseEvent` over their own host seam. After the fetch
     // surface, which installs the `__resolve_url` / `__url_parse` / `__url_with`
     // sinks the constructor validates its URL on, and the `Blob` a binary
@@ -3138,7 +3139,6 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     engine.eval(include_str!("canvas/clone.js"))?;
     blob_url::install(engine)?;
     engine.eval("delete globalThis.__formsPrivate")?;
-    streams::finish_streams_install(engine)?;
     // `performance` (hr-time, user timing) + `PerformanceObserver`.
     timing::install_timing_surface(engine, scope == GlobalScopeKind::Window)?;
     // `IntersectionObserver`: after `dom` (Element, Document, the geometry
@@ -3161,9 +3161,9 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     // IndexedDB, in window and worker scopes. After `structured_clone`, which
     // stores values, and `platform`, whose `DOMStringList` it returns.
     indexeddb::install_indexeddb_surface(engine)?;
+    streams::finish_streams_install(engine)?;
     // The private dispatch core, read by the surfaces above at install.
     engine.eval("delete globalThis.__eventCore")?;
-
     if scope == GlobalScopeKind::Window {
         frames::install_frame_surface(engine)?;
     }
@@ -3221,8 +3221,8 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
   };
   globalThis.clearInterval = globalThis.clearTimeout;
   // A host task on the timer queue that no page id names, so clearTimeout
-  // cannot drop it (IndexedDB's deliveries; the bootstrap that takes it
-  // deletes it).
+  // cannot drop it. FileReader captures it; IndexedDB, the last consumer,
+  // deletes it.
   var hostTaskId = {};
   globalThis.__hostTask = function(cb) {
     var seq = state.nextId++;

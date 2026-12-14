@@ -9,7 +9,7 @@
 //
 // Later IndexedDB files reach this one through `__idbPrivate`, which the last
 // of them deletes.
-(function() {
+(function(ranges) {
   'use strict';
   var Obj = Object, defineProperty = Obj.defineProperty, getDesc = Obj.getOwnPropertyDescriptor;
   var getProto = Obj.getPrototypeOf, create = Obj.create;
@@ -18,7 +18,7 @@
   var NativeDate = Date, dateGetTime = Date.prototype.getTime;
   var U8 = Uint8Array, NativeArrayBuffer = ArrayBuffer, NativeDataView = DataView;
   var NativeDOMException = DOMException, NativeTypeError = TypeError;
-  var WeakMapCtor = WeakMap, weakGet = WeakMap.prototype.get, weakSet = WeakMap.prototype.set;
+  var weakGet = WeakMap.prototype.get, weakSet = WeakMap.prototype.set;
   var SetCtor = Set, setHas = Set.prototype.has, setAdd = Set.prototype.add;
   var toLength = function(v) {
     var n = +v;
@@ -265,7 +265,8 @@
   function compare(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
 
   // ---- IDBKeyRange ----
-  var ranges = new WeakMapCtor();
+  // A range is a value, not a database handle. Its immutable bounds can
+  // be consumed in any realm of this agent without running page getters.
   function IDBKeyRange() { throw new NativeTypeError('Illegal constructor'); }
   function makeRange(lower, upper, lowerOpen, upperOpen) {
     var range = create(IDBKeyRange.prototype);
@@ -358,4 +359,4 @@
     },
     writable: false, enumerable: false, configurable: true
   });
-})();
+})

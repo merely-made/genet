@@ -938,6 +938,33 @@ Local evidence under `Code/testing/genet/`: `webgl-wave-M-20261214/`,
 `webgl-wave-review-20261214/` and `webgl-V-20261214/` (including
 `independent10/`). The frozen lists and journals are unchanged.
 
+## Linux Canvas text (2026-12-14)
+
+T-PC, RADV RENOIR Vulkan, served production host, 90 s drive and 105 s
+watchdog. Paired against `6899c11e84a` with the same lock and suite.
+Each row is **per engine**; Bole and Vano had identical page counts.
+
+| Selection | Before | With W13 |
+|---|---:|---:|
+| WebGL 2 `T-font.list` | 0/68 | 68/68 |
+| WebGL 1 adjacent Canvas | 1/8 | 8/8 |
+| WebGL 2 adjacent Canvas | 1/8 | 8/8 |
+
+Of 168 initial baseline attempts, 21 stopped during concurrent builds.
+All 21 reached the font failure when replayed in isolation with the frozen
+baseline; the table uses those completed repeats. The candidate completed
+all 168 without retries. Across both engines, 53,564 passing and 4,448
+failing checks became 58,012 passing checks. Every page reached Chromium's
+assertion count, with zero absent-extension paths. This is a targeted
+replay, not a new full hardware comparison.
+
+Native `20pt Arial` went from zero ink to the same pixels as Liberation
+Sans. An unknown family and a later installed family still select the
+installed face. Explicit emoji, author-supplied faces and disabled system
+fonts kept their controls. The separate Canvas 2D text selection stayed
+at 12/22: eight checks need FontFace or document.fonts and two concern
+variation-selector widths. Local evidence: `Code/testing/genet/fleet-fonts-1214/`.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

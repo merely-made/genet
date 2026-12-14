@@ -26,7 +26,10 @@ use storage_key::storage_key_of;
 use crate::dom::adoption::current_host;
 
 const BOOTSTRAPS: [&str; 7] = [
-    include_str!("indexeddb/keys.js"),
+    concat!(
+        include_str!("indexeddb/keys.js"),
+        "(globalThis.__streamsFetch.core.sharedMap('idb.ranges'));"
+    ),
     include_str!("indexeddb/requests.js"),
     include_str!("indexeddb/database.js"),
     include_str!("indexeddb/transaction.js"),

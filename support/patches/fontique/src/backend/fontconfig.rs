@@ -1,6 +1,9 @@
 // Copyright 2025 the Parley Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+#[path = "fontconfig/outline.rs"]
+mod outline;
+
 use core::{
     ffi::{CStr, c_char},
     marker::PhantomData,
@@ -595,6 +598,7 @@ pub(crate) struct SystemFonts {
     family_map: HashMap<FamilyId, Option<FamilyInfo>>,
     config: Option<Config>,
     script_charsets: ScriptCharSetMap,
+    aliases: HashMap<alloc::string::String, Option<FamilyId>>,
 }
 
 unsafe impl Send for SystemFonts {}
@@ -717,6 +721,7 @@ impl SystemFonts {
             family_map: HashMap::default(),
             config: Some(config),
             script_charsets: ScriptCharSetMap::default(),
+            aliases: HashMap::default(),
         }
     }
 
@@ -752,10 +757,7 @@ impl SystemFonts {
             pattern.add_charset(FC_CHARSET, set);
         }
 
-        config.substitute(&mut pattern, FcMatchPattern);
-
-        // This calls FcFontRenderPrepare for us.
-        let font = config.font_match(&pattern).ok()?;
+        let font = config.match_outline(&mut pattern, true)?;
 
         let family_name = font.get_string(FC_FAMILY, 0).ok()?;
         self.name_map.get(&family_name).map(FamilyName::id)

@@ -253,7 +253,7 @@ denominators come from `00_test_list.txt` version rules.
 
 ## Review queue (2026-12-13)
 
-**Status: reviewed changes from A, V, E and M.** W14 landed in Genet
+**Status: reviewed changes from A, V, E, M and T.** W14 landed in Genet
 `3527c4e6d5f`, the 11 shader losses in `14a4640da15` and the shared key
 prefix fix in Vano `9258c680`. These do not close the entire lanes.
 Use the [served checkpoint corrections](2026-12-10_webgl_conformance_census.md#first-review-wave-2026-12-13)
@@ -573,6 +573,10 @@ with M, T, X and G.
 `webgl/texture_images.rs` (597 lines), `texture_images/tests.rs` (580 lines)
 and `canvas/canvas2d_context.js` (588 lines).
 
+- The [W13 replay](2026-12-10_webgl_conformance_census.md#linux-canvas-text-2026-12-14)
+  closes the Linux font subset on T-PC. Windows DirectWrite revalidation,
+  other texture sources and the D4 matrix remain open. The diagnosis below
+  describes the frozen intake, before changes to Fontique, Parley and Genet.
 - Start with `T-font.list` (68 `conformance2/textures/canvas/` cases, plus the
   WebGL 1 `conformance/textures/canvas/` equivalents): on Linux (`T-PC` and
   `S-PC`), every Bole page passes all 366/366 non-text upload checks and fails
@@ -580,7 +584,7 @@ and `canvas/canvas2d_context.js` (588 lines).
   2026-12-11 D4 sweep) passed 68/68 (`394/394`). `drawTextInCanvas` sets
   `ctx.font = '20pt Arial'` (without `, sans-serif`) and calls
   `ctx.fillText("1234567890", width / 2, height / 4)`.
-- Inspect Linux font resolution and glyph outlining under W13:
+- Original W13 Linux investigation:
   1. `support/patches/fontique/src/backend/fontconfig.rs` populates `name_map`
      only from physical installed family names (ignoring fontconfig aliases
      mapping `Arial` to installed sans-serif faces, and `family_uncached` at
@@ -892,6 +896,10 @@ attachments and supported sample counts can also differ by device.
   sources. Fetched image elements and Blob-backed bitmaps share that
   decoder; the response or Blob MIME type belongs there, before WebGL
   sees the pixels.
+- 2026-12-14. The Linux Canvas texture failures were upstream of
+  upload. The same missing ink reproduced in native Canvas 2D. See the
+  [Canvas findings](2026-12-07_canvas_2d_offscreen_plan.md#findings) for
+  family selection and variation-selector coverage.
 
 ## Progress
 
@@ -1592,3 +1600,5 @@ attachments and supported sample counts can also differ by device.
 - 2026-12-14: Added A's isolated watchdog diagnostics, host allocation
   failure classification and interruption controls. Routed the measured
   CPU and compiler stops to D and the reserved-word failures to E.
+- 2026-12-14. T resolved fontconfig aliases and implicit text fallback on
+  Linux. Texture formats, media decoding and the vendored suite are unchanged.

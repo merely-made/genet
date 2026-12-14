@@ -7,6 +7,9 @@ use std::ops::Range;
 
 mod nested_lines;
 pub(crate) mod rows;
+mod table;
+pub(crate) use table::TableRows;
+pub use table::TableSlice;
 
 const MAX_SPLITS_PER_RUN: usize = 4096;
 
@@ -28,6 +31,8 @@ pub struct ColumnLineMeasure {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ColumnBreakAvoidance {
+    pub force_before: bool,
+    pub force_after: bool,
     pub before: bool,
     pub after: bool,
     pub inside: bool,
@@ -83,6 +88,8 @@ pub(crate) struct ColumnRun {
     pub start: f32,
     pub end: f32,
     pub kind: ColumnRunKind,
+    pub force_before: bool,
+    pub force_after: bool,
 }
 
 impl ColumnRun {
@@ -111,7 +118,10 @@ impl BlockColumnLayout {
         block_edges: crate::LogicalSides<f32>,
     ) -> Self {
         let balance = fill != crate::MulticolFill::Auto;
-        let plan = if runs.iter().any(|run| run.divisible(block_limit)) {
+        let plan = if runs
+            .iter()
+            .any(|run| run.divisible(block_limit) || run.force_before || run.force_after)
+        {
             format_block_runs(tracks, &runs, 0.0, block_limit, balance, false).0
         } else {
             let boundaries: Vec<_> = runs.iter().map(|run| (run.start, run.end)).collect();
@@ -223,7 +233,24 @@ pub(crate) fn format_block_runs(
     // Even an exhausted container must make progress in overflow columns.
     // The one-pixel floor applies to the break calculation, not its box.
     let mut height = block_limit.map_or(total, |limit| limit.max(1.0));
-    if balance && tracks.count > 1 && total > 0.0 {
+    // A forced edge is a mandatory partition, independent of available
+    // space. Auto fill without a definite limit needs just the longest
+    // partition. If forced partitions overflow the track count there is
+    // no feasible balance with fewer columns.
+    let mut section_start = runs.get(first).map_or(source, |run| run.start.max(source));
+    let mut partitions = 1;
+    let mut longest = 0.0_f32;
+    for pair in runs[first..].windows(2) {
+        if pair[0].force_after || pair[1].force_before {
+            longest = longest.max(pair[0].end - section_start);
+            section_start = pair[1].start;
+            partitions += 1;
+        }
+    }
+    if partitions > 1 && block_limit.is_none() {
+        height = longest.max(end - section_start);
+    }
+    if balance && tracks.count > partitions && total > 0.0 {
         let tallest = runs[first..]
             .iter()
             .filter(|run| !run.divisible(block_limit))
@@ -290,6 +317,9 @@ fn block_columns(
         let ceiling = start + height;
         let mut end = start;
         while let Some(run) = runs.get(index) {
+            if index != first && (run.force_before || runs[index - 1].force_after) {
+                break;
+            }
             let run_start = offset.max(run.start);
             if run.end > ceiling {
                 if run.divisible(block_limit)

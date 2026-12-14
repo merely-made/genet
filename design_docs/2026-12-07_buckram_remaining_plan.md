@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-07
 
-**Status (2026-12-12):** in progress. Successor cut from the
+**Status (2026-12-14):** in progress. Successor cut from the
 [Buckram master](archive_docs/2026-12-07/2026-07-26_buckram_css_layout_engine_plan.md),
 the [lane program](archive_docs/2026-12-07/2026-08-21_buckram_livery_lane_program_plan.md),
 the [K6 execution plan](archive_docs/2026-12-07/2026-08-15_buckram_k6_fragmentation_execution_plan.md),
@@ -23,7 +23,8 @@ compatibility bridge. Wave 1 lanes 8, 1+2+7, 3, 4, 5+6, 11, 14, 15, 16 and
 genet-layout cone are gone (2026-08-21). K6 is partly live: typed inputs,
 the retained fragmentation model, sequential and balanced multicol with block
 and direct inline continuations, nested column sets, vertical tracks, column
-rules and `box-decoration-break`, under the
+rules, forced column breaks, retained table pieces and
+`box-decoration-break`, under the
 [multicolumn continuation plan](2026-12-02_multicolumn_continuation_plan.md).
 
 ## Rulings kept
@@ -46,14 +47,14 @@ rules and `box-decoration-break`, under the
 
 Open items, in order:
 
-1. Handle forced breaks, parallel overflowing flows, floats, orthogonal
-   children and positioned descendants inside fragmented flow. Reconcile
-   interrupted column sets with those break choices and cloned decorations.
+1. Extend the column run model to mixed inline and parallel flows,
+   orthogonal children and the remaining positioned descendants. Keep
+   forced breaks scoped to their set, including across spanners.
 2. Cloned decoration sizing for the other fragmented flows; join sliced
    background images, radii and shadows across pieces.
-3. Table fragmentation: repeated headers and footers, split rowspans
-   (`BlockDeferral::FragmentationDependentRowspan` is still a live route).
-   Two table contracts remain ignored.
+3. Extend table fragmentation beyond measured grids. Resolve percentage
+   widths against the actual column and keep row, rowspan, paint and hit
+   geometry aligned wherever the grid is deferred.
 4. Pagination and the print-media host, including fixed-position
    replication.
 5. Flex and grid fragmentation as separate sub-gates.
@@ -176,6 +177,12 @@ the archived lane program.
   The existing block kernel also declines floats, out-of-flow descendants,
   orthogonal children and non-block algorithms. Promotion leaves the
   scratch topology alone on that fallback route.
+- 2026-12-14. Buckram's `multicol/table.rs` projects retained grid tracks
+  into fragmentainers. Repeated groups consume space in each piece, but
+  the source grid keeps one set of tracks. Body cells resume at the
+  consumed offset. The repeated-header fixture is a K6 contract: Firefox
+  kept the table tall and Chromium sliced it without repeating the groups.
+  Count those assertions separately from browser agreement.
 
 ## Progress
 
@@ -226,3 +233,6 @@ the archived lane program.
   All 30 enabled K6 contracts, 110 enabled accessibility tests and the
   test-profile library suites (302 Buckram, 485 genet-livery) passed.
   Netrender stayed at 0.3.1 (`d1ef7b4c`).
+- 2026-12-14. Column runs carry forced boundaries and map parallel and
+  positioned content into column visits. Both retained table contracts in
+  `k6_fragmentation_contracts.rs` now run, including paint and hit controls.

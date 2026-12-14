@@ -10,6 +10,34 @@
   var WeakMapCtor = WeakMap, weakGet = WeakMap.prototype.get, weakSet = WeakMap.prototype.set;
   var SymbolIterator = typeof Symbol === 'function' ? Symbol.iterator : undefined;
 
+  // A borrowed method may survive the iframe that created it. Route
+  // through the receiver's private implementation, never the page-visible
+  // prototype. Only the dispatch table is agent-shared: the owner's
+  // transactions, requests, task queue and storage authority stay local.
+  var Core = globalThis.__streamsFetch.core;
+  var owners = Core.sharedMap('idb.sourceOwners');
+  var storeOps = { kind: 'store', methods: create(null) };
+  var indexOps = { kind: 'index', methods: create(null) };
+  function operation(proto, key, fn) {
+    var ops = proto === storeProto ? storeOps : indexOps;
+    ops.methods[key] = fn;
+    return function () {
+      var owner = Core.get(owners, this);
+      if (!owner || owner.kind !== ops.kind) throw new NativeTypeError('Illegal invocation');
+      return Core.call(owner.methods[key], this, arguments);
+    };
+  }
+  function method(proto, key, length, fn) {
+    idb.method(proto, key, length, operation(proto, key, fn));
+  }
+  function getter(proto, key, fn) {
+    idb.getter(proto, key, operation(proto, 'get ' + key, fn));
+  }
+  function nameAttribute(proto, get, set) {
+    var read = operation(proto, 'get name', get), write = operation(proto, 'set name', set);
+    Core.define(write, 'length', { value: 1 });
+    Core.define(proto, 'name', { enumerable: true, configurable: true, get: read, set: write });
+  }
   var sources = new WeakMapCtor();
   var storeState = idb.brandCheck(sources, 'IDBObjectStore');
   var indexState = idb.brandCheck(sources, 'IDBIndex');
@@ -39,6 +67,7 @@
     var t = idb.txnOf(txn), key = '$' + meta.id;
     if (t.stores[key]) return t.stores[key];
     var handle = create(storeProto);
+    Core.set(owners, handle, storeOps);
     call(weakSet, sources, handle, { kind: 'store', handle: handle, txn: txn, meta: meta, indexes: create(null), keyPath: undefined });
     t.stores[key] = handle;
     return handle;
@@ -47,6 +76,7 @@
     var key = '$' + meta.id;
     if (store.indexes[key]) return store.indexes[key];
     var handle = create(indexProto);
+    Core.set(owners, handle, indexOps);
     call(weakSet, sources, handle, { kind: 'index', handle: handle, txn: store.txn, store: store, meta: meta, keyPath: undefined });
     store.indexes[key] = handle;
     return handle;
@@ -126,16 +156,16 @@
     }
     return request(s, c, idb.fromKey);
   }
-  idb.method(storeProto, 'put', 1, function put(input, key) { return addOrPut(this, input, key, false, 'put', arguments); });
-  idb.method(storeProto, 'add', 1, function add(input, key) { return addOrPut(this, input, key, true, 'add', arguments); });
-  idb.method(storeProto, 'delete', 1, function deleteRecords(query) {
+  method(storeProto, 'put', 1, function put(input, key) { return addOrPut(this, input, key, false, 'put', arguments); });
+  method(storeProto, 'add', 1, function add(input, key) { return addOrPut(this, input, key, true, 'add', arguments); });
+  method(storeProto, 'delete', 1, function deleteRecords(query) {
     var s = storeOf(this, 'delete');
     idb.requireArgs(arguments, 1, 'IDBObjectStore.delete');
     var t = usable(s, true), c = command(s, t, 'remove');
     c.range = wireRange(idb.toRange(query, true));
     return request(s, c);
   });
-  idb.method(storeProto, 'clear', 0, function clear() {
+  method(storeProto, 'clear', 0, function clear() {
     var s = storeOf(this, 'clear'), t = usable(s, true);
     return request(s, command(s, t, 'clear'));
   });
@@ -190,25 +220,25 @@
     return request(s, c);
   }
   function readers(proto, stateOf, name) {
-    idb.method(proto, 'get', 1, function get(query) {
+    method(proto, 'get', 1, function get(query) {
       var s = stateOf(this, 'get');
       idb.requireArgs(arguments, 1, name + '.get');
       return getOne(s, query, 'get', value);
     });
-    idb.method(proto, 'getKey', 1, function getKey(query) {
+    method(proto, 'getKey', 1, function getKey(query) {
       var s = stateOf(this, 'getKey');
       idb.requireArgs(arguments, 1, name + '.getKey');
       return getOne(s, query, 'getKey', key);
     });
-    idb.method(proto, 'getAll', 0, function getAll() { return getMany(stateOf(this, 'getAll'), arguments, 'values', name + '.getAll', false); });
-    idb.method(proto, 'getAllKeys', 0, function getAllKeys() { return getMany(stateOf(this, 'getAllKeys'), arguments, 'keys', name + '.getAllKeys', false); });
-    idb.method(proto, 'getAllRecords', 0, function getAllRecords() { return getMany(stateOf(this, 'getAllRecords'), arguments, 'records', name + '.getAllRecords', true); });
-    idb.method(proto, 'count', 0, function countMethod(query) { return count(stateOf(this, 'count'), query); });
-    idb.method(proto, 'openCursor', 0, function openCursor(query, direction) {
+    method(proto, 'getAll', 0, function getAll() { return getMany(stateOf(this, 'getAll'), arguments, 'values', name + '.getAll', false); });
+    method(proto, 'getAllKeys', 0, function getAllKeys() { return getMany(stateOf(this, 'getAllKeys'), arguments, 'keys', name + '.getAllKeys', false); });
+    method(proto, 'getAllRecords', 0, function getAllRecords() { return getMany(stateOf(this, 'getAllRecords'), arguments, 'records', name + '.getAllRecords', true); });
+    method(proto, 'count', 0, function countMethod(query) { return count(stateOf(this, 'count'), query); });
+    method(proto, 'openCursor', 0, function openCursor(query, direction) {
       var s = stateOf(this, 'openCursor'), d = toDirection(direction);
       return idb.openCursor(s, usable(s, false), query, d, false);
     });
-    idb.method(proto, 'openKeyCursor', 0, function openKeyCursor(query, direction) {
+    method(proto, 'openKeyCursor', 0, function openKeyCursor(query, direction) {
       var s = stateOf(this, 'openKeyCursor'), d = toDirection(direction);
       return idb.openCursor(s, usable(s, false), query, d, true);
     });
@@ -224,10 +254,9 @@
     if (t.state !== 'active') throw dom('TransactionInactiveError', 'The transaction is not active.');
     return t;
   }
-  Object.defineProperty(storeProto, 'name', {
-    enumerable: true, configurable: true,
-    get: function() { return storeOf(this, 'name').meta.name; },
-    set: function(name) {
+  nameAttribute(storeProto,
+    function() { return storeOf(this, 'name').meta.name; },
+    function(name) {
       var s = storeOf(this, 'name');
       name = NativeString(name);
       var t = renameCheck(s, 'name');
@@ -235,16 +264,15 @@
       if (idb.findByName(t.dbs.stores, name)) throw dom('ConstraintError', "An objectStore named '" + name + "' already exists.");
       idb.send({ op: 'renameStore', db: t.dbs.handle, txn: t.id, store: s.meta.id, name: name });
       s.meta.name = name;
-    }
-  });
-  idb.getter(storeProto, 'keyPath', function() { return keyPathValue(storeOf(this, 'keyPath')); });
-  idb.getter(storeProto, 'indexNames', function() {
+    });
+  getter(storeProto, 'keyPath', function() { return keyPathValue(storeOf(this, 'keyPath')); });
+  getter(storeProto, 'indexNames', function() {
     var s = storeOf(this, 'indexNames');
     return idb.makeStringList(idb.sortedNames(s.meta.indexes));
   });
-  idb.getter(storeProto, 'transaction', function() { return storeOf(this, 'transaction').txn; });
-  idb.getter(storeProto, 'autoIncrement', function() { return storeOf(this, 'autoIncrement').meta.auto; });
-  idb.method(storeProto, 'index', 1, function index(name) {
+  getter(storeProto, 'transaction', function() { return storeOf(this, 'transaction').txn; });
+  getter(storeProto, 'autoIncrement', function() { return storeOf(this, 'autoIncrement').meta.auto; });
+  method(storeProto, 'index', 1, function index(name) {
     var s = storeOf(this, 'index');
     idb.requireArgs(arguments, 1, 'IDBObjectStore.index');
     name = NativeString(name);
@@ -254,7 +282,7 @@
     if (!meta) throw dom('NotFoundError', "No index named '" + name + "' on this objectStore.");
     return indexFor(s, meta);
   });
-  idb.method(storeProto, 'createIndex', 2, function createIndex(name, keyPath, options) {
+  method(storeProto, 'createIndex', 2, function createIndex(name, keyPath, options) {
     var s = storeOf(this, 'createIndex');
     idb.requireArgs(arguments, 2, 'IDBObjectStore.createIndex');
     name = NativeString(name);
@@ -279,7 +307,7 @@
     }
     return indexFor(s, meta);
   });
-  idb.method(storeProto, 'deleteIndex', 1, function deleteIndex(name) {
+  method(storeProto, 'deleteIndex', 1, function deleteIndex(name) {
     var s = storeOf(this, 'deleteIndex');
     idb.requireArgs(arguments, 1, 'IDBObjectStore.deleteIndex');
     name = NativeString(name);
@@ -295,10 +323,9 @@
   });
 
   // ---- IDBIndex attributes ----
-  Object.defineProperty(indexProto, 'name', {
-    enumerable: true, configurable: true,
-    get: function() { return indexOf(this, 'name').meta.name; },
-    set: function(name) {
+  nameAttribute(indexProto,
+    function() { return indexOf(this, 'name').meta.name; },
+    function(name) {
       var s = indexOf(this, 'name');
       name = NativeString(name);
       var t = renameCheck(s, 'name');
@@ -306,12 +333,11 @@
       if (idb.findByName(s.store.meta.indexes, name)) throw dom('ConstraintError', "An index named '" + name + "' already exists.");
       idb.send({ op: 'renameIndex', db: t.dbs.handle, txn: t.id, index: s.meta.id, name: name });
       s.meta.name = name;
-    }
-  });
-  idb.getter(indexProto, 'objectStore', function() { return indexOf(this, 'objectStore').store.handle; });
-  idb.getter(indexProto, 'keyPath', function() { return keyPathValue(indexOf(this, 'keyPath')); });
-  idb.getter(indexProto, 'multiEntry', function() { return indexOf(this, 'multiEntry').meta.multi; });
-  idb.getter(indexProto, 'unique', function() { return indexOf(this, 'unique').meta.unique; });
+    });
+  getter(indexProto, 'objectStore', function() { return indexOf(this, 'objectStore').store.handle; });
+  getter(indexProto, 'keyPath', function() { return keyPathValue(indexOf(this, 'keyPath')); });
+  getter(indexProto, 'multiEntry', function() { return indexOf(this, 'multiEntry').meta.multi; });
+  getter(indexProto, 'unique', function() { return indexOf(this, 'unique').meta.unique; });
 
   idb.sourceState = function(handle) { return call(weakGet, sources, handle); };
 })();

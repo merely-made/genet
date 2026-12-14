@@ -33,6 +33,7 @@ use crate::{
 };
 
 mod promotion;
+mod table_rows;
 mod retained_geometry;
 mod run;
 #[cfg(test)]
@@ -149,6 +150,7 @@ struct AlgorithmNode {
     flex_content_base_probe_active: bool,
     intrinsic_inline_sizes: Option<IntrinsicSizes>,
     table_wrapper_inline_size: Option<f32>,
+    table_rows: Option<Box<crate::multicol::TableRows>>,
     style: Style,
     /// Whether the caller attached a measure context. The context itself is
     /// stored beside the node so the algorithms never depend on its type.
@@ -305,6 +307,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             flex_content_base_probe_active: false,
             intrinsic_inline_sizes: None,
             table_wrapper_inline_size: None,
+            table_rows: None,
             style,
             has_context: context.is_some(),
             vertical_leaf_intrinsics: false,
@@ -576,27 +579,7 @@ impl AlgorithmCore {
         &mut self.nodes[id.index()].style
     }
 
-    /// Publish a table algorithm's used grid width to its generated wrapper.
-    ///
-    /// Backend root setup may offer the containing width as a provisional
-    /// known dimension. The table grid is the standards-owned authority for
-    /// its wrapper's border-edge width, so this explicit carrier outranks that
-    /// provisional value when Buckram admits the wrapper as a block child.
-    pub fn set_table_wrapper_inline_size(&mut self, id: AlgorithmNodeId, size: f32) {
-        assert!(
-            size.is_finite() && size >= 0.0,
-            "a table wrapper inline size must be finite and non-negative"
-        );
-        let node = &mut self.nodes[id.index()];
-        node.table_wrapper_inline_size = Some(size);
-        let size = BlockSizeValue::Length(FlowLength::px(size));
-        if node.block_style.flow.is_horizontal() {
-            node.block_style.size.width = size;
-        } else {
-            node.block_style.size.height = size;
-        }
-        node.cache.clear();
-    }
+
 
     /// Admit this direct flex/grid child to the renderer's static-position
     /// provider. Buckram selects the narrow participation boundary and keeps

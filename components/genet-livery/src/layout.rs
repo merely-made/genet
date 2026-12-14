@@ -2235,33 +2235,17 @@ where
         width: computed.width,
         height: computed.height,
     };
-    // K4d's structural table fragments retain Buckram's subpixel cell
-    // positions. Taffy's final rounding is still the ordinary algorithm-tree
-    // geometry, but using it as the origin for cell descendants accumulates a
-    // pixel of text drift across sibling columns. Descendants of an emitted
-    // cell therefore start from the authoritative structural rectangle that
-    // already exists in the fragment tree.
-    let rect = tree
-        .source(node)
-        .iter()
-        .find(|box_id| boxes[**box_id].display.internal_table == Some(InternalTableRole::Cell))
-        .and_then(|box_id| {
-            output
-                .fragments
-                .fragment_ids_for_box(*box_id)
-                .last()
-                .and_then(|id| output.fragments.get(*id))
-                .map(TreeFragment::physical_rect)
-        })
-        .unwrap_or(rounded_rect);
+    let rect = multicol::cell_origin(tree, boxes, node, output, rounded_rect);
     let column = output.column;
     let direct_group = column.and_then(|column| column.direct_group_rect(node));
     let rect = direct_group.unwrap_or(rect);
     let source_in_column = column.map(|column| column.logical(rect));
     if let Some((column, source)) = column.zip(source_in_column)
-        && !column.overlaps(source)
+        && let Some(result) = multicol::visit_parallel(
+            tree, boxes, node, cursor, rect, column, source, tables, output, text_frame, styles,
+        )
     {
-        return Ok(());
+        return result;
     }
     let origin = Point {
         x: rect.x,
@@ -2455,28 +2439,9 @@ where
                 }
             } else {
                 let flow = boxes[box_id].flow;
-                let static_rect = flow.logical_rect(
-                    Fragment {
-                        x: static_computed.x,
-                        y: static_computed.y,
-                        width: static_computed.width,
-                        height: static_computed.height,
-                    },
-                    PhysicalSize {
-                        width: cursor.containing.width,
-                        height: cursor.containing.height,
-                    },
+                let static_rect = multicol::static_anchor(
+                    tree, boxes, node, box_id, cursor, parent, static_computed, output,
                 );
-                if output.fragments.static_position_for_box(box_id).is_none() {
-                    record_static_position(
-                        boxes,
-                        box_id,
-                        parent,
-                        static_rect,
-                        tree.grid_positioned_area(node),
-                        output,
-                    );
-                }
                 let baselines = fragment_baselines(tree, boxes, node, box_id, rect);
                 let fragment_id = if let Some((column, source)) = column.zip(source_in_column) {
                     let column = column.resume(output.fragments, box_id, source);

@@ -65,7 +65,8 @@ fn codec_matches_rust<E: ScriptEngine>() {
     let mut rt = page::<E>();
     // The bootstrap's private namespace is deleted at install; evaluate the
     // keys file again to reach its codec.
-    rt.eval(include_str!("keys.js")).expect("keys bootstrap");
+    rt.eval(concat!(include_str!("keys.js"), "(new WeakMap());"))
+        .expect("keys bootstrap");
     for (source, key) in corpus() {
         let js = eval_string(&mut rt, &format!("__idbPrivate.toKey({source}, null)"));
         assert_eq!(js, key.encode().to_latin1(), "encoding of {source}");

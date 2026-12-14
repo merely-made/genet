@@ -204,9 +204,13 @@ impl RunShaper {
 
     fn build(&mut self, fonts: &mut FontSet, text: &str, style: &RunStyle<'_>) -> parley::Layout<()> {
         let features = merged_features(fonts, style);
+        let family = match default_text_face(fonts, style) {
+            Some(name) => FontFamily::Single(FontFamilyName::Named(Cow::Owned(name))),
+            None => FontFamily::Source(Cow::Borrowed(style.families)),
+        };
         let mut builder = self.layout.ranged_builder(fonts.context_mut(), text, 1.0, false);
         builder.set_base_level(Some(u8::from(style.rtl)));
-        builder.push_default(StyleProperty::FontFamily(FontFamily::Source(Cow::Borrowed(style.families))));
+        builder.push_default(StyleProperty::FontFamily(family));
         builder.push_default(StyleProperty::FontSize(style.size));
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(style.weight)));
         builder.push_default(StyleProperty::FontStyle(font_style(style)));
@@ -233,11 +237,39 @@ fn families<'a>(style: &RunStyle<'a>) -> impl Iterator<Item = FontFamilyName<'a>
     FontFamilyName::parse_css_list(style.families).filter_map(Result::ok)
 }
 
+/// Parley appends its emoji generic to emoji-capable clusters, including
+/// ordinary digits, before trying script fallback. Give an otherwise empty
+/// stack the platform's normal text face first. Other scripts and emoji still
+/// use Parley's per-cluster fallback when that face lacks their glyphs.
+#[cfg(target_os = "linux")]
+fn default_text_face(fonts: &mut FontSet, style: &RunStyle<'_>) -> Option<String> {
+    use parley::fontique::{FallbackKey, Script};
+
+    let collection = &mut fonts.context_mut().collection;
+    if families(style).any(|family| match family {
+        FontFamilyName::Named(name) => collection.family_id(&name).is_some(),
+        FontFamilyName::Generic(_) => true,
+    }) {
+        return None;
+    }
+    let common = FallbackKey::new(Script::from_bytes(*b"Zyyy"), None);
+    let id = collection.fallback_families(common).next()?;
+    collection.family_name(id).map(str::to_owned)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn default_text_face(_fonts: &mut FontSet, _style: &RunStyle<'_>) -> Option<String> {
+    None
+}
+
 fn first_font_metrics(fonts: &mut FontSet, style: &RunStyle<'_>) -> RunMetrics {
     let mut first = None;
+    let names: Vec<_> = match default_text_face(fonts, style) {
+        Some(name) => vec![FontFamilyName::Named(Cow::Owned(name))],
+        None => families(style).collect(),
+    };
     let context = fonts.context_mut();
     let mut query = context.collection.query(&mut context.source_cache);
-    let names: Vec<_> = families(style).collect();
     query.set_families(names.iter().map(|name| match name {
         FontFamilyName::Named(name) => QueryFamily::Named(name),
         FontFamilyName::Generic(generic) => QueryFamily::Generic(*generic),

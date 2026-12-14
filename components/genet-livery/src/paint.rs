@@ -50,6 +50,8 @@ use buckram::{
 };
 
 mod backdrop;
+mod table_pieces;
+use table_pieces::{emit_table_backgrounds, emit_collapsed_table_borders};
 mod legacy_clip;
 mod nested_scroll;
 mod canvas_slots;
@@ -1667,141 +1669,6 @@ fn emit_canvas_contents<D>(
             // The host stages the texture with its own generation.
             content_generation: None,
         }));
-    }
-}
-
-fn emit_table_backgrounds<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    fragments: &LiveryLayout<D::NodeId>,
-    table: &TablePaintModel,
-    list: &mut PaintBuilder<'_>,
-) where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    for phase in 0..6 {
-        for table_fragment in table.fragments() {
-            let belongs_to_phase = match phase {
-                0 => table.is_collapsed() && matches!(table_fragment.role, TableFragmentRole::Grid),
-                1 => matches!(table_fragment.role, TableFragmentRole::ColumnGroup),
-                2 => matches!(table_fragment.role, TableFragmentRole::Column),
-                3 => matches!(table_fragment.role, TableFragmentRole::RowGroup(_)),
-                4 => matches!(table_fragment.role, TableFragmentRole::Row),
-                5 => matches!(table_fragment.role, TableFragmentRole::Cell),
-                _ => false,
-            };
-            if !belongs_to_phase {
-                continue;
-            }
-            let Some(box_id) = table_fragment.box_id else {
-                continue;
-            };
-            let Some(node) = fragments.boxes().origin_node(box_id) else {
-                continue;
-            };
-            let Some(style) = styles.get(node) else {
-                continue;
-            };
-            if style.display == Display::None || style.visibility != Visibility::Visible {
-                continue;
-            }
-            let Some(fragment) = fragments.fragments().fragments_for_box(box_id).next() else {
-                continue;
-            };
-            if !paintable_fragment(fragment) {
-                continue;
-            }
-            let empty_hidden = matches!(table_fragment.role, TableFragmentRole::Cell)
-                && style.border_collapse == BorderCollapse::Separate
-                && style.empty_cells == EmptyCells::Hide
-                && !table_cell_has_visible_content(dom, styles, node, true);
-            if empty_hidden {
-                continue;
-            }
-            let is_grid = matches!(table_fragment.role, TableFragmentRole::Grid);
-            if is_grid {
-                emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
-            }
-            emit_background(list, style, fragment);
-            if is_grid {
-                emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
-            }
-            // In the separated model `empty-cells: hide` hides the complete
-            // cell box. Structural tracks have background layers but no
-            // independently painted borders; the table and cell boxes own
-            // their borders.
-            if table.is_separated() && matches!(table_fragment.role, TableFragmentRole::Cell) {
-                emit_border(list, style, fragment);
-            }
-        }
-    }
-}
-
-/// Emit K4g5's already-resolved atomic border winners. Logical strip geometry
-/// reaches this boundary unchanged; `FlowAxes` performs the one physical
-/// conversion against the table fragment, and the paint list keeps fractional
-/// CSS pixels rather than device-rounding them.
-fn emit_collapsed_table_borders<Id>(
-    styles: &StylePlane<Id>,
-    fragments: &LiveryLayout<Id>,
-    table: &TablePaintModel,
-    list: &mut LiveryPaintList,
-) where
-    Id: Copy + Eq + Hash,
-{
-    if !crate::TABLE_LAYOUT {
-        return;
-    }
-    let Some(segments) = table.collapsed_segments() else {
-        return;
-    };
-    let table_box = table
-        .collapsed_table()
-        .expect("a collapsed table paint model owns its grid box");
-    let grid_fragment = fragments
-        .fragments()
-        .fragments_for_box(table_box)
-        .next()
-        .expect("a painted collapsed table owns its grid fragment");
-    let table_fragment = grid_fragment.id();
-    let grid_rect = grid_fragment.physical_rect();
-    let flow = grid_fragment.flow();
-    let grid_size = PhysicalSize {
-        width: grid_rect.width,
-        height: grid_rect.height,
-    };
-
-    for segment in segments {
-        debug_assert_eq!(segment.table, table_box);
-        let source = fragments
-            .boxes()
-            .origin_node(segment.winner)
-            .or_else(|| fragments.boxes().origin_node(table_box))
-            .expect("a collapsed-border winner or its table originates at a source node");
-        let context = styles
-            .used_color_context(source)
-            .expect("a collapsed-border winner has a retained used color context");
-        let color = resolve_color(&ComputedColor::Absolute(
-            segment.color.resolve_used(context),
-        ));
-        let local = flow.physical_rect(segment.rect, grid_size);
-        let rect = LayoutRect::new(
-            LayoutPoint::new(grid_rect.x + local.x, grid_rect.y + local.y),
-            LayoutPoint::new(
-                grid_rect.x + local.x + local.width,
-                grid_rect.y + local.y + local.height,
-            ),
-        );
-        let segment = FinalCollapsedBorderPaintSegment {
-            winner: segment.winner,
-            table_fragment,
-            rect,
-            orientation: segment.edge.orientation,
-            style: segment.style,
-            color,
-        };
-        emit_collapsed_border_style(list, &segment);
     }
 }
 
@@ -3533,7 +3400,7 @@ fn emit_normal_children<'a, D>(
     {
         return;
     }
-    let child_ids = order_modified_children(dom, styles, parent);
+    let child_ids = in_flow_children(dom, styles, fragments, parent);
 
     let mut inline_group = Vec::new();
     for child in child_ids {
@@ -4446,6 +4313,42 @@ where
             && attribute.name.local.as_str().eq_ignore_ascii_case("src"))
         .then(|| attribute.value.to_owned())
     })
+}
+
+/// Appendix E phases for split floats. Keep stacking-root collection
+/// untouched: equal-z descendants retain document order.
+pub(crate) fn in_flow_children<D: LayoutDom>(
+    dom: &D,
+    styles: &StylePlane<D::NodeId>,
+    fragments: &LiveryLayout<D::NodeId>,
+    parent: D::NodeId,
+) -> Vec<D::NodeId>
+where
+    D::NodeId: Copy + Eq + Hash,
+{
+    let mut children = order_modified_children(dom, styles, parent);
+    let floated = |id: D::NodeId| {
+        styles
+            .get(id)
+            .is_some_and(|s| s.float != livery::values::Float::None)
+    };
+    if children.iter().any(|id| {
+        floated(*id)
+            && fragments
+                .principal_fragment(*id)
+                .is_some_and(|piece| piece.fragmentainer().is_some())
+    }) {
+        children.sort_by_key(|id| {
+            if floated(*id) {
+                1
+            } else if is_inline_node(dom, styles, *id) {
+                2
+            } else {
+                0
+            }
+        });
+    }
+    children
 }
 
 fn is_inline_node<D>(dom: &D, styles: &StylePlane<D::NodeId>, id: D::NodeId) -> bool

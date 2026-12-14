@@ -5,9 +5,16 @@
 
 use super::*;
 
+mod input;
+mod visit;
+pub(super) use input::*;
+pub(super) use visit::*;
+
 pub(super) fn break_avoidance(style: &ComputedValues) -> buckram::ColumnBreakAvoidance {
     use livery::values::{BreakAfter, BreakBefore, BreakInside};
     buckram::ColumnBreakAvoidance {
+        force_before: style.break_before == BreakBefore::Column,
+        force_after: style.break_after == BreakAfter::Column,
         before: matches!(
             style.break_before,
             BreakBefore::Avoid | BreakBefore::AvoidColumn

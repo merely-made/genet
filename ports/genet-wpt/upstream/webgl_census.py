@@ -7,6 +7,11 @@ Build: cargo test --release -p genet-wpt --features webgl-tests --no-run
 Prepare once, run the displayed wpt serve command, then use the same origin for
 both engines (run) and the two headed references (webgl_reference.mjs).
 Use a distinct output directory for incompatible build or selection changes.
+With run --diagnose, each invocation replays in a new diagnostics/ directory
+under --out, with the same deadlines. Read progress-*.ndjson alongside
+cpu-*.ndjson by PID, attempt and page. CPU is process-wide, not GPU time;
+compare progress.dispatch_us and in_flight_ms to the monotonic elapsed_ms.
+Discard a torn final sidecar line after a kill. Neither stream is scored.
 """
 
 import argparse
@@ -16,12 +21,16 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import threading
 import time
+import uuid
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 from webgl_manifest import SUITE_ROOT, file_digest, manifest, write_fixed
 
 TEST = "webgl_census::webgl_conformance_census"
+ATTEMPT = "GENET_WEBGL_DIAGNOSTIC_ATTEMPT"
+SAMPLE_LIMIT = 256 * 1024  # bytes per sidecar per page
 
 
 def cli():
@@ -48,6 +57,7 @@ def cli():
     run.add_argument("--shards", type=int, default=1)
     run.add_argument("--deadline", type=int, default=10)
     run.add_argument("--watchdog", type=int, default=90)
+    run.add_argument("--diagnose", action="store_true", help="replay separately with bounded progress and CPU samples")
     args = parser.parse_args()
     if args.command == "run":
         if not 0 <= args.shard < args.shards:
@@ -116,17 +126,106 @@ def resume_line(path):
                 file.write(b"\n")
 
 
+def process_cpu_ms(pid):
+    """Cumulative child user + kernel time, independent of JS or GL progress."""
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        handle = ctypes.c_void_p(kernel.OpenProcess(0x1000, 0, pid))  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            times = [ctypes.c_uint64() for _ in range(4)]
+            if not kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return (times[2].value + times[3].value) // 10_000  # FILETIME ticks
+        finally:
+            kernel.CloseHandle(handle)
+    # Strip the (possibly parenthesized) executable name. Fields 14 and 15
+    # are user/system ticks, counting from field 3 after that prefix.
+    stat = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b") ", 1)[1].split()
+    return (int(stat[11]) + int(stat[12])) * 1000 // os.sysconf("SC_CLK_TCK")
+
+
+def sample_worker(pid, engine, attempt, journal, offset, stop):
+    """Read-only observer. Never wait on the worker or send it a request."""
+    pending = sink = None
+    page = -1
+    try:
+        while not stop.wait(0.5):
+            if not journal.exists():
+                continue
+            # Do not consume partial records or a previous worker's results.
+            with journal.open("rb") as source:
+                source.seek(offset)
+                for line in source:
+                    if not line.endswith(b"\n"):
+                        break
+                    offset += len(line)
+                    record = json.loads(line)
+                    if "start" in record:
+                        page += 1
+                        pending = record
+                        if sink:
+                            sink.close()
+                        sink = journal.with_suffix(f".cpu-{attempt}-{page}.ndjson").open("xb", buffering=0)
+                        start = time.monotonic()
+                        base_cpu = process_cpu_ms(pid)
+                    elif "test" in record:
+                        pending = None
+            if pending:
+                sample = {
+                    "engine": engine, "attempt": attempt, "pid": pid,
+                    "profile": pending["profile"], "path": pending["start"],
+                    "elapsed_ms": round(1000 * (time.monotonic() - start)),
+                    "cpu_ms": process_cpu_ms(pid) - base_cpu,
+                }
+                data = (json.dumps(sample) + "\n").encode()
+                if sink.tell() + len(data) <= SAMPLE_LIMIT:
+                    sink.write(data)
+                else:
+                    pending = None
+    except (OSError, ValueError) as error:
+        if not stop.is_set():
+            print(f"worker {pid}: external sampling stopped ({error})")
+    finally:
+        if sink:
+            sink.close()
+
+
+def crash_outcome(code, log, offset):
+    # STATUS_NO_MEMORY or STATUS_COMMITMENT_LIMIT, or Rust's host allocator
+    # abort in this child's stderr. A SIGKILL alone does not prove OOM.
+    if os.name == "nt" and code in (0xC0000017, 0xC000012D):
+        return "host-oom"
+    with log.open("rb") as source:
+        source.seek(max(offset, log.stat().st_size - 4096))
+        if re.search(rb"(?m)^memory allocation of \d+ bytes failed\r?$", source.read()):
+            return "host-oom"
+    return "crash"
+
+
 def run_worker(args, env, journal, log):
     resume_line(journal)
     start_offset = journal.stat().st_size if journal.is_file() else 0
     size = start_offset
     last_change = time.monotonic()
     with log.open("ab") as stream:
+        log_offset = stream.tell()
         worker = subprocess.Popen(
             [str(args.binary), "--ignored", "--exact", TEST, "--nocapture"],
             env=env, stdout=stream, stderr=subprocess.STDOUT,
         )
+        observer = None
         try:
+            if ATTEMPT in env:
+                stop = threading.Event()
+                observer = threading.Thread(
+                    target=sample_worker, daemon=True,
+                    args=(worker.pid, args.engine, int(env[ATTEMPT]), journal, start_offset, stop),
+                )
+                observer.start()
             while worker.poll() is None:
                 current = journal.stat().st_size if journal.is_file() else 0
                 if current != size:
@@ -137,8 +236,12 @@ def run_worker(args, env, journal, log):
                     worker.wait(timeout=10)
                     return "hang", start_offset
                 time.sleep(0.5)
-            return ("crash" if worker.returncode else None), start_offset
+            failure = crash_outcome(worker.returncode, log, log_offset) if worker.returncode else None
+            return failure, start_offset
         finally:
+            if observer:
+                stop.set()
+                observer.join(timeout=0.25)
             if worker.poll() is None:
                 worker.kill()
                 worker.wait(timeout=10)
@@ -165,13 +268,20 @@ def census(args, corpus):
     if not cases:
         raise ValueError("no cases selected")
 
-    stem = args.out / f"{args.engine}-{args.shard}"
+    out = args.out
+    diagnose = getattr(args, "diagnose", False)
+    if diagnose:
+        out = out / "diagnostics" / uuid.uuid4().hex
+        out.mkdir(parents=True, exist_ok=False)
+        print(f"Diagnostic replay (unscored): {out}", flush=True)
+    stem = out / f"{args.engine}-{args.shard}"
     journal = stem.with_suffix(".jsonl")
     log = stem.with_suffix(".log")
     list_path = stem.with_suffix(".list")
     if journal.exists() and not stem.with_suffix(".json").is_file():
         raise ValueError(f"{journal} has no matching run metadata; choose another output")
     write_fixed(stem.with_suffix(".json"), {
+        **({"diagnostic": True} if diagnose else {}),
         "fixture_policy": "wpt-cross-origin-images-v1",
         "binary_sha256": file_digest(args.binary),
         "worker_helper_sha256": file_digest(helper) if helper else None,
@@ -195,10 +305,15 @@ def census(args, corpus):
 
     if helper:
         env["GENET_WORKER_HELPER"] = str(helper)
+    env.pop(ATTEMPT, None)  # scored runs never inherit instrumentation
 
     done, _ = read_journal(journal)
     remaining = [case for case in cases if key(case) not in done]
+    attempt = 0
     while remaining:
+        if diagnose:
+            attempt += 1
+            env[ATTEMPT] = str(attempt)
         list_path.write_text(
             "".join(f"{profile}\t{path}\n" for profile, path in map(key, remaining)),
             encoding="utf-8",

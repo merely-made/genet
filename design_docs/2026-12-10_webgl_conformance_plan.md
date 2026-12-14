@@ -269,6 +269,11 @@ intake lists and route cross-boundary cases to the proven code owner.
 Apply the [second review findings](2026-12-10_webgl_conformance_census.md#second-review-wave-2026-12-14)
 to the original briefs below. Keep the existing priority and file ownership:
 
+- A's diagnostic replay separates CPU-bound assertion loops from time
+  in the production handler. D can take `draw/random`, `buffercopy`
+  and `referencecontext` as CPU work. Track the two uniform API panics
+  at Naga's SPIR-V layout lookup separately from JS execution speed.
+  Preserve the independent WPT timeout on `fbo_4_samples`.
 - M recovered the four host losses and the eight Wasm upload cases.
   Release and worker timeouts, multisample and uninitialized rendering
   watchdogs, context attributes and API gaps remain separate findings.
@@ -277,7 +282,8 @@ to the original briefs below. Keep the existing priority and file ownership:
   exposed font failures to T and the `fbo_4_samples` timeout to A/D.
 - E's remaining 91-case selection includes valid shaders that fail in
   lowering. Coordinate `gl_PointCoord` with G's point expansion before
-  modifying that interface. Keep the two reserved-word watchdogs with A.
+  modifying that interface. Both reserved-word pages completed in isolation
+  with 16 failures each on Vano. Return the `invariant` checks to E.
   The initial shader changes do not grant a shared compiler claim to D or G.
 
 | Priority | Send | Why now | Conflict or release condition |
@@ -794,6 +800,15 @@ count comparison, not proof of an absent extension: the number of tested
 attachments and supported sample counts can also differ by device.
 
 ## Findings
+
+- 2026-12-14: A. `webgl_census.py run --diagnose` creates a separate
+  unscored invocation. The observer samples child CPU externally while
+  `webgl_census/diagnostics.rs` records assertion progress, scheduler
+  state and time inside production dispatch. Only primary journal growth
+  resets the watchdog. The two long assertion loops were still reporting
+  near 105 seconds with less than one second spent in WebGL dispatch.
+  Both uniform API failures reached Naga 30.0.2 `back/spv/block.rs:641`;
+  `value_initial` can also stop earlier on Vano.
 
 - 2026-12-14: W12. `webgl/allocation/budget.rs` separates the host's
   aggregate limit from the enabled single-buffer limit. The default is
@@ -1574,3 +1589,6 @@ attachments and supported sample counts can also differ by device.
 - 2026-12-14: Applied W12 to host budgets, resize, eviction, compositor
   leases and client upload windows. Replayed the V inventory on T-PC
   under W11. The matched hardware totals and release gates are unchanged.
+- 2026-12-14: Added A's isolated watchdog diagnostics, host allocation
+  failure classification and interruption controls. Routed the measured
+  CPU and compiler stops to D and the reserved-word failures to E.

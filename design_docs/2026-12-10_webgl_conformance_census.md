@@ -886,7 +886,55 @@ iterator construction. In an independent ten-case replay,
 outcomes. The three half-float controls ran 91/177/177 checks against
 Chromium's 104/204/204, so they remain shorter paths.
 
+**A, RTX 4060 Laptop.** Ran the five frozen cases alone and in sequence
+on both engines, with `uniformapi/value_initial` appended. Separate
+diagnostic runs used the same deadlines. The clean shader control
+reported 1,505 checks on both. These samples are from the last complete
+progress records before the watchdog, not scored assertion totals:
+
+| Isolated diagnostic | Engine | Checks observed | Process CPU seconds | Seconds inside dispatch |
+| --- | --- | ---: | ---: | ---: |
+| `draw/random` | Bole | 2,022,960 | 98.4 | 0.147 |
+| `draw/random` | Vano | 852,284 | 125.1 | 0.063 |
+| `buffercopy` | Bole | 56,616 | 97.5 | 0.721 |
+| `buffercopy` | Vano | 34,833 | 115.7 | 0.382 |
+
+All four were still reporting assertions in the final five samples,
+outside a WebGL call at the last sample. CPU is summed across threads;
+it can exceed wall time. This points to CPU-side test work, not a
+sustained GPU wait. It does not measure pure interpreter time. The
+independent Bole replay of `draw/random` also reached a drive deadline
+after 2,178,282 checks. It did not pass.
+
+- `referencecontext` varied with run conditions. The isolated diagnostic
+  reached 206,390 checks on both, with just 50 dispatches per engine and
+  under 0.1 ms cumulative dispatch time. Bole passed; Vano timed out in
+  WPT. The earlier Vano run hit the outer watchdog.
+- `uniformapi/random` and `uniformapi/value_initial` both reached the
+  Naga 30.0.2 SPIR-V layout lookup at `block.rs:641` on both engines.
+  The first Vano `value_initial` sequence instead stopped at 16,330/64
+  with shader failures and a WPT timeout. Keep both failure paths.
+- `multisample/fbo_4_samples` reached a WPT timeout after 246 checks on
+  each engine. Both isolated Vano `shader-with-reserved-words` profiles
+  completed with 745 passes and 16 failures, starting with `invariant`.
+
+To inspect an individual case, add `--diagnose` to the served `run`
+command with `--deadline 90 --watchdog 105`. Each invocation gets a fresh
+`diagnostics/<id>/` below the output directory. Match the two NDJSON
+streams by attempt, PID and profile-page, ignoring a torn last line. Each
+stream is capped at 256 KiB per page. Neither is a heartbeat for scoring.
+An explicit host allocation abort is `host-oom`; a generic kill does not
+establish OOM. A WebGL `OUT_OF_MEMORY` remains a page-level result.
+
+Comparing `ad37fa8b549` with the integrated diagnostics change, 11 of
+12 scored sequence records were identical. Bole `buffercopy` went from
+watchdog to drive deadline at 79,667 checks, still a stop. A separate
+`--diagnose` replay reached that same deadline with 0.853 s in dispatch
+and 99.14 process CPU seconds. The scored reader saw only the original
+six results per engine. Both engines reproduced both Naga panics.
+
 Local evidence under `Code/testing/genet/`: `webgl-wave-M-20261214/`,
+`webgl-wave-A-20261214/`,
 `webgl-wave-review-20261214/` and `webgl-V-20261214/` (including
 `independent10/`). The frozen lists and journals are unchanged.
 

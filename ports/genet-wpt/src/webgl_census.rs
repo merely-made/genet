@@ -23,6 +23,7 @@ use script_runtime_api::WebGlFactory;
 use serde_json::{Value, json};
 
 mod depth32;
+pub(crate) mod diagnostics;
 mod reporting;
 pub(crate) mod served;
 mod worker;
@@ -62,7 +63,7 @@ fn webgl_gpu() -> &'static (RenderCore, WebGlHost) {
 
 fn webgl_factory() -> WebGlFactory {
     let (_, host) = webgl_gpu();
-    Box::new(move |request| host.create_handler(request))
+    diagnostics::timed(Box::new(move |request| host.create_handler(request)))
 }
 
 pub(crate) fn stage_canvas_paints(
@@ -107,6 +108,7 @@ fn run_served(
     server: &ServerCtx,
     engine: Engine,
 ) -> CaseReports {
+    diagnostics::loaded();
     let loader = server.loader(&page.final_url, page.headers);
     let (event_tx, event_rx) = mpsc::channel::<net::FetchEvent>();
     let fetch = net::NetFetchHandler::new(event_tx.clone());
@@ -190,23 +192,28 @@ fn webgl_conformance_census() {
     let mut sink = fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(out)
+        .open(&out)
         .expect("open census output");
     let mut emit = |value: Value| {
         writeln!(sink, "{value}").expect("write census line");
         sink.flush().expect("flush census line");
     };
 
-    for line in fs::read_to_string(list).expect("read census list").lines() {
+    let list = fs::read_to_string(list).expect("read census list");
+    let diagnostics = diagnostics::Run::from_env(Path::new(&out));
+    for (index, line) in list.lines().enumerate() {
         let (profile, rel) = line.split_once('\t').expect("profile and relative path");
         assert!(matches!(profile, "1" | "2"));
         emit(json!({ "start": rel, "profile": profile }));
+        let probe = diagnostics
+            .as_ref()
+            .and_then(|run| run.begin(index, profile, rel));
         let ran = catch_unwind(AssertUnwindSafe(|| match &server {
             Some(server) => served_page(server, rel, profile)
                 .map(|page| run_served(&testharness, page, server, engine)),
             None => run_disk(&testharness, rel, profile, engine),
         }));
-        emit(match ran {
+        let result = match ran {
             Ok(Some(outcome)) => record(rel, profile, outcome),
             Ok(None) => json!({
                 "test": rel, "profile": profile, "outcome": "load-failed",
@@ -223,7 +230,9 @@ fn webgl_conformance_census() {
                     "pass": 0, "fail": 0,
                 })
             },
-        });
+        };
+        emit(result);
+        drop(probe);
     }
 }
 
@@ -307,10 +316,7 @@ promise_test(async () => {
             run_served(&harness, page, &server, engine),
             engine,
         );
-        assert_eq!(
-            controls, 3,
-            "{engine:?}: all resource controls must report"
-        );
+        assert_eq!(controls, 3, "{engine:?}: all resource controls must report");
     }
 }
 #[cfg(test)]

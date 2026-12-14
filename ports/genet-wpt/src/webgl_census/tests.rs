@@ -6,7 +6,7 @@
 
 use super::*;
 
-fn control(engine: Engine, body: &str, install_reporter: bool) -> Value {
+pub(super) fn control(engine: Engine, body: &str, install_reporter: bool) -> Value {
     let html = format!(
         r#"<!doctype html>
 <meta name="timeout" content="long">

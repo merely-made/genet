@@ -749,7 +749,7 @@ checks) already match Chromium's absent-branch check count while
 
 ## First review wave (2026-12-13)
 
-The A, V and E lanes opened at `57c6158186c`. Their local checkpoints use
+The A, V and E lanes opened at `57c6158186c`. Their unmodified runners use
 the same Genet lock (SHA-256
 `7da381d7dccf65c00a6bac896b53b9ba63d487fec09b68174a7984791a34440d`).
 These are focused replays, separate from the matched Linux census. Keep
@@ -789,6 +789,10 @@ These are focused replays, separate from the matched Linux census. Keep
   `multisample/fbo_4_samples`. Bole passed the two texture pages and
   stopped after 246 passing checks on the dEQP page. This run does not
   establish the cause of the six historical bounds panics.
+  With Vano `9258c680`, the two texture cases pass 73/73 each and Vano
+  reaches the same 246-check harness timeout as Bole on `fbo_4_samples`.
+  Count two clean transitions and one recovered execution, not three
+  passes. The other eight Vano controls retained their verdicts.
 - **E.** On both engines the 30-page served replay reproduced all 11
   losses (16 failing assertions) and retained all 19 controls. In the OGLES
   groups, `attribute1_vert.vert` (integer), `attribute2_vert.vert` (array)
@@ -802,9 +806,20 @@ These are focused replays, separate from the matched Linux census. Keep
   independent 35-case replay on top of W14 went from 131/147 to 147/147
   on each engine, preserving the 24 passing control records exactly.
 
+**Combined replay.** Genet `14a4640da15` with the published Vano
+`9258c68064a26dcd142f703bca1350b6b8692d39` changes only the three Vano
+source revisions in the resolved lock (SHA-256
+`446083c6f115d0701da01ea1b6b091f154b58768d78d9db3e2499a7cd632ee1f`).
+On the RTX the 21 A, 35 E and 11 V selections are disjoint. Each engine
+returned 66 native page passes and one `fbo_4_samples` drive timeout;
+both retained all A and E terminal records exactly. Native passes include
+absent extensions, including the 3/73 timer-query shortfall. This is
+neither a full rerun nor an update to the matched Linux totals.
+
 Local evidence under `Code/testing/genet/`: `webgl-wave-A-20261213/{pre,w14}/`,
 `webgl-wave-review-20261213/{A-pre,A-branch,A-main,E-main-pre,E-main}/`,
-`webgl-wave-V-20261213/pre-served/` and `webgl-wave-E-20261213/`
+`webgl-wave-review-20261213/{V-main-pre,V-main,E-joined,A-joined}/`,
+`webgl-wave-V-20261213/{pre-served,post-served}/` and `webgl-wave-E-20261213/`
 (`pre-probe.txt`, `pre/`, `post-v2/`, `pre-remaining/`, `post-v2-remaining/`).
 
 ## Manifest and runner

@@ -253,7 +253,9 @@ denominators come from `00_test_list.txt` version rules.
 
 ## Review queue (2026-12-13)
 
-**Status: A, V and E dispatched from `57c6158186c` under review.**
+**Status: first reviewed changes from A, V and E.** W14 landed in Genet
+`3527c4e6d5f`, the 11 shader losses in `14a4640da15` and the shared key
+prefix fix in Vano `9258c680`. These do not close the entire lanes.
 Use the [served checkpoint corrections](2026-12-10_webgl_conformance_census.md#first-review-wave-2026-12-13)
 with the frozen briefs, especially for A, J and D. These apply W1 to W14 and
 D1 to D6. The [matched census](2026-12-10_webgl_conformance_census.md#matched-linux-hardware-2026-12-13)
@@ -263,6 +265,17 @@ owns measurement and hermetic scoring. The other letters start from frozen
 intake lists and route cross-boundary cases to the proven code owner.
 
 ### Dispatch and review
+
+For the next dispatch, keep the existing priority and file ownership:
+
+- M is the next independent claim. A still owes isolated replay, bounded
+  diagnostics and external sampling before D can take the measured stalls.
+- V still owes the full panic inventory, including the unreproduced bounds
+  and GC signatures. Route the now-executing `fbo_4_samples` timeout to A/D.
+- E's remaining 91-case selection includes valid shaders that fail in
+  lowering. Coordinate `gl_PointCoord` with G's point expansion before
+  modifying that interface. Keep the two reserved-word watchdogs with A.
+  The initial shader changes do not grant a shared compiler claim to D or G.
 
 | Priority | Send | Why now | Conflict or release condition |
 | --- | --- | --- | --- |

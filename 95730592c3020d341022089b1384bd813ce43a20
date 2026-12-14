@@ -1841,7 +1841,7 @@ dependencies = [
 [[package]]
 name = "ecmascript_atomics"
 version = "0.2.3"
-source = "git+https://github.com/merely-made/vano.git?branch=main#e9d80a8a7f384aead55f62849e99945600cc20ce"
+source = "git+https://github.com/merely-made/vano.git?branch=main#9258c68064a26dcd142f703bca1350b6b8692d39"
 dependencies = [
  "ecmascript_atomics_gen_copy",
 ]
@@ -5233,7 +5233,7 @@ checksum = "0676bb32a98c1a483ce53e500a81ad9c3d5b3f7c920c28c24e9cb0980d0b5bc8"
 [[package]]
 name = "nova_vm"
 version = "1.0.0"
-source = "git+https://github.com/merely-made/vano.git?branch=main#e9d80a8a7f384aead55f62849e99945600cc20ce"
+source = "git+https://github.com/merely-made/vano.git?branch=main#9258c68064a26dcd142f703bca1350b6b8692d39"
 dependencies = [
  "ahash",
  "ecmascript_atomics",
@@ -8018,7 +8018,7 @@ dependencies = [
 [[package]]
 name = "small_string"
 version = "1.0.0"
-source = "git+https://github.com/merely-made/vano.git?branch=main#e9d80a8a7f384aead55f62849e99945600cc20ce"
+source = "git+https://github.com/merely-made/vano.git?branch=main#9258c68064a26dcd142f703bca1350b6b8692d39"
 dependencies = [
  "wtf8",
 ]

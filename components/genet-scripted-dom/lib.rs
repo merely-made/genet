@@ -40,7 +40,8 @@ mod custom_elements;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
 mod forms;
 mod forms_validation;
-pub use {forms::FormControlValueError, forms_validation::{ValidationMessageCatalog, ValidationMessageKind}};
+pub use forms::{FormControlValueError, activation};
+pub use forms_validation::{ValidationMessageCatalog, ValidationMessageKind};
 mod forms_editing;
 pub use forms_editing::{
     FormEditCommand, FormEditOutcome, form_edit_byte_offset_from_utf16,
@@ -221,11 +222,10 @@ struct Node {
     parent: Option<NodeId>,
     attribute_owner: Option<NodeId>,
     children: Vec<NodeId>,
-    /// Script-visible current state for HTML input and textarea controls.
+    /// Only form_control is in the control-state capture record.
     form_control: Option<FormControlState>,
-    /// User-originated state kept separate to preserve FormControlState's capture wire shape.
+    indeterminate: bool,
     form_interaction: Option<FormControlInteractionState>,
-    /// Immutable selected files belong to the node, outside the capture wire record.
     selected_files: Vec<FormFile>,
     option_state: Option<SelectOptionState>,
     custom_validity_message: Option<String>,
@@ -253,6 +253,7 @@ impl Node {
             children: Vec::new(),
             form_control: None,
             form_interaction: None,
+            indeterminate: false,
             selected_files: Vec::new(),
             option_state: None,
             custom_validity_message: None,

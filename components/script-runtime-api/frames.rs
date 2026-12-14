@@ -2239,6 +2239,9 @@ fn without_fragment(url: &str) -> &str {
     }
 }
 
+/// Initial URL for a document without a host base URL.
+const NO_DOCUMENT_URL: &str = "about:blank";
+
 /// HTML's "navigate", as far as a browsing context in this agent is concerned.
 ///
 /// A fragment-only navigation is performed here and now: it keeps the document,
@@ -2247,10 +2250,7 @@ fn without_fragment(url: &str) -> &str {
 /// it was asked from - `location.href = ...` runs in exactly that realm - and a
 /// realm cannot free the frame it is running in. The queue is drained by
 /// `__runNavigations`, from a task on a realm that survives.
-/// The document URL of a document whose host has no base URL. HTML's initial
-/// top-level document URL, and what `location.href` already reports for one.
-const NO_DOCUMENT_URL: &str = "about:blank";
-fn navigate_context<E: ScriptEngine>(
+pub(crate) fn navigate_context<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     from: RealmId,
     target: RealmId,

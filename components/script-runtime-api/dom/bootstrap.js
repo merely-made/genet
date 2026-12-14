@@ -14,7 +14,7 @@
   delete globalThis.__domMakeHtmlDdaProxy;
   var makeNodeListLengthGetter = globalThis.__domMakeNodeListLengthGetter;
   delete globalThis.__domMakeNodeListLengthGetter;
-  var domRealmHooks, formOperations, privateValidateForm;
+  var domRealmHooks, formBindings, privateValidateForm;
   var hostFocusedRef = null;
   var focusParent = globalThis.__parentNode, focusType = globalThis.__nodeType;
   var focusBody = globalThis.__documentBody, focusRoot = globalThis.__documentElement;
@@ -163,7 +163,7 @@
   var gcStringSlice = String.prototype.slice;
   var gcDefineProperty = Object.defineProperty;
   var domObjectCreate = Object.create;
-  var formInvalidEventTrust = globalThis.__agentTimers.domEventTrust;
+  var eventTrust = globalThis.__agentTimers.domEventTrust;
   var formValidityObjects = globalThis.__agentTimers.domValidityObjects;
   var formValidityOwners = globalThis.__agentTimers.domValidityOwners;
   var formValidityCreators = globalThis.__agentTimers.domValidityCreators;
@@ -217,8 +217,8 @@
     }
   }
   function createFormEventLocal(kind, value) {
-    if (!formOperations) throw new formTypeError('Form operations unavailable');
-    return formOperations.event(kind, value);
+    if (!formBindings) throw new formTypeError('Form operations unavailable');
+    return formBindings.event(kind, value);
   }
   var wrapperGroups = globalThis.__agentTimers.domWrapperGroups;
   // A template retains its contents, but contents do not retain the template.
@@ -338,7 +338,7 @@
       platform.setBodyLoadContent = function(source, ref) {
         var state = nativeBodyLoadState(docRef, 'capture', ref);
         if (state === 'inactive' || (source !== null && state !== 'allowed')) return;
-        setLoadHandler(bodyLoadWindow, source, compileWindowBodyLoad);
+        setHandlerSlot(bodyLoadWindow, source, compileWindowBodyLoad, 'load');
       };
       privateSet(documentPlatforms, document, platform);
     };
@@ -451,6 +451,16 @@
     if (nt === 9) {
       registerDocumentCollections(node);
       installDocumentLocation(node);
+    }
+    if (nt === 1 && activationSlots && formNamespace(ref) === XHTML_NS) {
+      var clickSource = nativeReadContentAttribute(ref, '', 'onclick');
+      if (clickSource !== null) handlerContentChanged(ref, 'onclick', clickSource);
+      if (local === 'form') {
+        var submitSource = nativeReadContentAttribute(ref, '', 'onsubmit');
+        var resetSource = nativeReadContentAttribute(ref, '', 'onreset');
+        if (submitSource !== null) handlerContentChanged(ref, 'onsubmit', submitSource);
+        if (resetSource !== null) handlerContentChanged(ref, 'onreset', resetSource);
+      }
     }
     if (customDef) upgradeCustomElement(node, customDef);
     return node;
@@ -1217,31 +1227,30 @@
     var key = doc ? applyDOMBrand(gcWeakMapGet, documentWindows, [doc]) : undefined;
     return key === undefined ? '' : key;
   }
-  function dispatchNodeEvent(event) {
-    // DOM §dispatch: an uninitialized event (createEvent without initEvent) or
-    // one already mid-dispatch is an InvalidStateError.
+  function dispatchNodeEvent(event, source) {
     if (event.__initialized === false || event.__dispatch) {
       throw new DOMException("The event is not initialized or is being dispatched.", "InvalidStateError");
     }
-    var activation = event.type === 'click' && applyDOMBrand(gcWeakMapGet, mouseEvents, [event]) && formOperations;
-    return eventCore.dispatch(this, this.__ref, event, windowKeyOf(this), !!activation);
+    var activation = event.type === 'click' && applyDOMBrand(gcWeakMapGet, mouseEvents, [event]);
+    return eventCore.dispatch(this, this.__ref, event, windowKeyOf(this), !!activation, null, source);
   }
   eventCore.setNodeOps({
     resolve: function(raw) { return nodeByRawId(userAgentString(raw)); },
-    activationTarget: function(node) { return !!(formOperations && node && formOperations.activationTarget(node)); },
-    activate: function(node, event) { if (formOperations && node) formOperations.activation(node, event); }
+    complete: function(op, node, event) {
+      formBindings.complete(op, node, event, privateGet(eventTrust, event) === true);
+    }
   });
   Node.prototype.dispatchEvent = function(event) {
     if (event.__initialized === false || event.__dispatch) {
       throw new DOMException("The event is not initialized or is being dispatched.", "InvalidStateError");
     }
     // A script redispatch is untrusted, including a retained UA invalid event.
-    if (applyDOMBrand(gcWeakMapGet, formInvalidEventTrust, [event]) !== undefined) {
-      applyDOMBrand(gcWeakMapSet, formInvalidEventTrust, [event, false]);
+    if (applyDOMBrand(gcWeakMapGet, eventTrust, [event]) !== undefined) {
+      applyDOMBrand(gcWeakMapSet, eventTrust, [event, false]);
     } else {
       gcDefineProperty(event, 'isTrusted', { configurable: true, enumerable: true, value: false });
     }
-    return applyDOMBrand(dispatchNodeEvent, this, [event]);
+    return applyDOMBrand(dispatchNodeEvent, this, [event, 'script']);
   };
   // stopPropagation halts further nodes (the current node's other listeners still
   // run). stopImmediatePropagation also halts the rest of the current node's
@@ -1257,8 +1266,8 @@
     // mid-dispatch, per spec.
     globalThis.Event.prototype.initEvent = function(type, bubbles, cancelable) {
       if (this.__dispatch) { return; }
-      if (applyDOMBrand(gcWeakMapGet, formInvalidEventTrust, [this]) !== undefined) {
-        applyDOMBrand(gcWeakMapSet, formInvalidEventTrust, [this, false]);
+      if (applyDOMBrand(gcWeakMapGet, eventTrust, [this]) !== undefined) {
+        applyDOMBrand(gcWeakMapSet, eventTrust, [this, false]);
       }
       this.__initialized = true;
       this.type = String(type);
@@ -2484,9 +2493,7 @@
     var ownerRef = __attributeOwner(ref);
     __setAttributeNodeValue(ref, value);
     if (ownerRef) {
-      if (!formNamespace(ref) && nativeBodyLoadLocalName(ref) === 'onload') {
-        bodyLoadContentChanged(ownerRef, value);
-      }
+      if (!formNamespace(ref)) handlerContentChanged(ownerRef, nativeBodyLoadLocalName(ref), value);
       if (__nodeName(ref) === 'style') inlineStyleStates.delete(wrapNode(ownerRef));
       moAfterMutation(ownerRef);
     }
@@ -2603,9 +2610,7 @@
     var old = wrapNode(__setAttributeNode(elementRef, ref));
     ownerDocuments.set(attr, doc);
     if (old) ownerDocuments.set(old, doc);
-    if (!formNamespace(ref) && nativeBodyLoadLocalName(ref) === 'onload') {
-      bodyLoadContentChanged(elementRef, attrValue(attr));
-    }
+    if (!formNamespace(ref)) handlerContentChanged(elementRef, nativeBodyLoadLocalName(ref), attrValue(attr));
     if (__nodeName(ref) === 'style') inlineStyleStates.delete(el);
     moAfterMutation(elementRef);
     return old;
@@ -3894,16 +3899,17 @@
       privateValidateForm = function(form) { return validateForm(form, true); };
       proto.checkValidity = function() { return validateForm(this, false); };
       proto.reportValidity = function() { return validateForm(this, true); };
-      var resetting = new WeakSet();
+      var resetting = new WeakSet(), endReset = WeakSet.prototype.delete;
+      var resetControl = globalThis.__resetFormControl;
       proto.reset = function() {
         checkForm(this);
-        if (resetting.has(this)) return;
-        resetting.add(this);
+        if (privateSetHas(resetting, this)) return;
+        applyDOMBrand(addDOMNode, resetting, [this]);
         try {
-          if (!this.dispatchEvent(new Event('reset', { bubbles: true, cancelable: true }))) return;
+          if (!formsDOM.fire(this, 'reset', true, true, false)) return;
           var controls = nativeControlList(this, 'form');
-          for (var i = 0; i < controls.length; i++) __resetFormControl(controls[i].__ref);
-        } finally { resetting.delete(this); }
+          for (var i = 0; i < controls.length; i++) resetControl(privateElementRef(controls[i]));
+        } finally { applyDOMBrand(endReset, resetting, [this]); }
       };
       return;
     }
@@ -4603,25 +4609,25 @@
   }
   function moSetAttribute(e, n, v, content) {
     var namespace = content ? __setContentAttribute(e, n, v) : __setAttribute(e, n, v);
-    if (n === 'onload' && namespace === null) bodyLoadContentChanged(e, v);
+    if (namespace === null) handlerContentChanged(e, n, v);
     moAfterMutation(e);
     return namespace;
   }
   function moRemoveAttribute(e, n) {
-    var hadBodyLoad = n === 'onload' && nativeReadContentAttribute(e, '', n) !== null;
+    var hadHandler = hasHandlerSlot(n) && nativeReadContentAttribute(e, '', n) !== null;
     __removeAttribute(e, n);
-    if (hadBodyLoad && nativeReadContentAttribute(e, '', n) === null) bodyLoadContentChanged(e, null);
+    if (hadHandler && nativeReadContentAttribute(e, '', n) === null) handlerContentChanged(e, n, null);
     moAfterMutation(e);
   }
   function moSetAttributeNS(e, ns, q, v) {
     __setAttributeNS(e, ns, q, v);
-    if (!ns && q === 'onload') bodyLoadContentChanged(e, v);
+    if (!ns) handlerContentChanged(e, q, v);
     moAfterMutation(e);
   }
   function moRemoveAttributeNS(e, ns, l) {
-    var hadBodyLoad = !ns && l === 'onload' && nativeReadContentAttribute(e, '', l) !== null;
+    var hadHandler = !ns && hasHandlerSlot(l) && nativeReadContentAttribute(e, '', l) !== null;
     __removeAttributeNS(e, ns, l);
-    if (hadBodyLoad) bodyLoadContentChanged(e, null);
+    if (hadHandler) handlerContentChanged(e, l, null);
     moAfterMutation(e);
   }
   function moSetTextContent(n, t) {
@@ -5883,7 +5889,12 @@
   var nodeListProxy = Proxy, nodeListHasOwn = Object.hasOwn;
   var nodeListDefine = Reflect.defineProperty, nodeListDelete = Reflect.deleteProperty;
   function NodeList() { throw new TypeError('Illegal constructor'); }
-  function liveNodeListLength(node) { return +__childNodesCount(node.__ref); }
+  function liveNodeListLength(node) {
+    return typeof node === 'function' ? node() : +__childNodesCount(node.__ref);
+  }
+  function liveNodeListItem(node, index) {
+    return typeof node === 'function' ? node(index) : childAt(node, index);
+  }
   var nativeNodeListLength = makeNodeListLengthGetter &&
     makeNodeListLengthGetter(nodeListItems, liveNodeListLength);
   Object.defineProperty(NodeList.prototype, 'length', {
@@ -5901,7 +5912,7 @@
     if (!arguments.length) throw new TypeError('item requires an index');
     index = index >>> 0;
     if (typeof backing === 'number') return index < backing ? this[index] : null;
-    return childAt(backing, index);
+    return liveNodeListItem(backing, index);
   };
   ['entries', 'keys', 'values', 'forEach'].forEach(function(name) {
     NodeList.prototype[name] = Array.prototype[name];
@@ -6150,27 +6161,42 @@
 
   var childNodeLists = globalThis.__agentTimers.domChildNodeLists;
   if (!childNodeLists) childNodeLists = globalThis.__agentTimers.domChildNodeLists = new WeakMap();
-  function liveChildNodeList(node) {
-    var list = privateGet(childNodeLists, node);
+  var labelLists = globalThis.__agentTimers.domLabelLists;
+  if (!labelLists) labelLists = globalThis.__agentTimers.domLabelLists = new WeakMap();
+  ['button','input','meter','output','progress','select','textarea'].forEach(function(kind) {
+    gcDefineProperty(elementSubclassProto[kind], 'labels', {
+      configurable: true, enumerable: true, get: function() {
+        var ref = formInterfaceRef(this, kind);
+        if (nativeControlGet(ref, 'labelable') !== 'true') return null;
+        return liveNodeList(this, labelLists, function(index) {
+          if (index === undefined) return +nativeControlListCount(ref, 'labels');
+          return wrapNode(nativeControlListItem(ref, 'labels', formToString(index)));
+        });
+      }
+    });
+  });
+  function liveChildNodeList(node) { return liveNodeList(node, childNodeLists, node); }
+  function liveNodeList(owner, lists, node) {
+    var list = privateGet(lists, owner);
     if (list) return list;
-    function supported(key) { return isArrayIndex(key) && +key < +__childNodesCount(node.__ref); }
+    function supported(key) { return isArrayIndex(key) && +key < liveNodeListLength(node); }
     list = new nodeListProxy(domObjectCreate(NodeList.prototype), {
       __proto__: null,
       get: function(target, key, receiver) {
         if (isArrayIndex(key)) {
-          var child = childAt(node, +key);
+          var child = liveNodeListItem(node, +key);
           if (child) return child;
         }
         return Reflect.get(target, key, receiver);
       },
       has: function(target, key) { return supported(key) || Reflect.has(target, key); },
       ownKeys: function(target) {
-        var count = +__childNodesCount(node.__ref), keys = [];
+        var count = liveNodeListLength(node), keys = [];
         for (var i = 0; i < count; i++) keys.push(String(i));
         return keys.concat(Reflect.ownKeys(target));
       },
       getOwnPropertyDescriptor: function(target, key) {
-        if (supported(key)) return { __proto__: null, value: childAt(node, +key), enumerable: true, configurable: true, writable: false };
+        if (supported(key)) return { __proto__: null, value: liveNodeListItem(node, +key), enumerable: true, configurable: true, writable: false };
         return Reflect.getOwnPropertyDescriptor(target, key);
       },
       set: function(target, key, value, receiver) {
@@ -6181,7 +6207,7 @@
       preventExtensions: staticNodeListMutations.preventExtensions
     });
     privateSet(nodeListItems, list, node);
-    privateSet(childNodeLists, node, list);
+    privateSet(lists, owner, list);
     return list;
   }
   // Raw (real Array) child nodes — internal, for collection backing and filtering.
@@ -7344,7 +7370,24 @@
   // assignment) that calls the *current* handler value, so reassigning the
   // handler keeps its listener registration order (per spec, an event handler
   // interleaves with addEventListener listeners by first-set position).
-  // The load slot additionally accepts body/frameset content attributes.
+  // Activation and body load share private, lazily compiled handler slots.
+  var activationSlots = globalThis.__agentTimers.domActivationSlots;
+  if (!activationSlots) activationSlots = globalThis.__agentTimers.domActivationSlots =
+    { __proto__: null, click: new WeakMap(), submit: new WeakMap(), reset: new WeakMap() };
+  function hasHandlerSlot(name) {
+    return name === 'onload' || name === 'onclick' || name === 'onreset' || name === 'onsubmit';
+  }
+  function handlerContentChanged(ref, name, source) {
+    if (name === 'onload') return bodyLoadContentChanged(ref, source);
+    if (!hasHandlerSlot(name) || formNamespace(ref) !== XHTML_NS) return;
+    var type = name === 'onclick' ? 'click' : name === 'onreset' ? 'reset' : 'submit';
+    var state = nativeBodyLoadState(docRef, 'capture', ref);
+    if (state === 'inactive' || (source !== null && state !== 'allowed')) return;
+    setHandlerSlot(wrapNode(ref), source, function(slot) {
+      if (nativeBodyLoadState(docRef, 'read', ref) !== 'allowed') return null;
+      return compileHandler(slot, name);
+    }, type);
+  }
   var loadHandlerSlots = globalThis.__agentTimers.domLoadHandlerSlots;
   if (!loadHandlerSlots) loadHandlerSlots = globalThis.__agentTimers.domLoadHandlerSlots = new WeakMap();
   var compileLoadFunction = globalThis.Function;
@@ -7388,42 +7431,44 @@
     var platform = owner && privateGet(documentPlatforms, owner);
     return platform && platform.bodyLoadState('read', ref) !== 'inactive' ? platform.view : null;
   }
-  function loadListener(target, listener, add) {
+  function slotListener(target, type, listener, add) {
     var ref = privateGet(formRefs, target);
     if (ref) {
-      if (add) eventCore.add(target, ref, 'load', listener);
-      else eventCore.remove(target, ref, 'load', listener);
+      if (add) eventCore.add(target, ref, type, listener);
+      else eventCore.remove(target, ref, type, listener);
     } else {
-      applyDOMBrand(add ? loadListenerAdd : loadListenerRemove, target, ['load', listener]);
+      applyDOMBrand(add ? loadListenerAdd : loadListenerRemove, target, [type, listener]);
     }
   }
-  function getLoadHandler(target) {
-    var slot = target && privateGet(loadHandlerSlots, target);
+  function getHandlerSlot(target, type) {
+    var slot = target && privateGet(type === 'load' ? loadHandlerSlots : activationSlots[type], target);
     if (!slot) return null;
     return typeof slot.value === 'string' ? slot.compile(slot) : slot.value;
   }
   function compileWindowBodyLoad(slot) {
     if (nativeBodyLoadState(docRef, 'read') !== 'allowed') return null;
+    return compileHandler(slot, 'onload');
+  }
+  function compileHandler(slot, name) {
     try {
-      // A Window handler has only the Window's global environment, not the
-      // document/form/element scope chain used by element handlers.
       slot.value = compileLoadFunction('event', slot.value);
-      gcDefineProperty(slot.value, 'name', { value: 'onload', configurable: true });
+      gcDefineProperty(slot.value, 'name', { value: name, configurable: true });
       return slot.value;
     } catch (error) {
       slot.value = null;
       // A syntax error clears the value without deactivating the listener.
-      if (reportListenerException) reportListenerException(error, undefined, 'onload');
+      if (reportListenerException) reportListenerException(error, undefined, name);
       return null;
     }
   }
-  function setLoadHandler(target, value, compile) {
+  function setHandlerSlot(target, value, compile, type) {
     if (!target) return;
-    var slot = privateGet(loadHandlerSlots, target);
+    var slots = type === 'load' ? loadHandlerSlots : activationSlots[type];
+    var slot = privateGet(slots, target);
     if (value === null) {
       if (slot) {
-        loadListener(target, slot.listener, false);
-        privateDelete(loadHandlerSlots, target);
+        slotListener(target, type, slot.listener, false);
+        privateDelete(slots, target);
       }
       return;
     }
@@ -7433,30 +7478,30 @@
       return;
     }
     var listener = function(event) {
-      var handler = getLoadHandler(target);
+      var handler = getHandlerSlot(target, type);
       if (handler && applyDOMBrand(handler, this, [event]) === false) {
         applyDOMBrand(loadPreventDefault, event, []);
       }
     };
-    privateSet(loadHandlerSlots, target, { value: value, compile: compile, listener: listener });
-    loadListener(target, listener, true);
+    privateSet(slots, target, { value: value, compile: compile, listener: listener });
+    slotListener(target, type, listener, true);
   }
   function clearContentBodyLoad(doc) {
     var platform = privateGet(documentPlatforms, doc);
     if (!platform) return;
     var slot = privateGet(loadHandlerSlots, platform.view);
-    if (slot && slot.compile) setLoadHandler(platform.view, null, null);
+    if (slot && slot.compile) setHandlerSlot(platform.view, null, null, 'load');
   }
 
   (function() {
     function defineHandler(proto, type, resolveTarget) {
-      if (type === 'load') {
-        Object.defineProperty(proto, 'onload', {
+      if (type === 'load' || activationSlots[type]) {
+        Object.defineProperty(proto, 'on' + type, {
           configurable: true,
-          get: function() { return getLoadHandler(resolveTarget ? resolveTarget(this) : this); },
+          get: function() { return getHandlerSlot(resolveTarget ? resolveTarget(this) : this, type); },
           set: function(value) {
-            setLoadHandler(resolveTarget ? resolveTarget(this) : this,
-              typeof value === 'function' ? value : null, null);
+            setHandlerSlot(resolveTarget ? resolveTarget(this) : this,
+              typeof value === 'function' ? value : null, null, type);
           },
         });
         return;
@@ -7510,7 +7555,7 @@
       // addEventListener; only the on* reflection is gated. The TouchEvent
       // *interface* object stays defined (H8b).
       'wheel',
-      'input', 'change', 'beforeinput', 'submit', 'reset', 'select',
+      'input', 'change', 'beforeinput', 'submit', 'reset', 'select', 'toggle',
       'focusin', 'focusout',
       'drag', 'dragstart', 'dragend', 'dragenter', 'dragover', 'dragleave', 'drop',
       'copy', 'cut', 'paste',
@@ -8208,13 +8253,14 @@
     ref: formInterfaceRef, elementRef: privateElementRef,
     nodeRef: function(node) { if (!applyDOMBrand(formNodeHas, domNodes, [node])) throw new formTypeError('Illegal Node receiver'); return applyDOMBrand(gcWeakMapGet, formRefs, [node]); },
     focused: hostFocusCurrent,
-    isElement: function(node) { return applyDOMBrand(formNodeHas, domNodes, [node]) && +formNodeType(applyDOMBrand(gcWeakMapGet, formRefs, [node])) === 1; },
+    isElement: function(node) { return applyDOMBrand(formNodeHas, domNodes, [node]) && nativeControlGet(applyDOMBrand(gcWeakMapGet, formRefs, [node]), 'kind') != null; },
     wrap: wrapNode, eventPrototype: userAgentEventPrototype,
     formPrototype: elementSubclassProto.form, inputPrototype: elementSubclassProto.input,
     htmlPrototype: htmlInterfaceConstructors.HTMLElement.prototype,
     validate: function(form) { return privateValidateForm(form); },
     owner: function(node) { return wrapNode(nativeFormOwner(privateElementRef(node))); },
-    dispatch: function(target,event) { return applyDOMBrand(dispatchNodeEvent,target,[event]); },
+    dispatch: function(target,event,source) { return applyDOMBrand(dispatchNodeEvent,target,[event,source]); },
+    fire: function(target,type,bubbles,cancelable,composed,extra) { var event=privateEvent(type,userAgentEventPrototype,bubbles,cancelable,true,extra); event.composed=composed; return applyDOMBrand(dispatchNodeEvent,target,[event]); },
     trust: eventCore.initializeEventState,
     formEvent: function(form, kind, value) {
       formInterfaceRef(form, 'form');
@@ -8243,29 +8289,29 @@
     hostChange: function(target) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent('change',userAgentEventPrototype,true,false,true,null)]); },
     hostComposition: function(target,details) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent(details.phase,userAgentEventPrototype,true,false,true,{__proto__:null,data:details.text})]); },
     task: setTimeout,
-    complete: function(operations) { if (formOperations) throw new TypeError('Form operations already installed'); nativeHostFormEdit=globalThis.__hostFormEdit; formOperations=operations; }
+    complete: function(operations) { if (formBindings) throw new TypeError('Form operations already installed'); nativeHostFormEdit=globalThis.__hostFormEdit; formBindings=operations; }
   };
   domRealmHooks = function(op, a, b, c, d) {
       switch (op) {
-        case 'formPrivate': return formOperations.private(a,b,c);
-        case 'formActivateRaw': var p=applyDOMBrand(formSplit,b,[',']); return formOperations.hostClick(wrapNode(nativeFormReflect(a)),+p[0],+p[1]);
+        case 'formPrivate': return formBindings.private(a,b,c);
+        case 'formActivateRaw': var p=applyDOMBrand(formSplit,b,[',']); return formBindings.hostClick(wrapNode(nativeFormReflect(a)),+p[0],+p[1]);
         case 'formFocusRaw': {
           var focusRef = nativeFormReflect(a), focusTarget = wrapNode(focusRef);
           if (b === 'true') {
             // Focusing the focused area changes nothing and fires nothing.
             if (hostFocusCurrent(focusTarget)) return true;
-            hostFocusedRef = focusRef;
+            formBindings.blur(); hostFocusedRef = focusRef;
             applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('focus',userAgentEventPrototype,false,false,true,null)]);
             applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('focusin',userAgentEventPrototype,true,false,true,null)]);
             return hostFocusCurrent(focusTarget);
           }
-          if (hostFocusedRef === focusRef) hostFocusedRef = null;
+          if (hostFocusedRef === focusRef) { formBindings.blur(); hostFocusedRef = null; }
           applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('blur',userAgentEventPrototype,false,false,true,null)]);
           applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('focusout',userAgentEventPrototype,true,false,true,null)]);
           return true;
         }
-        case 'formKeyRaw': return formOperations.key(wrapNode(nativeFormReflect(a)),b);
-        case 'hostKeyRaw': return formOperations.key(wrapNode(nativeFormReflect(a)),b);
+        case 'formKeyRaw': return formBindings.key(wrapNode(nativeFormReflect(a)),b);
+        case 'hostKeyRaw': return formBindings.key(wrapNode(nativeFormReflect(a)),b);
         case 'hostTextRaw': return formsDOM.hostEdit(wrapNode(nativeFormReflect(a)),applyDOMBrand(formParse,undefined,[b]));
         case 'hostChangeRaw': return formsDOM.hostChange(wrapNode(nativeFormReflect(a)));
         case 'hostCompositionRaw': return formsDOM.hostComposition(wrapNode(nativeFormReflect(a)),applyDOMBrand(formParse,undefined,[b]));

@@ -24,6 +24,7 @@ use crate::checkpoint::{EventTask, perform_from_call};
 use crate::dom::adoption::{current_host, owner_host, resolve_owner};
 use crate::{AgentState, Runtime};
 
+mod activation;
 mod rebind;
 
 pub type DeferredForeignWork = Box<dyn FnOnce(&mut ScriptedDom)>;
@@ -301,6 +302,7 @@ struct ScriptInvoker<'a, 'cx, E: ScriptEngine + 'cx> {
     /// queue here: HTML's "clean up after running script" performs a microtask
     /// checkpoint as each listener returns to an otherwise empty stack.
     from_task: bool,
+    activation: Option<genet_scripted_dom::activation::Activation>,
     dispatch_id: Option<u64>,
 }
 
@@ -435,29 +437,14 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
     }
 
     fn is_activation_target(&mut self, target: &TargetKey) -> bool {
-        let (Some(op), Some(key)) = (
-            self.string("activationTarget"),
-            self.string(&key_string(*target)),
-        ) else {
-            return false;
-        };
-        self.call(vec![op, key]).as_deref() == Some("1")
-    }
-
-    fn activate(&mut self, target: &TargetKey) {
-        let (Some(op), Some(key)) = (self.string("activate"), self.string(&key_string(*target)))
-        else {
-            return;
-        };
-        let event = self.cx.arg(1);
-        self.call(vec![op, key, event]);
+        self.begin_click(*target)
     }
 }
 
 /// `__evDispatch(target, event, targetObject, windowKey, type, flags, hook)` runs the
 /// DOM dispatch algorithm and returns `canceled` and `clearTargets` as two
-/// digits. Flags: `b` bubbles, `c` composed, `s`/`i` stop flags already set,
-/// `x` canceled already, `a` activation event.
+/// digits followed by any post-dispatch action and node key. Flags: `b` bubbles,
+/// `c` composed, `s`/`i` stop flags, `x` canceled, `a` activation, `h` host link, `j` script.
 pub(crate) struct EvDispatch;
 impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -503,8 +490,9 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
                 _ => Some(current),
             });
         let trace = agent.borrow().event_trace.clone();
-        let from_task =
-            agent.borrow().event_task_depth.get() > 0 && E::execution_capabilities().pump_from_call;
+        let from_task = !has('j')
+            && agent.borrow().event_task_depth.get() > 0
+            && E::execution_capabilities().pump_from_call;
         let mut invoker = ScriptInvoker::<E> {
             cx,
             hook,
@@ -512,6 +500,7 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             foreign,
             agent,
             from_task,
+            activation: None,
             dispatch_id: None,
         };
         let (trace_id, outcome) = if let Some(trace) = &trace {
@@ -539,8 +528,8 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             if let Some((trace, id)) = trace.as_ref().zip(trace_id) {
                 trace.record_activation(id, target);
             }
-            invoker.activate(&target);
         }
+        let action = invoker.finish_click(target, outcome.activation, outcome.canceled, has('h'))?;
         if let Some((trace, id)) = trace.as_ref().zip(trace_id) {
             trace.record_completion(id, &outcome);
         }
@@ -548,14 +537,14 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             return Err(error);
         }
         cx.make_string(&format!(
-            "{}{}",
+            "{}{}{action}",
             u8::from(outcome.canceled),
             u8::from(outcome.clear_targets)
         ))
     }
 }
 
-/// `__evTask(fn)` runs `fn` as a task that fires events (see [`EventTask`]):
+/// `__evTask(fn, checkpoint?)` runs `fn` as a task that fires events (see [`EventTask`]):
 /// the bootstrap's own queued tasks (message delivery, history) open one.
 pub(crate) struct EvTask;
 impl<E: ScriptEngine> NativeFn<E> for EvTask {
@@ -565,6 +554,9 @@ impl<E: ScriptEngine> NativeFn<E> for EvTask {
         };
         let function = cx.arg(0);
         let this = cx.undefined();
+        if E::execution_capabilities().pump_from_call && string_arg(cx, 1)? == "checkpoint" {
+            perform_from_call::<E>(cx, &agent);
+        }
         let _task = EventTask::enter(&agent);
         E::call_from_call(cx, &function, &this, &[])
     }

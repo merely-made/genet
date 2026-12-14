@@ -1,9 +1,9 @@
 # Native event dispatch, focus and activation (plan, 2026-10-17)
 
-**Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md). Checked the same day: `formOperations` is still wired in `script-runtime-api/dom/bootstrap.js` and no Rust activation behaviour exists, so Phases 3 to 5 remain not started.
+**Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md).
 
 Status: **approved 2026-10-17 as proposed (rulings in §6); Phases 0, 1 and 2 landed (Phase 2 on
-2026-10-28); Phases 3 to 5 not started.** Supersedes the
+2026-10-28); Phase 3 in progress (2026-12-14), Phases 4 and 5 open.** Supersedes the
 two-dispatcher "shared scenario table" approach of the
 [2026-06-01 convergence plan](./archive_docs/2026-12-07/2026-06-01_event_model_convergence_plan.md): that
 plan kept two algorithms and tested them for agreement. This one removes the
@@ -390,7 +390,49 @@ Where it differs from the sketch in §4:
 - Cambium now depends on `genet-events` (git, 0.0.0, `publish = false`), so
   Cambium cannot be published until this crate is.
 
-Left for Phases 3 to 5: activation and keyboard activation (3); the focus model,
+### Phase 3 (2026-12-14, Genet)
+
+The existing Rust dispatch walk selects the first activation target before
+capture. The script invoker keeps one pre-activation token on that walk,
+including checkbox indeterminacy or the previously checked radio. Cancellation
+restores that state, checking group membership again. After listeners and
+deferred foreign work, the DOM resolves the current control type, disabled
+state, owner and target. A link wrapping a label must not navigate as a
+second default. Livery receives only the selected link's current href.
+
+The realm binding fires the resulting input/change, reset, submit, forwarded
+click or queued disclosure toggle after clearing the original event path.
+Keyboard activation uses the host focus and key phases: Space arms on
+keydown and clicks on release, Enter uses the control's activation or the
+existing implicit form submission decision. A script KeyboardEvent cannot
+request those defaults. The label's control and each control's live labels
+share the same native association rules, including hidden inputs and duplicate
+IDs. Inline cancellation and IDL return-false use the same listener slot.
+
+O-PC release check, 2026-12-14. Both Bole and Vano passed 250 of 303
+reported subtests across 55 files (35 all-pass, 9 with failures, 8 errors,
+3 skipped per engine). The 54 files with recorded expectations went from
+144/299 to 250/301 per engine with no drop in any file's pass count.
+These are disk testharness results for the button, label, summary and
+keyboard directories, six checkbox/radio files and request-submit-activation.
+They are not a full interactive-elements run. In particular:
+
+- A first replay interrupted 36 checks by navigating a cloned link despite
+  its inline cancellation. After fixing the handler slot those checks pass,
+  as do the 51 noninteractive forwarding checks and 26 labelable-element
+  checks. Forwarding now preserves the initiating click's trust.
+- The keyboard directory reported only one subtest, which failed. Missing
+  testdriver operations, focus, cross-frame access, legacy key fields and
+  the two request-submit-activation checks remain gaps. Runtime tests drive
+  host keys directly; they do not establish physical keyboard behavior.
+- Release tests passed for native activation (16), form submission (124),
+  native dispatch (10), listener checkpoints (24), retained tasks (2),
+  body load handlers (8), DOM node model (38) and runtime library (320).
+  The namespace fixture now uses a lexical function instead of assigning a
+  function to the string-valued Window.name. Cambium's 502 library tests
+  passed on its existing Genet pin, not against a consumer pin update.
+
+Left for Phases 4 and 5: the focus model,
 traversal and exits (4); pointer, hover, wheel, value and file registries and
 dispatch, and the host entry point that drives both owners in one walk (5).
 
@@ -425,6 +467,8 @@ not. The runtime used to checkpoint once after the whole dispatch.
   custom element reaction during host input, an author override of a target's
   `dispatchEvent` a bootstrap site calls) is not counted as a listener, so its
   own dispatches would checkpoint per listener.
-- Still divergent: timer and rAF callbacks report their exceptions inside the
-  hook, before the checkpoint that follows them, and an `error` event the
-  runtime reports between tasks gets one checkpoint after all its listeners.
+- 2026-12-14: thrown timer and animation-frame callbacks now checkpoint
+  before reporting. The resulting trusted error event and parser-reported
+  errors run inside an event task, so each outer error listener gets its
+  cleanup before the next. Explicit script node dispatch and `.click()`
+  are marked as such even inside an open host task.

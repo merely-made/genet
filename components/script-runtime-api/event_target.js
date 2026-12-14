@@ -48,7 +48,8 @@
   var evHasListeners = globalThis.__evHasListeners, evNewId = globalThis.__evNewId, evDrop = globalThis.__evDropObject;
   // A task the bootstrap queues itself runs its body through this, so the
   // events it fires are dispatched from a task (see `BOOTSTRAP_HANDOFFS`).
-  globalThis.__agentTimers.eventTask = globalThis.__evTask;
+  var eventTask = globalThis.__agentTimers.eventTask = globalThis.__evTask;
+  var evSlice = String.prototype.slice;
   delete globalThis.__evAdd; delete globalThis.__evRemove; delete globalThis.__evDispatch;
   delete globalThis.__evComposedPath; delete globalThis.__evHasNonPassive;
   delete globalThis.__evHasListeners; delete globalThis.__evNewId; delete globalThis.__evDropObject;
@@ -210,16 +211,16 @@
       if (a.cancelable) { a.__canceled = true; a.defaultPrevented = true; }
       return a.__canceled ? '1' : '0';
     }
-    if (op === 'activationTarget') return nodeOps && nodeOps.activationTarget(resolveKey(a)) ? '1' : '0';
-    if (op === 'activate') { if (nodeOps) nodeOps.activate(resolveKey(a), b); return ''; }
     return '';
   }
   // `parents`: for a non-node target, the objects its event propagates to,
   // nearest first ("get the parent" of an IDBRequest is its transaction).
-  function dispatchTo(target, ref, event, windowKey, activation, parents) {
+  function dispatchTo(target, ref, event, windowKey, activation, parents, source) {
     event.__dispatch = true;
     var flags = (event.bubbles ? 'b' : '') + (event.composed ? 'c' : '') + (event.__stop ? 's' : '') +
       (event.__stopImmediate ? 'i' : '') + (event.__canceled ? 'x' : '') + (activation ? 'a' : '');
+    if (source === 'script') flags += 'j';
+    if (source === 'host') flags += 'h';
     var out = '00', savedPath = pathObjects, parentKeys = '';
     if (parents && parents.length) {
       pathObjects = evCreate(null);
@@ -240,7 +241,12 @@
       event.target = out.charAt(1) === '1' ? null : target;
       event.srcElement = event.target;
     }
-    return out.charAt(0) !== '1';
+    if (source === 'host' && out[2] === '@') return evApply(evSlice, out, [2]);
+    if (out.length > 2 && nodeOps) {
+      var node = resolveKey(evApply(evSlice, out, [3]));
+      if (node) nodeOps.complete(out[2], node, event);
+    }
+    return out[0] !== '1';
   }
   function composedPathOf(event) {
     var id = event.__eid;
@@ -291,7 +297,7 @@
     }
     clearUAEventTrust(event);
     var dispatcher = trustApply(trustGet, nodeDispatch, [this]);
-    if (dispatcher) return trustApply(dispatcher, this, [event]);
+    if (dispatcher) return trustApply(dispatcher, this, [event, 'script']);
     return dispatchTo(this, undefined, event, '', false);
   };
   globalThis.EventTarget = EventTarget;
@@ -522,12 +528,13 @@
       reporting = true;
       try {
         var ev = new Event('error', { cancelable: true });
+        trustApply(trustSet, uaEventTrust, [ev, true]);
         ev.message = msg;
         ev.error = ex;
         ev.filename = filename || '';
         ev.lineno = 0;
         ev.colno = 0;
-        var notCanceled = trustApply(EventTarget.prototype.dispatchEvent, globalThis, [ev]);
+        var notCanceled = dispatchTo(globalThis, undefined, ev, '', false);
         // A dedicated worker's unhandled error is also reported to its owner:
         // the sink is installed only by the worker scope.
         if (notCanceled && workerErrorSink) {
@@ -544,6 +551,11 @@
   }
   globalThis.__reportListenerException = function(ex) {
     reportException(ex, '', 'Uncaught (in listener): ');
+  };
+  // The timer/frame callback has returned. Its microtasks precede reporting;
+  // the ensuing error event is itself a UA dispatch, not a script redispatch.
+  globalThis.__reportTaskException = function(ex) {
+    eventTask(function() { reportException(ex, '', 'Uncaught (in listener): '); }, 'checkpoint');
   };
   globalThis.__reportScriptException = function(message, filename) {
     reportException(new reportError(reportString(message)), reportString(filename || ''), 'Uncaught: ');

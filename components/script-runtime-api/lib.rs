@@ -677,6 +677,7 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__dispatchScriptLoadError",
     "__dispatchFrameLoad",
     "__reportListenerException",
+    "__reportTaskException",
     "__reportScriptException",
     "__fetchSettle",
     "__fetchFail",
@@ -1313,10 +1314,8 @@ impl<E: ScriptEngine> Runtime<E> {
     /// Report a parsed script failure through the same guarded window error
     /// path used for listener exceptions. Parsing continues after this report.
     pub fn report_script_exception(&mut self, message: &str, source: Option<&str>) {
-        if let Err(error) = self.call_task_top(
-            "__reportScriptException",
-            &[message, source.unwrap_or("")],
-        ) {
+        let _task = crate::checkpoint::EventTask::enter(&self.agent);
+        if let Err(error) = self.call_task_top("__reportScriptException", &[message, source.unwrap_or("")]) {
             self.host.borrow_mut().console.push(format!(
                 "Uncaught: {message} (error reporting failed: {})",
                 self.engine.describe_error(&error)
@@ -3363,7 +3362,7 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       fired++;
       if (due.repeat) { due.at = state.now + due.delay; due.seq = state.nextId++; apply(push, timers, [due]); }
       if (typeof globalThis.__traceProtocol === 'function') globalThis.__traceProtocol('timer_realm', 'performed', 'realm=' + due.realm + ';sequence=' + due.seq);
-      var reportTimerException = state.taskHooks[due.realm].__reportListenerException;
+      var reportTimerException = state.taskHooks[due.realm].__reportTaskException;
       try { apply(due.cb, due.global, []); }
       catch (ex) { reportTimerException(ex); }
       // If a timer callback issued a deferred fetch (left a pending entry), stop so
@@ -3881,7 +3880,7 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
         var callback = context.callbacks[handle];
         delete context.callbacks[handle];
         rafTrace('animation_frame_realm', 'performed', 'realm=' + context.realm + ';handle=' + handle);
-        var reportFrameException = rafState.taskHooks[context.realm].__reportListenerException;
+        var reportFrameException = rafState.taskHooks[context.realm].__reportTaskException;
         try { rafApply(callback, context.global, [now]); }
         catch (ex) { reportFrameException(ex); }
         return 1;

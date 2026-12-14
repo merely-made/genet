@@ -1260,17 +1260,7 @@ impl LiveryCssom {
         };
         let position = self.fragment_rect(target).map(|[left, top, _, _]|
             ((x - left).max(0.0).floor() as u32, (y - top).max(0.0).floor() as u32));
-        let proceed = runtime
-            .dispatch_form_activation(target.raw(), position)
-            .unwrap_or(false);
-        if !proceed {
-            return ScriptedClick::Handled;
-        }
-        let href = {
-            let host = runtime.host().borrow();
-            link_href(&host.dom, target)
-        };
-        let Some(href) = href else {
+        let Ok((true, Some(href))) = runtime.dispatch_pointer_activation(target.raw(), position) else {
             return ScriptedClick::Handled;
         };
         if let Some(fragment) = href.strip_prefix('#') {
@@ -1510,11 +1500,6 @@ fn link_target<D: LayoutDom>(dom: &D, mut node: D::NodeId) -> Option<D::NodeId> 
     }
 }
 
-fn link_href<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<String> {
-    let link = link_target(dom, node)?;
-    dom.attribute(link, &Namespace::default(), &LocalName::from("href"))
-        .map(str::to_owned)
-}
 /// A layout hit can land on a text fragment, but DOM pointer listeners are
 /// attached to elements. Walk that text node to the nearest element before
 /// dispatching through the scripted runtime.

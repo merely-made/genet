@@ -43,6 +43,7 @@ pub mod parse;
 mod preprocess;
 pub mod reflect;
 mod shader_constants;
+mod uniform_projection;
 pub mod span;
 pub mod token;
 pub mod validate;
@@ -77,6 +78,7 @@ pub struct CompiledShader {
 }
 
 struct PreparedShader {
+    interfaces: uniform_projection::Interfaces,
     source: String,
     stage: validate::ShaderStage,
     tu: TranslationUnit,
@@ -211,11 +213,14 @@ fn compile_artifact_configured(
     if tu.draw_buffers.is_some() {
         lower::check_draw_buffers(&mut tu, &checked, constants).map_err(CompileError::Lower)?;
     }
+    let (checked, interfaces) = uniform_projection::prepare(&mut tu, checked, stage, constants)
+        .map_err(CompileError::Lower)?;
     let wgsl = lower::lower_to_wgsl_with_types(&tu, stage, &checked, None, constants)
         .map_err(CompileError::Lower)?;
     let info_log = tu.preprocessor_info.clone() + &validation.info_log;
     Ok(CompiledShader {
         prepared: PreparedShader {
+            interfaces,
             source: source.to_owned(),
             stage,
             tu,
@@ -282,7 +287,13 @@ pub fn compile_linked(
             vv.info_log, fv.info_log
         )));
     }
+    let project = |tu: &mut TranslationUnit, checked, stage| {
+        uniform_projection::prepare(tu, checked, stage, constants(tu)).map_err(LinkedCompileError::Lower)
+    };
+    let (vertex_checked, vi) = project(&mut vertex, vertex_checked, validate::ShaderStage::Vertex)?;
+    let (fragment_checked, fi) = project(&mut fragment, fragment_checked, validate::ShaderStage::Fragment)?;
     let vertex = PreparedShader {
+        interfaces: vi,
         source: vertex_source.to_owned(),
         stage: validate::ShaderStage::Vertex,
         constants: constants(&vertex),
@@ -296,6 +307,7 @@ pub fn compile_linked(
         reachable_struct_fields: vertex_checked.reachable_struct_fields,
     };
     let fragment = PreparedShader {
+        interfaces: fi,
         source: fragment_source.to_owned(),
         stage: validate::ShaderStage::Fragment,
         constants: constants(&fragment),
@@ -338,6 +350,7 @@ fn plan_link(
             "shader language version mismatch: vertex ESSL {vertex_version}, fragment ESSL {fragment_version}"
         )));
     }
+    vertex.interfaces.check(&fragment.interfaces).map_err(LinkedCompileError::Link)?;
     shader_constants::validate_texture_use(vertex, fragment).map_err(LinkedCompileError::Link)?;
     let blocks = |shader: &PreparedShader| {
         reflect::std140::blocks(&shader.tu, shader.stage, &shader.types, shader.constants)

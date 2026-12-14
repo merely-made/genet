@@ -118,7 +118,7 @@ pub(super) fn lower_index_rhs(
         base: owner, field, ..
     } = base
         && let Some(TypeKind::Struct(struct_index)) = classify_arg_kind(ctx, owner)
-        && let Some(structure) = ctx.struct_types.get(struct_index as usize)
+        && let Some(structure) = ctx.struct_types.get(struct_index as usize).and_then(Option::as_ref)
         && let Some(&(field_index, _)) = structure.fields.get(field)
         && let Some(length) = structure.field_array_lengths[field_index as usize]
     {

@@ -49,6 +49,7 @@ mod capture_compute;
 mod constants;
 pub(crate) use constants::fold_call_array_lengths;
 pub(crate) use constants::fold_interface_dimensions;
+pub(crate) use constants::interface_indices;
 pub(crate) use constants::resolve_global_bounds;
 mod assignment;
 mod constructors;
@@ -567,7 +568,7 @@ struct Ctx<'a> {
     /// [`TypeKind::Struct`] (and the parser's struct-index
     /// assignment). Each entry caches the `OpTypeStruct` id and
     /// a field map for `s.field` access lowering.
-    struct_types: Vec<StructTypeInfo>,
+    struct_types: Vec<Option<StructTypeInfo>>,
     logical_array_types: HashMap<(Word, u32), Word>,
     /// Struct tag name â†’ its registry index. Lets `Foo(args)`
     /// constructor calls resolve in `lower_expr`'s `Call`
@@ -977,26 +978,25 @@ fn build_spirv(
                 },
             }
         }
+        // A struct containing an opaque field has no SPIR-V value type.
+        // Its projected uniform leaves are registered separately. Keep the
+        // parser's index so subsequent numeric struct types stay addressable.
         if !ok {
-            return Err(LoweringError::UnsupportedShape {
-                what: format!(
-                    "struct `{}` has an unlowered field type",
-                    s.name.as_deref().unwrap_or("<anonymous>")
-                ),
-            });
+            ctx.struct_types.push(None);
+            continue;
         }
         let type_id = ctx.b.type_struct(field_types.iter().copied());
         let idx = ctx.struct_types.len() as u32;
         if let Some(n) = &s.name {
             ctx.struct_name_to_idx.insert(n.clone(), idx);
         }
-        ctx.struct_types.push(StructTypeInfo {
+        ctx.struct_types.push(Some(StructTypeInfo {
             type_id,
             fields,
             field_types: s.fields.iter().map(|field| field.ty.kind).collect(),
             field_value_types: field_types,
             field_array_lengths,
-        });
+        }));
     }
 
     constants::lower_globals(&mut ctx, tu)?;
@@ -2279,7 +2279,7 @@ fn lower_struct_field_read(
     field: &str,
     struct_idx: u32,
 ) -> Result<Word, LoweringError> {
-    let structure = &ctx.struct_types[struct_idx as usize];
+    let structure = ctx.struct_types[struct_idx as usize].as_ref().ok_or_else(|| LoweringError::UnsupportedShape { what: "opaque structure value".into() })?;
     let &(index, _) =
         structure
             .fields
@@ -2641,7 +2641,7 @@ fn spv_type_for_kind(ctx: &Ctx, kind: TypeKind) -> Option<Word> {
         TypeKind::Uvec3 => ctx.uint_types[2],
         TypeKind::Uvec4 => ctx.uint_types[3],
         TypeKind::Struct(idx) => {
-            return ctx.struct_types.get(idx as usize).map(|s| s.type_id);
+            return ctx.struct_types.get(idx as usize).and_then(Option::as_ref).map(|s| s.type_id);
         },
         _ => {
             let (columns, rows) = kind.matrix_dimensions()?;
@@ -3054,7 +3054,7 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             // typechecker has already verified the arg types
             // against the declared field order.
             if let Some(&struct_idx) = ctx.struct_name_to_idx.get(callee.as_str()) {
-                let type_id = ctx.struct_types[struct_idx as usize].type_id;
+                let type_id = ctx.struct_types[struct_idx as usize].as_ref().expect("registered constructor").type_id;
                 let mut constituents: Vec<Word> = Vec::with_capacity(args.len());
                 for a in args {
                     constituents.push(lower_expr(ctx, a)?);

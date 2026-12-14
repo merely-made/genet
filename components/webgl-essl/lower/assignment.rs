@@ -243,7 +243,7 @@ impl<'a> Place<'a> {
         };
         let info = ctx
             .struct_types
-            .get(structure as usize)
+            .get(structure as usize).and_then(Option::as_ref)
             .ok_or_else(|| unsupported("writable structure type is not lowered"))?;
         let (index, kind) = info
             .fields

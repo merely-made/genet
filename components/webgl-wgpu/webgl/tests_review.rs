@@ -164,6 +164,43 @@ fn repeated_lookup_is_bounded_and_batched_draws_observe_uniform_order() {
 }
 
 #[test]
+fn sampler_array_aliases_partial_updates_and_atomic_errors() {
+    let mut gl = make_context(4, 4);
+    gl.profile = Profile::WebGl2;
+    let program = gl.create_program_from_essl(
+        "#version 300 es\nvoid main(){gl_Position=vec4(0.);}",
+        "#version 300 es\nprecision highp float;
+         uniform sampler2D maps[3]; uniform sampler2D tail; out vec4 color;
+         void main(){color=texture(maps[1],vec2(0.))+texture(tail,vec2(0.));}",
+    ).unwrap();
+    gl.use_program(Some(program));
+    let mut location = |name: &str| {
+        let reply = gl.dispatch(Command::GetUniformLocation {
+            program: ObjectId(program.0), name: name.into(),
+        });
+        let Reply::Object(id) = reply else { panic!("{name}") };
+        id
+    };
+    let (base, first, second, tail) = (location("maps"), location("maps[0]"), location("maps[1]"), location("tail"));
+    let set = |gl: &mut WebGlContext, location, values| {
+        gl.dispatch(Command::Uniform1iv {
+            location, data: UniformList { values, src_offset: 0, src_length: 0 },
+        });
+        gl.get_error()
+    };
+    let unit = |gl: &WebGlContext, id| {
+        let webgl_api::UniformValue::Int(values) = gl.get_uniform(program, id).unwrap() else { panic!() };
+        values[0]
+    };
+    assert_eq!(set(&mut gl, base, vec![2, 3]), WebGlError::NoError);
+    assert_eq!((unit(&gl, first), unit(&gl, second)), (2, 3));
+    assert_eq!(set(&mut gl, first, vec![4, -1]), WebGlError::InvalidValue);
+    assert_eq!(unit(&gl, base), 2);
+    assert_eq!(set(&mut gl, second, vec![4, 5, 6]), WebGlError::NoError);
+    assert_eq!((unit(&gl, second), unit(&gl, tail)), (4, 0));
+}
+
+#[test]
 fn nested_matrix_columns_render_and_array_handles_expire() {
     let mut gl = make_context(4, 4);
     gl.profile = Profile::WebGl2;

@@ -56,7 +56,7 @@ impl LinkedProgramReflection {
             .collect();
         let mut active_uniforms = vertex_names;
         active_uniforms.extend(fragment_names);
-        let mut active_layout = Vec::new();
+        let mut active_layout: Vec<ActiveUniform> = Vec::new();
         for uniform in plan
             .uniforms
             .iter()
@@ -108,6 +108,26 @@ impl LinkedProgramReflection {
                     sampler_index: index as u32,
                 }
             };
+            // Keep one GL array in reflection even though WGSL binds one
+            // texture/sampler pair for each constant-indexed element.
+            if let UniformStorage::Sampler { sampler_index } = storage
+                && uniform.name.ends_with(']')
+                && let Some((base, element)) = uniform.name.rsplit_once('[')
+            {
+                if element == "0]" {
+                    let length = self.samplers[sampler_index as usize..].iter()
+                        .take_while(|s| s.name.rsplit_once('[').is_some_and(|(n,_)| n == base))
+                        .count();
+                    active_layout.push(ActiveUniform {
+                        name: uniform.name.clone(), kind: uniform.kind, size: 1,
+                        array_length: Some(length as u32), storage,
+                    });
+                } else {
+                    let entry = active_layout.last_mut().ok_or(())?;
+                    entry.size += 1;
+                }
+                continue;
+            }
             let size = uniform.array_length.map_or(1, |length| {
                 array_extent(vertex, &uniform.name)
                     .max(array_extent(fragment, &uniform.name))

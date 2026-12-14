@@ -111,11 +111,13 @@ fn run_check(
         tc.registry.register_derivatives();
     }
     walk_translation_unit(&mut tc, tu);
+    let aggregate_refs = std::mem::take(&mut tc.uses.aggregate_refs);
     let uses = tc.uses.reachable_globals();
     for diagnostic in &mut tc.diagnostics {
         diagnostic.span = tu.source_map.original(diagnostic.span);
     }
     CheckResult {
+        aggregate_refs,
         types: tc.types,
         diagnostics: tc.diagnostics,
         call_outputs: tc.call_outputs,
@@ -128,6 +130,7 @@ fn run_check(
 
 #[derive(Debug, Default)]
 pub struct CheckResult {
+    pub(crate) aggregate_refs: HashMap<Span, Span>,
     /// Resolved type for each annotated node, keyed by the node's
     /// span. Spans are unique enough for the AST shapes this pass
     /// touches; if a collision is ever possible (e.g., the parser

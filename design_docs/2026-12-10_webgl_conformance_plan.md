@@ -1616,3 +1616,12 @@ attachments and supported sample counts can also differ by device.
   shader lookups through deletion and relinking, and added a bounded
   assertion sample to the unscored watchdog trace. The uniform replays
   are controls, not new passes in the sealed census.
+- 2026-12-14. D/E traced the 51 failures on `uniformapi/random` to 43
+  failed program checks and eight unrecognized matrix enums. After ESSL
+  validation, default uniforms with opaque leaves or nested arrays are
+  projected by declaration and constant access path. Numeric leaf arrays
+  keep their indexing and stride. Sampler elements have individual bindings
+  but one active array and bounded bulk updates. Linking checks the original
+  cross-stage signatures. Dynamic selection of entire struct values and
+  whole-aggregate copies remain outside this lowering. See the
+  [RTX replays](2026-12-10_webgl_conformance_census.md#aggregate-uniform-replay-2026-12-14).

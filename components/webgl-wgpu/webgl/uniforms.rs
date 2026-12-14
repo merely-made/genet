@@ -79,7 +79,7 @@ impl WebGlContext {
         let program = self.programs.get(&program_id).ok_or(WebGlError::InvalidOperation)?;
         let (index, element) = match location.slot {
             UniformSlot::BlockMember { index, element } => (index, element),
-            UniformSlot::Sampler { index } => {
+            UniformSlot::Sampler { index, .. } => {
                 let unit = program
                     .sampler_texture_units
                     .get(index as usize)
@@ -169,11 +169,18 @@ impl WebGlContext {
         if values.is_empty() || !values.len().is_multiple_of(rows) {
             return Err(WebGlError::InvalidValue);
         }
-        if matches!(location.slot, UniformSlot::Sampler { .. }) {
-            let [value] = values else {
+        if let UniformSlot::Sampler { index, remaining } = location.slot {
+            if rows != 1 || (remaining.is_none() && values.len() != 1) {
                 return Err(WebGlError::InvalidOperation);
-            };
-            self.uniform1i(location, *value);
+            }
+            let values = &values[..values.len().min(remaining.unwrap_or(1) as usize)];
+            if values.iter().any(|&v| v < 0 || v as u32 >= self.texture_image_units()) {
+                return Err(WebGlError::InvalidValue);
+            }
+            for (offset, &v) in values.iter().enumerate() {
+                let slot = UniformSlot::Sampler { index: index + offset as u32, remaining: None };
+                self.uniform1i(WebGlUniformLocation { slot, ..location }, v);
+            }
             return Ok(());
         }
         let bytes: Vec<u8> = values
@@ -548,7 +555,7 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidValue);
             return;
         }
-        let UniformSlot::Sampler { index } = location.slot else {
+        let UniformSlot::Sampler { index, .. } = location.slot else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };

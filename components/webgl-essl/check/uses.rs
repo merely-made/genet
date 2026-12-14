@@ -9,6 +9,7 @@ use crate::span::Span;
 
 #[derive(Default)]
 pub(super) struct ShaderUses {
+    pub(super) aggregate_refs: HashMap<Span, Span>,
     current: Option<Span>,
     main: Option<Span>,
     functions: HashMap<Span, FunctionUses>,
@@ -42,6 +43,9 @@ impl ShaderUses {
         array_length: Option<u32>,
         structure: bool,
     ) {
+        if structure || array_length.is_some() {
+            self.aggregate_refs.insert(reference, declaration);
+        }
         if let Some(uses) = self
             .current
             .and_then(|function| self.functions.get_mut(&function))

@@ -133,7 +133,7 @@ fn lower_private_variable(
     Ok(())
 }
 
-pub(super) fn interface_indices(
+pub(crate) fn interface_indices(
     tu: &TranslationUnit,
     types: &HashMap<Span, TypeKind>,
     builtin_constants: ShaderConstants,

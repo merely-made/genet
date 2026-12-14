@@ -497,10 +497,8 @@ pub(super) fn checked_units<'a>(
                 .flatten()
                 .ok_or(WebGlError::InvalidOperation)? as usize;
             let active = reflection.active_uniforms.iter().any(|uniform| {
-                uniform.storage
-                    == (UniformStorage::Sampler {
-                        sampler_index: index as u32,
-                    })
+                matches!(uniform.storage, UniformStorage::Sampler { sampler_index }
+                    if (sampler_index..sampler_index + uniform.size).contains(&(index as u32)))
             });
             let bound_unit = active_units
                 .get_mut(unit)

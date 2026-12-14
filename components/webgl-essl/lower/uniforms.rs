@@ -308,10 +308,12 @@ pub(super) fn load_value(
         }
         return Ok(value);
     };
-    let logical_type = ctx.struct_types[struct_index as usize].type_id;
+    let structure = ctx.struct_types[struct_index as usize].as_ref().ok_or_else(|| LoweringError::UnsupportedShape { what: "opaque uniform structure".into() })?;
+    let logical_type = structure.type_id;
+    let kinds = structure.field_types.clone();
     let mut values = Vec::with_capacity(fields.len());
     for (index, field) in fields.iter().enumerate() {
-        let field_kind = ctx.struct_types[struct_index as usize].field_types[index];
+        let field_kind = kinds[index];
         if let Some((columns, 2)) = field_kind.matrix_dimensions() {
             let vec2 = spv_type_for_kind(ctx, TypeKind::Vec2).expect("vec2 type");
             let ptr = ctx.b.type_pointer(None, StorageClass::Uniform, vec2);

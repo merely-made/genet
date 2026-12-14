@@ -502,16 +502,14 @@ impl WebGlContext {
                 },
             });
         }
-        if let Some((index, _)) = reflection
-            .samplers
-            .iter()
-            .enumerate()
-            .find(|(_, s)| s.name == name)
-        {
+        if let webgl_essl::reflect::UniformStorage::Sampler { sampler_index } = active.storage {
+            let index = sampler_index.checked_add(element)?;
+            reflection.samplers.get(index as usize)?;
             return Some(WebGlUniformLocation {
                 program,
                 slot: UniformSlot::Sampler {
-                    index: index as u32,
+                    index,
+                    remaining: active.array_length.map(|_| active.size - element),
                 },
             });
         }

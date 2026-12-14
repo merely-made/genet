@@ -47,7 +47,7 @@ impl Equality {
         if let TypeKind::Struct(index) = kind {
             let structure = ctx
                 .struct_types
-                .get(index as usize)
+                .get(index as usize).and_then(Option::as_ref)
                 .ok_or_else(|| unsupported("missing structure type for comparison"))?;
             let fields: Vec<_> = structure
                 .field_types

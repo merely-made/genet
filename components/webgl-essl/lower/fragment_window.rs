@@ -64,7 +64,7 @@ pub(super) fn depth_range(ctx: &mut Ctx) -> Result<Word, LoweringError> {
         ),
     ];
     let index = ctx.struct_name_to_idx[crate::ast::DEPTH_RANGE_TYPE];
-    let structure = ctx.struct_types[index as usize].type_id;
+    let structure = ctx.struct_types[index as usize].as_ref().expect("depth range type").type_id;
     (|| {
         let diff = ctx.b.f_sub(ctx.type_float, None, far, near)?;
         ctx.b

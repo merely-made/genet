@@ -1015,6 +1015,29 @@ command took under 6.5 ms. Readback is part of dispatch, not additional.
   This is a throughput difference on these runs. The traces do not assign
   every other dEQP timeout to the same cause.
 
+## Aggregate uniform replay (2026-12-14)
+
+O-PC, RTX 4060 Vulkan, served release runner. The earlier runner
+(Netrender `47aacf5`) reproduced 9,713/51 on both engines. The candidate
+uses `b453e591c6b`'s resolution (`3dc3961`), not an identical lock.
+A separate, unscored capture found 43 failed
+program checks (61 stage errors) and eight missing JS matrix enum checks.
+All 99 captured pairs compile and link in the compiler probe. Only runs of
+the untouched pages below count. Counts are Khronos passes/failures;
+a WPT wrapper timeout is a stop even when every reported check passed.
+
+| Page | Bole | Vano |
+|---|---|---|
+| random | 12,618/0, finished | 12,618/0, finished |
+| value_initial | 20,978/0, timeout | 16,834/0, timeout |
+
+The table uses the final replay without a competing build. Each random run
+called finish once. During compilation an earlier Vano run stopped after
+all 12,618 checks but before finish. Both value_initial runs still hit the
+wrapper deadline. Timed-out counts are progress, not comparable coverage
+denominators. The frozen fleet census is unchanged.
+Local controls and logs: `Code/testing/genet/shaders-focus-1214/`.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

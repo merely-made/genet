@@ -253,7 +253,9 @@ denominators come from `00_test_list.txt` version rules.
 
 ## Review queue (2026-12-13)
 
-**Status: reviewed briefs ready for dispatch.** These apply W1 to W14 and
+**Status: A, V and E dispatched from `57c6158186c` under review.**
+Use the [served checkpoint corrections](2026-12-10_webgl_conformance_census.md#first-review-wave-2026-12-13)
+with the frozen briefs, especially for A, J and D. These apply W1 to W14 and
 D1 to D6. The [matched census](2026-12-10_webgl_conformance_census.md#matched-linux-hardware-2026-12-13)
 is a frozen triage work list (`9a669e222b0` versus `9a7e86910fb`), not a verdict
 on current `main`. Send one heading below **together with the shared brief**. A
@@ -380,9 +382,13 @@ blocked GPU/worker call from a slow JS page.
      `extension-absent`.
   2. In served census runs, reject outbound non-WPT internet fetches
      immediately (such as `https://get.webgl.org/...` in
-     `readPixelsBadArgs.html`, which hung on S-PC during S-PC's network outage
-     before falling back to local `../../../resources/opengl_logo.jpg`). Verify
-     deliberate local 404s and configured WPT origins/subdomains still work.
+     `readPixelsBadArgs.html`, which hung during S-PC's network outage).
+     On `web-platform.test` there is **no** local fallback after rejection.
+     For all six affected HTML files (11 profile-page pairs), give both
+     Genet and the headed references the fixture's own `imgUrl` option,
+     pointing to its matching image on the alternate WPT origin. Preserve
+     the literal localhost path. Verify image taint, deliberate local 404s,
+     redirect rejection and configured WPT origins/subdomains.
 - Add opt-in bounded diagnostics outside the scored journal: engine, profile,
   path, attempt, elapsed monotonic time, last completed stage, scheduled work
   and Khronos assertion count. Sample an unresponsive worker externally.
@@ -509,7 +515,11 @@ and `webgl/dispatch.rs` (595 lines).
 with M, T, X and G.
 
 - Fix the `no entry found for key` panics on `deqp/functional/gles3/uniformapi/value_initial.html`
-  and `uniformapi/random.html` (shared across Bole and Vano): audit unchecked
+  and `uniformapi/random.html` (shared across Bole and Vano). On the RTX
+  Vulkan replay, both engines' `random` panic is in Naga 30.0.2's SPIR-V writer,
+  `back/spv/block.rs:641`, indexing `std140_compat_uniform_types` during
+  matrix loading. Trace the emitted uniform type, layout and access path
+  with E; establish the other sites from their own backtraces. Audit unchecked
   `HashMap` indexing (`self.programs[&...]`, `self.shaders[&...]`) in
   `uniforms.rs:79`, `lifetime.rs:11`, `programs/commands.rs:41,57,65,97` and
   `feedback*.rs` across deleted, relinked, inactive and array uniform locations
@@ -583,10 +593,10 @@ TypedArray/DataView transfer. W1 to W3, W5, W14, D2 to D5.
 - Account for `J-losses.list` and `J-joint.list` (24 cases) by true cause
   rather than treating every JS stop as a `bootstrap.js` defect:
   1. `1:conformance/more/functions/readPixelsBadArgs.html` (J's sole loss):
-     fetches `https://get.webgl.org/conformance-resources/opengl_logo.jpg`
-     before falling back to local `../../../resources/opengl_logo.jpg`, and hit
+     relied on `https://get.webgl.org/conformance-resources/opengl_logo.jpg`
+     at the matched origin and hit
      `harness-timeout` on Vano during S-PC's network outage (`Bole` passed 3/3
-     earlier). Retest with A's W14 outbound internet block and verify cross-origin
+     earlier). Retest with A's W14 local cross-origin image and verify the
      `SecurityError` throw leaves GL error state at `NO_ERROR` on both engines.
   2. `1` and `2` `conformance/typedarrays/typed-arrays-in-workers.html`
      (`DataView is out of bounds`): fix `DataView` / `TypedArray` byteOffset and

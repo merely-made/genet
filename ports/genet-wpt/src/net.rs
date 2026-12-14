@@ -7,7 +7,7 @@
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use process_wrap::std::{ChildWrapper, CommandWrap};
@@ -165,7 +165,7 @@ impl netfetcher::CookieStore for SharedJar {
 
 /// The runner's transport, set by [`trust_wpt_ca`] before the first fetch.
 /// Unset (disk mode), contexts keep netfetcher's default transport.
-static TRANSPORT: OnceLock<std::sync::Arc<dyn netfetcher::Transport>> = OnceLock::new();
+static TRANSPORT: OnceLock<Arc<dyn netfetcher::Transport>> = OnceLock::new();
 
 /// Trust `wpt serve`'s https and h2 origins: the runner fetches through its own
 /// pool whose roots are the webpki roots the default transport uses plus the
@@ -174,20 +174,20 @@ static TRANSPORT: OnceLock<std::sync::Arc<dyn netfetcher::Transport>> = OnceLock
 pub fn trust_wpt_ca(ca_pem: &Path) -> Result<(), String> {
     // Retrying canceled requests matches the default transport's pool.
     let engine = netfetcher::wire::hyper::HttpTransport::webpki_with_extra_roots(ca_pem, true)?;
-    let transport: std::sync::Arc<dyn netfetcher::Transport> =
-        std::sync::Arc::new(netfetcher::WireTransport::new(std::sync::Arc::new(engine)));
     TRANSPORT
-        .set(transport)
+        .set(Arc::new(netfetcher::WireTransport::new(Arc::new(engine))))
         .map_err(|_| "the runner's transport was already set".to_owned())
 }
 
-/// A permissive context on the runner's transport (see [`trust_wpt_ca`]).
+/// The runner's transport and the served census's optional outbound policy.
 fn base_context() -> netfetcher::FetchContext {
-    let cx = netfetcher::FetchContext::permissive();
-    match TRANSPORT.get() {
-        Some(transport) => cx.with_transport(transport.clone()),
-        None => cx,
+    let mut cx = netfetcher::FetchContext::permissive();
+    if let Some(transport) = TRANSPORT.get() {
+        cx.transport = transport.clone();
     }
+    #[cfg(all(test, feature = "webgl-tests"))]
+    crate::webgl_census::served::restrict(&mut cx);
+    cx
 }
 
 /// A fetch context with the shared HTTP cache + cookie jar wired in (the

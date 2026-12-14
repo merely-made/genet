@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 
 mod depth32;
 mod reporting;
+pub(crate) mod served;
 mod worker;
 use reporting::{CaseReports, record};
 
@@ -91,17 +92,13 @@ pub(crate) fn retire_canvas_paints(images: &mut WebGlImages) {
 }
 
 fn connect_server(origin: String) -> ServerCtx {
+    served::configure(&origin);
     static TRUST: OnceLock<()> = OnceLock::new();
     TRUST.get_or_init(|| {
         let ca_path = wpt_root().join("tests/tools/certs/cacert.pem");
         net::trust_wpt_ca(&ca_path).expect("trust WPT server CA");
     });
     ServerCtx::connect(origin).expect("connect to wpt serve")
-}
-
-fn webgl_url(rel: &str, profile: &str) -> String {
-    let separator = if rel.contains('?') { '&' } else { '?' };
-    format!("webgl/{rel}{separator}webglVersion={profile}&quiet=1")
 }
 
 fn run_served(
@@ -135,9 +132,10 @@ fn run_served(
 }
 
 fn served_page(server: &ServerCtx, rel: &str, profile: &str) -> Option<net::LoadedHtmlDocument> {
-    let location = webgl_url(rel, profile);
+    let location = format!("webgl/{rel}");
+    let url = served::page_url(&server.doc_url(&location), rel, profile);
     net::set_page_origin(server.origin_for(&location));
-    net::http_get_document(&server.doc_url(&location), Default::default())
+    net::http_get_document(url.as_str(), Default::default())
 }
 
 fn run_disk(testharness: &str, rel: &str, profile: &str, engine: Engine) -> Option<CaseReports> {
@@ -292,6 +290,16 @@ promise_test(async () => {
     const missingShader = await fetchShaderByXhr(shaderUrl + '.missing');
     assert_equals(missingShader.status, 404);
 }, 'XHR loads a relative shader and reports a missing shader');
+
+promise_test(async () => {
+    let rejected = false;
+    try {
+        await fetch('https://get.webgl.org/conformance-resources/opengl_logo.jpg', { mode: 'no-cors' });
+    } catch (_) {
+        rejected = true;
+    }
+    assert_true(rejected, 'outbound fetch fails even without CORS');
+}, 'served census refuses non-WPT resources');
 </script>"#
             .to_owned();
         let controls = assert_pass(
@@ -300,8 +308,8 @@ promise_test(async () => {
             engine,
         );
         assert_eq!(
-            controls, 2,
-            "{engine:?}: both resource controls must report"
+            controls, 3,
+            "{engine:?}: all resource controls must report"
         );
     }
 }

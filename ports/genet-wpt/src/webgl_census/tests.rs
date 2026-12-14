@@ -238,6 +238,13 @@ fn served_classics_use_http_without_claiming_worker_or_document_requests() {
         .load_classic_script(&epilogue, None, None)
         .expect("existing original Khronos epilogue");
     assert!(source.contains("notifyFinishedToHarness()"));
+    let mut subdomain = url::Url::parse(&epilogue).unwrap();
+    subdomain.set_host(Some("www.web-platform.test")).unwrap();
+    assert_eq!(
+        net::http_get(subdomain.as_str()).as_deref(),
+        Some(source.as_str())
+    );
+    assert!(net::http_get("https://get.webgl.org/conformance-resources/opengl_logo.jpg").is_none());
     assert_eq!(
         loader.load_script("../../js/js-test-post.js").as_deref(),
         Some(source.as_str())

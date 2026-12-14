@@ -747,6 +747,60 @@ checks) already match Chromium's absent-branch check count while
 `https://get.webgl.org/...` during S-PC's network outage, while 18 of 24
 `J-joint.list` stops route to `E`, `G` or `D`.
 
+## First review wave (2026-12-13)
+
+The A, V and E lanes opened at `57c6158186c`. Their local checkpoints use
+the same Genet lock (SHA-256
+`7da381d7dccf65c00a6bac896b53b9ba63d487fec09b68174a7984791a34440d`).
+These are focused replays, separate from the matched Linux census. Keep
+`cases.csv` and all 28 original selection lists frozen.
+
+- **A and J.** Before changes, both engines completed the 20-page short
+  selection with 212 passing assertions each on the RTX 4060 Laptop GPU
+  (Vulkan, 610.88), including all 11 cross-origin image cases. At
+  `web-platform.test`, `loadCrossOriginImage` throws after a failed external
+  request; only literal localhost selects its local path upfront. Use
+  Khronos's `imgUrl` option on the alternate WPT origin for the four HTML
+  files using `opengl_logo.jpg` and two using `thunderbird-logo-64x64.png`.
+  With the W14 changes, the same 20 cases had identical terminal records.
+  An independent selection including the extension catalogs gave identical
+  pre/post records for 21 cases (493 checks) per engine. Headed Chromium
+  passed all 69 image checks. Firefox passed 65; the four failures match
+  the sealed `texImage2DHTML` and `texSubImage2DHTML` disagreement in both
+  profiles. The cross-origin assertions themselves passed.
+- **A and X.** The frozen journals have seven reference-matched absence
+  cases per engine, six in X's joint list and WebGL 2
+  `tex-storage-compressed-formats.html` (20/20). Report parity separately
+  from exercised extensions. WebGL 1 timer query (3/73) remains a shortfall.
+- **A and D.** The unmodified five-page sequence at 90 s drive / 105 s
+  watchdog passed `conditionals` (1,505 checks each). Bole's
+  `referencecontext` hit the drive deadline after 206,390 passing checks;
+  Vano hit the watchdog. Both hit the watchdog on `draw/random` and
+  `buffercopy`. Both panicked in Naga 30.0.2
+  `back/spv/block.rs:641` on `uniformapi/random`. The failed lookup is
+  for a uniform matrix's SPIR-V layout, not a Genet program handle.
+  This identifies the crash site, not yet its cause. Record
+  `uniformapi/value_initial` independently.
+- **V.** In the 11-case served control set, both frozen losses passed
+  unchanged on both engines (`gl-uniform-arrays` 115 and
+  `texture-active-bind-2` 7 checks). Do not claim these as fixes. Vano
+  panicked copying property keys at `element_array.rs:2962` on both
+  `tex-image-with-format-and-type` profiles and at `:2952` on
+  `multisample/fbo_4_samples`. Bole passed the two texture pages and
+  stopped after 246 passing checks on the dEQP page. This run does not
+  establish the cause of the six historical bounds panics.
+- **E.** On both engines the 30-page served replay reproduced all 11
+  losses (16 failing assertions) and retained all 19 controls. In the OGLES
+  groups, `attribute1_vert.vert` (integer), `attribute2_vert.vert` (array)
+  and `struct6_frag.frag` (struct varying) all incorrectly compiled and
+  linked with their paired default shaders. Validate both stage errors
+  and adjacent legal programs, then check served results on both engines.
+
+Local evidence under `Code/testing/genet/`: `webgl-wave-A-20261213/{pre,w14}/`,
+`webgl-wave-review-20261213/{A-pre,A-branch}/`,
+`webgl-wave-V-20261213/pre-served/` and `webgl-wave-E-20261213/`
+(`pre/` and `pre-probe.txt`).
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

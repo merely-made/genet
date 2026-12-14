@@ -17,7 +17,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 from webgl_manifest import SUITE_ROOT, file_digest, manifest, write_fixed
 
@@ -69,8 +69,14 @@ def prepare(out, cases):
     return aliases
 
 
+class DirectMount(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
 def check_mount(origin):
-    with urlopen(origin + "/webgl/00_test_list.txt", timeout=10) as response:
+    opener = build_opener(ProxyHandler({}), DirectMount())
+    with opener.open(origin + "/webgl/00_test_list.txt", timeout=10) as response:
         local = (SUITE_ROOT / "00_test_list.txt").read_text(encoding="utf-8")
         remote = response.read().decode("utf-8").replace("\r\n", "\n")
         if remote != local:
@@ -163,7 +169,10 @@ def census(args, corpus):
     journal = stem.with_suffix(".jsonl")
     log = stem.with_suffix(".log")
     list_path = stem.with_suffix(".list")
+    if journal.exists() and not stem.with_suffix(".json").is_file():
+        raise ValueError(f"{journal} has no matching run metadata; choose another output")
     write_fixed(stem.with_suffix(".json"), {
+        "fixture_policy": "wpt-cross-origin-images-v1",
         "binary_sha256": file_digest(args.binary),
         "worker_helper_sha256": file_digest(helper) if helper else None,
         "engine": args.engine,
@@ -270,6 +279,8 @@ def pass_coverage(target, report, chromium, import_commit):
             and report["pass"] == 5 and last == "successfullyParsed is true"):
         absent.add("ANGLE_instanced_arrays")
     if absent:
+        if ref_verdict(chromium) == "pass" and report["pass"] >= chromium["pass"]:
+            return "extension-absent-parity", sorted(absent)
         return "extension-absent", sorted(absent)
     if (import_commit == AUDITED_IMPORT and target[1] == EXTENSION_CATALOG
             and report["pass"] == 1 and last == "successfullyParsed is true"):
@@ -356,7 +367,8 @@ def compare(out, ledger, references_only=False, baseline_out=None):
             elif report is None:
                 verdict = "genet-unscored"
             elif passed:
-                verdict = "genet-pass" if coverage == "all-pass" else f"genet-pass-{coverage}"
+                matched = coverage in ("all-pass", "extension-absent-parity")
+                verdict = "genet-pass" if matched else f"genet-pass-{coverage}"
             else:
                 verdict = "genet-gap"
             genet_summary[engine, profile][verdict] += 1

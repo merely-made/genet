@@ -12,6 +12,25 @@ import { BrowserUnavailable, launchReference } from "./webgl_reference_browser.m
 import { appendJournal } from "./webgl_reference_journal.mjs";
 
 const CASE_KEY = ({ profile, test }) => `${profile}: ${test}`;
+const images = JSON.parse(await readFile(new URL(
+    "../src/webgl_census/cross_origin_images.json", import.meta.url,
+), "utf8"));
+const fixturePolicy = "wpt-cross-origin-images-v1";
+
+// Same Khronos imgUrl option and assets as the production-host runner.
+function pageUrl(server, testCase) {
+    const target = new URL("/webgl/" + testCase.test, server);
+    target.searchParams.set("webglVersion", testCase.profile);
+    target.searchParams.set("quiet", "1");
+    const image = images[testCase.test];
+    if (image && !["localhost", "127.0.0.1", "[::1]"].includes(server.hostname)) {
+        const asset = new URL("/webgl/resources/" + image, server);
+        asset.hostname = /(^|\.)not-web-platform\.test$/.test(server.hostname)
+            ? "web-platform.test" : "not-web-platform.test";
+        target.searchParams.set("imgUrl", asset.href);
+    }
+    return target;
+}
 
 function probeGpu() {
     const contexts = {};
@@ -141,13 +160,18 @@ async function initialIdentity(browser) {
 }
 
 
-async function readPrior(journal) {
+async function readPrior(journal, metadata, selection) {
     let text;
     try {
         text = await readFile(journal, "utf8");
     } catch (error) {
         if (error.code === "ENOENT") return new Map();
         throw error;
+    }
+    // Check before touching a torn line or accepting a complete journal.
+    const prior = JSON.parse(await readFile(metadata, "utf8"));
+    if (Object.keys(selection).some(key => prior[key] !== selection[key])) {
+        throw new Error(`${journal} describes a different browser run; choose another output`);
     }
     const results = new Map();
     for (const line of text.trimEnd().split("\n")) {
@@ -210,7 +234,7 @@ async function main() {
     const suiteManifest = await readFile(fileURLToPath(new URL(
         "../../../tests/wpt/webgl/tests/00_test_list.txt", import.meta.url,
     )), "utf8");
-    const servedManifest = await fetch(new URL("/webgl/00_test_list.txt", server));
+    const servedManifest = await fetch(new URL("/webgl/00_test_list.txt", server), { redirect: "error" });
     if (!servedManifest.ok || (await servedManifest.text()).replaceAll("\r\n", "\n") !== suiteManifest.replaceAll("\r\n", "\n")) {
         throw new Error("the served manifest does not match the local pinned import");
     }
@@ -221,7 +245,12 @@ async function main() {
     if (!cases.length) throw new Error("no cases selected");
     const stem = join(out, `reference-${args.browser}-${shard}`);
     const journal = stem + ".jsonl";
-    const results = await readPrior(journal);
+    const selection = {
+        browser: args.browser, executable, fixture_policy: fixturePolicy,
+        import_commit: manifest.import_commit, origin: server.origin,
+        profile: args.profile, match: args.match, shard, shards, deadline,
+    };
+    const results = await readPrior(journal, stem + ".json", selection);
     if (cases.every(testCase => results.has(CASE_KEY(testCase)))) {
         console.log(args.browser + ": all selected cases already recorded");
         return;
@@ -232,20 +261,12 @@ async function main() {
         browser = await launchReference(args.browser, executable, parent.href, out);
         const identity = await initialIdentity(browser);
         await writeRun(stem + ".json", {
-            browser: args.browser,
-            executable,
+            ...selection,
             version: browser.version,
             mode: "headed",
             ...identity,
             ...(browser.devices ? { devices: browser.devices } : {}),
             ...(firefoxRenderers ? { driver_renderers: firefoxRenderers } : {}),
-            import_commit: manifest.import_commit,
-            origin: server.origin,
-            profile: args.profile,
-            match: args.match,
-            shard,
-            shards,
-            deadline,
         });
         console.log(args.browser, JSON.stringify(firefoxRenderers ?? identity.contexts));
     }
@@ -254,9 +275,7 @@ async function main() {
         for (const [index, testCase] of cases.entries()) {
             const key = CASE_KEY(testCase);
             if (results.has(key)) continue;
-            const target = new URL("/webgl/" + testCase.test, server);
-            target.searchParams.set("webglVersion", testCase.profile);
-            target.searchParams.set("quiet", "1");
+            const target = pageUrl(server, testCase);
             const parameters = [target.href, deadline].map(value => JSON.stringify(value)).join(", ");
             if (!browser) await boot();
             let outcome;

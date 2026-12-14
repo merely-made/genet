@@ -22,6 +22,19 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlOwner {
     }
 }
 
+pub(crate) struct PublishFocus;
+impl<E: ScriptEngine> NativeFn<E> for PublishFocus {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let value = cx.arg(0);
+        if let Some(node) = cx.owned_node(&value)? {
+            node.with_host(|host| {
+                host.focused_node = (node.id() != host.dom.document()).then_some(node.id());
+            });
+        }
+        Ok(cx.make_null())
+    }
+}
+
 pub(crate) struct FormControlGet;
 impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -31,6 +44,27 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
         };
         let key_value = cx.arg(1);
         let key = cx.value_to_string(&key_value)?;
+        if let Some(action) = key.strip_prefix("focus:") {
+            let target = node.with_dom(|dom| {
+                let scope = genet_events::focus::FocusScope::new(dom, dom.document());
+                let id = node.id();
+                match action {
+                    "resolve" => scope.resolve(id),
+                    "pointer" => scope.pointer(id),
+                    "available" => scope.available(id).then_some(id),
+                    "current" => scope.focusable(id).then_some(id),
+                    "autofocus" => scope.autofocus(),
+                    "next" | "previous" => scope.sequential(
+                        (id != dom.document()).then_some(id), action == "previous", true
+                    ),
+                    _ => None,
+                }
+            });
+            return match target {
+                Some(id) => reflect_pinned::<E>(cx, id.raw() as u64),
+                None => Ok(cx.make_null()),
+            };
+        }
         if key == "labelControl" {
             return match node.with_dom(|dom| dom.label_control(node.id())) {
                 Some(id) => reflect_pinned::<E>(cx, id.raw() as u64),
@@ -38,6 +72,10 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
             };
         }
         let value = node.with_dom(|dom| {
+            if key == "tabIndex" {
+                let scope = genet_events::focus::FocusScope::new(dom, dom.document());
+                return Some(scope.tab_index(node.id()).to_string());
+            }
             if key == "labelable" {
                 return Some(dom.is_labelable(node.id()).to_string());
             }

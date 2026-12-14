@@ -164,6 +164,43 @@ pub fn build_path(
     }
 }
 
+impl EventPath {
+    /// Freeze relatedTarget alongside the dispatch path. Two focus targets
+    /// inside one shadow tree are the same target outside it. Ancestors there
+    /// must not observe even capture or once-listener consumption.
+    pub fn adjust_related(
+        &mut self,
+        dom: &ScriptedDom,
+        related: NodeId,
+    ) -> std::collections::HashMap<TargetKey, TargetKey> {
+        let mut adjusted = std::collections::HashMap::new();
+        let mut target = None;
+        for (index, item) in self.items.iter().enumerate() {
+            target = item.adjusted.or(target);
+            let mut node = related;
+            loop {
+                let root = node_root(dom, node);
+                if dom.kind(root) != NodeKind::ShadowRoot
+                    || matches!(item.target, TargetKey::Node(at) if is_shadow_including_inclusive_ancestor(dom, root, at))
+                {
+                    break;
+                }
+                let Some(host) = dom.shadow_host_of(root) else { break };
+                node = host;
+            }
+            if target == Some(TargetKey::Node(node)) && index > 0 {
+                self.items.truncate(index);
+                break;
+            }
+            adjusted.insert(item.target, TargetKey::Node(node));
+        }
+        self.clear_targets = self.items.iter().rev().find_map(|i| i.adjusted).into_iter()
+            .chain(self.items.last().and_then(|i| adjusted.get(&i.target).copied()))
+            .any(|t| matches!(t, TargetKey::Node(id) if dom.kind(node_root(dom, id)) == NodeKind::ShadowRoot));
+        adjusted
+    }
+}
+
 /// `Event.composedPath()` (DOM) for `path` while `current` is firing.
 pub fn composed_path(path: &[PathItem], current: TargetKey) -> Vec<TargetKey> {
     if path.is_empty() {

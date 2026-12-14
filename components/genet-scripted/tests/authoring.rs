@@ -145,8 +145,36 @@ fn stylesheet_draft<E: ScriptEngine>() {
     assert_eq!(doc.evaluate_to_string("timer").unwrap(), "1");
 }
 
+fn script_focus_routes_host_input<E: ScriptEngine>() {
+    let mut doc = LiveryScriptedDocument::<E>::parse(
+        "<!doctype html><input id=first><button id=second>second</button>",
+    ).unwrap();
+    doc.evaluate(r#"
+        globalThis.keys = [];
+        const a = document.getElementById('first'), b = document.getElementById('second');
+        document.addEventListener('keydown', e => {
+            keys.push(e.target.id + ':' + e.key);
+            if (e.key === 'a') b.focus();
+            e.preventDefault();
+        });
+        a.focus();
+    "#).unwrap();
+    assert!(doc.host_editable_focus());
+    for key in ["a", "b"] {
+        assert!(doc.dispatch_host_key(key, true, false, false, false, false, false));
+    }
+    assert!(!doc.host_editable_focus());
+    assert_eq!(doc.evaluate_to_string("keys.join('|')").unwrap(), "first:a|second:b");
+    doc.clear_host_focus();
+    assert!(!doc.host_has_focus());
+}
+
 macro_rules! checks {
     ($engine:ty) => {
+        #[test]
+        fn script_focus_routes_host_input() {
+            super::script_focus_routes_host_input::<$engine>();
+        }
         #[test]
         fn mutation_observer_runs() {
             super::observer::<$engine>();

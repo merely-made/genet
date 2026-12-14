@@ -15,7 +15,12 @@
   var makeNodeListLengthGetter = globalThis.__domMakeNodeListLengthGetter;
   delete globalThis.__domMakeNodeListLengthGetter;
   var domRealmHooks, formBindings, privateValidateForm;
-  var hostFocusedRef = null;
+  var hostFocusedRef = null, publishFocus = globalThis.__publishFocus;
+  delete globalThis.__publishFocus;
+  function setFocusRef(ref) {
+    hostFocusedRef = ref;
+    publishFocus(ref || docRef);
+  }
   var focusParent = globalThis.__parentNode, focusType = globalThis.__nodeType;
   var focusBody = globalThis.__documentBody, focusRoot = globalThis.__documentElement;
   var focusShadowHost = globalThis.__shadowHost;
@@ -390,7 +395,7 @@
     return isHtmlDocument(ownerDocumentOf(el)) ? asciiUpper(q) : q;
   }
 
-  var svgScriptProto;
+  var svgElementProto, svgScriptProto;
   function wrapNode(ref) {
     if (ref === undefined || ref === null) return null;
     if (wrappers.has(ref)) return wrappers.get(ref);
@@ -427,6 +432,8 @@
         // not a declared `SVGScriptElement` global — the SVG interfaces are not
         // in the generated table and adding one there is its own lane.
         proto = svgScriptProto;
+      } else if (__namespaceURI(ref) === SVG_NS) {
+        proto = svgElementProto;
       } else {
         proto = Element.prototype;
       }
@@ -1227,12 +1234,12 @@
     var key = doc ? applyDOMBrand(gcWeakMapGet, documentWindows, [doc]) : undefined;
     return key === undefined ? '' : key;
   }
-  function dispatchNodeEvent(event, source) {
+  function dispatchNodeEvent(event, source, related) {
     if (event.__initialized === false || event.__dispatch) {
       throw new DOMException("The event is not initialized or is being dispatched.", "InvalidStateError");
     }
     var activation = event.type === 'click' && applyDOMBrand(gcWeakMapGet, mouseEvents, [event]);
-    return eventCore.dispatch(this, this.__ref, event, windowKeyOf(this), !!activation, null, source);
+    return eventCore.dispatch(this, this.__ref, event, windowKeyOf(this), !!activation, null, source, related);
   }
   eventCore.setNodeOps({
     resolve: function(raw) { return nodeByRawId(userAgentString(raw)); },
@@ -1594,7 +1601,8 @@
     configurable: true, get: function() { return __namespaceURI(this.__ref); }
   });
   // See `wrapNode`: the one reflected member an SVG `<script>` needs.
-  svgScriptProto = Object.create(Element.prototype);
+  svgElementProto = Object.create(Element.prototype);
+  svgScriptProto = Object.create(svgElementProto);
   Object.defineProperty(svgScriptProto, 'type', {
     configurable: true,
     get: function() { var v = this.getAttribute('type'); return v === null ? '' : v; },
@@ -3058,25 +3066,23 @@
       return documentLastModified(timestamp == null ? documentDateNow() : +timestamp);
     } }
   });
-  // This projection follows only private native-host focus, never authored properties.
+  function projectedFocus(root) {
+    var ref = currentFocus(), projected = ref;
+    while (ref) {
+      if (ref === root) return wrapNode(projected);
+      var parent = focusParent(ref);
+      if (parent) { ref = parent; continue; }
+      projected = ref = +focusType(ref) === 11 ? focusShadowHost(ref) : null;
+    }
+    return null;
+  }
   Object.defineProperty(Document.prototype, 'activeElement', {
     configurable: true, get: function() {
       if (this !== document) return null;
-      var ref = hostFocusedRef, projected = ref;
-      while (ref) {
-        var parent = focusParent(ref);
-        if (parent) { ref = parent; continue; }
-        if (+focusType(ref) === 11) {
-          var host = focusShadowHost(ref);
-          if (host) { projected = host; ref = host; continue; }
-        }
-        break;
-      }
-      if (ref === docRef) return wrapNode(projected);
-      hostFocusedRef = null;
-      return wrapNode(focusBody(docRef) || focusRoot(docRef));
+      return projectedFocus(docRef) || wrapNode(focusBody(docRef) || focusRoot(docRef));
     }
   });
+  Document.prototype.hasFocus = function() { return this === document; };
   Object.defineProperty(Document.prototype, 'defaultView', {
     get: function() {
       var platform = documentPlatformFor(this);
@@ -4552,6 +4558,7 @@
   // document with none pays one native call that returns the empty string
   // — and only outside a coalescing group, so `replaceChild` fires once.
   function moAfterMutation(target) {
+    if (hostFocusedRef) currentFocus();
     var name = nativeBodyLoadLocalName(target);
     if (name === 'head' || name === 'meta' || name === 'html') {
       var owner = ownerDocumentOf(wrapNode(target));
@@ -7402,11 +7409,11 @@
   }
   function bodyLoadContentChanged(ref, source) {
     if (!bodyLoadIsWindowReflecting(ref)) return;
-    var owner = bodyLoadOwnerDocument(ref);
+    var owner = nativeOwnerDocumentOfRef(ref);
     var platform = owner && privateGet(documentPlatforms, owner);
     if (platform) platform.setBodyLoadContent(source, ref);
   }
-  function bodyLoadOwnerDocument(ref) {
+  function nativeOwnerDocumentOfRef(ref) {
     var root = ref;
     for (;;) {
       var parent = focusParent(root);
@@ -7427,7 +7434,7 @@
   function loadTarget(node) {
     var ref = privateGet(formRefs, node);
     if (!bodyLoadIsWindowReflecting(ref)) return node;
-    var owner = bodyLoadOwnerDocument(ref);
+    var owner = nativeOwnerDocumentOfRef(ref);
     var platform = owner && privateGet(documentPlatforms, owner);
     return platform && platform.bodyLoadState('read', ref) !== 'inactive' ? platform.view : null;
   }
@@ -7835,10 +7842,8 @@
       flushSlotChanges();
     }
   });
-  // Focus is not tracked per tree scope in this lane; `activeElement` on a
-  // shadow root is a named residual rather than a wrong answer dressed up.
   Object.defineProperty(ShadowRoot.prototype, 'activeElement', {
-    configurable: true, get: function() { return null; }
+    configurable: true, get: function() { return projectedFocus(privateGet(formRefs, this)); }
   });
 
   // The shadow root whose tree contains `node`, or null.
@@ -8218,6 +8223,9 @@
   globalThis.XMLSerializer = XMLSerializer;
 
   function dispatchUserAgentEvent(target, type, bubbles) {
+    if (target === document && type === 'DOMContentLoaded' && !currentFocus()) {
+      changeFocus(nativeControlGet(docRef, 'focus:autofocus'));
+    }
     var event = new userAgentEventConstructor(type, { bubbles: !!bubbles });
     // Keep dispatch lookup dynamic to preserve the target's current override.
     return target.dispatchEvent(event);
@@ -8238,16 +8246,88 @@
     if (extra) for (var key in extra) gcDefineProperty(event, key, { value: extra[key], writable: true, configurable: true, enumerable: true });
     eventCore.initializeEventState(event, trusted); return event;
   }
-  function hostFocusCurrent(node) {
-    var ref = applyDOMBrand(gcWeakMapGet, formRefs, [node]);
-    if (!ref || hostFocusedRef !== ref) return false;
-    while (ref) {
-      var parent = focusParent(ref);
-      if (parent) { ref = parent; continue; }
-      if (+focusType(ref) === 11) { ref = focusShadowHost(ref); continue; }
-      break;
+  var focusEventPrototype = globalThis.FocusEvent.prototype;
+  var focusGeneration = 0, forcedFocus = false;
+  function currentFocus() {
+    if (hostFocusedRef && !nativeControlGet(hostFocusedRef, forcedFocus ? 'focus:available' : 'focus:current')) {
+      setFocusRef(null);
+      if (formBindings) formBindings.blur();
     }
-    return ref === docRef;
+    return hostFocusedRef;
+  }
+  function hostFocusCurrent(node) {
+    var ref = privateGet(formRefs, node);
+    return !!ref && currentFocus() === ref;
+  }
+  function fireFocus(ref, type, related, bubbles, source) {
+    // An adopted element can retain a wrapper from its former document.
+    // Never expose the other document's focus target through that wrapper.
+    if (related && nativeOwnerDocumentOfRef(ref) !== nativeOwnerDocumentOfRef(related)) related = null;
+    var e = privateEvent(type, focusEventPrototype, bubbles, false, true,
+      { __proto__:null, relatedTarget:wrapNode(related), detail:0, view:globalThis });
+    applyDOMBrand(dispatchNodeEvent, wrapNode(ref), [e,source,related]);
+  }
+  function changeFocus(next, source, force) {
+    var old = currentFocus();
+    if (old === next) return true;
+    var turn = ++focusGeneration;
+    if (formBindings) formBindings.blur();
+    setFocusRef(null);
+    if (old) {
+      fireFocus(old, 'blur', next, false, source);
+      if (turn !== focusGeneration) return false;
+      fireFocus(old, 'focusout', next, true, source);
+    }
+    if (turn !== focusGeneration) return false;
+    if (!next) return true;
+    if (!nativeControlGet(next, force ? 'focus:available' : 'focus:current')) return false;
+    forcedFocus = !!force;
+    setFocusRef(next);
+    fireFocus(next, 'focus', old, false, source);
+    if (turn !== focusGeneration || currentFocus() !== next) return false;
+    fireFocus(next, 'focusin', old, true, source);
+    return currentFocus() === next;
+  }
+  function installFocus(focusPrototype, namespace) {
+    function focusRef(node) {
+      var ref = privateGet(formRefs, node);
+      if (!ref || +formNodeType(ref) !== 1 || formNamespace(ref) !== namespace) throw new formTypeError('Illegal focus receiver');
+      return ref;
+    }
+    focusPrototype.focus = function(options) {
+      var ref = focusRef(this);
+      if (options != null) { void options.preventScroll; void options.focusVisible; }
+      var next = nativeControlGet(ref, 'focus:resolve');
+      if (next) changeFocus(next, 'script');
+    };
+    focusPrototype.blur = function() {
+      var ref = focusRef(this);
+      if (currentFocus() === ref || projectedFocus(docRef) === this) changeFocus(null, 'script');
+    };
+    gcDefineProperty(focusPrototype, 'tabIndex', {
+      configurable:true, enumerable:true,
+      get:function() { return +nativeControlGet(focusRef(this), 'tabIndex'); },
+      set:function(value) { moSetAttribute(focusRef(this), 'tabindex', userAgentString(value >> 0), true); }
+    });
+  }
+  installFocus(htmlInterfaceConstructors.HTMLElement.prototype, XHTML_NS);
+  installFocus(svgElementProto, SVG_NS);
+  var keyNumbers = { __proto__:null, Enter:13, Tab:9, Escape:27, Backspace:8, Delete:46,
+    Shift:16, Control:17, Alt:18, Meta:91, ArrowLeft:37, ArrowUp:38, ArrowRight:39, ArrowDown:40, Home:36, End:35 };
+  var keyPoint = String.prototype.codePointAt, keyUpper = String.prototype.toUpperCase;
+  function hostKey(target,d,press) {
+    var type = press ? 'keypress' : d.down === false ? 'keyup' : 'keydown';
+    var ch = d.key.length === 1;
+    var code = ch ? applyDOMBrand(keyPoint, applyDOMBrand(keyUpper,d.key,[]), [0]) : keyNumbers[d.key] || 0;
+    var character = press ? (ch ? applyDOMBrand(keyPoint,d.key,[0]) : 13) : 0;
+    var physical = d.code || (d.key === ' ' ? 'Space' : !ch ? d.key :
+      code >= 65 && code <= 90 ? 'Key' + applyDOMBrand(keyUpper,d.key,[]) :
+      code >= 48 && code <= 57 ? 'Digit' + d.key : '');
+    var ev = privateEvent(type,keyboardEventPrototype,true,true,true,{ __proto__:null,
+      key:d.key,code:physical,location:0,keyCode:press ? character : code,charCode:character,
+      which:press ? character : code,repeat:!!d.repeat,isComposing:false,
+      altKey:!!d.alt,ctrlKey:!!d.ctrl,metaKey:!!d.meta,shiftKey:!!d.shift });
+    return applyDOMBrand(dispatchNodeEvent,target,[ev]);
   }
   var formsDOM = globalThis.__formsDOM = {
     ref: formInterfaceRef, elementRef: privateElementRef,
@@ -8269,7 +8349,7 @@
       return applyDOMBrand(creator, undefined, [kind, value]);
     },
     pointer: function(trusted) { var event=privateEvent('click',pointerEventPrototype,true,true,trusted,{__proto__:null,button:0,buttons:0,clientX:0,clientY:0,screenX:0,screenY:0,detail:0,view:globalThis,ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,pointerId:-1,pointerType:'',isPrimary:false,width:1,height:1,pressure:0,tangentialPressure:0,tiltX:0,tiltY:0,twist:0}); applyDOMBrand(gcWeakMapSet,mouseEvents,[event,true]); return event; },
-    key: function(target,details) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent(details.down === false ? 'keyup' : 'keydown',keyboardEventPrototype,true,true,true,{ __proto__:null,key:details.key,repeat:!!details.repeat,altKey:!!details.alt,ctrlKey:!!details.ctrl,metaKey:!!details.meta,shiftKey:!!details.shift })]); },
+    key: hostKey,
     hostEdit: function(target, details) {
       var ref = applyDOMBrand(gcWeakMapGet, formRefs, [target]);
       if (!hostFocusCurrent(target)) return 'rejected';
@@ -8296,18 +8376,18 @@
         case 'formPrivate': return formBindings.private(a,b,c);
         case 'formActivateRaw': var p=applyDOMBrand(formSplit,b,[',']); return formBindings.hostClick(wrapNode(nativeFormReflect(a)),+p[0],+p[1]);
         case 'formFocusRaw': {
-          var focusRef = nativeFormReflect(a), focusTarget = wrapNode(focusRef);
-          if (b === 'true') {
-            // Focusing the focused area changes nothing and fires nothing.
-            if (hostFocusCurrent(focusTarget)) return true;
-            formBindings.blur(); hostFocusedRef = focusRef;
-            applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('focus',userAgentEventPrototype,false,false,true,null)]);
-            applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('focusin',userAgentEventPrototype,true,false,true,null)]);
-            return hostFocusCurrent(focusTarget);
+          var focusRef = nativeFormReflect(a);
+          if (b === 'true') return changeFocus(focusRef, undefined, true);
+          return currentFocus() !== focusRef || changeFocus(null);
+        }
+        case 'focusPointer': return changeFocus(nativeControlGet(nativeFormReflect(a),'focus:pointer'));
+        case 'focusKey': {
+          var target = currentFocus() || focusBody(docRef) || docRef;
+          if (!formBindings.key(wrapNode(target),b)) return false;
+          var details = applyDOMBrand(formParse,undefined,[b]);
+          if (details.down && details.key === 'Tab' && !details.alt && !details.ctrl && !details.meta) {
+            changeFocus(nativeControlGet(currentFocus() || docRef,details.shift ? 'focus:previous' : 'focus:next'));
           }
-          if (hostFocusedRef === focusRef) { formBindings.blur(); hostFocusedRef = null; }
-          applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('blur',userAgentEventPrototype,false,false,true,null)]);
-          applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('focusout',userAgentEventPrototype,true,false,true,null)]);
           return true;
         }
         case 'formKeyRaw': return formBindings.key(wrapNode(nativeFormReflect(a)),b);

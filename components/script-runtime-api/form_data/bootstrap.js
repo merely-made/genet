@@ -383,6 +383,9 @@
     var space = d.key === ' ', down = d.down !== false, armed = spaceTarget === target;
     if (space && (!down || !d.repeat)) spaceTarget = null;
     if (!DOM.key(target, d)) return false;
+    if (down && !d.alt && !d.ctrl && !d.meta && (d.key === 'Enter' || d.key.length === 1)) {
+      if (!DOM.key(target, d, true)) return false;
+    }
     if (d.alt || d.ctrl || d.meta || d.shift || !DOM.focused(target)) return true;
     if (!DOM.isElement(target)) return true;
     var phase = down ? (d.repeat ? 'repeat' : 'down') : (armed ? 'release' : 'up');

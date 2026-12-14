@@ -1114,9 +1114,10 @@ fn process_testdriver_actions<E: ScriptEngine>(
     // target per touch id for the life of the transaction.
     let mut touch_targets: std::collections::HashMap<i32, DomNodeId> =
         std::collections::HashMap::new();
+    let mut keys = std::collections::HashSet::new();
     for tick in ticks {
         for event in tick.events {
-            dispatch_input_event(rt, render, &event, &mut touch_targets)?;
+            dispatch_input_event(rt, render, &event, &mut touch_targets, &mut keys)?;
         }
         if virtual_clock {
             *now_ms += tick.duration_ms as f64;
@@ -1214,6 +1215,7 @@ fn dispatch_input_event<E: ScriptEngine>(
     render: &RenderSession,
     event: &crate::testdriver::input_events::InputEvent,
     touch_targets: &mut std::collections::HashMap<i32, DomNodeId>,
+    keys: &mut std::collections::HashSet<String>,
 ) -> Result<(), String> {
     use crate::testdriver::WebViewPoint;
     use crate::testdriver::input_events::{InputEvent, MouseButtonAction, TouchEventType};
@@ -1294,9 +1296,31 @@ fn dispatch_input_event<E: ScriptEngine>(
                 MouseButtonAction::Up => &["pointerup", "mouseup", "click"],
             };
             for kind in kinds {
-                rt.dispatch_event(target.raw(), kind)
+                let allowed = rt.dispatch_event(target.raw(), kind)
                     .map_err(|error| format!("event dispatch: {error:?}"))?;
+                if *kind == "mousedown" && allowed {
+                    rt.dispatch_pointer_focus(target.raw())
+                        .map_err(|error| format!("pointer focus: {error:?}"))?;
+                }
             }
+        },
+        InputEvent::Keyboard(k) => {
+            let down = k.event.state == keyboard_types::KeyState::Down;
+            let key = k.event.key.to_string();
+            let repeat = if down {
+                !keys.insert(key.clone())
+            } else {
+                keys.remove(&key);
+                false
+            };
+            let modifiers = script_runtime_api::FormKeyModifiers {
+                shift: keys.contains("Shift"),
+                ctrl: keys.contains("Control"),
+                alt: keys.contains("Alt"),
+                meta: keys.contains("Meta"),
+            };
+            rt.dispatch_focused_key(&key, down, repeat, modifiers)
+                .map_err(|error| format!("keyboard dispatch: {error:?}"))?;
         },
         _ => {},
     }
@@ -1449,9 +1473,9 @@ fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -
         // timer while frames are wanted, else straight to the next timer. A turn
         // that did work but scheduled nothing time-based loops once more at the
         // same instant and then quiesces.
-        // A settled label resumes script that may ask for the next one; answer
-        // it at this instant, before the jump can fire a test's timeout.
-        let step = if labelled > 0 {
+        // Settling a driver request or a key listener can queue the next
+        // transaction. Poll it before jumping to a future harness timeout.
+        let step = if acted > 0 {
             0.0
         } else if has_raf || animating {
             match next_timer {
@@ -1957,6 +1981,27 @@ const TESTDRIVER_VENDOR_JS: &str = r#"
     return new Promise(function(resolve, reject) {
       globalThis.__tdQueue.push({ actions: fixed, resolve: resolve, reject: reject });
     });
+  };
+  window.test_driver_internal.send_keys = function(element, keys) {
+    if (element.ownerDocument !== document) return Promise.reject(new Error("foreign element"));
+    if (document.activeElement !== element) element.focus();
+    var actions = [], held = [];
+    function release() {
+      while (held.length) actions.push({type:'keyUp', value:held.pop()});
+    }
+    Array.from(keys).forEach(function(value) {
+      if (value === '\uE000') return release();
+      if (/^[\uE008-\uE00A\uE03D]$/.test(value)) {
+        if (held.indexOf(value) < 0) {
+          held.push(value);
+          actions.push({type:'keyDown', value:value});
+        }
+      } else {
+        actions.push({type:'keyDown', value:value}, {type:'keyUp', value:value});
+      }
+    });
+    release();
+    return window.test_driver_internal.action_sequence([{type:'key', id:'keyboard', actions:actions}]);
   };
   window.test_driver_internal.click = function(element, coords) {
     // This queue drives this document's viewport. A child document has its
@@ -2496,6 +2541,30 @@ async_test(function(t) {
             results[0].passed(),
             "the synthesized click should complete the async_test: {results:?}"
         );
+    }
+
+    #[test]
+    fn test_driver_chained_keys_finish_before_virtual_timeout() {
+        let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests");
+        let harness = fs::read_to_string(tests.join("resources/testharness.js")).unwrap();
+        let loader = DiskLoader::new(&tests, &tests);
+        let html = r#"<!DOCTYPE html>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<input id="a"><button id="b">next</button>
+<script>
+promise_test(async () => {
+  const a = document.getElementById('a'), seen = [];
+  document.addEventListener('keydown', e => seen.push([e.target.id,e.key,e.shiftKey,e.isTrusted].join(':')));
+  await test_driver.send_keys(a, '\uE008x');
+  await test_driver.send_keys(a, '\uE004');
+  assert_array_equals(seen, ['a:Shift:true:true','a:x:true:true','a:Tab:false:true']);
+  assert_equals(document.activeElement.id, 'b');
+}, 'modifier release and Tab in separate transactions');
+</script>"#;
+        let results = unwrap_ran(run_test(&harness, html, &loader, None, None, None, Engine::Boa));
+        assert_eq!(results.len(), 1);
+        assert!(results[0].passed(), "{results:?}");
     }
 
     #[test]

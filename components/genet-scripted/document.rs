@@ -789,7 +789,6 @@ pub struct LiveryScriptedDocument<E: ScriptEngine> {
     // them so the route does not consume the Windows main-thread stack merely
     // by carrying one live document through `ViewerApp`.
     rt: Box<Runtime<E>>,
-    host_focused_node: Option<NodeId>,
     host_edit_node: Option<NodeId>,
     host_preedit: Option<String>,
     bridge: ScriptResourceBridge,
@@ -1270,7 +1269,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
 
         let mut document = Self {
             rt: Box::new(rt),
-            host_focused_node: None,
             host_edit_node: None,
             host_preedit: None,
             bridge: fetcher,
@@ -1578,8 +1576,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     }
     fn host_focus_is_current(&self, node: NodeId) -> bool {
         let host = self.rt.host().borrow();
-        host.dom.is_live(node) && host.dom.tree_root(node) == Some(host.dom.document())
-            && !host.dom.form_control_is_disabled(node).unwrap_or(false)
+        genet_events::focus::FocusScope::new(&host.dom, host.dom.document()).available(node)
     }
     fn finish_host_edit(&mut self, node: NodeId) {
         if self.host_preedit.take().is_some() {
@@ -1595,7 +1592,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         }
     }
     fn clear_host_focus_step(&mut self) -> bool {
-        if let Some(node) = self.host_focused_node.take() {
+        if let Some(node) = self.rt.focused_node() {
             self.finish_host_edit(node);
             let _ = self.rt.dispatch_host_focus_step(node.raw(), false);
             true
@@ -1608,7 +1605,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     }
     pub fn focus_host_node(&mut self, node: NodeId) -> bool {
         if !self.host_focus_is_current(node) { self.clear_host_focus(); return false; }
-        if self.host_focused_node == Some(node) { return true; }
+        if self.rt.focused_node() == Some(node) { return true; }
         self.clear_host_focus_step();
         if !self.host_focus_is_current(node) { self.rt.finish_host_input(); return false; }
         if self.rt.dispatch_host_focus_step(node.raw(), true).unwrap_or(false) {
@@ -1617,18 +1614,17 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 self.rt.finish_host_input();
                 return false;
             }
-            self.host_focused_node = Some(node);
             self.rt.finish_host_input();
             true
         } else { self.rt.finish_host_input(); false }
     }
     pub fn host_editable_focus(&self) -> bool {
-        self.host_focused_node.is_some_and(|node| self.host_focus_is_current(node)
+        self.rt.focused_node().is_some_and(|node| self.host_focus_is_current(node)
             && self.with_dom(|dom| dom.can_user_edit_text_control(node)))
     }
     /// Focused native editor metadata and current retained caret geometry.
     pub fn host_text_input_state(&self) -> Option<genet_render::text_input::SessionTextInputState> {
-        let node = self.host_focused_node.filter(|node| self.host_focus_is_current(*node))?;
+        let node = self.rt.focused_node().filter(|node| self.host_focus_is_current(*node))?;
         self.with_dom(|dom| {
             let editing = dom.form_control_editing_value(node)?;
             let focus = match editing.selection_direction {
@@ -1643,18 +1639,18 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     /// Selected text for host Copy and Cut: the focused control's range, else
     /// the retained document range.
     pub fn host_selected_text(&self) -> Option<String> {
-        self.host_focused_node
+        self.rt.focused_node()
             .filter(|node| self.host_focus_is_current(*node))
             .and_then(|node| self.with_dom(|dom| genet_render::text_input::selected_text(dom, node)))
             .or_else(|| self.text_selection().map(|selection| selection.text))
     }
-    pub fn host_has_focus(&self) -> bool { self.host_focused_node.is_some_and(|node| self.host_focus_is_current(node)) }
+    pub fn host_has_focus(&self) -> bool { self.rt.focused_node().is_some_and(|node| self.host_focus_is_current(node)) }
     pub fn host_focused_is_textarea(&self) -> bool {
-        self.host_focused_node.is_some_and(|node| self.host_focus_is_current(node)
+        self.rt.focused_node().is_some_and(|node| self.host_focus_is_current(node)
             && self.with_dom(|dom| dom.element_name(node).is_some_and(|name| name.local.as_str() == "textarea")))
     }
     pub fn host_text_input(&mut self, operation: &str, text: &str, input_type: &str) -> bool {
-        let Some(node) = self.host_focused_node.filter(|node| self.host_focus_is_current(*node)) else { return false };
+        let Some(node) = self.rt.focused_node().filter(|node| self.host_focus_is_current(*node)) else { return false };
         if !self.with_dom(|dom| dom.can_user_edit_text_control(node)) { return false; }
         let result = self.rt.dispatch_host_text_edit(node.raw(), operation, text, input_type).unwrap_or_else(|_| "rejected".into());
         if result != "rejected" { self.host_edit_node = Some(node); }
@@ -1665,7 +1661,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         result != "rejected"
     }
     pub fn host_composition(&mut self, phase: &str, text: &str) -> bool {
-        let Some(node) = self.host_focused_node.filter(|node| self.host_focus_is_current(*node)) else { return false };
+        let Some(node) = self.rt.focused_node().filter(|node| self.host_focus_is_current(*node)) else { return false };
         if !self.with_dom(|dom| dom.can_user_edit_text_control(node)) { return false; }
         let _ = self.rt.dispatch_host_composition(node.raw(), phase, text);
         if !self.host_focus_is_current(node) { self.clear_host_focus(); return false; }
@@ -1676,7 +1672,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     pub fn host_has_preedit(&self) -> bool { self.host_preedit.is_some() }
     pub fn cancel_host_preedit(&mut self) -> bool {
         if self.host_preedit.is_none() { return false; }
-        if let Some(node) = self.host_focused_node {
+        if let Some(node) = self.rt.focused_node() {
             let _ = self.rt.dispatch_host_composition(node.raw(), "compositionend", "");
         }
         self.host_preedit = None;
@@ -1684,47 +1680,20 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         true
     }
     pub fn move_host_focus(&mut self, backward: bool) -> bool {
-        let nodes = self.with_dom(|dom| {
-            let mut stack = vec![dom.document()]; let mut nodes = Vec::new();
-            while let Some(node) = stack.pop() {
-                if let Some(name) = dom.element_name(node) {
-                    let attr = |key: &str| {
-                        dom.attribute(node, &Namespace::default(), &LocalName::from(key))
-                    };
-                    let tabindex = attr("tabindex").and_then(|v| v.parse::<i32>().ok());
-                    if !dom.form_control_is_disabled(node).unwrap_or(false)
-                        && tabindex.is_none_or(|i| i >= 0)
-                        && (matches!(name.local.as_ref(), "input" | "button" | "select" | "textarea")
-                            && !attr("type").is_some_and(|v| v.eq_ignore_ascii_case("hidden"))
-                            || name.local.as_str() == "a" && attr("href").is_some() || tabindex.is_some()) {
-                        nodes.push(node);
-                    }
-                }
-                stack.extend(dom.dom_children(node).collect::<Vec<_>>().into_iter().rev());
-            }
-            nodes
+        let current = self.rt.focused_node();
+        let next = self.with_dom(|dom| {
+            genet_events::focus::FocusScope::new(dom, dom.document())
+                .sequential_where(current, backward, true, |node| {
+                    self.cssom.fragment_rect(node)
+                        .is_some_and(|[_, _, w, h]| w > 0.0 && h > 0.0)
+                })
         });
-        let nodes = nodes
-            .into_iter()
-            .filter(|node| {
-                self.cssom
-                    .fragment_rect(*node)
-                    .is_some_and(|[_, _, w, h]| w > 0.0 && h > 0.0)
-            })
-            .collect::<Vec<_>>();
-        if nodes.is_empty() {
-            self.clear_host_focus();
-            return false;
-        }
-        let current = self
-            .host_focused_node
-            .and_then(|node| nodes.iter().position(|n| *n == node));
-        let next = if backward {
-            current.map_or(nodes.len() - 1, |i| (i + nodes.len() - 1) % nodes.len())
+        if let Some(node) = next {
+            self.focus_host_node(node)
         } else {
-            current.map_or(0, |i| (i + 1) % nodes.len())
-        };
-        self.focus_host_node(nodes[next])
+            self.clear_host_focus();
+            false
+        }
     }
     pub fn dispatch_host_key(
         &mut self,
@@ -1736,7 +1705,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         meta: bool,
         shift: bool,
     ) -> bool {
-        let Some(node) = self.host_focused_node else {
+        let Some(node) = self.rt.focused_node() else {
             return false;
         };
         if !self.host_focus_is_current(node) {
@@ -1781,7 +1750,16 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     /// Dispatch a live-DOM click and preserve its typed external-navigation
     /// default for the embedding document session.
     pub fn click_at_result(&mut self, x: f32, y: f32) -> ScriptedClick {
-        if let Some(node) = self.click_target_at(x, y) { let _ = self.focus_host_node(node); }
+        if let Some(node) = self.click_target_at(x, y) {
+            let target = self.with_dom(|dom| {
+                genet_events::focus::FocusScope::new(dom, dom.document()).pointer(node)
+            });
+            if let Some(node) = target {
+                let _ = self.focus_host_node(node);
+            } else {
+                self.clear_host_focus();
+            }
+        }
         let outcome = self.cssom.click_at_result(&mut self.rt, x, y);
         self.drain_validation_reports();
         self.flush_dom_capture();

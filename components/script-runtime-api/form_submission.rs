@@ -484,10 +484,34 @@ impl<E: ScriptEngine> crate::Runtime<E> {
     /// embedding document still has to apply Tab and text defaults for this
     /// same turn. Each listener's own checkpoint has already run by then.
     pub fn dispatch_host_key_step(&mut self, raw: u64, key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> Result<bool, E::Error> {
-        let details = format!(
-            "{{\"key\":{},\"down\":{},\"repeat\":{},\"alt\":{},\"ctrl\":{},\"meta\":{},\"shift\":{}}}",
-            crate::js_str(key), down, repeat, modifiers.alt, modifiers.ctrl, modifiers.meta, modifiers.shift
-        );
+        let details = key_details(key, down, repeat, modifiers);
         Ok(self.private_form_host_result(raw, "hostKeyRaw", &details, false)?.is_some_and(|value| value != "false"))
     }
+
+    /// Focus established by native input or the document's focusing steps.
+    pub fn focused_node(&self) -> Option<NodeId> {
+        let host = self.host.borrow();
+        host.focused_node.filter(|&id| {
+            genet_events::focus::FocusScope::new(&host.dom, host.dom.document()).available(id)
+        })
+    }
+
+    /// Resolve the target afresh on every step. In particular, the target of a
+    /// Tab keyup can differ from that of its keydown.
+    pub fn dispatch_focused_key(&mut self, key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> Result<bool, E::Error> {
+        let raw = self.host.borrow().dom.document().raw();
+        self.private_form_host(raw, "focusKey", &key_details(key, down, repeat, modifiers))
+    }
+
+    /// Default action of an uncanceled pointer press.
+    pub fn dispatch_pointer_focus(&mut self, raw: u64) -> Result<bool, E::Error> {
+        self.private_form_host(raw, "focusPointer", "")
+    }
+}
+
+fn key_details(key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> String {
+    format!(
+        "{{\"key\":{},\"down\":{},\"repeat\":{},\"alt\":{},\"ctrl\":{},\"meta\":{},\"shift\":{}}}",
+        crate::js_str(key), down, repeat, modifiers.alt, modifiers.ctrl, modifiers.meta, modifiers.shift
+    )
 }

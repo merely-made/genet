@@ -1,0 +1,214 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+use script_engine_api::ScriptEngineLive;
+use script_runtime_api::{FormKeyModifiers, NoScriptLoader, Runtime};
+
+fn fixture<E: ScriptEngineLive>() -> Runtime<E> {
+    let mut rt = Runtime::<E>::new().unwrap();
+    rt.set_base_url("https://focus.test/page").unwrap();
+    rt.parse_document_interleaved(
+        r#"<body><label id=l for=a>label</label><input id=a>
+        <button id=b tabindex=2>b</button><button id=c tabindex=1>c</button>
+        <div inert><button id=d tabindex=1>d</button></div>
+        <div id=h></div></body>"#,
+        &NoScriptLoader,
+    );
+    eval(
+        &mut rt,
+        "var log=[]; for (var id of ['l','a','b','c','d','h']) window[id]=document.getElementById(id)",
+    );
+    rt
+}
+
+fn eval<E: ScriptEngineLive>(rt: &mut Runtime<E>, source: &str) -> String {
+    let value = rt
+        .eval(source)
+        .unwrap_or_else(|e| panic!("{}: {source}", rt.describe_error(&e)));
+    rt.value_to_string(&value).unwrap()
+}
+
+fn tab<E: ScriptEngineLive>(rt: &mut Runtime<E>, shift: bool) {
+    for down in [true, false] {
+        rt.dispatch_focused_key(
+            "Tab",
+            down,
+            false,
+            FormKeyModifiers {
+                shift,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+}
+
+fn traversal<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    eval(
+        &mut rt,
+        r#"
+        for (let kind of ['keydown','keyup','focus','focusin','blur','focusout']) {
+            document.addEventListener(kind,e=>log.push([kind,e.target.id,e.relatedTarget?.id||'',e.isTrusted].join(':')),true);
+        }"#,
+    );
+    tab(&mut rt, false);
+    tab(&mut rt, false);
+    assert_eq!(
+        eval(&mut rt, "log.join('|')"),
+        "keydown:::true|focus:c::true|focusin:c::true|keyup:c::true|keydown:c::true|blur:c:b:true|focusout:c:b:true|focus:b:c:true|focusin:b:c:true|keyup:b::true"
+    );
+    tab(&mut rt, true);
+    assert_eq!(eval(&mut rt, "document.activeElement.id"), "c");
+    eval(&mut rt, "c.onkeydown=e=>e.preventDefault()");
+    tab(&mut rt, false);
+    assert_eq!(eval(&mut rt, "document.activeElement.id"), "c");
+    eval(
+        &mut rt,
+        "c.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}))",
+    );
+    assert_eq!(eval(&mut rt, "document.activeElement.id"), "c");
+}
+
+fn keys<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    eval(
+        &mut rt,
+        r#"
+        l.hidden = true; l.tabIndex = 0; l.focus(); d.focus();
+        for (let kind of ['keydown','keypress','keyup']) a.addEventListener(kind,e=>{
+          log.push([e.type,e.key,e.code,e.keyCode,e.charCode,e.repeat,e.isTrusted,e.composed].join(':'));
+          if (e.repeat) e.preventDefault();
+        })"#,
+    );
+    for (down, repeat) in [(true, false), (true, true), (false, false)] {
+        rt.dispatch_focused_key("a", down, repeat, Default::default())
+            .unwrap();
+    }
+    assert_eq!(
+        eval(&mut rt, "log.join('|')"),
+        "keydown:a:KeyA:65:0:false:true:true|keypress:a:KeyA:97:97:false:true:true|keydown:a:KeyA:65:0:true:true:true|keyup:a:KeyA:65:0:false:true:true"
+    );
+}
+
+fn fixup<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    assert_eq!(
+        eval(
+            &mut rt,
+            "b.focus(); b.onblur=()=>c.focus(); a.focus(); document.activeElement.id"
+        ),
+        "c"
+    );
+    assert_eq!(
+        eval(
+            &mut rt,
+            "c.disabled=true; document.activeElement===document.body"
+        ),
+        "true"
+    );
+    assert_eq!(
+        eval(
+            &mut rt,
+            "h.tabIndex=-1; h.focus(); h.remove(); document.activeElement===document.body"
+        ),
+        "true"
+    );
+    assert_eq!(
+        eval(&mut rt, "[a.tabIndex,b.tabIndex,h.tabIndex].join(',')"),
+        "0,2,-1"
+    );
+}
+
+fn shadow<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    assert_eq!(
+        eval(
+            &mut rt,
+            r#"
+        var root=h.attachShadow({mode:'open',delegatesFocus:true});
+        var x=document.createElement('input'); root.appendChild(x);
+        h.focus(); document.activeElement===h && root.activeElement===x"#
+        ),
+        "true"
+    );
+    assert_eq!(
+        eval(
+            &mut rt,
+            r#"
+            var y = document.createElement('input'); root.appendChild(y);
+            document.addEventListener('focusout',e=>log.push(e.target.id+':'+e.relatedTarget.id));
+            y.focus(); a.focus(); log.join('|')"#
+        ),
+        "h:a"
+    );
+    tab(&mut rt, false);
+    assert_eq!(
+        eval(
+            &mut rt,
+            "document.activeElement===h && root.activeElement===x"
+        ),
+        "true"
+    );
+    tab(&mut rt, true);
+    assert_eq!(
+        eval(
+            &mut rt,
+            "document.activeElement===a && root.activeElement===null"
+        ),
+        "true"
+    );
+}
+
+fn groups<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    eval(
+        &mut rt,
+        r#"
+        h.innerHTML='<input type=radio id=r1 name=n><input type=radio id=r2 name=n checked><button id=end>last</button>';
+        a.focus();"#,
+    );
+    assert!(rt.focused_node().is_some());
+    tab(&mut rt, false);
+    assert_eq!(eval(&mut rt, "document.activeElement.id"), "r2");
+    tab(&mut rt, false);
+    assert_eq!(eval(&mut rt, "document.activeElement.id"), "end");
+    tab(&mut rt, true);
+    assert_eq!(eval(&mut rt, "document.activeElement.id"), "r2");
+    eval(&mut rt, "document.activeElement.blur()");
+    assert!(rt.focused_node().is_none());
+}
+
+macro_rules! cases {
+    ($engine:ty) => {
+        #[test]
+        fn radio_group_and_embedding_target() {
+            groups::<$engine>()
+        }
+        #[test]
+        fn trusted_tab_order_and_cancel() {
+            traversal::<$engine>()
+        }
+        #[test]
+        fn keypress_and_repeat() {
+            keys::<$engine>()
+        }
+        #[test]
+        fn removal_disable_and_reentrancy() {
+            fixup::<$engine>()
+        }
+        #[test]
+        fn shadow_delegation() {
+            shadow::<$engine>()
+        }
+    };
+}
+mod bole {
+    use super::*;
+    cases!(script_engine_boa::BoaEngine);
+}
+#[cfg(not(target_arch = "wasm32"))]
+mod vano {
+    use super::*;
+    cases!(script_engine_nova::NovaEngine);
+}

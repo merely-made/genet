@@ -289,6 +289,7 @@ impl<E: ScriptEngine> NativeFn<E> for EvHasNonPassive {
 
 /// Runs listeners and activation behaviour through the realm hooks.
 struct ScriptInvoker<'a, 'cx, E: ScriptEngine + 'cx> {
+    related: std::collections::HashMap<TargetKey, TargetKey>,
     cx: &'a mut E::CallCx<'cx>,
     /// The dispatching realm's own `__evHook`, passed in by its binding: a
     /// wrapper whose realm was discarded still runs its listeners through the
@@ -370,7 +371,7 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
         ) else {
             return InvokeResult::default();
         };
-        let args = vec![
+        let mut args = vec![
             op,
             current,
             token,
@@ -380,6 +381,11 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
             id,
             self.cx.arg(2),
         ];
+        if let Some(&key) = self.related.get(&call.current_target) {
+            if let Some(value) = self.string(&key_string(key)) {
+                args.push(value);
+            }
+        }
         self.listener_depth(1);
         let mut bits = self
             .call(args)
@@ -476,9 +482,20 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             .split(',')
             .filter_map(parse_key_string)
             .collect();
-        let Some(path) = path_for(cx, target, &parents, window, &event_type, has('c'))? else {
+        let Some(mut path) = path_for(cx, target, &parents, window, &event_type, has('c'))? else {
             return cx.make_string("00");
         };
+        let mut related = std::collections::HashMap::new();
+        let other = if has('r') { target_arg(cx, 8)? } else { None };
+        if let (TargetKey::Node(id), Some(TargetKey::Node(other))) = (target, other) {
+            let owner = resolve_owner(cx, id.raw())?;
+            owner.with_dom(|dom| {
+                use layout_dom_api::LayoutDom;
+                if dom.is_live(other) {
+                    related = path.adjust_related(dom, other);
+                }
+            });
+        }
         let hook = cx.arg(6);
         let foreign = agent.borrow().foreign_invoker.clone();
         let work = agent.borrow().foreign_work.clone();
@@ -494,6 +511,7 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             && agent.borrow().event_task_depth.get() > 0
             && E::execution_capabilities().pump_from_call;
         let mut invoker = ScriptInvoker::<E> {
+            related,
             cx,
             hook,
             failure: None,

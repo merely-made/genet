@@ -14,6 +14,7 @@
 #![deny(unsafe_code)]
 
 mod dispatch;
+pub mod focus;
 pub mod bindings;
 mod path;
 mod registry;

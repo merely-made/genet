@@ -168,7 +168,7 @@
   function eventBits(c) {
     return (c.__stop ? 1 : 0) + (c.__stopImmediate ? 2 : 0) + (c.__canceled ? 4 : 0);
   }
-  function evHook(op, a, b, c, d, e, f, g) {
+  function evHook(op, a, b, c, d, e, f, g, related) {
     if (op === 'invoke') {
       var current = resolveKey(a, g);
       var store = current && evApply(evGet, callbackStores, [current]);
@@ -178,6 +178,7 @@
       if (listener.once) delete store[b];
       var target = d ? resolveKey(d, g) : null;
       c.target = target; c.srcElement = target; c.currentTarget = current;
+      if (related) c.relatedTarget = resolveKey(related, g);
       var keep = e.indexOf('k') > 0;
       c.eventPhase = +e.charAt(0); c.__inPassive = e.indexOf('p') > 0; c.__eid = +f;
       var threw = 0;
@@ -215,12 +216,13 @@
   }
   // `parents`: for a non-node target, the objects its event propagates to,
   // nearest first ("get the parent" of an IDBRequest is its transaction).
-  function dispatchTo(target, ref, event, windowKey, activation, parents, source) {
+  function dispatchTo(target, ref, event, windowKey, activation, parents, source, related) {
     event.__dispatch = true;
     var flags = (event.bubbles ? 'b' : '') + (event.composed ? 'c' : '') + (event.__stop ? 's' : '') +
       (event.__stopImmediate ? 'i' : '') + (event.__canceled ? 'x' : '') + (activation ? 'a' : '');
     if (source === 'script') flags += 'j';
     if (source === 'host') flags += 'h';
+    if (related) flags += 'r';
     var out = '00', savedPath = pathObjects, parentKeys = '';
     if (parents && parents.length) {
       pathObjects = evCreate(null);
@@ -231,7 +233,7 @@
       }
     }
     try {
-      out = evDispatch(ref !== undefined ? ref : keyOf(target), event, target, windowKey || '', evString(event.type), flags, evHook, parentKeys);
+      out = evDispatch(ref !== undefined ? ref : keyOf(target), event, target, windowKey || '', evString(event.type), flags, evHook, parentKeys, related);
     } finally {
       pathObjects = savedPath;
       // DOM clears the transient state after dispatch; `clearTargets` also
@@ -239,6 +241,7 @@
       event.__dispatch = false; event.currentTarget = null; event.eventPhase = 0;
       event.__stop = false; event.__stopImmediate = false; event.__eid = 0;
       event.target = out.charAt(1) === '1' ? null : target;
+      if (related && !event.target) event.relatedTarget = null;
       event.srcElement = event.target;
     }
     if (source === 'host' && out[2] === '@') return evApply(evSlice, out, [2]);
@@ -422,6 +425,14 @@
   WheelEvent.DOM_DELTA_PAGE = WHEEL_MODE.PAGE;
   globalThis.WheelEvent = WheelEvent;
 
+  function FocusEvent(type, init) {
+    UIEvent.call(this, type, init);
+    this.relatedTarget = init && init.relatedTarget || null;
+  }
+  FocusEvent.prototype = Object.create(UIEvent.prototype);
+  FocusEvent.prototype.constructor = FocusEvent;
+  globalThis.FocusEvent = FocusEvent;
+
   // KeyboardEvent extends UIEvent (UI Events): key identity + modifiers.
   function KeyboardEvent(type, init) {
     UIEvent.call(this, type, init);
@@ -435,6 +446,9 @@
     this.metaKey = !!init.metaKey;
     this.repeat = !!init.repeat;
     this.isComposing = !!init.isComposing;
+    this.keyCode = init.keyCode >>> 0;
+    this.charCode = init.charCode >>> 0;
+    this.which = this.charCode || this.keyCode;
   }
   KeyboardEvent.prototype = Object.create(UIEvent.prototype);
   KeyboardEvent.prototype.constructor = KeyboardEvent;

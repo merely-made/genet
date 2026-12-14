@@ -432,9 +432,9 @@ They are not a full interactive-elements run. In particular:
   function to the string-valued Window.name. Cambium's 502 library tests
   passed on its existing Genet pin, not against a consumer pin update.
 
-Left for Phases 4 and 5: the focus model,
-traversal and exits (4); pointer, hover, wheel, value and file registries and
-dispatch, and the host entry point that drives both owners in one walk (5).
+Phase 4 progress is recorded below. Phase 5 still needs pointer, hover,
+wheel, value and file registries and dispatch, and the host entry point
+that drives both owners in one walk.
 
 ## 8. Listener-boundary microtask checkpoint (2026-12-09)
 
@@ -472,3 +472,50 @@ not. The runtime used to checkpoint once after the whole dispatch.
   errors run inside an event task, so each outer error listener gets its
   cleanup before the next. Explicit script node dispatch and `.click()`
   are marked as such even inside an open host task.
+
+## 9. Keyboard input and focus on O-PC (2026-12-14)
+
+`genet-events::focus::FocusScope` resolves focus against the live tree.
+IDL defaults differ from eligibility: a hidden input reports tabIndex zero
+but cannot receive focus. Positive priorities sort within each scope;
+shadow hosts and slots insert their own ordered scopes. The embedding
+document filters out missing boxes. The scope accepts a wrap decision;
+the scripted document keeps its previous wrapping behavior.
+
+Host and script transitions publish the focused node before listeners
+run. Blur/focusout and focus/focusin use the event registry. The path
+retargets relatedTarget and stops before an outer listener would see two
+identical targets. A nested focus change supersedes the outer transition.
+Author-dispatched keyboard events cannot request activation or traversal.
+
+WPT key actions and send_keys now deliver trusted input. Each key step
+resolves its target anew. An uncanceled Tab can therefore send keyup to
+a different element. A completed driver transaction gets another poll
+before the virtual clock skips to a future timeout. The served clock and
+the test deadlines are unchanged.
+
+O-PC release, disk testharness, unchanged WPT files. Per engine (Bole and
+Vano agreed), 234 files moved from 34 to 99 all-pass, 28 to 11 errors,
+seven skipped on both runs. No previously passing named check was lost.
+These compare the earlier runner (Netrender `47aacf5`) with the build on
+`b453e591c6b`'s resolution (`3dc3961`); not a one-variable comparison.
+
+| Files | Earlier passes/reported | Current passes/reported |
+|---|---:|---:|
+| html/interaction/focus | 116/651 | 324/652 |
+| uievents/keyboard | 0/1 | 14/15 |
+| uievents/order-of-events/focus-events | 0/5 | 3/5 |
+| Label, button, summary and radio double activation | 225/275 | 255/275 |
+
+All seven sequential-navigation files pass (134 checks). The remaining
+keypress failure crosses tests: a listener installed during keyup of
+Control+v observes the subsequent Control release. The next plain-key
+check then resolves on the preceding Meta+v. Keep modifier releases and
+listener checkpoints intact. Two keyboard files require manual input.
+Evidence: `Code/testing/genet/shaders-focus-1214/{baseline,verified}`.
+
+Remaining boundaries: rendering-time fixup (including ResizeObserver),
+computed visibility, cross-document focus chains, focus scrolling and
+directional focusgroup behavior. The shared native/Cambium traversal and
+focus-exit gates are still open. These are automated scripted-host checks,
+not physical keyboard evidence.

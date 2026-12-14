@@ -279,6 +279,9 @@ pub struct HostState {
     /// The live document the `document`/`Node` surface mutates. Native DOM
     /// callbacks reach it through `CallCx::host_data` (a `RefCell<HostState>`).
     pub dom: ScriptedDom,
+    /// Live focus published before listeners run. Hosts route native input to
+    /// this node even when focus moved from script rather than a pointer.
+    pub(crate) focused_node: Option<NodeId>,
     /// Nodes pinned by a live reflector (G1/G3). The DOM surface pins a node
     /// when it hands script a reflector (pin-on-mint); [`Runtime::collect_garbage`]
     /// retires the ids the engine reports dead and passes the survivors to

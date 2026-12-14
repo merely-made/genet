@@ -4,7 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-use crate::{Error, ShaderExtensions, Span};
+use crate::{Error, ErrorKind, ShaderExtensions, Span};
 
 use super::source::{Lexeme, Origin, identifier};
 use super::{ShaderExtension, invalid};
@@ -62,11 +62,24 @@ impl Macros {
         self.builtin(name, language, 0, 0).is_some() || self.definitions.contains_key(name)
     }
 
-    pub(super) fn define(&mut self, tokens: &[Lexeme], span: Span) -> Result<(), Error> {
+    pub(super) fn define(
+        &mut self,
+        tokens: &[Lexeme],
+        span: Span,
+        limit: usize,
+    ) -> Result<(), Error> {
+        // Even unreferenced definitions must respect the token limit.
+        // Check normalized lexemes, not the length of the replacement list.
+        if let Some(token) = tokens.iter().find(|token| token.text.len() > limit) {
+            return Err(Error::new(
+                ErrorKind::TokenTooLong { limit },
+                token.origin.span,
+            ));
+        }
         let (name, mut rest) = tokens
             .split_first()
             .ok_or_else(|| invalid(span, "missing macro name"))?;
-        if !identifier(&name.text) || name.text.len() > 1024 {
+        if !identifier(&name.text) {
             return Err(invalid(name.origin.span, "invalid macro name"));
         }
         if name.text.starts_with("GL_")
@@ -394,7 +407,7 @@ mod tests {
         };
         let tokens = source.tokenize(0, &source.text, lines);
         let mut macros = Macros::new(ShaderExtensions::default());
-        macros.define(&tokens, Span::new(0, 8)).unwrap();
+        macros.define(&tokens, Span::new(0, 8), 256).unwrap();
         macros.tokens_left = 1;
         assert!(macros.expand(tokens[..1].to_vec(), 100, false).is_err());
     }

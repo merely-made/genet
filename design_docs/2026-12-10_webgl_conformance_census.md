@@ -793,13 +793,19 @@ These are focused replays, separate from the matched Linux census. Keep
   losses (16 failing assertions) and retained all 19 controls. In the OGLES
   groups, `attribute1_vert.vert` (integer), `attribute2_vert.vert` (array)
   and `struct6_frag.frag` (struct varying) all incorrectly compiled and
-  linked with their paired default shaders. Validate both stage errors
-  and adjacent legal programs, then check served results on both engines.
+  linked with their paired default shaders. With the compiler fixes,
+  Bole and Vano each passed 127/127 assertions, up from 111/127, across
+  the same 30 cases. An additional 91 cases on each engine had identical
+  outcomes and assertion counts before and after. These include 16
+  harness stops on each engine and Vano's two watchdog hangs on
+  `shader-with-reserved-words.html`. Those stops remain open. The
+  independent 35-case replay on top of W14 went from 131/147 to 147/147
+  on each engine, preserving the 24 passing control records exactly.
 
 Local evidence under `Code/testing/genet/`: `webgl-wave-A-20261213/{pre,w14}/`,
-`webgl-wave-review-20261213/{A-pre,A-branch}/`,
+`webgl-wave-review-20261213/{A-pre,A-branch,A-main,E-main-pre,E-main}/`,
 `webgl-wave-V-20261213/pre-served/` and `webgl-wave-E-20261213/`
-(`pre/` and `pre-probe.txt`).
+(`pre-probe.txt`, `pre/`, `post-v2/`, `pre-remaining/`, `post-v2-remaining/`).
 
 ## Manifest and runner
 

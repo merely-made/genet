@@ -48,7 +48,11 @@ fn local_decl_with_init() {
     assert!(!d.is_const);
     let init = d.init.as_ref().expect("init present");
     match init {
-        Expr::FloatLit { value, .. } => assert!((value - 3.14).abs() < 1e-6),
+        Expr::FloatLit { value, span } => {
+            let token = &src[span.start..span.end];
+            assert_eq!(token, "3.14");
+            assert_eq!(value.to_bits(), token.parse::<f64>().unwrap().to_bits());
+        },
         other => panic!("expected float lit init, got {other:?}"),
     }
 }

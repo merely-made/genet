@@ -46,7 +46,7 @@ pub struct ContextShaderLimits {
     pub uniforms: UniformVectorLimits,
     pub varying_vectors: u32,
     pub textures: TextureUnitLimits,
-    /// Maximum individual GLSL token length after preprocessing (ASCII).
+    /// Maximum ASCII token length, including unexpanded macro definitions.
     pub max_token_bytes: usize,
 }
 
@@ -59,6 +59,10 @@ pub(crate) struct ShaderConstants {
 }
 
 impl ShaderConstants {
+    pub(crate) fn portable_token_limit(version: u32) -> usize {
+        if version == 100 { 256 } else { 1024 }
+    }
+
     pub(crate) fn new(
         version: u32,
         mut locations: StageLocationLimits,
@@ -85,7 +89,7 @@ impl ShaderConstants {
                     fragment,
                     combined,
                 },
-                max_token_bytes: if version == 100 { 256 } else { 1024 },
+                max_token_bytes: Self::portable_token_limit(version),
             },
             enforce_texture_budget: false,
             legacy_draw_buffers: false,

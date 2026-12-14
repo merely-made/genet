@@ -10,6 +10,7 @@ mod source;
 use std::fmt::Write as _;
 
 use crate::ast::FRAG_DEPTH_EXT;
+use crate::shader_constants::ShaderConstants;
 use crate::{Error, ErrorKind, ShaderExtensions, Span, lex, token::Token};
 
 use macros::{Macros, one_name};
@@ -85,7 +86,32 @@ pub(crate) struct Prepared {
     pub(crate) info_log: String,
 }
 
-pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prepared, Error> {
+pub(crate) fn prepare(
+    source: &str,
+    extensions: ShaderExtensions,
+    context_limit: Option<usize>,
+) -> Result<Prepared, Error> {
+    let prepared = preprocess(source, extensions, context_limit)?;
+    let limit = context_limit
+        .unwrap_or_else(|| ShaderConstants::portable_token_limit(prepared.version.unwrap_or(100)));
+    if let Some(token) = prepared
+        .tokens
+        .iter()
+        .find(|token| token.span.end - token.span.start > limit)
+    {
+        return Err(Error::new(
+            ErrorKind::TokenTooLong { limit },
+            prepared.source_map.original(token.span),
+        ));
+    }
+    Ok(prepared)
+}
+
+fn preprocess(
+    source: &str,
+    extensions: ShaderExtensions,
+    context_limit: Option<usize>,
+) -> Result<Prepared, Error> {
     if !source.contains(['#', '\\', '\r', '\x0b', '\x0c'])
         && !source.contains("/*")
         && !source.contains("__")
@@ -106,6 +132,7 @@ pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prep
     let input = Input::new(source)?;
     let mut pp = Preprocessor {
         input: &input,
+        context_limit,
         lines: LineControl {
             physical: 1,
             logical: 1,
@@ -153,6 +180,7 @@ pub(crate) fn prepare(source: &str, extensions: ShaderExtensions) -> Result<Prep
 
 struct Preprocessor<'a> {
     input: &'a Input,
+    context_limit: Option<usize>,
     lines: LineControl,
     version: Option<u32>,
     seen: bool,
@@ -237,7 +265,12 @@ impl Preprocessor<'_> {
                     _ => return Err(invalid(span, "invalid #version")),
                 };
             },
-            "define" => self.macros.define(args, span)?,
+            "define" => {
+                let limit = self
+                    .context_limit
+                    .unwrap_or_else(|| ShaderConstants::portable_token_limit(language));
+                self.macros.define(args, span, limit)?;
+            },
             "undef" => self.macros.undefine(args, span)?,
             "line" => {
                 let expanded = self.macros.expand(args.to_vec(), language, false)?;

@@ -160,7 +160,7 @@ pub fn compile_artifact_with_extensions(
     uniforms: Option<validate::UniformVectorLimits>,
     extensions: ShaderExtensions,
 ) -> Result<CompiledShader, CompileError> {
-    compile_artifact_configured(source, stage, extensions, |version| {
+    compile_artifact_configured(source, stage, extensions, None, |version| {
         let uniforms = uniforms.unwrap_or_else(|| validate::UniformVectorLimits::portable(version));
         ShaderConstants::new(version, locations, uniforms)
     })
@@ -173,32 +173,26 @@ pub fn compile_artifact_for_context(
     limits: ContextShaderLimits,
     extensions: ShaderExtensions,
 ) -> Result<CompiledShader, CompileError> {
-    compile_artifact_configured(source, stage, extensions, |version| {
-        ShaderConstants::for_context(version, limits)
-    })
+    compile_artifact_configured(
+        source,
+        stage,
+        extensions,
+        Some(limits.max_token_bytes),
+        |version| ShaderConstants::for_context(version, limits),
+    )
 }
 
 fn compile_artifact_configured(
     source: &str,
     stage: validate::ShaderStage,
     extensions: ShaderExtensions,
+    token_limit: Option<usize>,
     constants: impl FnOnce(u32) -> ShaderConstants,
 ) -> Result<CompiledShader, CompileError> {
-    let prepared = preprocess::prepare(source, extensions).map_err(CompileError::Parse)?;
+    let prepared =
+        preprocess::prepare(source, extensions, token_limit).map_err(CompileError::Parse)?;
     let mut constants = constants(prepared.version.unwrap_or(100));
     constants.legacy_draw_buffers = extensions.ext_draw_buffers;
-    if let Some(token) = prepared
-        .tokens
-        .iter()
-        .find(|token| token.span.end - token.span.start > constants.limits.max_token_bytes)
-    {
-        return Err(CompileError::Parse(Error::new(
-            ErrorKind::TokenTooLong {
-                limit: constants.limits.max_token_bytes,
-            },
-            prepared.source_map.original(token.span),
-        )));
-    }
     let mut tu = parse_prepared(
         prepared,
         stage == validate::ShaderStage::Fragment,
@@ -547,7 +541,7 @@ fn parse_source_for_stage(
     stage: validate::ShaderStage,
 ) -> Result<TranslationUnit, Error> {
     parse_prepared(
-        preprocess::prepare(source, ShaderExtensions::default())?,
+        preprocess::prepare(source, ShaderExtensions::default(), None)?,
         stage == validate::ShaderStage::Fragment,
         1,
     )

@@ -13,7 +13,7 @@ pub(super) fn check(
     limits: StageLocationLimits,
     errors: &mut Vec<WebGlDiagnostic>,
 ) {
-    check_varying_arrays(tu, stage, errors);
+    check_interface_types(tu, stage, errors);
     if tu.effective_version() < 300 {
         return;
     }
@@ -105,7 +105,7 @@ pub(super) fn check(
     }
 }
 
-fn check_varying_arrays(
+fn check_interface_types(
     tu: &TranslationUnit,
     stage: ShaderStage,
     errors: &mut Vec<WebGlDiagnostic>,
@@ -114,6 +114,33 @@ fn check_varying_arrays(
         let ExternalDecl::Global(global) = declaration else {
             continue;
         };
+        let kind = global.ty.kind;
+        let float = matches!(
+            kind,
+            TypeKind::Float | TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4
+        ) || kind.matrix_dimensions().is_some();
+        if tu.effective_version() == 100 {
+            // ESSL 1.00 sections 4.3.3 and 4.3.5. Varyings can be arrays
+            // of floating-point types; attributes cannot be arrays.
+            let invalid = match global.storage {
+                StorageQualifier::Attribute => {
+                    !float || global.array_length.is_some() || global.array_length_expr.is_some()
+                },
+                StorageQualifier::Varying => !float,
+                _ => false,
+            };
+            if invalid {
+                error(
+                    errors,
+                    global,
+                    format!(
+                        "invalid ESSL 1.00 {:?} type for `{}`",
+                        global.storage, global.name
+                    ),
+                );
+            }
+            continue;
+        }
         if global.array_length.is_none()
             || !matches!(
                 (stage, global.storage),
@@ -124,7 +151,6 @@ fn check_varying_arrays(
         {
             continue;
         }
-        let kind = global.ty.kind;
         let integer = matches!(
             kind,
             TypeKind::Int
@@ -136,10 +162,6 @@ fn check_varying_arrays(
                 | TypeKind::Uvec3
                 | TypeKind::Uvec4
         );
-        let float = matches!(
-            kind,
-            TypeKind::Float | TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4
-        ) || kind.matrix_dimensions().is_some();
         if !(float
             || (tu.effective_version() == 300
                 && integer

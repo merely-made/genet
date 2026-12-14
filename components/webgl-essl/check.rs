@@ -27,6 +27,7 @@ use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
 mod functions;
 pub(crate) use functions::FunctionFacts;
+mod operators;
 mod registry;
 mod typing;
 mod uses;
@@ -190,6 +191,9 @@ pub enum TypeDiagnosticKind {
         name: String,
         reason: &'static str,
     },
+    InvalidOperatorOperand {
+        operator: &'static str,
+    },
     /// Ternary condition is not `bool`.
     TernaryCondNotBool {
         cond: TypeKind,
@@ -293,18 +297,18 @@ impl fmt::Display for DiagnosticDisplay<'_> {
             TypeDiagnosticKind::AssignTypeMismatch { lhs, rhs } => {
                 write!(f, "{line}:{col}: cannot assign {rhs:?} to {lhs:?}")
             },
-            TypeDiagnosticKind::TernaryCondNotBool { cond } => {
-                write!(
-                    f,
-                    "{line}:{col}: ternary condition must be bool, got {cond:?}"
-                )
-            },
-            TypeDiagnosticKind::TernaryBranchMismatch { then, else_ } => {
-                write!(
-                    f,
-                    "{line}:{col}: ternary branches differ: then is {then:?}, else is {else_:?}"
-                )
-            },
+            TypeDiagnosticKind::InvalidOperatorOperand { operator } => write!(
+                f,
+                "{line}:{col}: invalid operand for `{operator}`: array, struct containing an array, or void"
+            ),
+            TypeDiagnosticKind::TernaryCondNotBool { cond } => write!(
+                f,
+                "{line}:{col}: ternary condition must be bool, got {cond:?}"
+            ),
+            TypeDiagnosticKind::TernaryBranchMismatch { then, else_ } => write!(
+                f,
+                "{line}:{col}: ternary branches differ: then is {then:?}, else is {else_:?}"
+            ),
             TypeDiagnosticKind::InvalidSwizzle { base, field } => {
                 write!(f, "{line}:{col}: invalid swizzle `.{field}` on {base:?}")
             },
@@ -430,6 +434,7 @@ struct TypeChecker {
     /// list in source order. Built at translation-unit Pre time
     /// from `ExternalDecl::Struct` entries.
     structs: Vec<StructEntry>,
+    array_structs: HashSet<u32>,
     uniform_blocks: Vec<StructEntry>,
     /// Struct tag name → its registry index. Populated alongside
     /// `structs`. Anonymous structs are not registered here.
@@ -508,6 +513,7 @@ impl TypeChecker {
             call_outputs: HashSet::new(),
             for_loop_counters: HashSet::new(),
             structs: Vec::new(),
+            array_structs: HashSet::new(),
             uniform_blocks: Vec::new(),
             struct_name_to_idx: HashMap::new(),
         }
@@ -660,6 +666,13 @@ impl TypeChecker {
                 }
                 let fields = s.fields.iter().map(AggregateField::from).collect();
                 let idx = self.structs.len() as u32;
+                // Fields refer to earlier declarations. Cache transitive array
+                // membership once rather than walking the type tree at each use.
+                if s.fields.iter().any(|field| {
+                    field.array_length.is_some() || self.struct_has_array(field.ty.kind)
+                }) {
+                    self.array_structs.insert(idx);
+                }
                 if let Some(n) = &s.name {
                     self.struct_name_to_idx.insert(n.clone(), idx);
                 }
@@ -1027,17 +1040,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                         result = self.record_binary(step.op, lhs, rhs, step.span);
                     }
                 },
-                Expr::Sequence { operands, span } => {
-                    if let Some(last) = operands.last() {
-                        let last = last.span();
-                        if let Some(&kind) = self.types.get(&last) {
-                            self.types.insert(*span, kind);
-                        }
-                        if let Some(&extent) = self.arrays.get(&last) {
-                            self.arrays.insert(*span, extent);
-                        }
-                    }
-                },
+                Expr::Sequence { operands, span } => self.sequence(operands, *span),
                 Expr::Unary { op, expr, span } => {
                     if let Some(t) = self.types.get(&expr.span()).copied() {
                         match unary_result(*op, t) {
@@ -1112,32 +1115,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     then,
                     else_,
                     span,
-                } => {
-                    let ct = self.types.get(&cond.span()).copied();
-                    let tt = self.types.get(&then.span()).copied();
-                    let et = self.types.get(&else_.span()).copied();
-                    if let Some(ct) = ct {
-                        if ct != TypeKind::Bool {
-                            self.diagnostics.push(TypeDiagnostic {
-                                kind: TypeDiagnosticKind::TernaryCondNotBool { cond: ct },
-                                span: *span,
-                            });
-                        }
-                    }
-                    if let (Some(tt), Some(et)) = (tt, et) {
-                        if tt == et {
-                            self.types.insert(*span, tt);
-                        } else {
-                            self.diagnostics.push(TypeDiagnostic {
-                                kind: TypeDiagnosticKind::TernaryBranchMismatch {
-                                    then: tt,
-                                    else_: et,
-                                },
-                                span: *span,
-                            });
-                        }
-                    }
-                },
+                } => self.ternary(cond, then, else_, *span),
                 Expr::Member {
                     base, field, span, ..
                 } => {

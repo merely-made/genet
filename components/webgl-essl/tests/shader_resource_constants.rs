@@ -183,3 +183,53 @@ fn token_limit_is_context_owned_and_applied_to_expanded_tokens() {
         }
     }
 }
+
+#[test]
+fn macro_definitions_use_the_context_limit_before_expansion() {
+    for (version, limit) in [("", 256), ("", 1024), ("#version 300 es\n", 1024)] {
+        let compile = |source: &str, stage| {
+            compile_artifact_for_context(
+                source,
+                stage,
+                ContextShaderLimits {
+                    max_token_bytes: limit,
+                    ..limits()
+                },
+                ShaderExtensions::default(),
+            )
+        };
+        let fragment = compile(
+            &format!("{version}precision mediump float; void main() {{}}"),
+            ShaderStage::Fragment,
+        )
+        .unwrap();
+        for directive in [
+            "#define $ 1",
+            "#define UNUSED $",
+            "#define MASK(x) $ + x\n#undef MASK",
+            "#define ARG($) 1",
+            "#define F(x) x\n#define BODY F($)",
+        ] {
+            let shader = |n| {
+                format!(
+                    "{version}{}\nvoid main() {{ gl_Position=vec4(1.); }}",
+                    directive.replace('$', &"x".repeat(n))
+                )
+            };
+            let vertex = compile(&shader(limit), ShaderStage::Vertex).unwrap();
+            link_compiled(&vertex, &fragment).unwrap();
+            let source = shader(limit + 1);
+            let Err(CompileError::Parse(err)) = compile(&source, ShaderStage::Vertex) else {
+                panic!("accepted oversized definition: {directive} at {limit}");
+            };
+            assert_eq!(err.kind, webgl_essl::ErrorKind::TokenTooLong { limit });
+            assert_eq!(&source[err.span.start..err.span.end], "x".repeat(limit + 1));
+        }
+        let long = "x".repeat(limit + 1);
+        let inactive = format!(
+            "{version}#if 0\n#define UNUSED {long}\n#endif\n#define VALUE 1. /* {long} */\n\
+             void main() {{ gl_Position = vec4(VALUE); }}"
+        );
+        compile(&inactive, ShaderStage::Vertex).unwrap();
+    }
+}

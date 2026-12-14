@@ -76,7 +76,7 @@ impl WebGlContext {
         if location.program != program_id {
             return Err(WebGlError::InvalidOperation);
         }
-        let program = &self.programs[&program_id];
+        let program = self.programs.get(&program_id).ok_or(WebGlError::InvalidOperation)?;
         let (index, element) = match location.slot {
             UniformSlot::BlockMember { index, element } => (index, element),
             UniformSlot::Sampler { index } => {

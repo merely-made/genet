@@ -178,11 +178,11 @@ impl WebGlContext {
         program: WebGlProgramId,
         shader: WebGlShaderId,
     ) -> Result<(), WebGlError> {
-        let stage = self.shaders[&shader].stage;
+        let stage = self.shaders.get(&shader).ok_or(WebGlError::InvalidValue)?.stage;
         let attachment = self
             .programs
             .get_mut(&program)
-            .expect("validated program")
+            .ok_or(WebGlError::InvalidValue)?
             .attachment_mut(stage);
         if *attachment != Some(shader) {
             return Err(WebGlError::InvalidOperation);
@@ -200,13 +200,12 @@ impl WebGlContext {
         }
         self.canvas.queue.flush();
         self.retire_locations(program);
-        let Some((vertex_shader_id, fragment_shader_id)) =
-            self.programs.get(&program).and_then(|program| {
-                Some((
-                    program.attached_vertex_shader?,
-                    program.attached_fragment_shader?,
-                ))
-            })
+        let Some(object) = self.programs.get(&program) else {
+            self.record_error(WebGlError::InvalidValue);
+            return;
+        };
+        let (Some(vertex_shader_id), Some(fragment_shader_id)) =
+            (object.attached_vertex_shader, object.attached_fragment_shader)
         else {
             self.set_program_link_failure(program, "program link failed: missing shader stage");
             return;
@@ -234,10 +233,7 @@ impl WebGlContext {
         }
         let vertex_compiled = vertex_shader.compiled.as_ref().expect("checked above");
         let fragment_compiled = fragment_shader.compiled.as_ref().expect("checked above");
-        let feedback = match self.programs[&program]
-            .feedback
-            .link(vertex_compiled, fragment_compiled)
-        {
+        let feedback = match object.feedback.link(vertex_compiled, fragment_compiled) {
             Ok(capture) => capture,
             Err(error) => {
                 self.set_program_link_failure(
@@ -471,7 +467,10 @@ impl WebGlContext {
             .strip_suffix(']')
             .and_then(|name| name.rsplit_once('['));
         let (base, element) = match indexed_name {
-            Some((base, element)) => (base, element.parse::<u32>().ok()?),
+            Some((base, element)) if element.bytes().all(|b| b.is_ascii_digit()) => {
+                (base, element.parse::<u32>().ok()?)
+            },
+            Some(_) => return None,
             None => (name, 0),
         };
         let active = reflection.active_uniforms.iter().find(|uniform| {

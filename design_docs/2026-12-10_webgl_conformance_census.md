@@ -965,6 +965,56 @@ fonts kept their controls. The separate Canvas 2D text selection stayed
 at 12/22: eight checks need FontFace or document.fonts and two concern
 variation-selector widths. Local evidence: `Code/testing/genet/fleet-fonts-1214/`.
 
+## O-PC dEQP replays (2026-12-14)
+
+Windows, RTX Vulkan, release runner, served production host. Same lock as
+`bc3d86871e7`, same 90 s deadline and 105 s watchdog. These local replays
+do not replace any fleet results. On the pre-change build, Bole panicked
+in Naga 30.0.2 at `back/spv/block.rs:641` on both uniform pages. Vano
+panicked on `random` and hit the harness timeout on `value_initial`.
+
+| WebGL 2, uniformapi | Bole after, pass/fail | Vano after, pass/fail |
+|---|---:|---:|
+| random, ran | 9,713/51 | 9,713/51 |
+| value_initial, harness timeout | 20,214/96 | 16,330/64 |
+
+Neither is a page pass. The first reported compile failures include sampler
+arrays and sampler-valued struct fields. A standalone nested-struct shader
+reproduced the panic before the fix. Its SPIR-V write, reflected offsets
+and a separate nonzero Vulkan draw now pass.
+
+The separate unscored runs sample the first check and every 1,024th
+thereafter. A sample identifies reached code, not the time spent in a
+particular function. For example, “Pixel is in the edge” is the assertion
+*label*, not evidence that the assertion failed.
+
+| Page | Engine | Wall s | Process CPU s | GL dispatch ms (readback ms) | Checks reached |
+|---|---|---:|---:|---:|---:|
+| draw/random | Bole | 105.1 | 103.1 | 141 (34) | 1,592,685 |
+| draw/random | Vano | 105.1 | 123.2 | 68 (18) | 567,798 |
+| buffercopy | Bole | 105.1 | 103.3 | 660 (394) | 43,362 |
+| buffercopy | Vano | 105.1 | 117.2 | 322 (192) | 20,939 |
+| referencecontext | Bole | 49.5 | 47.4 | 0.10 (0) | 206,390 |
+| referencecontext | Vano | 105.1 | 121.7 | 0.12 (0) | 199,550 |
+
+Only Bole's reference context completed (all checks passed). Process CPU
+sums threads. Builds ran concurrently; absolute throughput varies. All six
+last samples had no GL operation in flight. Even the longest observed
+command took under 6.5 ms. Readback is part of dispatch, not additional.
+
+- `draw/random` advances through numbered cases. The repeated checks are
+  edge guards in `modules/shared/glsDrawTests.js`'s pixel-neighborhood
+  comparisons, not a single draw waiting for completion.
+- `buffercopy` advances through binding pairs. Its recurring 16-bit index
+  check is in `modules/shared/glsBufferTestUtil.js:computeIndices`, which
+  generates the verification grid in JS.
+- `framework/opengl/simplereference/referencecontext` reaches DrawElements
+  on both engines. The sample is in the software rasterizer's
+  `framework/referencerenderer/rrRenderer.js:getCoverageBit`. An earlier
+  counter-only Vano run reached 206,388 checks by the same watchdog.
+  This is a throughput difference on these runs. The traces do not assign
+  every other dEQP timeout to the same cause.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

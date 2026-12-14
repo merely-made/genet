@@ -164,6 +164,49 @@ fn repeated_lookup_is_bounded_and_batched_draws_observe_uniform_order() {
 }
 
 #[test]
+fn nested_matrix_columns_render_and_array_handles_expire() {
+    let mut gl = make_context(4, 4);
+    gl.profile = Profile::WebGl2;
+    let program = gl.create_program_from_essl(
+        "#version 300 es\nin vec2 p; void main(){gl_Position=vec4(p,0.,1.);}",
+        "#version 300 es\nprecision highp float;
+         struct S { mat3x2 m; float tail; };
+         uniform S u; uniform float gain[2]; uniform float unused;
+         out vec4 color;
+         void main(){color=vec4(u.m[0].x,u.m[2].y,u.tail,gain[1]);}",
+    ).unwrap();
+    gl.use_program(Some(program));
+    triangle(&mut gl);
+    let location = |gl: &mut WebGlContext, name: &str| {
+        gl.dispatch(Command::GetUniformLocation { program: ObjectId(program.0), name: name.into() })
+    };
+    for name in ["unused", "gain[2]", "gain[+1]", "u.tail[0]"] {
+        assert!(matches!(location(&mut gl, name), Reply::Null), "{name}");
+    }
+    let Reply::Object(matrix) = location(&mut gl, "u.m") else { panic!("matrix") };
+    let Reply::Object(tail) = location(&mut gl, "u.tail") else { panic!("tail") };
+    let Reply::Object(alpha) = location(&mut gl, "gain[1]") else { panic!("array") };
+    gl.dispatch(Command::UniformMatrix3x2fv {
+        location: matrix,
+        transpose: false,
+        data: UniformList { values: vec![1., 0., 0., 0., 0., 0.25], src_offset: 0, src_length: 0 },
+    });
+    gl.uniform1f(gl.live_uniform(tail).unwrap(), 0.5);
+    gl.uniform1f(gl.live_uniform(alpha).unwrap(), 1.);
+    gl.draw_arrays(PrimitiveMode::Triangles, 0, 3);
+    assert_eq!(gl.get_error(), WebGlError::NoError);
+    assert_eq!(gl.read_pixels(1, 1, 1, 1).unwrap(), [255, 64, 128, 255]);
+    gl.link_program(program);
+    for handle in [matrix, tail, alpha] {
+        assert!(matches!(gl.get_uniform(program, handle), Err(WebGlError::InvalidOperation)));
+    }
+    let Reply::Object(live) = location(&mut gl, "gain[1]") else { panic!("relinked") };
+    gl.use_program(None);
+    gl.dispatch(Command::Delete { kind: ObjectKind::Program, object: ObjectId(program.0) });
+    assert_eq!(gl.live_uniform(live), Err(WebGlError::InvalidOperation));
+}
+
+#[test]
 fn both_stages_reach_sixteen_units_and_share_one_integer_table() {
     let mut gl = make_context(2, 2);
     gl.profile = Profile::WebGl2;

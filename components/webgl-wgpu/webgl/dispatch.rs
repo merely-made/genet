@@ -404,7 +404,7 @@ impl WebGlContext {
                 let Some(location) = self.get_uniform_location(id, &name) else {
                     return Ok(Reply::Null);
                 };
-                Reply::Object(self.uniform_handle(location))
+                Reply::Object(self.uniform_handle(location)?)
             },
             GetUniform { program, location } => {
                 let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);

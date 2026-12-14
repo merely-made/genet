@@ -38,6 +38,8 @@ struct Progress {
     last_completed: &'static str,
     scheduled: Option<Schedule>,
     khronos_assertions: u64,
+    /// Bounded example from the active dEQP loop, never a scoring input.
+    sampled_assertion: Option<String>,
     dispatches: u64,
     dispatch_us: u64,
     readback_us: u64,
@@ -189,13 +191,20 @@ struct Assertion;
 
 impl<E: ScriptEngine> NativeFn<E> for Assertion {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        CURRENT.with_borrow(|page| {
-            if let Some(page) = page {
+        if let Some(page) = CURRENT.with_borrow(Clone::clone) {
+            let sample = {
                 let mut p = page.lock().unwrap();
                 p.khronos_assertions += 1;
                 p.last_completed = "assertion";
+                p.khronos_assertions % 1024 == 1
+            };
+            if sample {
+                // Never hold the sampler lock across a VM call.
+                let value = cx.arg(0);
+                let name = cx.value_to_string(&value)?;
+                page.lock().unwrap().sampled_assertion = Some(name.chars().take(160).collect());
             }
-        });
+        }
         Ok(cx.undefined())
     }
 }
@@ -206,7 +215,7 @@ pub(crate) fn observe<E: ScriptEngine>(rt: &mut Runtime<E>) -> Result<(), String
     };
     let realm = rt.top_realm();
     rt.engine_mut()
-        .set_function_in_realm::<Assertion>(realm, "__genetObserveCheck", 0)
+        .set_function_in_realm::<Assertion>(realm, "__genetObserveCheck", 1)
         .map_err(|error| format!("install diagnostic counter: {error:?}"))?;
     rt.eval(r#"
         ((reporter, path, observe) => {
@@ -214,7 +223,10 @@ pub(crate) fn observe<E: ScriptEngine>(rt: &mut Runtime<E>) -> Result<(), String
             const report = reporter.reportResults;
             reporter.reportResults = (pagePath, success, message, skipped) => {
                 report(pagePath, success, message, skipped);
-                if (pagePath === path && !skipped) observe();
+                // Only pass small primitive strings. Coercing an object twice
+                // could run author code that changes the test's behaviour.
+                if (pagePath === path && !skipped)
+                    observe(typeof message === 'string' && message.length <= 512 ? message : '');
             };
         })(window.parent.webglTestHarness, window.location.pathname, globalThis.__genetObserveCheck);
     "#).map_err(|error| format!("observe diagnostic checks: {error:?}"))?;
@@ -323,6 +335,7 @@ fn synchronous_checks_are_visible_without_changing_late_failures() {
         assert_eq!(result["khronos"]["pass"], 2048, "{result:#}");
         assert_eq!(result["khronos"]["fail"], 1, "{result:#}");
         assert_eq!(progress.lock().unwrap().khronos_assertions, 2049);
+        assert_eq!(progress.lock().unwrap().sampled_assertion.as_deref(), Some("late"));
     }
 }
 

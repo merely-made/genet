@@ -132,7 +132,7 @@ pub(super) fn register(
     if members.is_empty() {
         return Ok((HashMap::new(), None));
     }
-    let (struct_ty, value_slots) = emit_struct(b, &members, index_ty, offset);
+    let (struct_ty, value_slots) = emit_struct(b, &members, index_ty, offset, None);
     b.decorate(struct_ty, Decoration::Block, []);
     let ptr_uniform = b.type_pointer(None, StorageClass::Uniform, struct_ty);
     let var = b.variable(ptr_uniform, None, StorageClass::Uniform, None);
@@ -163,6 +163,7 @@ fn emit_struct(
     members: &[Member],
     padding_word: Word,
     size: u32,
+    nested_vec2: Option<Word>,
 ) -> (Word, Vec<u32>) {
     // Materialize gaps so the intended offsets survive Naga's WGSL writer.
     let mut slots = Vec::new();
@@ -173,7 +174,20 @@ fn emit_struct(
             slots.push((padding_word, offset));
         }
         value_slots.push(slots.len() as u32);
-        slots.push((member.ty, member.offset));
+        // Naga's SPIR-V writer adapts two-row uniform matrices in the block
+        // and array elements, but doesn't recurse into struct-valued fields.
+        // There it would look up a compatibility type it never registered.
+        // Materialize adjacent vec2 slots at the *same* offsets. Wrapping the
+        // columns in another struct would move a scalar following a mat3x2.
+        if let Some(vec2) = nested_vec2.filter(|_| member.matrix_stride == Some(8)) {
+            slots.extend(
+                (0..member.size)
+                    .step_by(8)
+                    .map(|n| (vec2, member.offset + n)),
+            );
+        } else {
+            slots.push((member.ty, member.offset));
+        }
         end_of_previous = member.offset + member.size;
     }
     for offset in (end_of_previous..size).step_by(4) {
@@ -189,6 +203,14 @@ fn emit_struct(
         );
     }
     for (logical, (&index, member)) in value_slots.iter().zip(members).enumerate() {
+        if nested_vec2.is_some() && member.matrix_stride == Some(8) {
+            b.member_name(
+                struct_ty,
+                index,
+                format!("{MEMBER_NAME_PREFIX}{logical}_cols_{}", member.size / 8),
+            );
+            continue;
+        }
         b.member_name(struct_ty, index, format!("{MEMBER_NAME_PREFIX}{logical}"));
         if let Some(stride) = member.matrix_stride {
             b.member_decorate(struct_ty, index, Decoration::ColMajor, []);
@@ -234,7 +256,13 @@ fn uniform_element(
         });
     }
     let size = end.checked_add(15).ok_or_else(overflow)? / 16 * 16;
-    let (ty, slots) = emit_struct(b, &members, numeric.int_types[0], size);
+    let (ty, slots) = emit_struct(
+        b,
+        &members,
+        numeric.int_types[0],
+        size,
+        Some(numeric.float_types[1]),
+    );
     let fields = members
         .into_iter()
         .zip(slots)
@@ -284,6 +312,29 @@ pub(super) fn load_value(
     let mut values = Vec::with_capacity(fields.len());
     for (index, field) in fields.iter().enumerate() {
         let field_kind = ctx.struct_types[struct_index as usize].field_types[index];
+        if let Some((columns, 2)) = field_kind.matrix_dimensions() {
+            let vec2 = spv_type_for_kind(ctx, TypeKind::Vec2).expect("vec2 type");
+            let ptr = ctx.b.type_pointer(None, StorageClass::Uniform, vec2);
+            let mut parts = Vec::with_capacity(columns as usize);
+            for col in 0..columns {
+                let slot = int_constant(ctx, (field.member_index + col) as i32);
+                let address = ctx
+                    .b
+                    .access_chain(ptr, None, pointer, [slot])
+                    .map_err(build_error)?;
+                parts.push(
+                    ctx.b
+                        .load(vec2, None, address, None, [])
+                        .map_err(build_error)?,
+                );
+            }
+            values.push(
+                ctx.b
+                    .composite_construct(field.pointee_type, None, parts)
+                    .map_err(build_error)?,
+            );
+            continue;
+        }
         let pointer_type = ctx
             .b
             .type_pointer(None, StorageClass::Uniform, field.pointee_type);
@@ -307,12 +358,20 @@ pub(super) fn emitted_members(
 ) -> Vec<EmittedUniformMember> {
     let mut layout = Vec::new();
     for (member_index, member) in members.iter().enumerate() {
-        let Some(logical_index) = member
+        let Some(slot) = member
             .name
             .as_deref()
             .and_then(|name| name.strip_prefix(MEMBER_NAME_PREFIX))
-            .and_then(|index| index.trim_end_matches('_').parse::<u32>().ok())
+            .map(|name| name.trim_end_matches('_'))
         else {
+            continue;
+        };
+        let (index, columns) = slot
+            .split_once("_cols_")
+            .map_or((slot, None), |(index, count)| {
+                (index, count.parse::<u32>().ok())
+            });
+        let Ok(logical_index) = index.parse::<u32>() else {
             continue;
         };
         let (element_type, array_stride) = match module.types[member.ty].inner {
@@ -340,9 +399,9 @@ pub(super) fn emitted_members(
             logical_index,
             member_index: member_index as u32,
             offset: member.offset,
-            size: layouter[member.ty].size,
+            size: layouter[member.ty].size * columns.unwrap_or(1),
             array_stride,
-            matrix_stride,
+            matrix_stride: columns.map(|_| layouter[member.ty].size).or(matrix_stride),
             fields,
         });
     }

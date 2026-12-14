@@ -25,21 +25,19 @@ impl WebGlContext {
 
     // A JS lookup still creates a fresh wrapper. The numeric handle names
     // one resolved slot (including its array element) in one link generation.
-    pub(super) fn uniform_handle(&mut self, location: WebGlUniformLocation) -> ObjectId {
-        if let Some(&id) = self.programs[&location.program]
-            .locations
-            .get(&location.slot)
-        {
-            return id;
+    pub(super) fn uniform_handle(&mut self, location: WebGlUniformLocation) -> Result<ObjectId, WebGlError> {
+        let program = self.programs.get(&location.program).ok_or(WebGlError::InvalidOperation)?;
+        if let Some(&id) = program.locations.get(&location.slot) {
+            return Ok(id);
         }
         let id = self.allocate_object(ObjectKind::UniformLocation);
         self.programs
             .get_mut(&location.program)
-            .unwrap()
+            .ok_or(WebGlError::InvalidOperation)?
             .locations
             .insert(location.slot, id);
         self.uniform_locations.insert(id, location);
-        id
+        Ok(id)
     }
 
     pub(super) fn retire_locations(&mut self, id: WebGlProgramId) {

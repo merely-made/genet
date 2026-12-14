@@ -305,13 +305,13 @@ impl WebGlContext {
                     return Err(WebGlError::InvalidValue);
                 }
                 let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
-                let program = self.programs.get_mut(&id).expect("live program");
+                let program = self.programs.get_mut(&id).ok_or(WebGlError::InvalidOperation)?;
                 program.feedback.requested = names;
                 program.feedback.requested_mode = mode;
             },
             Varying { program, index } => {
                 let id = WebGlProgramId(self.require_object(program, ObjectKind::Program)?);
-                let program = &self.programs[&id];
+                let program = self.programs.get(&id).ok_or(WebGlError::InvalidOperation)?;
                 if !program.link_status {
                     return Err(WebGlError::InvalidOperation);
                 }
@@ -457,7 +457,7 @@ impl WebGlContext {
             _ => return Err(WebGlError::InvalidEnum),
         };
         let program = self.current_program.ok_or(WebGlError::InvalidOperation)?;
-        let state = &self.programs[&program].feedback;
+        let state = &self.programs.get(&program).ok_or(WebGlError::InvalidOperation)?.feedback;
         let shader = state.shader.as_ref().ok_or(WebGlError::InvalidOperation)?;
         let separate = state.separate();
         let slots = if separate { shader.varyings.len() } else { 1 };

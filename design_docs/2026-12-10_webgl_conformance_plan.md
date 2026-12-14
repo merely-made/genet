@@ -805,6 +805,16 @@ attachments and supported sample counts can also differ by device.
 
 ## Findings
 
+- 2026-12-14, D. On O-PC the two uniform pages reach the same missing
+  entry in Naga 30.0.2's SPIR-V writer. A uniform field that is itself a
+  struct can contain a matrix with two rows. The writer loads it as an
+  adapted matrix but never registered the enclosing struct for adaptation.
+  Genet now emits adjacent vec2 columns in that case, reconstructs the
+  logical matrix and reflects its original span and stride. Keeping a
+  scalar immediately after mat3x2 in the test catches accidental padding.
+  Both engines now finish `random` with compile failures. `value_initial`
+  remains a harness timeout. See the [O-PC replays](2026-12-10_webgl_conformance_census.md#o-pc-deqp-replays-2026-12-14).
+
 - 2026-12-14: A. `webgl_census.py run --diagnose` creates a separate
   unscored invocation. The observer samples child CPU externally while
   `webgl_census/diagnostics.rs` records assertion progress, scheduler
@@ -1602,3 +1612,7 @@ attachments and supported sample counts can also differ by device.
   CPU and compiler stops to D and the reserved-word failures to E.
 - 2026-12-14. T resolved fontconfig aliases and implicit text fallback on
   Linux. Texture formats, media decoding and the vendored suite are unchanged.
+- 2026-12-14. D repaired the nested matrix layout, checked program and
+  shader lookups through deletion and relinking, and added a bounded
+  assertion sample to the unscored watchdog trace. The uniform replays
+  are controls, not new passes in the sealed census.

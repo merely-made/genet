@@ -38,7 +38,7 @@ impl WebGlContext {
                 match pname {
                     0x8b81 => Reply::Bool(self.get_shader_compile_status(id)),
                     0x8b80 => Reply::Bool(!self.objects.contains_key(&shader)),
-                    0x8b4f => Reply::Int(match self.shaders[&id].stage {
+                    0x8b4f => Reply::Int(match self.shaders.get(&id).ok_or(WebGlError::InvalidValue)?.stage {
                         ShaderStage::Vertex => 0x8b31,
                         ShaderStage::Fragment => 0x8b30,
                     }),
@@ -54,7 +54,7 @@ impl WebGlContext {
                 if !self.extensions.has(extensions::DEBUG_SHADERS) {
                     return Err(WebGlError::InvalidOperation);
                 }
-                let shader = &self.shaders[&self.shader_name(shader)?];
+                let shader = self.shaders.get(&self.shader_name(shader)?).ok_or(WebGlError::InvalidValue)?;
                 let translation = shader.compiled.as_ref().map_or(
                     shader.previous_translation.as_str(),
                     webgl_essl::CompiledShader::wgsl,
@@ -62,7 +62,7 @@ impl WebGlContext {
                 Reply::Text(translation.to_owned())
             },
             GetShaderSource(shader) => {
-                Reply::Text(self.shaders[&self.shader_name(shader)?].source.clone())
+                Reply::Text(self.shaders.get(&self.shader_name(shader)?).ok_or(WebGlError::InvalidValue)?.source.clone())
             },
             GetShaderPrecisionFormat([stage, format]) => {
                 if !matches!(stage, 0x8b31 | 0x8b30) {
@@ -94,7 +94,7 @@ impl WebGlContext {
                 Reply::None
             },
             GetAttachedShaders(program) => {
-                let program = &self.programs[&self.program_name(program)?];
+                let program = self.programs.get(&self.program_name(program)?).ok_or(WebGlError::InvalidValue)?;
                 Reply::ObjectList(
                     [
                         program.attached_vertex_shader,

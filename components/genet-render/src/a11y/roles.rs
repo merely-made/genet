@@ -163,14 +163,22 @@ pub const ARIA_1_2_ROLES: &[&str] = &[
     "treeitem",
 ];
 
-/// The role a space-separated `role` value names: its first token that is a
-/// WAI-ARIA 1.2 role (or one the enum models, such as `image`), lowercased.
-/// The winner may be a role Genet does not model; `None` means no real role.
+/// Concrete roles from the WAI-ARIA Graphics Module 1.0, separate from
+/// the core list above. They participate in the same ordered token search.
+const GRAPHICS_ROLES: &[&str] = &["graphics-document", "graphics-object", "graphics-symbol"];
+
+/// The first recognised token in a space-separated role list, lowercased.
+/// Core, graphics and modelled aliases such as `image` compete in source
+/// order. The winner need not have a neutral role in Genet.
 pub fn first_role_token(value: &str) -> Option<String> {
     value
         .split_ascii_whitespace()
         .map(str::to_ascii_lowercase)
-        .find(|token| ARIA_1_2_ROLES.contains(&token.as_str()) || modelled(token))
+        .find(|token| {
+            ARIA_1_2_ROLES.contains(&token.as_str())
+                || GRAPHICS_ROLES.contains(&token.as_str())
+                || modelled(token)
+        })
 }
 
 /// The winning role token of `node`'s `role` attribute (see
@@ -293,6 +301,33 @@ mod tests {
             role_of("<button id=t role='Marquee grid'>b</button>"),
             Button
         );
+    }
+
+    #[test]
+    fn graphics_roles_win_in_source_order_without_changing_the_core_list() {
+        for token in ["graphics-document", "graphics-object", "graphics-symbol"] {
+            assert!(!super::ARIA_1_2_ROLES.contains(&token));
+            let value = format!("bogus\t{}\nbutton", token.to_ascii_uppercase());
+            assert_eq!(super::first_role_token(&value).as_deref(), Some(token));
+            assert_eq!(
+                super::first_role_token(&format!("grid {token}")).as_deref(),
+                Some("grid")
+            );
+            // Recognised but not modelled: retain the native role, never the later token.
+            assert_eq!(
+                role_of(&format!("<h2 id=t role='{value}'>h</h2>")),
+                Heading { level: 2 }
+            );
+            assert_eq!(
+                role_of(&format!("<div id=t role='{value}'></div>")),
+                Unknown
+            );
+        }
+        assert_eq!(
+            role_of("<div id=t role='graphics-unknown grid'></div>"),
+            Grid
+        );
+        assert_eq!(super::first_role_token("graphics"), None);
     }
 
     #[test]

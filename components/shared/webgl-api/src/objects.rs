@@ -30,6 +30,8 @@ pub enum ObjectKind {
 pub enum BufferData {
     Size(i64),
     Bytes(Vec<u8>),
+    /// Source window outside the client view. Do not copy the backing store.
+    InvalidRange,
     Null,
 }
 

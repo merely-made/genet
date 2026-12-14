@@ -311,17 +311,6 @@
     var ctx = contextState(this);
     send(ctx, 'viewport', i32(x), i32(y), i32(w), i32(h));
   };
-  P.isContextLost = function() { var ctx = contextState(this); return ctx.lost || send(ctx, 'isContextLost') === '1'; };
-  P.getError = function() {
-    var ctx = contextState(this), error = ctx.pendingError;
-    ctx.pendingError = K.NO_ERROR;
-    if (error) return error;
-    if (ctx.invalidLossOperation) {
-      ctx.invalidLossOperation = false;
-      return K.INVALID_OPERATION;
-    }
-    return ctx.lost ? K.NO_ERROR : parseInteger(send(ctx, 'getError'), 10) | 0;
-  };
   installReadPixels(P);
   P.scissor = function(x, y, w, h) { send(contextState(this), 'scissor', i32(x), i32(y), i32(w), i32(h)); };
   P.getContextAttributes = function() {

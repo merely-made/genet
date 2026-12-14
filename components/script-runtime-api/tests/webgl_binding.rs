@@ -96,6 +96,8 @@ mod context_loss;
 mod blend;
 #[path = "webgl_binding/bitmap_sources.rs"]
 mod bitmap_sources;
+#[path = "webgl_binding/client_windows.rs"]
+mod client_windows;
 #[path = "webgl_binding/float_color.rs"]
 mod float_color;
 #[path = "webgl_binding/framebuffer_blit.rs"]

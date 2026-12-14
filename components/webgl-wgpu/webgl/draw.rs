@@ -102,7 +102,7 @@ impl WebGlContext {
             image_rows: self.bound_framebuffer.is_some(),
             fragment_window_height: (translated.fragment_window.y_bias
                 && self.bound_framebuffer.is_none())
-            .then_some(self.canvas.output.size.1),
+            .then_some(self.canvas.descriptor.size.1),
             depth_range: self
                 .depth
                 .override_key(translated.depth_range.vertex || translated.depth_range.fragment),
@@ -367,7 +367,7 @@ impl WebGlContext {
             image_rows: self.bound_framebuffer.is_some(),
             fragment_window_height: (translated.fragment_window.y_bias
                 && self.bound_framebuffer.is_none())
-            .then_some(self.canvas.output.size.1),
+            .then_some(self.canvas.descriptor.size.1),
             depth_range: self
                 .depth
                 .override_key(translated.depth_range.vertex || translated.depth_range.fragment),

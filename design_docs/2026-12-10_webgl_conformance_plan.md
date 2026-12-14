@@ -1,6 +1,6 @@
 # WebGL conformance plan (2026-12-10)
 
-**Status (2026-12-13): in progress.** The D1 matched production census is
+**Status (2026-12-14): in progress.** The D1 matched production census is
 sealed. The [review queue](#review-queue-2026-12-13) applies the matched
 hardware comparison to the open work. D2 through D6 remain open.
 
@@ -253,7 +253,7 @@ denominators come from `00_test_list.txt` version rules.
 
 ## Review queue (2026-12-13)
 
-**Status: first reviewed changes from A, V and E.** W14 landed in Genet
+**Status: reviewed changes from A, V, E and M.** W14 landed in Genet
 `3527c4e6d5f`, the 11 shader losses in `14a4640da15` and the shared key
 prefix fix in Vano `9258c680`. These do not close the entire lanes.
 Use the [served checkpoint corrections](2026-12-10_webgl_conformance_census.md#first-review-wave-2026-12-13)
@@ -266,12 +266,15 @@ intake lists and route cross-boundary cases to the proven code owner.
 
 ### Dispatch and review
 
-For the next dispatch, keep the existing priority and file ownership:
+Apply the [second review findings](2026-12-10_webgl_conformance_census.md#second-review-wave-2026-12-14)
+to the original briefs below. Keep the existing priority and file ownership:
 
-- M is the next independent claim. A still owes isolated replay, bounded
-  diagnostics and external sampling before D can take the measured stalls.
-- V still owes the full panic inventory, including the unreproduced bounds
-  and GC signatures. Route the now-executing `fbo_4_samples` timeout to A/D.
+- M recovered the four host losses and the eight Wasm upload cases.
+  Release and worker timeouts, multisample and uninitialized rendering
+  watchdogs, context attributes and API gaps remain separate findings.
+- V's 90-page inventory on T-PC still has three GC panics. Keep the 41
+  cross-adapter cases separate until S-PC repeats them. Route the 25
+  exposed font failures to T and the `fbo_4_samples` timeout to A/D.
 - E's remaining 91-case selection includes valid shaders that fail in
   lowering. Coordinate `gl_PointCoord` with G's point expansion before
   modifying that interface. Keep the two reserved-word watchdogs with A.
@@ -791,6 +794,23 @@ count comparison, not proof of an absent extension: the number of tested
 attachments and supported sample counts can also differ by device.
 
 ## Findings
+
+- 2026-12-14: W12. `webgl/allocation/budget.rs` separates the host's
+  aggregate limit from the enabled single-buffer limit. The default is
+  the larger of 2 GiB and 16 bytes per maximum-size 2D pixel. Embedders
+  can call `WebGlHost::set_webgl_memory_limit` and
+  `set_webgl_context_limit` (16 live contexts by default; zero blocks
+  admission). A staged image stays charged until the renderer retires it.
+  Loss probes and completion polling do not promote idle canvases.
+  `WebGlCanvas::resize` drops old attachments before replacement. Failure
+  after release loses the context. The canvas loss pump retires the handler
+  before notifying its listener. `webgl/compressed.js` selects the client
+  byte window before the synchronous upload copy; an invalid range reaches
+  backend validation without materializing the source.
+- 2026-12-14: W11. The Vano key-copy panic did not recur in the Linux
+  replay. Three cases still hit `nova_vm/src/heap/heap_bits.rs:101` during
+  GC. One later passed and another hit the watchdog. A clean retry cannot
+  clear the original failure. The stack identifies the stop, not its cause.
 
 - 2026-12-13: Pre-dispatch review audit against the live codebase and
   `linux-combined` journals established four corrections (ruled as W11 to W14):
@@ -1551,3 +1571,6 @@ attachments and supported sample counts can also differ by device.
   fontconfig alias/outline fallback in T, and hermetic served fetch plus
   reference-matched absent-extension scoring in A) and separating per-lane
   landing checks from post-wave full-matrix hardware sweeps.
+- 2026-12-14: Applied W12 to host budgets, resize, eviction, compositor
+  leases and client upload windows. Replayed the V inventory on T-PC
+  under W11. The matched hardware totals and release gates are unchanged.

@@ -141,7 +141,7 @@ impl WebGlContext {
     }
 
     pub(super) fn invalidate_fragment_window_pipelines(&mut self, previous_height: u32) {
-        if self.canvas.output.size.1 != previous_height {
+        if self.canvas.descriptor.size.1 != previous_height {
             for program in self.programs.values_mut() {
                 program
                     .pipelines
@@ -151,19 +151,23 @@ impl WebGlContext {
     }
 
     pub fn lose_context(&mut self) {
+        if self.lost {
+            return;
+        }
+        // A retained handler must still answer lost-context queries, but
+        // it must not keep the previous object stores or queue upload alive.
         self.lost = true;
-        self.extensions.reset();
-        self.pending_syncs.clear();
-        self.queries = queries::QueryState::default();
         self.pending_error = WebGlError::ContextLostWebgl;
-    }
-
-    pub fn restore_context(&mut self) -> Result<(), WebGlCanvasError> {
-        let (width, height) = self.canvas.output.size;
-        self.canvas.resize(width, height)?;
+        self.canvas.release_attachments();
+        self.canvas.queue = queue::DrawQueue::new(
+            self.canvas.device.clone(),
+            (*self.canvas.queue).clone(),
+        );
+        let (width, height) = self.canvas.descriptor.size;
         self.buffers.clear();
         self.buffer_types.clear();
         self.textures.clear();
+        self.incomplete_textures.clear();
         self.sampling_views = Default::default();
         self.gather = Default::default();
         self.texture_sampling.clear();
@@ -227,6 +231,13 @@ impl WebGlContext {
         self.scissor_test_enabled = false;
         self.depth = depth::DepthState::default();
         self.stencil = stencil::Stencil::default();
+        self.sample_coverage = multisample::SampleCoverage::default();
+    }
+
+    pub fn restore_context(&mut self) -> Result<(), WebGlCanvasError> {
+        self.lose_context();
+        let (width, height) = self.canvas.descriptor.size;
+        self.canvas.resize(width, height)?;
         self.lost = false;
         self.pending_error = WebGlError::NoError;
         self.initialize_drawing_buffer();

@@ -822,6 +822,74 @@ Local evidence under `Code/testing/genet/`: `webgl-wave-A-20261213/{pre,w14}/`,
 `webgl-wave-V-20261213/{pre-served,post-served}/` and `webgl-wave-E-20261213/`
 (`pre-probe.txt`, `pre/`, `post-v2/`, `pre-remaining/`, `post-v2-remaining/`).
 
+## Second review wave (2026-12-14)
+
+Served Genet `95730592c30`, Vano `9258c680`, same resolved SHA-256 as the
+first combined replay. Page deadline 90 seconds, external watchdog 105.
+These selections overlap. Keep them out of the matched totals.
+
+**M, RTX 4060 Laptop Vulkan 610.88.** Both engines reproduced the four
+profile-page losses. The enabled device allows 8,192² and a 256 MiB
+individual buffer. Seven 36 MiB contexts left 252 MiB charged. The old
+aggregate limit refused the eighth. With W12, both profiles on both
+engines passed context creation and destruction (51/51) and the stencil
+viewport (8/8). The latter charged 536,871,008 bytes with the two quad
+buffers, zero after loss. Replacing a presented 4×4 surface by 8×8
+succeeded under an exact 512-byte cap. At 256 bytes the replacement
+failed, lost the context and returned the charge to zero.
+
+In the first 32-case non-Wasm replay per engine, 27 retained identical
+terminal records. The fifth change was the WebGL 2 buffer sub-source case: 138 passes and
+48 failures became 178/178, matching Chromium. Its `verifyBufferData`
+reports each mismatched element but just one check per successful array.
+Both multisample-corruption profiles and `uninitialized-test-2` still hit
+the watchdog. Four reload/worker cases timed out in the harness.
+
+Independent review added the ordinary buffer page. It caught a Vano
+regression in both profiles: the native decoder rejected a shared view
+after 47 checks. Recognizing shared views by intrinsic brand and copying
+only the selected shared bytes into an ordinary view restored 74/74
+checks and also fixed the four SharedArrayBuffer texture checks per
+profile (8,086/4 to 8,090/0). Both engines passed all six client-window
+controls. Keep the failed `M-joinedM` run separate from the correction.
+In the final independent 17-page selection plus eight bounded Wasm
+cases, 13 Bole and 15 Vano results became full passes. The other 12
+and 10 records respectively were identical to baseline. Each engine
+passed 22/25 and hit the same three watchdogs.
+
+Each of the eight 2 GiB/4 GiB Wasm cases ran in a separate Windows job
+limited to 5,632 MiB. Both engines allocated the fixture and failed while
+copying a large source for a four-byte transfer. Selecting the requested
+window before copying gave 26/26 checks per engine across buffer and
+texture uploads. These are actual transfer checks, not passes through
+the fixture's allocation-failure branch.
+
+**V, T-PC, AMD Radeon Graphics (RADV Renoir), Vulkan, Mesa 26.2.8.**
+The 90 historical Vano panics and five adjacent controls produced one
+terminal each per engine. Only the 49 T-PC cases are hardware matched.
+S-PC was unreachable. Its 41 cases ran on T-PC as cross-adapter checks.
+The table excludes the five controls.
+
+| Engine | Origin | Clean | Failed | Harness timeout | Watchdog | Panic |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Vano | T-PC | 21 | 13 | 4 | 10 | 1 |
+| Vano | S-PC | 17 | 13 | 3 | 6 | 2 |
+| Bole | T-PC | 26 | 15 | 3 | 5 | 0 |
+| Bole | S-PC | 23 | 13 | 1 | 4 | 0 |
+
+Both losses passed again (115 and 7 checks). Of Vano's 38 clean pages,
+35 had joint reference passes. All 25 canvas overlaps now reported font
+failures. Three GC panics reached `heap_bits.rs:101` during typed-array
+iterator construction. In an independent ten-case replay,
+`uniform-samplers-test` panicked again, `cube_linear_never` passed
+2,713 checks and `cube_nearest_less_or_equal` hung. Retain the first
+outcomes. The three half-float controls ran 91/177/177 checks against
+Chromium's 104/204/204, so they remain shorter paths.
+
+Local evidence under `Code/testing/genet/`: `webgl-wave-M-20261214/`,
+`webgl-wave-review-20261214/` and `webgl-V-20261214/` (including
+`independent10/`). The frozen lists and journals are unchanged.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

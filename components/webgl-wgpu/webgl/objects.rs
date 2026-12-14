@@ -350,7 +350,7 @@ impl WebGlContext {
                 None,
             ),
             BufferData::Bytes(data) => (data.len() as u64, Some(data)),
-            BufferData::Null => return Err(WebGlError::InvalidValue),
+            BufferData::Null | BufferData::InvalidRange => return Err(WebGlError::InvalidValue),
         };
         self.replace_store(id, byte_len, bytes, usage)
     }

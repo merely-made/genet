@@ -18,7 +18,7 @@ mod webgl;
 use genet_compositor::rendering_context_core::{RenderingContextCore, WgpuCapability};
 
 pub use shader::{CANONICAL_TRIANGLE_FRAGMENT_SHADER, CANONICAL_TRIANGLE_VERTEX_SHADER};
-pub use webgl::allocation::WebGlDevice;
+pub use webgl::allocation::{StagedCanvasView, WebGlDevice};
 pub use webgl::extensions::extension_device_features;
 pub use webgl::{
     BufferTarget, BufferUsage, CubeFace, DepthFunc, IndexType, PrimitiveMode, ShaderStage,
@@ -85,7 +85,7 @@ impl WebGlCanvasDescriptor {
 /// Same-device canvas output consumable by netrender or Pelt.
 pub struct WebGlCanvasTexture {
     pub texture: wgpu::Texture,
-    _store: webgl::allocation::Texture,
+    store: webgl::allocation::Texture,
     pub size: (u32, u32),
     pub format: wgpu::TextureFormat,
     pub alpha_mode: CanvasAlphaMode,
@@ -94,6 +94,11 @@ pub struct WebGlCanvasTexture {
 }
 
 impl WebGlCanvasTexture {
+    /// Retain this image until the renderer retires its external view.
+    pub fn staged_view(&self) -> StagedCanvasView {
+        self.store.stage()
+    }
+
     pub fn create_view(&self) -> wgpu::TextureView {
         self.texture
             .create_view(&wgpu::TextureViewDescriptor::default())
@@ -104,7 +109,10 @@ impl WebGlCanvasTexture {
 pub struct WebGlCanvas {
     device: WebGlDevice,
     queue: webgl::queue::DrawQueue,
-    output: WebGlCanvasTexture,
+    descriptor: WebGlCanvasDescriptor,
+    stencil: bool,
+    generation: u64,
+    output: Option<WebGlCanvasTexture>,
     presented: Option<WebGlCanvasTexture>,
     /// Optional depth/stencil attachment that mirrors `output` in size.
     depth: Option<CanvasDepthAttachment>,
@@ -150,6 +158,7 @@ impl WebGlCanvas {
         descriptor: WebGlCanvasDescriptor,
         stencil: bool,
     ) -> Result<Self, WebGlCanvasError> {
+        let device = device.for_context();
         let output = create_canvas_texture(&device, descriptor, 0)?;
         let depth = (descriptor.depth || stencil)
             .then(|| create_canvas_depth(&device, descriptor.size, descriptor.depth, stencil))
@@ -157,15 +166,31 @@ impl WebGlCanvas {
         Ok(Self {
             queue: webgl::queue::DrawQueue::new(device.clone(), queue),
             device,
-            output,
+            descriptor,
+            stencil,
+            generation: 0,
+            output: Some(output),
             presented: None,
             depth,
         })
     }
 
+    /// The drawing buffer of a live canvas. Use `live_texture` if the
+    /// context may be lost or a preceding resize failed.
     pub fn texture(&self) -> &WebGlCanvasTexture {
+        self.live_texture().expect("live WebGL drawing buffer")
+    }
+
+    pub fn live_texture(&self) -> Option<&WebGlCanvasTexture> {
         self.queue.flush();
-        &self.output
+        self.output.as_ref()
+    }
+
+    fn release_attachments(&mut self) {
+        self.queue.flush();
+        self.presented = None;
+        self.depth = None;
+        self.output = None;
     }
 
     /// `true` when this canvas was built with `depth = true` and
@@ -192,29 +217,34 @@ impl WebGlCanvas {
     }
 
     pub fn resize(&mut self, width: u32, height: u32) -> Result<(), WebGlCanvasError> {
+        if width == 0 || height == 0 {
+            return Err(WebGlCanvasError::EmptySize);
+        }
         let descriptor = WebGlCanvasDescriptor {
             size: (width, height),
-            format: self.output.format,
-            alpha_mode: self.output.alpha_mode,
-            depth: self.has_depth(),
+            ..self.descriptor
         };
-        self.queue.flush();
-        let output = create_canvas_texture(&self.device, descriptor, self.output.generation + 1)?;
-        if self.depth.is_some() {
+        // Do not charge two generations at once. Retain only the previous
+        // descriptor for a restore if either replacement allocation fails.
+        self.release_attachments();
+        let output = create_canvas_texture(&self.device, descriptor, self.generation + 1)?;
+        if descriptor.depth || self.stencil {
             self.depth = Some(create_canvas_depth(
                 &self.device,
                 descriptor.size,
                 descriptor.depth,
-                self.has_stencil(),
+                self.stencil,
             )?);
         }
-        self.output = output;
-        self.presented = None;
+        self.generation = output.generation;
+        self.descriptor = descriptor;
+        self.output = Some(output);
         Ok(())
     }
 
     pub fn clear(&mut self, color: wgpu::Color) {
-        let view = self.output.create_view();
+        let Some(output) = &mut self.output else { return };
+        let view = output.create_view();
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -239,7 +269,7 @@ impl WebGlCanvas {
             });
         }
         self.queue.submit([encoder.finish()]);
-        self.output.damage = Some([0, 0, self.output.size.0, self.output.size.1]);
+        output.damage = Some([0, 0, output.size.0, output.size.1]);
     }
 }
 
@@ -288,7 +318,7 @@ fn create_canvas_texture(
 
     Ok(WebGlCanvasTexture {
         texture: (*texture).clone(),
-        _store: texture,
+        store: texture,
         size: descriptor.size,
         format: descriptor.format,
         alpha_mode: descriptor.alpha_mode,

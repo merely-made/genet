@@ -27,6 +27,27 @@
     state.notify = true;
     if (state.canvas && !state.offscreen) canvasBridge.update(state.canvas, '');
   }
+  P.isContextLost = function() {
+    var ctx = contextState(this);
+    if (!ctx.lost && send(ctx, 'isContextLost') === '1') markLost(ctx, false);
+    return ctx.lost;
+  };
+  P.getError = function() {
+    var ctx = contextState(this), error = ctx.pendingError;
+    ctx.pendingError = K.NO_ERROR;
+    if (error) return error;
+    if (ctx.invalidLossOperation) {
+      ctx.invalidLossOperation = false;
+      return K.INVALID_OPERATION;
+    }
+    if (ctx.lost) return K.NO_ERROR;
+    error = parseInteger(send(ctx, 'getError'), 10) | 0;
+    if (error === K.CONTEXT_LOST_WEBGL) {
+      markLost(ctx, false);
+      ctx.pendingError = K.NO_ERROR; // Consumed here, before the loss task.
+    }
+    return error;
+  };
   function notifyLost(state) {
     if (!state.life.live || !state.notify) return;
     state.notify = false;
@@ -92,7 +113,7 @@
     return extension;
   }
 
-  globalThis.__webglDeviceTransition = function(phase) {
+  globalThis.__webglDeviceTransition = function(phase, id) {
     var count = 0;
     for (var i = 0, length = instances.length; i < length; i++) {
       var context = Weak ? apply(deref, instances[i], []) : instances[i];
@@ -100,6 +121,10 @@
       instances[count++] = instances[i];
       var state = get(contexts, context);
       if (!state.life.live) continue;
+      if (phase === 'evict' && state.id === id) {
+        if (!state.lost) markLost(state, false);
+        notifyLost(state);
+      }
       if (phase === 'mark-lost' && !state.lost) markLost(state, false);
       if (phase === 'notify-lost' && !state.simulated) notifyLost(state);
       if (phase === 'restore' && (!state.simulated || state.retryRestore)) restoreDrawingBuffer(state);

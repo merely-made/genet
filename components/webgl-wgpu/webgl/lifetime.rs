@@ -5,6 +5,24 @@ use super::framebuffers::FramebufferAttachment;
 use super::*;
 
 impl WebGlContext {
+    pub fn is_lost(&self) -> bool {
+        self.lost
+    }
+
+    /// At the context cap, can giving up this context make an otherwise
+    /// over-budget request fit? Creation uses one RGBA8 attachment plus
+    /// one four-byte attachment for either or both depth and stencil.
+    pub fn replacement_needs_eviction(&self, request: webgl_api::ContextRequest) -> bool {
+        let device = &self.canvas.device;
+        let (width, height) = dispatch::fit_drawing_buffer(device, request.width, request.height);
+        let bytes_per_pixel = if request.attributes.depth || request.attributes.stencil {
+            8
+        } else {
+            4
+        };
+        device.needs_replacement_credit(u64::from(width) * u64::from(height) * bytes_per_pixel)
+    }
+
     // A JS lookup still creates a fresh wrapper. The numeric handle names
     // one resolved slot (including its array element) in one link generation.
     pub(super) fn uniform_handle(&mut self, location: WebGlUniformLocation) -> ObjectId {

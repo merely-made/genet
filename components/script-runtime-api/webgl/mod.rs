@@ -73,6 +73,22 @@ impl ContextSlot {
 }
 
 impl HostState {
+    /// A host LRU eviction can originate in another document. Retire just
+    /// the affected handlers before invoking any page listeners. A simulated
+    /// loss has already taken its slot; device loss clears the whole registry.
+    pub(crate) fn take_lost_webgl_contexts(&mut self) -> Vec<usize> {
+        let mut lost = Vec::new();
+        for (index, slot) in self.webgl_contexts.iter_mut().enumerate() {
+            if let Some(context) = slot {
+                if matches!(context.dispatch(Command::IsContextLost), Reply::Bool(true)) {
+                    *slot = None;
+                    lost.push(index);
+                }
+            }
+        }
+        lost
+    }
+
     /// Trusted compositor keys in this runtime's live context registry.
     pub fn webgl_texture_keys(&self) -> impl Iterator<Item = u64> + '_ {
         self.webgl_contexts

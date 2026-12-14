@@ -4,7 +4,7 @@
 use super::WebGlError;
 
 mod budget;
-pub use budget::WebGlDevice;
+pub use budget::{StagedCanvasView, WebGlDevice};
 pub(crate) use budget::{Buffer, Texture, View};
 
 // wgpu's default uncaptured OOM handler panics. Check allocations before

@@ -17,14 +17,32 @@ impl Drop for NativeWebGl {
         self.registry
             .lock()
             .expect("WebGL registry lock")
-            .remove(&self.external_key);
+            .remove(self.external_key);
     }
 }
 
 impl WebGlHandler for NativeWebGl {
     fn dispatch(&mut self, command: Command) -> Reply {
+        // Lock registry before context, as in eviction. Only a command
+        // which can change membership needs both locks during execution.
+        let mut registry = self.registry.lock().expect("WebGL registry lock");
+        if !matches!(
+            command,
+            Command::IsContextLost | Command::PublishCompletions
+        ) {
+            registry.touch(self.external_key);
+        }
         let mut context = self.context.lock().expect("WebGL context lock");
-        let mut reply = context.dispatch(command);
+        let mut reply = if matches!(command, Command::LoseContext | Command::Resize { .. }) {
+            let reply = context.dispatch(command);
+            if context.is_lost() {
+                registry.remove(self.external_key);
+            }
+            reply
+        } else {
+            drop(registry);
+            context.dispatch(command)
+        };
         if let Reply::DrawingBuffer {
             width,
             external_texture_key,

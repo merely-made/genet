@@ -199,9 +199,10 @@ impl WebGlContext {
         index: usize,
     ) -> Option<ColorAttachment<'_>> {
         let Some(framebuffer) = id else {
+            let output = self.canvas.output.as_ref()?;
             return (index == 0).then_some(ColorAttachment {
-                texture: &self.canvas.output.texture,
-                size: self.canvas.output.size,
+                texture: &output.texture,
+                size: output.size,
                 level: 0,
                 layer: 0,
                 row: None,
@@ -231,7 +232,7 @@ impl WebGlContext {
 
     pub(in crate::webgl) fn framebuffer_extent(&self) -> Option<(u32, u32)> {
         let Some(id) = self.bound_framebuffer else {
-            return Some(self.canvas.output.size);
+            return Some(self.canvas.output.as_ref()?.size);
         };
         match self.framebuffers.get(&id)?.attachments().next()? {
             FramebufferAttachment::Texture(attachment) => Some(self.texture_attachment(attachment)?.size),
@@ -260,7 +261,7 @@ impl WebGlContext {
             return Some(DepthStencilImage {
                 texture: &image.texture,
                 attachment_view: Some(&image.view),
-                size: self.canvas.output.size,
+                size: self.canvas.output.as_ref()?.size,
                 level: 0,
                 layer: 0,
                 depth: self.canvas.has_depth(),

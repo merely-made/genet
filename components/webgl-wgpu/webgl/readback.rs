@@ -29,15 +29,18 @@ impl WebGlContext {
     }
 
     pub(super) fn note_canvas_damage(&mut self) {
-        self.canvas.output.damage = Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
+        if let Some(output) = &mut self.canvas.output {
+            output.damage = Some([0, 0, output.size.0, output.size.1]);
+        }
     }
 
     pub(super) fn snapshot_canvas(&mut self) -> Reply {
-        let (width, height) = self.canvas.output.size;
+        let Some(output) = &self.canvas.output else { return Reply::Null };
+        let (width, height) = output.size;
         let mut pixels = match read_texture_rgba8(
             &self.canvas.device,
             &self.canvas.queue,
-            &self.canvas.output.texture,
+            &output.texture,
             [0, 0],
             [0, 0],
             [width, height],

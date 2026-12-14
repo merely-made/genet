@@ -28,10 +28,12 @@ function installTextureImages(P, P2) {
   function typedPixels(value, offset) {
     if (value == null) return { args: [null, 0] };
     var kind = bufferKinds[apply(typedArrayName, value, [])] || 3;
-    return { args: [new U8(bytes(value)), kind, offset] };
+    var first = sourceOffset(offset);
+    var view = bufferViewBytes(value, first * bufferElementBytes(value), 0, true);
+    return { args: view ? [view, kind, 0] : [new U8(0), kind, first] };
   }
   function resolveImage(ctx, value, shortForm, offset) {
-    if (!shortForm && (value == null || isView(value))) return typedPixels(value, offset);
+    if (!shortForm && (value == null || isBufferView(value))) return typedPixels(value, offset);
     if (!shortForm && ctx.profile === 2 && typeof value === 'number') return { args: [value, 12] };
     if (shortForm || ctx.profile === 2) {
       var snapshot = snapshotWebGlCanvas(value);

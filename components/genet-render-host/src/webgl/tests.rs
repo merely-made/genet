@@ -5,6 +5,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+
+mod lifetime;
 use crate::RenderCore;
 use netrender::NetrenderOptions;
 use webgl_api::{
@@ -133,7 +135,8 @@ fn sync_stages_only_trusted_contexts_refreshes_and_retires() {
     let mut images = WebGlImages::default();
     let draws = [key, 999];
     images.sync(&host, core.renderer(), draws).unwrap();
-    assert_eq!(images.staged, HashSet::from([image_key]));
+    assert_eq!(images.staged_count(), 1);
+    assert!(images.staged.contains_key(&image_key));
 
     context.dispatch(Command::ClearColor([0.0, 1.0, 0.0, 1.0]));
     context.dispatch(Command::Clear(0x4000));
@@ -142,7 +145,8 @@ fn sync_stages_only_trusted_contexts_refreshes_and_retires() {
         height: 5,
     });
     images.sync(&host, core.renderer(), draws).unwrap();
-    assert_eq!(images.staged, HashSet::from([image_key]));
+    assert_eq!(images.staged_count(), 1);
+    assert!(images.staged.contains_key(&image_key));
 
     images.sync(&host, core.renderer(), []).unwrap();
     assert!(images.staged.is_empty());

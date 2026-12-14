@@ -5,6 +5,7 @@
 //! heaps, internal staging and unrelated consumers are not WebGL stores.
 
 use super::WebGlError;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug)]
@@ -23,40 +24,64 @@ struct Bytes {
 /// Native device IDs are instance-local, so equality is not a safe key for
 /// a global registry. Retired stores retain only their own host's budget.
 #[derive(Clone, Debug)]
-pub struct WebGlDevice(Arc<DeviceBudget>);
+pub struct WebGlDevice {
+    host: Arc<DeviceBudget>,
+    // Updated under the host bytes lock. A context may reclaim only its
+    // own stores, excluding images still staged in any renderer.
+    reclaimable: Arc<AtomicU64>,
+}
 
 impl std::ops::Deref for WebGlDevice {
     type Target = wgpu::Device;
     fn deref(&self) -> &Self::Target {
-        &self.0.device
+        &self.host.device
     }
 }
 
 impl From<wgpu::Device> for WebGlDevice {
     fn from(device: wgpu::Device) -> Self {
-        // Use the enabled device's single-buffer ceiling as the aggregate
-        // default rather than assuming dedicated memory or a fixed VRAM size.
+        // Default to room for color, depth/stencil, presentation and other
+        // stores even at the enabled 2D limit. max_buffer_size still applies
+        // to each individual buffer in allocation.rs.
+        let side = u64::from(device.limits().max_texture_dimension_2d);
         let bytes = Bytes {
-            limit: device.limits().max_buffer_size,
+            limit: (side * side).saturating_mul(16).max(2 << 30),
             live: 0,
         };
-        Self(Arc::new(DeviceBudget {
-            device,
-            bytes: Mutex::new(bytes),
-        }))
+        Self {
+            host: Arc::new(DeviceBudget {
+                device,
+                bytes: Mutex::new(bytes),
+            }),
+            reclaimable: Default::default(),
+        }
     }
 }
 
 impl WebGlDevice {
+    pub(crate) fn for_context(&self) -> Self {
+        Self {
+            host: self.host.clone(),
+            reclaimable: Default::default(),
+        }
+    }
+
+    pub(crate) fn needs_replacement_credit(&self, required: u64) -> bool {
+        let bytes = self.host.bytes.lock().unwrap();
+        let keeping_others = bytes.live - self.reclaimable.load(Ordering::Relaxed);
+        bytes.live.saturating_add(required) > bytes.limit
+            && keeping_others.saturating_add(required) <= bytes.limit
+    }
+
     /// Existing stores survive a reduction. Further growth requires headroom.
     pub fn set_limit(&self, limit: u64) {
-        self.0.bytes.lock().unwrap().limit = limit;
+        self.host.bytes.lock().unwrap().limit = limit;
     }
     pub fn limit(&self) -> u64 {
-        self.0.bytes.lock().unwrap().limit
+        self.host.bytes.lock().unwrap().limit
     }
     pub fn live_bytes(&self) -> u64 {
-        self.0.bytes.lock().unwrap().live
+        self.host.bytes.lock().unwrap().live
     }
 }
 
@@ -64,24 +89,34 @@ impl WebGlDevice {
 pub(super) struct Lease {
     budget: WebGlDevice,
     size: u64,
+    staged: AtomicUsize,
 }
 
 pub(super) fn reserve(device: &WebGlDevice, size: u64) -> Result<Lease, WebGlError> {
     let budget = device.clone();
     {
-        let mut bytes = budget.0.bytes.lock().unwrap();
+        let mut bytes = budget.host.bytes.lock().unwrap();
         bytes.live = bytes
             .live
             .checked_add(size)
             .filter(|n| *n <= bytes.limit)
             .ok_or(WebGlError::OutOfMemory)?;
+        budget.reclaimable.fetch_add(size, Ordering::Relaxed);
     }
-    Ok(Lease { budget, size })
+    Ok(Lease {
+        budget,
+        size,
+        staged: AtomicUsize::new(0),
+    })
 }
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        self.budget.0.bytes.lock().unwrap().live -= self.size;
+        let mut bytes = self.budget.host.bytes.lock().unwrap();
+        bytes.live -= self.size;
+        self.budget
+            .reclaimable
+            .fetch_sub(self.size, Ordering::Relaxed);
     }
 }
 
@@ -117,7 +152,42 @@ pub(crate) type Buffer = Store<wgpu::Buffer>;
 pub(crate) type Texture = Store<wgpu::Texture>;
 pub(crate) type View = Store<wgpu::TextureView>;
 
+/// Keep a staged view charged even when its canvas is resized or evicted.
+/// Multiple placements share the same lease, not separate charges.
+pub struct StagedCanvasView(View);
+
+impl StagedCanvasView {
+    pub fn view(&self) -> &wgpu::TextureView {
+        &self.0
+    }
+}
+
+impl Drop for StagedCanvasView {
+    fn drop(&mut self) {
+        let lease = &self.0.lease;
+        let _guard = lease.budget.host.bytes.lock().unwrap();
+        if lease.staged.fetch_sub(1, Ordering::Relaxed) == 1 {
+            lease
+                .budget
+                .reclaimable
+                .fetch_add(lease.size, Ordering::Relaxed);
+        }
+    }
+}
+
 impl Texture {
+    pub(crate) fn stage(&self) -> StagedCanvasView {
+        let view = self.retained_view(&Default::default());
+        let _guard = self.lease.budget.host.bytes.lock().unwrap();
+        if self.lease.staged.fetch_add(1, Ordering::Relaxed) == 0 {
+            self.lease
+                .budget
+                .reclaimable
+                .fetch_sub(self.lease.size, Ordering::Relaxed);
+        }
+        StagedCanvasView(view)
+    }
+
     pub(crate) fn retain(&self, view: wgpu::TextureView) -> View {
         Store {
             resource: view,

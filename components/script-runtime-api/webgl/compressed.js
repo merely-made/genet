@@ -12,25 +12,53 @@
   var bufferDataView = O.getOwnPropertyDescriptor(DataView.prototype, 'buffer').get;
   var bufferDataOffset = O.getOwnPropertyDescriptor(DataView.prototype, 'byteOffset').get;
   var bufferDataLength = O.getOwnPropertyDescriptor(DataView.prototype, 'byteLength').get;
-  function bufferViewBytes(source) {
-    if (apply(typedArrayName, source, []) !== undefined) {
-      return new U8(apply(bufferTyped, source, []), apply(bufferTypedOffset, source, []),
-        apply(typedByteLength, source, []));
+  var truncateOffset = Math.trunc;
+  function sourceOffset(value) {
+    // WebIDL unsigned long long. A negative remainder wraps above the
+    // largest addressable view, so it can never name a valid subrange.
+    return truncateOffset(number(value)) % 18446744073709551616 || 0;
+  }
+  function isBufferView(source) {
+    // Some engines represent shared views separately from ordinary views.
+    // Use the intrinsic brands, never a page-supplied buffer or tag.
+    if (isView(source) || apply(typedArrayName, source, []) !== undefined) return true;
+    if (!sharedBufferLength || source === null || typeof source !== 'object') return false;
+    try { apply(bufferDataView, source, []); return true; } catch (_) { return false; }
+  }
+  function uploadBytes(buffer, start, size) {
+    var view = new U8(buffer, start, size);
+    // The native decoder expects an ordinary Uint8Array. Snapshot shared
+    // memory only after selecting the window; leave readback views writable.
+    if (sharedBufferLength) {
+      try { apply(bufferLength, buffer, []); } catch (_) { return new U8(view); }
     }
-    var buffer;
-    try { buffer = apply(bufferDataView, source, []); } catch (_) { return null; }
-    return new U8(buffer, apply(bufferDataOffset, source, []), apply(bufferDataLength, source, []));
+    return view;
+  }
+  function bufferViewBytes(source, start = 0, count = 0, upload = false) {
+    if (!isBufferView(source)) return null;
+    var typed = apply(typedArrayName, source, []) !== undefined;
+    var buffer = apply(typed ? bufferTyped : bufferDataView, source, []);
+    var base = apply(typed ? bufferTypedOffset : bufferDataOffset, source, []);
+    var size = apply(typed ? typedByteLength : bufferDataLength, source, []);
+    if (start < 0 || start > size || count > size - start) return null;
+    // A view, not a copy. The native decoder snapshots only this window,
+    // even when the underlying Wasm memory spans several GiB.
+    return upload ? uploadBytes(buffer, base + start, count || size - start)
+                  : new U8(buffer, base + start, count || size - start);
   }
   function bufferElementBytes(source) { return blockElementSizes[apply(typedArrayName, source, [])] || 1; }
-  function clientViewBytes(ctx, source, view, offset, length) {
-    return [new U8(view), bufferElementBytes(source), ctx.profile === 2 ? number(offset) : 0,
-      ctx.profile === 2 ? u32(length) : 0];
+  function clientViewBytes(ctx, source, offset, length) {
+    var stride = bufferElementBytes(source);
+    var first = ctx.profile === 2 ? sourceOffset(offset) : 0;
+    var count = ctx.profile === 2 ? u32(length) : 0;
+    var view = bufferViewBytes(source, first * stride, count * stride, true);
+    // Preserve invalid ranges for backend validation and error ordering.
+    return view ? [view, stride, 0, 0] : [new U8(0), stride, first, count];
   }
   function blockSource(ctx, source, offset, length) {
     if (ctx.profile === 2 && typeof source === 'number') return [1, i32(source), number(offset)];
-    var view = bufferViewBytes(source);
-    if (!view) throw new TypeError('WebGL compressed data requires an ArrayBufferView');
-    return [0, ...clientViewBytes(ctx, source, view, offset, length)];
+    if (!isBufferView(source)) throw new TypeError('WebGL compressed data requires an ArrayBufferView');
+    return [0, ...clientViewBytes(ctx, source, offset, length)];
   }
   function isRawBuffer(source) {
     if (source === null || typeof source !== 'object') return false;
@@ -42,25 +70,35 @@
     var ctx = contextState(this);
     if (arguments.length < 3) throw new TypeError('WebGL buffer data and usage required');
     target = u32(target);
-    var kind = value === null || value === undefined ? 2 : 0;
-    var view = kind === 2 ? null : bufferViewBytes(value);
-    if (view) { value = new U8(view); kind = 1; }
-    else if (isRawBuffer(value)) { value = new U8(new U8(value)); kind = 1; }
-    else if (kind === 0) value = number(value);
-    send(ctx, 'bufferData', target, value, u32(usage), kind);
+    var isSourceView = isBufferView(value);
+    if (ctx.profile === 2 && arguments.length >= 4 && !isSourceView)
+      throw new TypeError('WebGL buffer sub-range requires an ArrayBufferView');
+    if (isSourceView) {
+      usage = u32(usage);
+      var stride = bufferElementBytes(value);
+      var start = ctx.profile === 2 ? sourceOffset(arguments[3]) : 0;
+      var count = ctx.profile === 2 ? u32(arguments[4]) : 0;
+      var view = bufferViewBytes(value, start * stride, count * stride, true);
+      send(ctx, 'bufferData', target, view, usage, view ? 1 : 3);
+    } else {
+      var kind = value == null ? 2 : 0;
+      if (isRawBuffer(value)) { value = uploadBytes(value); kind = 1; }
+      else if (kind === 0) value = number(value);
+      send(ctx, 'bufferData', target, value, u32(usage), kind);
+    }
   };
   P.bufferSubData = function(target, offset, data) {
     var ctx = contextState(this);
     if (arguments.length < 3) throw new TypeError('WebGL buffer subdata required');
     target = u32(target);
     offset = number(offset);
-    var source, view = bufferViewBytes(data);
-    if (view) source = clientViewBytes(ctx, data, view, arguments[3], arguments[4]);
+    var source;
+    if (isBufferView(data)) source = clientViewBytes(ctx, data, arguments[3], arguments[4]);
     else {
       if (ctx.profile === 2 && arguments.length >= 4)
         throw new TypeError('WebGL buffer sub-range requires an ArrayBufferView');
       if (!isRawBuffer(data)) throw new TypeError('WebGL buffer source required');
-      source = [new U8(new U8(data)), 1, 0, 0];
+      source = [uploadBytes(data), 1, 0, 0];
     }
     send(ctx, 'bufferSubData', target, offset, ...source);
   };

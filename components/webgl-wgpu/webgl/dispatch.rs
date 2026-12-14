@@ -167,11 +167,7 @@ impl WebGlContext {
             PresentCanvas => self.present_canvas_pixels(),
             Resize { width, height } => {
                 let (width, height) = fit_drawing_buffer(&self.canvas.device, width, height);
-                if let Err(error) = self.resize(width, height) {
-                    if error == WebGlCanvasError::OutOfMemory {
-                        return Err(WebGlError::OutOfMemory);
-                    }
-                    self.lose_context();
+                if self.resize(width, height).is_err() {
                     return Ok(Reply::Null);
                 }
                 self.drawing_buffer_info()
@@ -560,7 +556,7 @@ impl WebGlContext {
     }
 
     fn drawing_buffer_info(&self) -> Reply {
-        let (width, height) = self.canvas.output.size;
+        let (width, height) = self.canvas.descriptor.size;
         Reply::DrawingBuffer {
             width,
             height,
@@ -589,7 +585,7 @@ impl WebGlContext {
     }
 }
 
-fn fit_drawing_buffer(device: &wgpu::Device, width: u32, height: u32) -> (u32, u32) {
+pub(super) fn fit_drawing_buffer(device: &wgpu::Device, width: u32, height: u32) -> (u32, u32) {
     let max = device.limits().max_texture_dimension_2d;
     (width.clamp(1, max), height.clamp(1, max))
 }

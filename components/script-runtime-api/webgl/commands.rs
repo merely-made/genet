@@ -501,6 +501,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
                     let view = cx.arg(3);
                     webgl_api::BufferData::Bytes(cx.copy_uint8_array(&view)?)
                 },
+                3 => webgl_api::BufferData::InvalidRange,
                 _ => webgl_api::BufferData::Null,
             };
             BufferData {

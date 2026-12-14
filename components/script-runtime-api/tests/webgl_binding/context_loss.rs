@@ -151,3 +151,67 @@ fn bole_simulates_isolated_loss() {
 fn vano_simulates_isolated_loss() {
     exercise_loss::<NovaEngine>();
 }
+
+struct Evictable {
+    live: WgpuWebGl,
+    evicted: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl WebGlHandler for Evictable {
+    fn dispatch(&mut self, command: Command) -> Reply {
+        if self.evicted.replace(false) {
+            self.live.dispatch(Command::LoseContext);
+        }
+        self.live.dispatch(command)
+    }
+}
+
+fn host_eviction<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().unwrap();
+    let mut previous: Option<std::rc::Rc<std::cell::Cell<bool>>> = None;
+    rt.set_webgl_factory(Box::new(move |request| {
+        let evicted = std::rc::Rc::new(std::cell::Cell::new(false));
+        if let Some(old) = previous.replace(evicted.clone()) {
+            old.set(true);
+        }
+        Some(Box::new(Evictable { live: WgpuWebGl::new(request), evicted }))
+    }));
+    run_in_top(&mut rt, r#"
+        var events = [];
+        function check(ok, label) { if (!ok) throw new Error(label); }
+        function create(n) {
+            const canvas = document.createElement('canvas');
+            canvas.addEventListener('webglcontextlost', e => {
+                check(e.isTrusted && e.target === canvas, 'trusted eviction');
+                events.push(n);
+            });
+            return canvas.getContext('webgl2');
+        }
+        var a = create(1), b = create(2), c = create(3), d = create(4);
+        check(a.getError() === a.CONTEXT_LOST_WEBGL && a.isContextLost(), 'error before event');
+        check(b.isContextLost() && b.drawingBufferWidth === 0, 'poll before event');
+        check(!d.isContextLost() && !events.length, 'isolated and asynchronous');
+    "#);
+    assert_eq!(rt.pump_canvas_loss(), 3);
+    assert_eq!(rt.pump_canvas_loss(), 0);
+    assert_eq!(rt.host().borrow().webgl_texture_keys().count(), 1);
+    run_in_top(&mut rt, r#"
+        check(events.join() === '1,2,3', 'exactly one event per eviction');
+        check(a.getError() === 0, 'early observation consumed the error');
+        for (const gl of [b,c]) {
+            check(gl.isContextLost() && !gl._externalTextureKey, 'retired');
+            check(gl.getError() === gl.CONTEXT_LOST_WEBGL && gl.getError() === 0, 'one error');
+        }
+        check(!d.isContextLost() && d.getError() === 0, 'peer retained');
+    "#);
+}
+
+#[test]
+fn host_eviction_on_boa() {
+    host_eviction::<BoaEngine>();
+}
+
+#[test]
+fn host_eviction_on_nova() {
+    host_eviction::<NovaEngine>();
+}

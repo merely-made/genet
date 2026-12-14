@@ -94,6 +94,11 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         realms.extend(self.child_hosts());
         let mut work = 0;
         for (realm, host) in realms {
+            let retired = host.borrow_mut().take_lost_webgl_contexts();
+            work += retired.len();
+            for index in retired {
+                let _ = self.call_task(realm, "__webglDeviceTransition", &["evict", &index.to_string()]);
+            }
             let (lost, restored) = host.borrow_mut().canvas.poll_loss();
             if lost.is_empty() && restored.is_empty() {
                 continue;

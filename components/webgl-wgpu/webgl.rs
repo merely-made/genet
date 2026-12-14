@@ -461,7 +461,8 @@ impl WebGlContext {
         canvas: WebGlCanvas,
         attributes: WebGlContextAttributes,
     ) -> Self {
-        let (width, height) = canvas.texture().size;
+        let (width, height) = canvas.descriptor.size;
+        let lost = canvas.output.is_none();
         Self {
             canvas,
             profile: Profile::WebGl1,
@@ -547,7 +548,7 @@ impl WebGlContext {
             sample_coverage: multisample::SampleCoverage::default(),
             color_mask: [true; 4],
             pending_error: WebGlError::NoError,
-            lost: false,
+            lost,
         }
     }
 
@@ -577,23 +578,12 @@ impl WebGlContext {
         }
     }
 
+    /// For known-live contexts. Use `live_texture` if loss is possible.
     pub fn texture(&self) -> &crate::WebGlCanvasTexture {
         self.canvas.texture()
     }
 
-    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), WebGlCanvasError> {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return Ok(());
-        }
-        let previous_height = self.canvas.output.size.1;
-        self.canvas.resize(width, height)?;
-        self.invalidate_fragment_window_pipelines(previous_height);
-        self.initialize_drawing_buffer();
-        self.readback = None;
-        self.finished = false;
-        // Drawing-buffer storage changes, but viewport and scissor are GL
-        // state and keep their caller-established values.
-        Ok(())
+    pub fn live_texture(&self) -> Option<&crate::WebGlCanvasTexture> {
+        self.canvas.live_texture()
     }
 }

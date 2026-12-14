@@ -107,7 +107,7 @@ impl WebGlContext {
         }
         let (format, bits, present) = match attachment {
             0x0405 => (
-                self.canvas.output.texture.format(),
+                self.canvas.descriptor.format,
                 [8, 8, 8, 8 * u8::from(self.context_options.alpha), 0, 0],
                 true,
             ),

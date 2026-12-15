@@ -224,6 +224,7 @@ impl WebGlContext {
             0x0b21 => Reply::Float(self.line_width),
             // Native line primitives rasterize at one pixel, independently of the saved request.
             0x846e => Reply::Float2([1.0, 1.0]),
+            0x846d => Reply::Float2([1.0, self.canvas.device.limits().max_texture_dimension_2d as f32]),
             0x0b70 => Reply::Float2(self.depth.range),
             0x0b72 => Reply::Bool(self.depth.write),
             0x0b73 => Reply::Float(self.depth.clear),

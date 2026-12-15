@@ -424,6 +424,7 @@ fn lower_linked(
         .named_blocks
         .reflect(reflection.active_uniforms.len() as u32);
     Ok(LinkedCompileResult {
+        point_raster: plan.point_raster,
         vertex_wgsl: vertex_module.wgsl,
         image_vertex_wgsl,
         fragment_wgsl: fragment_module.wgsl,
@@ -439,6 +440,7 @@ fn lower_linked(
 
 #[derive(Debug, Clone)]
 pub struct LinkedCompileResult {
+    pub point_raster: bool,
     pub vertex_wgsl: String,
     pub image_vertex_wgsl: String,
     pub fragment_wgsl: String,

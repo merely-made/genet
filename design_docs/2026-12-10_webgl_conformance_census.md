@@ -1083,6 +1083,28 @@ unsupported lowering, not a link mismatch. Keep point expansion with G.
 All 640 compiler tests passed. Local journals and compiler checks:
 `Code/testing/genet/opc-review-1214/{before,links-before,served,essl}`.
 
+## Point rasterization (2026-12-14)
+
+O-PC, RTX 4060 Laptop Vulkan, Bole and Vano, production WebGlHost.
+The release control at `7722eb615b1` and candidate held the resolution,
+worker, served fixtures and 90/105 second limits. The selection covers
+invariance, point coordinates, size, wide clipping, fragment coordinates,
+front facing and array bounds. It excludes the reserved-word pair.
+
+| Per engine | Control | Candidate |
+| --- | ---: | ---: |
+| WebGL 1 completed passes | 6/11 | 11/11 |
+| WebGL 2 completed passes | 8/13 | 13/13 |
+| Harness stops | 8 | 0 |
+| Khronos passing checks including partial pages | 337 | 529 |
+
+Eight cases stopped when the size range query returned null. Each profile
+now completes `gl-pointcoord` (72 checks), `point-size` (20), the fragment
+shader point sprite case (2) and wide clipping (10). The two previously
+completed `shaders-with-invariance` failures moved from 16/3 to 19/0.
+All candidate pages called finish once. These are targeted results, not
+a revision of the frozen census. Journals: `Code/testing/genet/opc-points-1214/`.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

@@ -52,6 +52,9 @@ impl ProgramObject {
     ) {
         // A page may change depth range every draw. Retain only the current
         // specialization, while sharing its ordinary format/state variants.
+        if let Some(points) = key.point_raster {
+            self.pipelines.retain(|old, _| old.point_raster.is_none_or(|p| p.viewport == points.viewport));
+        }
         if key.depth_range.is_some() {
             self.pipelines
                 .retain(|old, _| old.depth_range == key.depth_range);
@@ -149,13 +152,15 @@ pub(super) fn build_render_pipeline(
     if translated.depth_range.fragment {
         fragment_constants.extend(depth_constants.expect("fragment depth range specialization"));
     }
-    let vertex_constants: &[(&str, f64)] = if translated.depth_range.vertex {
-        depth_constants
-            .as_ref()
-            .expect("vertex depth range specialization")
-    } else {
-        &[]
-    };
+    let mut vertex_constants = Vec::new();
+    if translated.depth_range.vertex {
+        vertex_constants.extend(depth_constants.expect("vertex depth range specialization"));
+    }
+    if let Some(points) = pipeline_key.point_raster {
+        vertex_constants.extend(webgl_essl::lower::points::constants(
+            points.viewport, points.direct, device.limits().max_texture_dimension_2d,
+        ));
+    }
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("webgl-wgpu render pipeline"),
         layout: Some(&pipeline_layout),
@@ -164,7 +169,7 @@ pub(super) fn build_render_pipeline(
             entry_point: Some("main"),
             buffers: &vertex_buffer_layouts,
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: vertex_constants,
+                constants: &vertex_constants,
                 ..Default::default()
             },
         },

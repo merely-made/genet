@@ -7,6 +7,8 @@ use super::*;
 
 mod commands;
 mod colors;
+mod points;
+pub(super) use points::PointRaster;
 
 impl WebGlContext {
     pub fn draw_arrays(&mut self, mode: PrimitiveMode, first: u32, count: u32) {
@@ -65,12 +67,19 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidValue);
             return;
         };
+        let point_raster = self.point_raster(mode, &translated, instances == 1);
+        let repeat = point_raster.is_some_and(|point| !point.direct);
+        if repeat && !self.feedback.discard && end.checked_mul(webgl_essl::lower::points::CORNERS).is_none() {
+            self.record_error(WebGlError::OutOfMemory);
+            return;
+        }
         let max_vertex_index = u64::from(end - 1);
         let (attribute_layouts, resolutions) = match self.resolve_attribute_pipeline_inputs(
             &reflection,
             &program.attribute_locations,
             max_vertex_index,
             instances,
+            repeat,
         ) {
             Ok(v) => v,
             Err(error) => {
@@ -96,7 +105,8 @@ impl WebGlContext {
                 return;
             },
         };
-        let pipeline_key = VertexPipelineKey {
+        let mut pipeline_key = VertexPipelineKey {
+            point_raster,
             color_targets: colors.states.clone(),
             multisample: colors.multisample,
             image_rows: self.bound_framebuffer.is_some(),
@@ -153,6 +163,7 @@ impl WebGlContext {
             None
         };
 
+        self.configure_points(mode, &mut pipeline_key);
         let needs_pipeline = self.programs.get(&program_id).map_or(true, |program| {
             !program.pipelines.contains_key(&pipeline_key)
         });
@@ -231,7 +242,7 @@ impl WebGlContext {
             if let Some(group) = group_zero.as_ref() {
                 pass.set_bind_group(0, group, &[]);
             }
-            if (self.cull_enabled && self.cull_face.is_none())
+            if (mode != PrimitiveMode::Points && self.cull_enabled && self.cull_face.is_none())
                 || !self.apply_draw_state(&mut pass, colors.extent)
             {
                 return;
@@ -244,6 +255,8 @@ impl WebGlContext {
             }
             if let Some(input) = &expanded {
                 input.draw(&mut pass, instances);
+            } else if let Some(points) = point_raster {
+                points.draw(&mut pass, first, end, instances);
             } else {
                 pass.draw(first..end, 0..instances);
             }
@@ -322,7 +335,9 @@ impl WebGlContext {
                     return;
                 },
             };
-        let index_input = match self.resolve_indexed_input(mode, index_type, count, offset) {
+        let point_raster = self.point_raster(mode, &translated, false);
+        let repeat = point_raster.is_some() && !self.feedback.discard;
+        let index_input = match self.resolve_indexed_input(mode, index_type, count, offset, repeat) {
             Ok(Some(input)) => input,
             Ok(None) => return,
             Err(error) => {
@@ -335,6 +350,7 @@ impl WebGlContext {
             &program.attribute_locations,
             index_input.max_vertex,
             instances,
+            repeat,
         ) {
             Ok(inputs) => inputs,
             Err(error) => {
@@ -361,7 +377,8 @@ impl WebGlContext {
                 return;
             },
         };
-        let pipeline_key = VertexPipelineKey {
+        let mut pipeline_key = VertexPipelineKey {
+            point_raster,
             color_targets: colors.states.clone(),
             multisample: colors.multisample,
             image_rows: self.bound_framebuffer.is_some(),
@@ -399,6 +416,7 @@ impl WebGlContext {
             return;
         }
 
+        self.configure_points(mode, &mut pipeline_key);
         let needs_pipeline = self.programs.get(&program_id).map_or(true, |program| {
             !program.pipelines.contains_key(&pipeline_key)
         });
@@ -480,7 +498,7 @@ impl WebGlContext {
             if let Some(group) = group_zero.as_ref() {
                 pass.set_bind_group(0, group, &[]);
             }
-            if (self.cull_enabled && self.cull_face.is_none())
+            if (mode != PrimitiveMode::Points && self.cull_enabled && self.cull_face.is_none())
                 || !self.apply_draw_state(&mut pass, colors.extent)
             {
                 return;

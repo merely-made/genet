@@ -287,8 +287,8 @@ to the original briefs below. Keep the existing priority and file ownership:
   and qualified invariance, pragma scope and ESSL 1.00 link agreement.
   The [O-PC replay](2026-12-10_webgl_conformance_census.md#essl-invariance-and-reserved-words-2026-12-14)
   passed 10/12 cases per engine, including both reserved-word profiles.
-  Return the two remaining invariance cases to E after G lowers point
-  coordinates; do not substitute a constant for a fragment input.
+  G's [point raster replay](2026-12-10_webgl_conformance_census.md#point-rasterization-2026-12-14)
+  subsequently closed the two remaining invariance cases on O-PC.
   The initial shader changes do not grant a shared compiler claim to D or G.
 
 | Priority | Send | Why now | Conflict or release condition |
@@ -697,6 +697,16 @@ binding files). W7, W8, W14, D3, D5.
 specific command modules). W1 to W3, W6, W10, D2 to D5. Queue behind D or M on
 overlapping files and respect the 600-line ceiling on `webgl.rs` (599) and
 `dispatch.rs` (595).
+
+Point rasterization (2026-12-14): the linked vertex epilogue expands
+points in clip space using the viewport, point size and clip W. The
+fragment stage takes an upper-left-origin coordinate after user varying
+locations. Keep this interface out of GL reflection and feedback capture.
+Ordinary arrays step the original inputs once per quad; indexed and
+instanced paths replicate vertex-rate columns and preserve GL instance
+divisors. The raster size clamp and `ALIASED_POINT_SIZE_RANGE` share the
+device's maximum 2D texture dimension. Native one-pixel points remain
+available when neither shader needs the adapter.
 
 - Cover `G-joint.list` (46 cases) plus the backend/raster cases routed from
   `J-joint.list` (`point-size`, `point-with-gl-pointcoord-in-fragment-shader`,

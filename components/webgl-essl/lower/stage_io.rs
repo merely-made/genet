@@ -90,7 +90,7 @@ pub(super) fn point_size(
     ty: Word,
 ) -> OutputBinding {
     // WebGPU does not expose programmable point size. Keep it as an
-    // ordinary ESSL value for rendering, and expose it only to capture.
+    // ordinary ESSL value until the raster epilogue or capture reads it.
     let storage = if capture.is_some() {
         StorageClass::Output
     } else {

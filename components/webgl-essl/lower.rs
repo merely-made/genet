@@ -57,6 +57,8 @@ mod draw_buffers;
 mod equality;
 mod fragment_depth;
 mod fragment_window;
+pub(crate) use fragment_window::uses_input;
+pub mod points;
 mod function_args;
 mod geometric;
 mod index;
@@ -478,6 +480,7 @@ struct Ctx<'a> {
     version: u32,
     builtin_constants: ShaderConstants,
     fragment_window: fragment_window::WindowConstants,
+    points: Option<points::Raster>,
     type_void: Word,
     type_float: Word,
     type_int: Word,
@@ -744,7 +747,9 @@ fn build_spirv(
         &reflection,
         &mut array_types,
     )?;
-    if stage == ShaderStage::Vertex && tu.effective_version() == 300 {
+    let raster_points = stage == ShaderStage::Vertex && capture.is_none()
+        && plan.is_some_and(|plan| plan.point_raster);
+    if stage == ShaderStage::Vertex && (tu.effective_version() == 300 || raster_points) {
         inputs.insert(
             "gl_VertexID".into(),
             stage_io::builtin_input(&mut b, BuiltIn::VertexIndex, type_int, TypeKind::Int),
@@ -796,6 +801,17 @@ fn build_spirv(
             stage_io::point_size(&mut b, capture, type_float),
         );
     }
+    if stage == ShaderStage::Fragment && uses_input(tu, "gl_PointCoord") {
+        let location = plan.and_then(|p| p.point_coord).unwrap_or_else(|| {
+            reflection.inputs.iter().map(|i| {
+                i.location + crate::reflect::location_span_for(i.kind) * i.array_length.unwrap_or(1)
+            }).max().unwrap_or(0)
+        });
+        inputs.insert("gl_PointCoord".into(), points::input(&mut b, location, type_vec2));
+    }
+    let points = raster_points.then(|| {
+        points::Raster::new(&mut b, &mut outputs, plan.and_then(|p| p.point_coord), type_float, type_vec2)
+    });
     let mut private_globals = HashMap::new();
     if let Some(name) = tu.fragment_depth_name()
         && let Some(binding) = depth.allocate(&mut b, type_float, name)
@@ -903,6 +919,7 @@ fn build_spirv(
 
     let mut ctx = Ctx {
         b,
+        points,
         stage,
         version: tu.effective_version(),
         builtin_constants,
@@ -1022,6 +1039,7 @@ fn build_spirv(
     lower_main_body(&mut ctx, main, stage, primary_output)?;
     if ctx.b.selected_block().is_some() {
         stage_io::write_output_arrays(&mut ctx)?;
+        points::finish(&mut ctx)?;
         ctx.b
             .ret()
             .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
@@ -1365,6 +1383,7 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
         Stmt::Return { value: None, .. } => {
             if main_ctx.is_some() {
                 stage_io::write_output_arrays(ctx)?;
+                points::finish(ctx)?;
             }
             ctx.b
                 .ret()
@@ -2747,6 +2766,10 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
                     return if name == crate::ast::FRAG_COORD {
                         fragment_window::gl_position(ctx, value)
+                    } else if let Some(points) = ctx.points
+                        && matches!(name.as_str(), "gl_VertexID" | "gl_InstanceID")
+                    {
+                        points.logical_id(ctx, name, value)
                     } else {
                         Ok(value)
                     };

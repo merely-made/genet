@@ -26,6 +26,7 @@ void main() {
 
 #[derive(Clone)]
 pub(crate) struct TranslatedProgram {
+    pub(crate) point_raster: bool,
     pub(crate) vertex_wgsl: String,
     pub(crate) image_vertex_wgsl: String,
     pub(crate) fragment_wgsl: String,

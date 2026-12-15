@@ -36,6 +36,8 @@ pub(crate) mod std140;
 /// One immutable layout decision shared by both stages of a linked program.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LinkedProgramPlan {
+    pub(crate) point_coord: Option<u32>,
+    pub(crate) point_raster: bool,
     pub(crate) uniforms: Vec<LinkedUniform>,
     pub(crate) varyings: Vec<LinkedVarying>,
     pub(crate) samplers: Vec<SamplerBinding>,
@@ -289,7 +291,10 @@ impl LinkedProgramPlan {
             fragment_uses,
             first_block_binding + u32::from(mip_sizes.is_some()),
         )?;
+        let point_coord = crate::lower::points::coord_location(fragment, &vr);
         Ok(Self {
+            point_coord,
+            point_raster: point_coord.is_some() || crate::lower::uses_input(vertex, "gl_PointSize"),
             uniforms,
             varyings,
             samplers,

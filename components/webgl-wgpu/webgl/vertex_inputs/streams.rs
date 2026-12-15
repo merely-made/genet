@@ -133,6 +133,7 @@ impl WebGlContext {
         locations: &[Option<u32>],
         max_vertex: u64,
         instances: u32,
+        repeat_points: bool,
     ) -> Result<(Vec<AttributeBufferLayout>, Vec<VertexInput>), WebGlError> {
         if self
             .vertex_array()
@@ -155,7 +156,7 @@ impl WebGlContext {
             return Ok((Vec::new(), Vec::new()));
         }
         let limit = self.canvas.device.limits().max_vertex_buffers as usize;
-        let mut groups = group_columns(&columns, true);
+        let mut groups = group_columns(&columns, !repeat_points);
         if groups.len() > limit {
             // Preserve the zero-copy path for normal and interleaved VAOs.
             // Independent arrays beyond the slot limit share one converted
@@ -194,7 +195,12 @@ impl WebGlContext {
                         Stream::Packed(false) => max_vertex + 1,
                         _ => 1,
                     };
-                    self.pack_columns(&fields, records, stream)?
+                    let copies = if repeat_points && stream == Stream::Packed(false) {
+                        webgl_essl::lower::points::CORNERS
+                    } else {
+                        1
+                    };
+                    self.pack_columns(&fields, records, stream, copies)?
                 },
             };
             layouts.push(layout);
@@ -208,6 +214,7 @@ impl WebGlContext {
         columns: &[Column<'_>],
         records: u64,
         stream: Stream,
+        copies: u32,
     ) -> Result<(AttributeBufferLayout, allocation::Buffer), WebGlError> {
         let mut stride = 0;
         let attributes: Vec<_> = columns
@@ -221,6 +228,7 @@ impl WebGlContext {
         let limits = self.canvas.device.limits();
         let size = stride
             .checked_mul(records)
+            .and_then(|size| size.checked_mul(u64::from(copies)))
             .filter(|&size| {
                 size <= limits.max_buffer_size
                     && stride <= u64::from(limits.max_vertex_buffer_array_stride)
@@ -240,7 +248,8 @@ impl WebGlContext {
                 canvas: &self.canvas,
                 encoder: &mut encoder,
                 output: &buffer,
-                stride: (stride / 4) as u32,
+                stride: (stride / 4) as u32 * copies,
+                copies,
                 first: 0,
                 vertices: 0,
                 records: 0..records,
@@ -273,7 +282,15 @@ impl WebGlContext {
         for (column, field) in columns.iter().zip(&attributes) {
             let start = field.offset as usize;
             let end = start + field.format.size() as usize;
-            self.write_column(column.source, &mut bytes, stride as usize, start..end)?;
+            self.write_column(column.source, &mut bytes, stride as usize * copies as usize, start..end)?;
+        }
+        if copies > 1 {
+            let width = stride as usize;
+            for record in bytes.chunks_exact_mut(width * copies as usize) {
+                for corner in 1..copies as usize {
+                    record.copy_within(0..width, corner * width);
+                }
+            }
         }
         let buffer = crate::webgl::allocation::initialized(
             &self.canvas.device,
@@ -360,6 +377,7 @@ impl WebGlContext {
             encoder,
             output,
             stride: shader.input_stride_words,
+            copies: 1,
             first,
             vertices: count as u32,
             records: records.clone(),

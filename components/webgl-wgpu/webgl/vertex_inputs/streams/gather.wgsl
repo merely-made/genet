@@ -11,7 +11,7 @@ struct Params {
     // GL type (0 for generic), size, integer input, normalized
     format: vec4u,
     generic: vec4u,
-    // first element, exclusive end, destination offset, write header
+    // first element, exclusive end, destination offset, copies << 1 | header
     window: vec4u,
 }
 
@@ -61,11 +61,15 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
     if element < p.window.x || element >= p.window.y { return; }
     let start = p.source.x + (element - p.window.x) * p.source.y;
     let dest = p.window.z + id.x * p.output.y;
-    if p.window.w != 0u {
+    let copies = p.window.w >> 1u;
+    if (p.window.w & 1u) != 0u {
         records[dest] = vertex;
         records[dest+1u] = instance;
     }
     for (var lane = 0u; lane < p.output.w; lane++) {
-        records[dest + p.output.z + lane] = component(start, lane);
+        let value = component(start, lane);
+        for (var copy = 0u; copy < copies; copy++) {
+            records[dest + copy * (p.output.y / copies) + p.output.z + lane] = value;
+        }
     }
 }

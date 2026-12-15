@@ -42,6 +42,7 @@ impl WebGlContext {
         ty: IndexType,
         count: u32,
         offset: u64,
+        repeat_points: bool,
     ) -> Result<Option<IndexedInput>, WebGlError> {
         let width = match ty {
             IndexType::UnsignedByte => 1,
@@ -80,7 +81,7 @@ impl WebGlContext {
             IndexType::UnsignedInt => u32::MAX,
         };
         let restart_enabled = self.profile == Profile::WebGl2;
-        if mode.needs_index_expansion() {
+        if mode.needs_index_expansion() || repeat_points {
             let indices = indices
                 .map(|index| (!restart_enabled || index != restart).then_some(index))
                 .chain(std::iter::repeat_n(Some(0), if bytes.is_none() { count as usize } else { 0 }));

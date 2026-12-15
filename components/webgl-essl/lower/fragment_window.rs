@@ -10,7 +10,7 @@ use crate::{FragmentWindow, Span};
 
 use super::{Ctx, LoweringError, lower_expr, spv_type_for_kind};
 
-pub(super) fn uses_input(tu: &TranslationUnit, name: &str) -> bool {
+pub(crate) fn uses_input(tu: &TranslationUnit, name: &str) -> bool {
     struct Use<'name> {
         name: &'name str,
         found: bool,

@@ -251,6 +251,7 @@ struct AttributeBufferLayout {
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 struct VertexPipelineKey {
+    point_raster: Option<draw::PointRaster>,
     color_targets: Vec<Option<wgpu::ColorTargetState>>,
     multisample: wgpu::MultisampleState,
     image_rows: bool,

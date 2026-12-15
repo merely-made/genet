@@ -18,6 +18,7 @@ pub(super) struct Batch<'a> {
     pub encoder: &'a mut wgpu::CommandEncoder,
     pub output: &'a wgpu::Buffer,
     pub stride: u32,
+    pub copies: u32,
     pub first: u32,
     pub vertices: u32,
     pub records: std::ops::Range<u64>,
@@ -81,7 +82,7 @@ impl Batch<'_> {
                 width,
             ]);
             words[22] = (skip / 4) as u32;
-            words[23] = u32::from(header);
+            words[23] = (self.copies << 1) | u32::from(header);
             let (mut element, end) = match source {
                 Source::Constant(generic) => {
                     words[16..20].copy_from_slice(&generic);
@@ -278,6 +279,7 @@ mod tests {
             encoder: &mut encoder,
             output: &dst.buffer,
             stride: 4,
+            copies: 1,
             first: 5,
             vertices: 167,
             records: records.clone(),

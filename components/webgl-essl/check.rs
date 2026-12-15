@@ -637,8 +637,8 @@ impl TypeChecker {
         if fragment {
             seed(self, crate::ast::FRAG_COORD, TypeKind::Vec4, false);
             seed(self, crate::ast::FRONT_FACING, TypeKind::Bool, false);
+            seed(self, "gl_PointCoord", TypeKind::Vec2, false);
         }
-        seed(self, "gl_PointCoord", TypeKind::Vec2, false);
         if let Some(&index) = self.struct_name_to_idx.get(crate::ast::DEPTH_RANGE_TYPE) {
             let mut entry = ScopeEntry::var(
                 TypeKind::Struct(index),

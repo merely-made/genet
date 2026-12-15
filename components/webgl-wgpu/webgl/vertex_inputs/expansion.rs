@@ -20,6 +20,7 @@ impl WebGlContext {
         indices: impl Iterator<Item = Option<u32>>,
     ) -> Result<Option<IndexedInput>, WebGlError> {
         let corners = match mode {
+            PrimitiveMode::Points => u64::from(webgl_essl::lower::points::CORNERS),
             PrimitiveMode::LineLoop => 2,
             PrimitiveMode::TriangleFan => 3,
             _ => unreachable!("native topology needs no expansion"),
@@ -50,6 +51,15 @@ impl WebGlContext {
                 continue;
             };
             max_vertex = max_vertex.max(u64::from(index));
+            if mode == PrimitiveMode::Points {
+                let corners = webgl_essl::lower::points::CORNERS;
+                let base = index.checked_mul(corners).ok_or(WebGlError::OutOfMemory)?;
+                let end = base.checked_add(corners).ok_or(WebGlError::OutOfMemory)?;
+                for corner in base..end {
+                    emit(corner);
+                }
+                continue;
+            }
             let Some(start) = first else {
                 first = Some(index);
                 continue;

@@ -295,9 +295,49 @@ fn timer_dispatch_keeps_microtasks_for_the_timer<E: ScriptEngine>() {
     );
 }
 
+fn window_event_tracks_invocation_and_cleanup<E: ScriptEngine>() {
+    let (mut rt, document) = runtime::<E>();
+    rt.eval(
+        r#"
+        var log = [], host = document.createElement('div');
+        document.body.appendChild(host);
+        var child = host.attachShadow({mode:'open'}).appendChild(document.createElement('span'));
+        child.addEventListener('inside', function(e) {
+          log.push(window.event.type);
+          host.appendChild(child);
+        });
+        child.addEventListener('inside', function(e) { log.push(window.event.type); });
+        host.addEventListener('inside', {get handleEvent() {
+          log.push(window.event.type);
+          return function(e) { log.push(window.event === e); };
+        }});
+        document.addEventListener('ping', function(e) {
+          log.push(window.event === e);
+          child.dispatchEvent(new Event('inside', {composed:true, bubbles:true}));
+          log.push(window.event === e);
+          Promise.resolve().then(function() { log.push(window.event === e); });
+        });
+        "#,
+    )
+    .expect("listeners");
+    rt.dispatch_event(document, "ping").expect("dispatch");
+    assert_eq!(
+        read(&mut rt, "log.concat(window.event === undefined).join(',')"),
+        "true,ping,ping,inside,true,true,true,true"
+    );
+    assert_eq!(
+        read(&mut rt, "window.event = 42; document.dispatchEvent(new Event('other')); window.event"),
+        "42"
+    );
+}
+
 macro_rules! backend {
     ($module:ident, $engine:ty) => {
         mod $module {
+            #[test]
+            fn window_event_tracks_invocation_and_cleanup() {
+                super::window_event_tracks_invocation_and_cleanup::<$engine>();
+            }
             #[test]
             fn task_dispatch_checkpoints_after_each_listener() {
                 super::task_dispatch_checkpoints_after_each_listener::<$engine>();

@@ -83,7 +83,25 @@ pub(crate) struct Prepared {
     pub(crate) ext_draw_buffers_builtin: bool,
     pub(crate) ext_shader_texture_lod_builtin: bool,
     pub(crate) oes_standard_derivatives_builtin: bool,
+    invariant_all: Option<Span>,
     pub(crate) info_log: String,
+}
+
+impl Prepared {
+    pub(crate) fn invariant_outputs(&self, fragment: bool) -> Result<bool, Error> {
+        if let Some(span) = self.invariant_all
+            && fragment
+            && self.version == Some(300)
+        {
+            return Err(Error::new(
+                ErrorKind::Unsupported {
+                    what: "STDGL invariant(all) in ESSL 300 fragment shader",
+                },
+                span,
+            ));
+        }
+        Ok(self.invariant_all.is_some())
+    }
 }
 
 pub(crate) fn prepare(
@@ -126,6 +144,7 @@ fn preprocess(
             ext_draw_buffers_builtin: false,
             ext_shader_texture_lod_builtin: false,
             oes_standard_derivatives_builtin: false,
+            invariant_all: None,
             info_log: String::new(),
         });
     }
@@ -141,6 +160,7 @@ fn preprocess(
         version: None,
         seen: false,
         seen_code: false,
+        invariant_all: None,
         branches: Vec::new(),
         macros: Macros::new(extensions),
         directives: [ExtensionDirective::Disable; ShaderExtension::ALL.len()],
@@ -174,6 +194,7 @@ fn preprocess(
         ext_draw_buffers_builtin,
         ext_shader_texture_lod_builtin,
         oes_standard_derivatives_builtin,
+        invariant_all: pp.invariant_all,
         info_log: pp.info_log,
     })
 }
@@ -185,6 +206,7 @@ struct Preprocessor<'a> {
     version: Option<u32>,
     seen: bool,
     seen_code: bool,
+    invariant_all: Option<Span>,
     branches: Vec<Branch>,
     macros: Macros,
     directives: [ExtensionDirective; ShaderExtension::ALL.len()],
@@ -287,7 +309,17 @@ impl Preprocessor<'_> {
             },
             "extension" => self.extension(args, origin, language)?,
             "error" => return Err(invalid(span, trimmed)),
-            "pragma" => {},
+            "pragma" => {
+                if args.iter().map(|arg| arg.text.as_ref()).eq([
+                    "STDGL",
+                    "invariant",
+                    "(",
+                    "all",
+                    ")",
+                ]) {
+                    self.invariant_all = Some(span);
+                }
+            },
             _ => return Err(invalid(span, trimmed)),
         }
         self.seen = true;

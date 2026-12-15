@@ -237,6 +237,14 @@ impl FrameState {
         self.ancestor_origins.insert(realm, list);
     }
 
+    pub(crate) fn autofocus_allowed(&self, realm: RealmId) -> bool {
+        self.document_is_active(realm)
+            && self.same_origin(realm, self.top_realm())
+            && self.contexts.get(&realm)
+                .and_then(|id| self.tree.as_ref()?.get(*id))
+                .is_none_or(|context| !context.sandbox().contains(SandboxFlags::AUTOMATIC_FEATURES))
+    }
+
     pub(crate) fn form_submission_allowed(&self, realm: RealmId) -> bool {
         if !self.document_is_active(realm) {
             return false;

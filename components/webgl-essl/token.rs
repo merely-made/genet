@@ -31,6 +31,7 @@ pub enum Keyword {
     Attribute,
     Uniform,
     Varying,
+    Invariant,
     Const,
     // ESSL 3.00 storage / interpolation qualifiers
     Layout,
@@ -151,6 +152,7 @@ impl Keyword {
             "attribute" => Attribute,
             "uniform" => Uniform,
             "varying" => Varying,
+            "invariant" => Invariant,
             "const" => Const,
             "layout" => Layout,
             "in" => In,

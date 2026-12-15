@@ -30,6 +30,7 @@ use layout_dom_api::{
 
 mod adoption;
 mod attributes;
+mod autofocus;
 mod character_data;
 pub mod fragment_strings;
 pub use {adoption::SubtreeTransferError, character_data::CharacterData};
@@ -329,6 +330,7 @@ pub struct ScriptedDom {
     /// they were made (parser, clone, markup insertion), so each gets its
     /// image request.
     image_births: Vec<NodeId>,
+    autofocus: autofocus::Candidates,
     mutations: Vec<DomMutation<NodeId>>,
     reconcile_observation: Option<source_reconcile::ReconcileObservation>,
     /// Absolute sequence number of the first pending mutation. A second
@@ -536,6 +538,7 @@ impl ScriptedDom {
             // carries this document's tag like every other node.
             root: NodeId(0),
             image_births: Vec::new(),
+            autofocus: autofocus::Candidates::default(),
             mutations: Vec::new(),
             reconcile_observation: None,
             mutation_base: 0,
@@ -996,6 +999,9 @@ impl ScriptedDom {
         let next = self.sibling(child, 1);
         let was_connected = self.reaction_recording && self.is_connected(child);
         self.detach(child);
+        if former_parent.is_some() {
+            self.prune_autofocus();
+        }
         if was_connected {
             self.record_disconnected(child);
         }
@@ -1089,6 +1095,7 @@ impl ScriptedDom {
                 self.record_disconnected(child);
             }
         }
+        self.prune_autofocus();
         self.node_mut(node).text = None;
         let mut added = Vec::new();
         if !data.scalar_text().is_empty() {
@@ -1291,6 +1298,7 @@ impl ScriptedDom {
         for child in children {
             let copied = dom.copy_fragment_node(&src, child);
             dom.attach_silent(dom.root, copied);
+            dom.connect_autofocus(copied);
         }
         let root = dom.root;
         dom.set_quirks_mode(root, LayoutDom::quirks_mode(&src));
@@ -1402,8 +1410,10 @@ impl ScriptedDom {
                 self.record_disconnected(child);
             }
         }
+        self.prune_autofocus();
         for &child in &added {
             self.attach_silent(node, child);
+            self.connect_autofocus(child);
         }
         self.record_source_sensitive_mutation(DomMutation::SubtreeReplaced { node });
         self.record_child_list(node, added.clone(), removed.clone(), None, None);
@@ -2270,6 +2280,9 @@ impl LayoutDomMut for ScriptedDom {
         }
         let was_connected = self.reaction_recording && self.is_connected(child);
         self.detach(child);
+        if former_parent.is_some() {
+            self.prune_autofocus();
+        }
         if was_connected {
             self.record_disconnected(child);
         }
@@ -2284,6 +2297,7 @@ impl LayoutDomMut for ScriptedDom {
         if self.reaction_recording && self.is_connected(child) {
             self.record_connected(child);
         }
+        self.connect_autofocus(child);
         self.record_source_sensitive_mutation(DomMutation::Inserted {
             node: child,
             parent,
@@ -2320,6 +2334,9 @@ impl LayoutDomMut for ScriptedDom {
         }
         let was_connected = self.reaction_recording && self.is_connected(child);
         self.detach(child);
+        if former_parent.is_some() {
+            self.prune_autofocus();
+        }
         if was_connected {
             self.record_disconnected(child);
         }
@@ -2327,6 +2344,7 @@ impl LayoutDomMut for ScriptedDom {
         if self.reaction_recording && self.is_connected(child) {
             self.record_connected(child);
         }
+        self.connect_autofocus(child);
         self.record_source_sensitive_mutation(DomMutation::Inserted {
             node: child,
             parent,

@@ -84,6 +84,7 @@ impl<'a> FocusScope<'a> {
     fn hidden(&self, id: NodeId) -> bool {
         self.attr(id, "hidden").is_some()
             || self.attr(id, "inert").is_some()
+            || (self.tag(id) == "dialog" && self.attr(id, "open").is_none())
             || self.attr(id, "style").is_some_and(|style| {
                 style.split(';').any(|part| {
                     let Some((prop, value)) = part.split_once(':') else {
@@ -180,11 +181,28 @@ impl<'a> FocusScope<'a> {
         })
     }
     pub fn autofocus(&self) -> Option<NodeId> {
-        self.descendants(self.root)
-            .filter(|&id| {
-                self.dom.kind(id) == NodeKind::Element && self.attr(id, "autofocus").is_some()
+        self.dom
+            .autofocus_candidates()
+            .iter()
+            .copied()
+            .find_map(|id| {
+                if !self.dom.is_live(id) || self.attr(id, "autofocus").is_none() {
+                    return None;
+                }
+                // Dialog and popover descendants belong to their own autofocus
+                // scopes, even when their containers are currently open.
+                let mut ancestor = id;
+                while ancestor != self.root {
+                    ancestor = self
+                        .dom
+                        .parent(ancestor)
+                        .or_else(|| self.dom.shadow_host_of(ancestor))?;
+                    if self.tag(ancestor) == "dialog" || self.attr(ancestor, "popover").is_some() {
+                        return None;
+                    }
+                }
+                self.resolve(id)
             })
-            .find_map(|id| self.resolve(id))
     }
     /// Positive tabindex first, preserving tree order within each priority.
     /// Shadow hosts and slots insert their own ordered scope at their position.

@@ -54,6 +54,9 @@ pub struct TranslationUnit {
     pub(crate) broadcast_color: bool,
     pub(crate) ext_shader_texture_lod_builtin: bool,
     pub(crate) oes_standard_derivatives_builtin: bool,
+    /// Declaration spans, not writes or references to the qualified objects.
+    pub(crate) invariants: std::collections::BTreeMap<String, Span>,
+    pub(crate) invariant_all: bool,
     pub(crate) preprocessor_info: String,
 }
 

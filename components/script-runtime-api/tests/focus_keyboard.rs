@@ -179,8 +179,149 @@ fn groups<E: ScriptEngineLive>() {
     assert!(rt.focused_node().is_none());
 }
 
+fn autofocus_order<E: ScriptEngineLive>() {
+    let mut rt = Runtime::<E>::new().unwrap();
+    rt.parse_document_interleaved(
+        "<body><input id=first autofocus><input id=second autofocus>",
+        &NoScriptLoader,
+    );
+    assert_eq!(
+        eval(
+            &mut rt,
+            r#"
+            var events=[], firstInput=document.getElementById("first");
+            var extra=document.createElement("input");
+            extra.autofocus=true;
+            document.body.insertBefore(extra,firstInput);
+            document.addEventListener("focusin",e=>events.push(e.target.id));
+            requestAnimationFrame(()=>events.push("frame"));
+            document.activeElement===document.body"#,
+        ),
+        "true"
+    );
+    assert_eq!(rt.run_animation_frame_callbacks(16.0).unwrap(), 1);
+    assert_eq!(eval(&mut rt, "events.join(',')"), "first,frame");
+    eval(
+        &mut rt,
+        r#"firstInput.blur(); document.body.appendChild(extra)"#,
+    );
+    assert!(!rt.has_animation_frame_callbacks().unwrap());
+    rt.run_animation_frame_callbacks(32.0).unwrap();
+    assert_eq!(
+        eval(&mut rt, "document.activeElement===document.body"),
+        "true"
+    );
+}
+
+fn autofocus_reconnect<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    eval(
+        &mut rt,
+        r#"
+        document.body.innerHTML='<div><input autofocus></div><input id=second autofocus>';
+        var group=document.querySelector("div");
+        group.remove();
+        document.body.insertBefore(group,document.getElementById("second"));"#,
+    );
+    assert!(rt.has_animation_frame_callbacks().unwrap());
+    assert_eq!(rt.run_animation_frame_callbacks(16.0).unwrap(), 0);
+    assert_eq!(eval(&mut rt, "document.activeElement.id"), "second");
+    assert!(!rt.has_animation_frame_callbacks().unwrap());
+}
+
+fn autofocus_eligibility<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    eval(
+        &mut rt,
+        r#"
+        document.body.innerHTML='<dialog open><input autofocus></dialog><input disabled autofocus><input type=hidden autofocus>';
+        "#,
+    );
+    rt.run_animation_frame_callbacks(16.0).unwrap();
+    assert_eq!(
+        eval(&mut rt, "document.activeElement===document.body"),
+        "true"
+    );
+    assert!(!rt.has_animation_frame_callbacks().unwrap());
+    eval(
+        &mut rt,
+        r#"
+        var host=document.createElement("div");
+        host.autofocus=true;
+        var shadow=host.attachShadow({mode:"closed",delegatesFocus:true});
+        var inner=document.createElement("input");
+        shadow.appendChild(inner);
+        document.body.appendChild(host);"#,
+    );
+    rt.run_animation_frame_callbacks(32.0).unwrap();
+    assert_eq!(
+        eval(
+            &mut rt,
+            "document.activeElement===host && shadow.activeElement===inner",
+        ),
+        "true"
+    );
+}
+
+fn autofocus_inactive<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    eval(
+        &mut rt,
+        r#"
+        var inertDoc=document.cloneNode(false);
+        inertDoc.appendChild(inertDoc.createElement("html"));
+        inertDoc.firstChild.innerHTML="<body><input autofocus>";
+        var late=document.createElement("input");
+        document.body.appendChild(late);
+        late.autofocus=true;"#,
+    );
+    assert!(!rt.has_animation_frame_callbacks().unwrap());
+    rt.run_animation_frame_callbacks(16.0).unwrap();
+    assert_eq!(
+        eval(
+            &mut rt,
+            "inertDoc.activeElement===inertDoc.body && document.activeElement===document.body",
+        ),
+        "true"
+    );
+}
+
+fn autofocus_explicit<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    eval(
+        &mut rt,
+        r#"
+        var added=document.createElement("button");
+        added.autofocus=true;
+        document.body.appendChild(added);
+        a.focus();"#,
+    );
+    rt.run_animation_frame_callbacks(16.0).unwrap();
+    assert_eq!(eval(&mut rt, "document.activeElement===a"), "true");
+}
+
 macro_rules! cases {
     ($engine:ty) => {
+        #[test]
+        fn autofocus_uses_insertion_order_before_animation_callbacks() {
+            autofocus_order::<$engine>()
+        }
+        #[test]
+        fn autofocus_reinsertion_moves_subtree_to_end() {
+            autofocus_reconnect::<$engine>()
+        }
+        #[test]
+        fn autofocus_checks_current_eligibility_and_delegates() {
+            autofocus_eligibility::<$engine>()
+        }
+        #[test]
+        fn autofocus_requires_connection_to_an_active_document() {
+            autofocus_inactive::<$engine>()
+        }
+        #[test]
+        fn autofocus_never_steals_existing_focus() {
+            autofocus_explicit::<$engine>()
+        }
         #[test]
         fn radio_group_and_embedding_target() {
             groups::<$engine>()

@@ -26,6 +26,7 @@ use crate::validate::{ShaderStage, StageLocationLimits, UniformVectorLimits, lva
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
 mod functions;
+mod invariant;
 pub(crate) use functions::FunctionFacts;
 mod operators;
 mod registry;
@@ -104,6 +105,7 @@ fn run_check(
 ) -> CheckResult {
     let mut tc = TypeChecker::new(tu.effective_version(), stage, tu.fragment_depth_name());
     tc.lengths = lengths.clone();
+    tc.check_invariants(tu);
     if stage != Some(ShaderStage::Vertex) && tu.ext_shader_texture_lod_builtin {
         tc.registry.register_texture_lod_ext();
     }
@@ -153,6 +155,10 @@ pub struct TypeDiagnostic {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeDiagnosticKind {
+    InvalidInvariant {
+        name: String,
+        reason: &'static str,
+    },
     /// Identifier appears in expression position without a matching
     /// declaration in the scope stack at that point.
     UnknownIdentifier {
@@ -266,6 +272,9 @@ impl fmt::Display for DiagnosticDisplay<'_> {
             },
             TypeDiagnosticKind::InvalidUniformBlock { name, reason } => {
                 write!(f, "{line}:{col}: uniform block `{name}`: {reason}")
+            },
+            TypeDiagnosticKind::InvalidInvariant { name, reason } => {
+                write!(f, "{line}:{col}: invariant {name}: {reason}")
             },
             TypeDiagnosticKind::InvalidArrayAssignment => {
                 write!(
@@ -413,6 +422,7 @@ impl Scope {
 // ---------- the typechecker visitor -----------------------------------
 
 struct TypeChecker {
+    invariants: std::collections::BTreeMap<String, Span>,
     fragment_depth_name: Option<&'static str>,
     version: u32,
     stage: Option<ShaderStage>,
@@ -501,6 +511,7 @@ impl TypeChecker {
         fragment_depth_name: Option<&'static str>,
     ) -> Self {
         Self {
+            invariants: Default::default(),
             fragment_depth_name,
             version,
             stage,
@@ -987,6 +998,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                         .map(|e| (e.ty, e.decl_span, e.kind, e.array));
                     match resolved {
                         Some((ty, declaration, kind, array)) => {
+                            self.check_invariant_use(name, kind, *span);
                             self.types.insert(*span, ty);
                             if let Some(array) = array {
                                 self.arrays.insert(*span, array);

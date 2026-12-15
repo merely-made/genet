@@ -1088,6 +1088,23 @@ impl<'tree> ValidatorVisitor<'tree> {
 }
 
 impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
+    fn visit_struct_decl(&mut self, s: &'tree crate::ast::StructDecl, visit: Visit) -> Walk {
+        if visit == Visit::Pre && s.span != crate::ast::DEPTH_RANGE_DECL {
+            if let (Some(name), Some(span)) = (&s.name, s.name_span) {
+                // Local structure names are made nominal by the parser.
+                let authored = name
+                    .strip_prefix("$struct_")
+                    .and_then(|scoped| scoped.split_once('_'))
+                    .map_or(name.as_str(), |(_, name)| name);
+                self.note_reserved_if_any(authored, span);
+            }
+            for field in &s.fields {
+                self.note_reserved_if_any(&field.name, field.name_span);
+            }
+        }
+        Walk::Continue
+    }
+
     fn visit_function_prototype(
         &mut self,
         f: &'tree crate::ast::FunctionPrototype,
@@ -1666,19 +1683,15 @@ fn reserved_reason(name: &str) -> Option<&'static str> {
     None
 }
 
-/// ESSL 1.00 §3.6 future-reserved keyword set. Names a shader is
-/// forbidden from using as identifiers because a future ESSL
-/// version may take them as keywords. Sorted for binary search.
-/// Notes: `switch`, `default`, `case`, `inline`, `noinline` are
-/// reserved in 1.00 but used in 3.00 — the parser handles those
-/// version-gated cases; the validator only flags names that are
-/// reserved in BOTH versions.
+/// ESSL §3.6 names reserved for future use in both language versions.
+/// Kept sorted for binary search. The lexer recognizes actual keywords.
 const FUTURE_RESERVED: &[&str] = &[
     "active",
     "asm",
     "cast",
     "class",
     "common",
+    "double",
     "dvec2",
     "dvec3",
     "dvec4",
@@ -1694,10 +1707,12 @@ const FUTURE_RESERVED: &[&str] = &[
     "hvec2",
     "hvec3",
     "hvec4",
+    "inline",
     "input",
     "interface",
     "long",
     "namespace",
+    "noinline",
     "output",
     "packed",
     "partition",

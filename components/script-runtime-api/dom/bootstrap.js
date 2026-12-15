@@ -336,6 +336,7 @@
     globalThis.__domBindDocumentPlatform = function(platform, hostname) {
       documentHostname = hostname;
       platform.view = bodyLoadWindow;
+      platform.readFocus = function() { return projectedFocus(docRef); };
       platform.readCookie = function() { return nativeReadCookie(); };
       platform.writeCookie = function(value) { nativeWriteCookie(value); };
       platform.readReadyState = function() { return nativeReadReadyState(); };
@@ -1241,6 +1242,15 @@
     var activation = event.type === 'click' && applyDOMBrand(gcWeakMapGet, mouseEvents, [event]);
     return eventCore.dispatch(this, this.__ref, event, windowKeyOf(this), !!activation, null, source, related);
   }
+  // [Replaceable] Window.event. Worker realms share EventTarget but not Window.
+  gcDefineProperty(globalThis, 'event', {
+    __proto__: null, configurable: true, enumerable: true, get: eventCore.currentEvent,
+    set: function(value) {
+      gcDefineProperty(this, 'event', {
+        __proto__: null, configurable: true, enumerable: true, writable: true, value: value
+      });
+    }
+  });
   eventCore.setNodeOps({
     resolve: function(raw) { return nodeByRawId(userAgentString(raw)); },
     complete: function(op, node, event) {
@@ -3078,8 +3088,9 @@
   }
   Object.defineProperty(Document.prototype, 'activeElement', {
     configurable: true, get: function() {
-      if (this !== document) return null;
-      return projectedFocus(docRef) || wrapNode(focusBody(docRef) || focusRoot(docRef));
+      var platform = documentPlatformFor(this);
+      var ref = privateGet(formRefs, this);
+      return (platform && platform.readFocus()) || wrapNode(focusBody(ref) || focusRoot(ref));
     }
   });
   Document.prototype.hasFocus = function() { return this === document; };
@@ -8223,9 +8234,6 @@
   globalThis.XMLSerializer = XMLSerializer;
 
   function dispatchUserAgentEvent(target, type, bubbles) {
-    if (target === document && type === 'DOMContentLoaded' && !currentFocus()) {
-      changeFocus(nativeControlGet(docRef, 'focus:autofocus'));
-    }
     var event = new userAgentEventConstructor(type, { bubbles: !!bubbles });
     // Keep dispatch lookup dynamic to preserve the target's current override.
     return target.dispatchEvent(event);
@@ -8248,6 +8256,9 @@
   }
   var focusEventPrototype = globalThis.FocusEvent.prototype;
   var focusGeneration = 0, forcedFocus = false;
+  globalThis.__flushAutofocus = function(raw) {
+    if (!currentFocus()) changeFocus(nativeFormReflect(raw));
+  };
   function currentFocus() {
     if (hostFocusedRef && !nativeControlGet(hostFocusedRef, forcedFocus ? 'focus:available' : 'focus:current')) {
       setFocusRef(null);

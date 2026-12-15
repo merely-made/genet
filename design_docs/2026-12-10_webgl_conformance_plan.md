@@ -282,8 +282,13 @@ to the original briefs below. Keep the existing priority and file ownership:
   exposed font failures to T and the `fbo_4_samples` timeout to A/D.
 - E's remaining 91-case selection includes valid shaders that fail in
   lowering. Coordinate `gl_PointCoord` with G's point expansion before
-  modifying that interface. Both reserved-word pages completed in isolation
-  with 16 failures each on Vano. Return the `invariant` checks to E.
+  modifying that interface. The isolated Vano control had 16 failures per
+  reserved-word page. E now validates reserved identifiers, standalone
+  and qualified invariance, pragma scope and ESSL 1.00 link agreement.
+  The [O-PC replay](2026-12-10_webgl_conformance_census.md#essl-invariance-and-reserved-words-2026-12-14)
+  passed 10/12 cases per engine, including both reserved-word profiles.
+  Return the two remaining invariance cases to E after G lowers point
+  coordinates; do not substitute a constant for a fragment input.
   The initial shader changes do not grant a shared compiler claim to D or G.
 
 | Priority | Send | Why now | Conflict or release condition |

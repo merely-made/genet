@@ -519,3 +519,35 @@ computed visibility, cross-document focus chains, focus scrolling and
 directional focusgroup behavior. The shared native/Cambium traversal and
 focus-exit gates are still open. These are automated scripted-host checks,
 not physical keyboard evidence.
+
+### Connection order and pointer focus (2026-12-14)
+
+ScriptedDom queues autofocus candidates when a subtree connects. Normal
+removal prunes them; a state-preserving move retains the original place.
+The runtime checks the live document, origin, sandbox, scope and current
+focus before animation callbacks, rather than scanning tree order at
+DOMContentLoaded. Dialog and popover descendants do not compete for
+document autofocus.
+
+Two separate bugs blocked the automated input clicks in the focus-order
+fixture. Livery used the whole inline group as the hit box of each
+unplaced BR. It now places a zero-width non-text fragment at the line
+end. Once the inputs actually got the clicks, the listener's legacy
+`event` lookup failed. Window now exposes the current event during
+listener invocation and its checkpoint, restoring the prior value after
+nested dispatch. The path records shadow membership before listeners can
+move nodes. Workers do not acquire this Window property.
+
+Both engines pass the unmodified `focus.html`, all eight checks in
+`event-global.html`, the handleEvent lookup check and the worker control.
+Only 1/6 checks in `event-global-extra.window.html` pass. Foreign globals
+and adoption still need work; the different-document focus-order check
+also fails. These are automated WPT results on O-PC.
+
+Compared with the previous O-PC release, the 14 final result maps
+(seven suites per engine) show the same changes on Bole and Vano:
+HTML focus 324 to 328 of 652 named assertions (59 to 63 of 180 files);
+focus order 3 to 4 of 5 assertions. Keyboard and all four activation
+sets were unchanged. Each engine gained five pages and lost zero named
+passes. The M4 reproduced the previous release's 14 maps, not the new
+build. Local comparisons: `Code/testing/genet/opc-review-1214/{final,window}`.

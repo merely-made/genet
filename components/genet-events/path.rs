@@ -17,6 +17,8 @@ pub struct PathItem {
     /// The target listeners at this item see as `event.target`; `None` for items
     /// that share the previous item's target (same tree level, and the window).
     pub adjusted: Option<TargetKey>,
+    /// Frozen at dispatch, even if a listener moves the target out of its shadow tree.
+    pub in_shadow_tree: bool,
     pub root_of_closed_tree: bool,
     pub slot_in_closed_tree: bool,
 }
@@ -102,6 +104,7 @@ pub fn build_path(
                 items: vec![PathItem {
                     target,
                     adjusted: Some(target),
+                    in_shadow_tree: false,
                     root_of_closed_tree: false,
                     slot_in_closed_tree: false,
                 }],
@@ -109,12 +112,15 @@ pub fn build_path(
             };
         },
     };
+    let mut in_shadow_tree = dom.kind(node_root(dom, first_node)) == NodeKind::ShadowRoot;
     let mut items = vec![PathItem {
         target,
         adjusted: Some(target),
+        in_shadow_tree,
         root_of_closed_tree: is_closed_shadow_root(dom, first_node),
         slot_in_closed_tree: false,
     }];
+    let mut leaving_shadow = dom.kind(first_node) == NodeKind::ShadowRoot;
     let mut slottable = dom.assigned_slot_of(first_node).is_some();
     let mut current_target = first_node;
     let mut last_adjusted = first_node;
@@ -125,11 +131,16 @@ pub fn build_path(
             items.push(PathItem {
                 target: p,
                 adjusted: None,
+                in_shadow_tree: false,
                 root_of_closed_tree: false,
                 slot_in_closed_tree: false,
             });
             break;
         };
+        if leaving_shadow || slottable {
+            in_shadow_tree = dom.kind(node_root(dom, node)) == NodeKind::ShadowRoot;
+        }
+        leaving_shadow = dom.kind(node) == NodeKind::ShadowRoot;
         if slottable {
             slottable = false;
             slot_in_closed = is_closed_shadow_root(dom, node_root(dom, node));
@@ -142,6 +153,7 @@ pub fn build_path(
             items.push(PathItem {
                 target: p,
                 adjusted: None,
+                in_shadow_tree,
                 root_of_closed_tree: root_closed,
                 slot_in_closed_tree: slot_in_closed,
             });
@@ -151,6 +163,7 @@ pub fn build_path(
             items.push(PathItem {
                 target: p,
                 adjusted: Some(p),
+                in_shadow_tree,
                 root_of_closed_tree: root_closed,
                 slot_in_closed_tree: slot_in_closed,
             });

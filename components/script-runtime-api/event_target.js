@@ -78,6 +78,8 @@
       { stores: new WeakMap(), next: 1 };   // target -> {token: listener record}
   }
   var callbackStores = callbackState.stores, EventWeakMap = WeakMap;
+  // The listener keeps its registration realm's slot across adoption.
+  var eventSlot = { __proto__: null, value: undefined };
   var dropRegistry = typeof FinalizationRegistry === 'function'
     ? new FinalizationRegistry(function(id) { evDrop(id); }) : null;
   // A window is named per realm, not per object: the WindowProxy outlives a
@@ -127,7 +129,7 @@
     var flags = (o.capture ? 'c' : '') + (o.once ? 'o' : '') + (o.passive ? 'p' : '');
     if (evAdd(ref !== undefined ? ref : keyOf(target), type, evString(id), flags) === '1') {
       if (!store) { store = evCreate(null); evApply(evSet, callbackStores, [target, store]); }
-      store[id] = { type: type, capture: o.capture, once: o.once, callback: callback, aliases: new EventWeakMap() };
+      store[id] = { type: type, capture: o.capture, once: o.once, callback: callback, slot: eventSlot, aliases: new EventWeakMap() };
     }
   }
   function removeListener(target, ref, type, callback, options) {
@@ -164,7 +166,7 @@
   // here and the passive flag stays set until `finish`, which reports, clears
   // and returns the flags again. Passed to every native dispatch: Rust calls
   // back through the realm's own code.
-  var thrown = evCreate(null), thrownCount = 0;
+  var pending = new EventWeakMap(), evDelete = WeakMap.prototype.delete;
   function eventBits(c) {
     return (c.__stop ? 1 : 0) + (c.__stopImmediate ? 2 : 0) + (c.__canceled ? 4 : 0);
   }
@@ -181,7 +183,8 @@
       if (related) c.relatedTarget = resolveKey(related, g);
       var keep = e.indexOf('k') > 0;
       c.eventPhase = +e.charAt(0); c.__inPassive = e.indexOf('p') > 0; c.__eid = +f;
-      var threw = 0;
+      var slot = listener.slot, previous = slot.value, exception, threw = 0;
+      if (e.indexOf('s') < 0) slot.value = c;
       try {
         if (typeof callback === 'function') {
           evApply(callback, current, [c]);
@@ -193,19 +196,24 @@
       } catch (ex) {
         // IndexedDB aborts a transaction whose request listener threw.
         c.__listenerThrew = true;
-        if (keep) { thrown[thrownCount++] = ex; threw = 8; }
+        if (keep) { exception = ex; threw = 8; }
         else reportException(ex, '', 'Uncaught (in listener): ');
+      } finally {
+        if (keep) evApply(evSet, pending, [c, { slot: slot, previous: previous, exception: exception }]);
+        else { slot.value = previous; c.__inPassive = false; }
       }
-      if (!keep) c.__inPassive = false;
       return evString(eventBits(c) + threw);
     }
     if (op === 'finish') {
-      if (a) {
-        var ex = thrown[--thrownCount];
-        delete thrown[thrownCount];
-        reportException(ex, '', 'Uncaught (in listener): ');
+      var frame = evApply(evGet, pending, [b]);
+      if (!frame) return evString(eventBits(b));
+      evApply(evDelete, pending, [b]);
+      try {
+        if (a) reportException(frame.exception, '', 'Uncaught (in listener): ');
+      } finally {
+        frame.slot.value = frame.previous;
+        b.__inPassive = false;
       }
-      b.__inPassive = false;
       return evString(eventBits(b));
     }
     if (op === 'foreignCancel') {
@@ -277,6 +285,7 @@
     if (listener.callback !== replacement) {
       evApply(evSet, listener.aliases, [listener.callback, true]);
       listener.callback = replacement;
+      listener.slot = eventSlot;
     }
     return true;
   } });
@@ -285,6 +294,7 @@
     initializeEventState: initializeEventState,
     windowKey: function() { return windowKey().slice(1); },
     hasNonPassive: function(ref, type, windowKey) { return evNonPassive(ref, evString(type), windowKey || '') === '1'; },
+    currentEvent: function() { return eventSlot.value; },
     setNodeOps: function(ops) { nodeOps = ops; }
   } });
   function EventTarget() {}

@@ -246,6 +246,7 @@ fn path_for<C: CallCx + ?Sized>(
         let item = |target, adjusted| PathItem {
             target,
             adjusted,
+            in_shadow_tree: false,
             root_of_closed_tree: false,
             slot_in_closed_tree: false,
         };
@@ -355,8 +356,9 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
             rebind::forget(&mut self.agent.borrow_mut(), call.listener.token);
         }
         let flags = format!(
-            "{}{}{}",
+            "{}{}{}{}",
             call.phase as u8,
+            if call.in_shadow_tree { "s" } else { "" },
             if call.in_passive { "p" } else { "" },
             if checkpoint { "k" } else { "" }
         );

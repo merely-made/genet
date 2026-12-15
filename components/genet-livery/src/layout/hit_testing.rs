@@ -357,3 +357,53 @@ where
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn forced_breaks_do_not_intercept_hits_on_neighboring_inputs() {
+    use crate::{Device, InteractionStates, StyleSet, resolve_styles};
+    use genet_static_dom::StaticDocument;
+
+    let dom = StaticDocument::parse(
+        "<div><input id=a><br id=first><input id=b><br id=second><button>Done</button></div>",
+    );
+    let styles = resolve_styles(
+        &dom,
+        &StyleSet::cambium(&[]),
+        &Device::screen(640.0, 480.0),
+        &InteractionStates::default(),
+    );
+    let (_, layout) = layout_with_text_system(
+        &dom,
+        &styles,
+        640.0,
+        480.0,
+        ViewportSizes::uniform(640.0, 480.0),
+        &mut TextSystem::new(),
+        &HashMap::new(),
+    )
+    .expect("inline form controls");
+    let container = dom
+        .dom_children(dom.document())
+        .flat_map(|node| dom.dom_children(node))
+        .flat_map(|node| dom.dom_children(node))
+        .find(|&node| dom.element_name(node).is_some_and(|name| name.local.as_str() == "div"))
+        .expect("fixture container");
+    let find = |id: &str| {
+        dom.dom_children(container)
+            .find(|&node| {
+                dom.attribute(node, &Namespace::from(""), &LocalName::from("id")) == Some(id)
+            })
+            .expect("fixture node")
+    };
+    for (input, br) in [("a", "first"), ("b", "second")] {
+        let node = find(input);
+        let rect = layout.get(node).unwrap();
+        let x = rect.x + rect.width * 0.5;
+        let y = rect.y + rect.height * 0.5;
+        let newline = layout.get(find(br)).unwrap();
+        assert_eq!(newline.width, 0.0);
+        assert!(newline.height > 0.0 && newline.y <= y && y < newline.y + newline.height);
+        assert_eq!(hit_test(&dom, &styles, &layout, x, y), Some(node));
+    }
+}

@@ -1038,6 +1038,51 @@ wrapper deadline. Timed-out counts are progress, not comparable coverage
 denominators. The frozen fleet census is unchanged.
 Local controls and logs: `Code/testing/genet/shaders-focus-1214/`.
 
+## Radeon replay (2026-12-14)
+
+T-PC, RADV Renoir Vulkan, served release build at `ee46e27a04a` with
+the same resolution as the RTX replay. At 90/105 seconds Bole finished
+`uniformapi/random` with 12,618/0. Vano reached the same count but
+never called finish before the wrapper timeout. Both `value_initial`
+runs timed out with zero Khronos failures: 20,978 Bole checks and
+16,834 Vano checks. The separate instrumented Vano random run finished;
+that does not replace the scored stop.
+
+The `draw/random` diagnostics spent 198 ms (Bole) and 39 ms (Vano)
+in GL dispatch over 97 and 105 seconds of wall time. Neither finished.
+Both `buffercopy` watchdogs fired after 105 s with under 700 ms in
+dispatch. The cgroup recorded no OOM kills. This points outside GL
+dispatch, but does not by itself identify the expensive call sites.
+Local journals: `Code/testing/genet/fleet-queue-1214/t/replay/`.
+
+## ESSL invariance and reserved words (2026-12-14)
+
+O-PC, RTX 4060 Laptop Vulkan, release production host, same worker,
+manifest and resolution as the local control. The selection is all 12
+profile-page cases containing `invarian` or `shader-with-reserved-words`.
+At 90/105 seconds, Bole moved from 4 passes and 8 failures to 10 passes
+and 2 failures. Vano moved from 4 passes, 6 failures and 2 watchdog stops
+to the same 10 passes and 2 failures. This is a targeted replay; the
+frozen census and its stops stand.
+
+Khronos checks (pass/fail), per profile where shared:
+
+| Page | Previous | Candidate on both engines |
+| --- | ---: | ---: |
+| shader-with-reserved-words | 745/16 Bole; Vano stopped | 761/0 |
+| invariant-does-not-leak-across-shaders | 1/3 | 3/0 |
+| shaders-with-invariance | 7/21 | 16/3 |
+| invalid-invariant (WebGL 2) | 3/2 | 3/0 |
+| valid-invariant (WebGL 2) | 2/4 | 4/0 |
+
+The global-invariance and fragment-output controls held at 3/0 and
+2/0 respectively. Failures can generate multiple diagnostics per shader;
+the two remaining profile-page failures are the same three programs
+using `gl_PointCoord` in each profile. A compiler-only replay identified
+unsupported lowering, not a link mismatch. Keep point expansion with G.
+All 640 compiler tests passed. Local journals and compiler checks:
+`Code/testing/genet/opc-review-1214/{before,links-before,served,essl}`.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

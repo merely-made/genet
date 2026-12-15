@@ -40,6 +40,7 @@ pub struct Invocation<'a> {
     /// The dispatch id for [`Registry::composed_path`].
     pub dispatch: u64,
     pub current_target: TargetKey,
+    pub in_shadow_tree: bool,
     /// What `event.target` reads while this listener runs.
     pub target: Option<TargetKey>,
     pub phase: Phase,
@@ -165,6 +166,7 @@ pub fn dispatch_walk(
                     listener: &listener,
                     dispatch: dispatch_id,
                     current_target: item.target,
+                    in_shadow_tree: item.in_shadow_tree,
                     target,
                     phase,
                     in_passive: listener.passive,

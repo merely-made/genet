@@ -350,6 +350,10 @@ fn plan_link(
             "shader language version mismatch: vertex ESSL {vertex_version}, fragment ESSL {fragment_version}"
         )));
     }
+    vertex
+        .tu
+        .check_invariant_link(&fragment.tu)
+        .map_err(LinkedCompileError::Link)?;
     vertex.interfaces.check(&fragment.interfaces).map_err(LinkedCompileError::Link)?;
     shader_constants::validate_texture_use(vertex, fragment).map_err(LinkedCompileError::Link)?;
     let blocks = |shader: &PreparedShader| {
@@ -566,6 +570,7 @@ fn parse_prepared(
     draw_buffer_limit: u32,
 ) -> Result<TranslationUnit, Error> {
     let language = prepared.version.unwrap_or(100);
+    let invariant_all = prepared.invariant_outputs(fragment)?;
     let mut tu = if fragment && language == 100 {
         let count = prepared
             .ext_draw_buffers_builtin
@@ -579,6 +584,7 @@ fn parse_prepared(
         error
     })?;
     tu.version = prepared.version;
+    tu.invariant_all = invariant_all;
     tu.source_map = prepared.source_map;
     tu.ext_frag_depth_builtin = prepared.ext_frag_depth_builtin;
     tu.ext_shader_texture_lod_builtin = prepared.ext_shader_texture_lod_builtin;

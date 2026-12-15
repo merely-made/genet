@@ -26,6 +26,7 @@ use crate::token::{Keyword, Punct, Token, TokenKind};
 
 mod decl;
 mod expr;
+mod invariant;
 mod stmt;
 mod struct_def;
 mod uniform_block;
@@ -94,18 +95,10 @@ fn parse_unit(
             span,
         }));
     }
+    let mut invariants = Default::default();
     while !p.at_end() {
-        // A standalone invariant declaration of an existing fragment
-        // output introduces neither a symbol nor a static write. Both names
-        // may be qualified, even though writing to both is illegal.
-        if legacy_fragment
-            && matches!(p.peek_kind(), Some(TokenKind::Ident(word)) if word == "invariant")
-            && matches!(p.peek_at(1), Some(TokenKind::Ident(name))
-                if matches!(name.as_str(), "gl_FragColor" | "gl_FragData"))
-        {
-            p.bump();
-            p.bump();
-            p.expect_punct(Punct::Semi, "`;` after invariant declaration")?;
+        if p.eat_keyword(Keyword::Invariant).is_some() {
+            p.invariant_decl(&mut decls, &mut invariants)?;
             continue;
         }
         if !p.file_scope_struct(&mut decls)? {
@@ -126,6 +119,8 @@ fn parse_unit(
         ext_frag_depth_builtin: false,
         draw_buffers,
         broadcast_color: false,
+        invariants,
+        invariant_all: false,
         ext_shader_texture_lod_builtin: false,
         oes_standard_derivatives_builtin: false,
         preprocessor_info: String::new(),

@@ -53,7 +53,6 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
                     "pointer" => scope.pointer(id),
                     "available" => scope.available(id).then_some(id),
                     "current" => scope.focusable(id).then_some(id),
-                    "autofocus" => scope.autofocus(),
                     "next" | "previous" => scope.sequential(
                         (id != dom.document()).then_some(id), action == "previous", true
                     ),

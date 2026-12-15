@@ -950,7 +950,7 @@ impl TextSystem {
             },
         );
         let mut text_sources: Vec<TextSource<BoxId>> = Vec::new();
-        for span in spans.iter().filter(|span| span.selectable) {
+        for span in spans.iter().filter(|span| matches!(span.kind, SpanKind::Text)) {
             let Some(source) = span.source else {
                 continue;
             };
@@ -1165,7 +1165,7 @@ impl TextSystem {
         let text = display;
         let spans = [SourceSpan {
             first_letter: false,
-            selectable,
+            kind: if selectable { SpanKind::Text } else { SpanKind::Generated },
             source: Some(node),
             owners: vec![node],
             style: control_style.clone(),
@@ -1526,7 +1526,7 @@ impl TextSystem {
         }
         let mut spans = vec![SourceSpan::<Id> {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: None,
             owners: Vec::new(),
             style: style.clone(),
@@ -1638,7 +1638,7 @@ impl TextSystem {
         let mut prepared_sources = Vec::new();
         let text_sources = spans
             .iter()
-            .filter(|span| span.selectable)
+            .filter(|span| matches!(span.kind, SpanKind::Text))
             .filter_map(|span| Some((span.source?, text.get(span.range.clone())?.to_owned())))
             .collect();
         frame.record_text_group(text_sources);
@@ -1672,6 +1672,7 @@ impl TextSystem {
                     source,
                     mut fragment,
                     line_y,
+                    ..
                 } => {
                     translate_fragment(&mut fragment, origin);
                     frame.record_inline_fragment(source, fragment, line_y + origin.1);
@@ -2719,6 +2720,7 @@ impl TextSystem {
             // line's range is empty.
             let range = line.text_range();
             let mut root_break = false;
+            let mut break_box = None;
             if range.start < range.end {
                 while spans
                     .get(span_cursor)
@@ -2730,6 +2732,9 @@ impl TextSystem {
                     .iter()
                     .take_while(|span| span.range.start < range.end)
                 {
+                    if let SpanKind::Break(source) = span.kind {
+                        break_box = Some(source);
+                    }
                     let part = span.range.start.max(range.start)..span.range.end.min(range.end);
                     match innermost(&span.owners) {
                         Some(owner) => {
@@ -2831,7 +2836,7 @@ impl TextSystem {
                             let index = cluster.first_style().brush.source_index;
                             let source_span = spans
                                 .get(index)
-                                .filter(|span| span.selectable)
+                                .filter(|span| matches!(span.kind, SpanKind::Text))
                                 .and_then(|span| span.source.map(|source| (source, span)));
                             if let Some((source, source_span)) = source_span {
                                 let start = global.start.max(source_span.range.start);
@@ -2960,6 +2965,27 @@ impl TextSystem {
                     column_lines.push((line_top, line_top + line_height.max(0.0)));
                 }
             }
+            // Parley may omit a newline from glyph runs. Retain the break
+            // at the line end rather than letting the whole formatting group
+            // become its hit area.
+            if let Some(source) = break_box {
+                let advance = if root_style.direction == Direction::Rtl {
+                    0.0
+                } else {
+                    source_metrics.advance - source_metrics.trailing_whitespace
+                };
+                result.push(ShapedItem::Empty {
+                    source,
+                    forced_break: true,
+                    fragment: Fragment {
+                        x: source_metrics.offset + advance + shift,
+                        y: line_top,
+                        width: 0.0,
+                        height: line_height.max(0.0),
+                    },
+                    line_y: line_top,
+                });
+            }
             // Each sits on its own font's content area, as an edge does.
             for &(_, x, source) in empty_inlines
                 .iter()
@@ -2973,6 +2999,7 @@ impl TextSystem {
                 let ascent = metrics.ascent.round();
                 result.push(ShapedItem::Empty {
                     source,
+                    forced_break: false,
                     fragment: Fragment {
                         x: x + shift,
                         y: extents.baseline_at(anchor, baseline, line_top, line_height) - ascent,
@@ -3018,7 +3045,7 @@ impl TextSystem {
         style.text_wrap_mode = TextWrapMode::Wrap;
         let mut spans = [SourceSpan::<u64> {
             first_letter: false,
-            selectable: false,
+            kind: SpanKind::Generated,
             source: None,
             owners: Vec::new(),
             style: style.clone(),
@@ -3552,9 +3579,12 @@ where
                     source,
                     fragment,
                     line_y,
+                    forced_break,
                 } if within_slice(*line_y) => {
-                    let mut fragment = *fragment;
-                    translate_fragment(&mut fragment, offset(*line_y));
+                    let fragment = physical(*fragment, *line_y);
+                    if *forced_break {
+                        placement.record(*source, fragment, *line_y);
+                    }
                     if let Some(node) = node_for(*source) {
                         frame.record_inline_fragment(node, fragment, *line_y + origin.1);
                     }
@@ -4476,10 +4506,19 @@ struct RetainedTextCluster<Id> {
     rtl: bool,
 }
 
+// A forced newline owns a box but is not a selectable text node. Keep its
+// identity separately from the source of glyphs and text clusters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SpanKind<Id> {
+    Text,
+    Generated,
+    Break(Id),
+}
+
 #[derive(Clone)]
 struct SourceSpan<Id> {
     first_letter: bool,
-    selectable: bool,
+    kind: SpanKind<Id>,
     source: Option<Id>,
     owners: Vec<Id>,
     style: ComputedValues,
@@ -4521,7 +4560,7 @@ fn append_generated_marker<Id>(
     if text.len() != start {
         spans.push(SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(source),
             owners: owners.to_vec(),
             style: style.clone(),
@@ -4547,7 +4586,7 @@ fn append_generated_marker_control<Id>(
     text.push(control);
     spans.push(SourceSpan {
         first_letter: false,
-        selectable: true,
+        kind: SpanKind::Text,
         source: None,
         owners: owners.to_vec(),
         style: style.clone(),
@@ -5631,6 +5670,7 @@ enum ShapedItem<Id> {
     /// only, never painted and outside the line's bounds.
     Empty {
         source: Id,
+        forced_break: bool,
         fragment: Fragment,
         line_y: f32,
     },
@@ -5901,7 +5941,7 @@ where
                 }
                 self.spans.push(SourceSpan {
                     first_letter: false,
-                    selectable: true,
+                    kind: SpanKind::Text,
                     source: Some(box_id),
                     owners: self.owners.clone(),
                     style: inherited.clone(),
@@ -5927,7 +5967,9 @@ where
                 }
                 if is_forced_line_break(self.dom, node) {
                     let start = append_forced_line_break(self.text);
-                    push_forced_break_span(self.spans, self.owners, &style, start..self.text.len());
+                    push_forced_break_span(
+                        self.spans, box_id, self.owners, &style, start..self.text.len(),
+                    );
                     return;
                 }
                 let atomic = css_box.replaced
@@ -6043,7 +6085,7 @@ where
                 if self.text.len() > start {
                     self.spans.push(SourceSpan {
                         first_letter: false,
-                        selectable: false,
+                        kind: SpanKind::Generated,
                         source: Some(box_id),
                         owners: self.owners.clone(),
                         style: style.clone(),
@@ -6316,7 +6358,7 @@ where
                 }
                 self.spans.push(SourceSpan {
                     first_letter: false,
-                    selectable: true,
+                    kind: SpanKind::Text,
                     source: Some(id),
                     owners: self.owners.clone(),
                     style: inherited.clone(),
@@ -6517,9 +6559,9 @@ where
         }
     }
 
-    fn push_forced_line_break(&mut self, _source: D::NodeId, style: &ComputedValues) {
+    fn push_forced_line_break(&mut self, source: D::NodeId, style: &ComputedValues) {
         let start = append_forced_line_break(self.text);
-        push_forced_break_span(self.spans, self.owners, style, start..self.text.len());
+        push_forced_break_span(self.spans, source, self.owners, style, start..self.text.len());
     }
 }
 
@@ -6922,6 +6964,7 @@ fn append_preserving_breaks(target: &mut String, source: &str) {
 /// that box's extent counts there; with no source it is not text content.
 fn push_forced_break_span<Id>(
     spans: &mut Vec<SourceSpan<Id>>,
+    source: Id,
     owners: &[Id],
     style: &ComputedValues,
     range: Range<usize>,
@@ -6930,7 +6973,7 @@ fn push_forced_break_span<Id>(
 {
     spans.push(SourceSpan {
         first_letter: false,
-        selectable: true,
+        kind: SpanKind::Break(source),
         source: None,
         owners: owners.to_vec(),
         style: style.clone(),
@@ -7908,7 +7951,7 @@ mod tests {
         style.text_wrap_mode = TextWrapMode::Wrap;
         let mut spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1_u8),
             owners: Vec::new(),
             style: style.clone(),
@@ -7921,7 +7964,7 @@ mod tests {
 
         let mut marked_spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1_u8),
             owners: Vec::new(),
             style: style.clone(),
@@ -8757,7 +8800,7 @@ mod tests {
         let mut spans = vec![
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(1),
                 owners: Vec::new(),
                 style: root.clone(),
@@ -8765,7 +8808,7 @@ mod tests {
             },
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(1),
                 owners: vec![1],
                 style: nowrap_span.clone(),
@@ -8773,7 +8816,7 @@ mod tests {
             },
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(1),
                 owners: vec![1],
                 style: nowrap_span.clone(),
@@ -8781,7 +8824,7 @@ mod tests {
             },
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(1),
                 owners: Vec::new(),
                 style: root.clone(),
@@ -9169,7 +9212,7 @@ mod tests {
         let text = "é a";
         let mut spans = vec![SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(7_u8),
             owners: Vec::new(),
             style: style.clone(),
@@ -9309,7 +9352,7 @@ mod tests {
             }
             let mut spans = vec![SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(1_u8),
                 owners,
                 style: span_style,
@@ -9380,7 +9423,7 @@ mod tests {
         style.line_height = CssLineHeight::Value("20px".parse().expect("20px line height"));
         let mut spans = vec![SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1_u8),
             owners: Vec::new(),
             style: style.clone(),
@@ -9437,7 +9480,7 @@ mod tests {
         let mut normal = base.clone();
         let normal_spans = &mut [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1),
             owners: Vec::new(),
             style: normal.clone(),
@@ -9450,7 +9493,7 @@ mod tests {
         normal.word_break = CssWordBreak::KeepAll;
         let keep_spans = &mut [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1),
             owners: Vec::new(),
             style: normal.clone(),
@@ -9486,7 +9529,7 @@ mod tests {
         let mut nowrap_spans = vec![
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(1),
                 owners: vec![1],
                 style: nowrap_span,
@@ -9494,7 +9537,7 @@ mod tests {
             },
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(2),
                 owners: Vec::new(),
                 style: nowrap_root.clone(),
@@ -9502,7 +9545,7 @@ mod tests {
             },
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(3),
                 owners: vec![2],
                 style: following_span,
@@ -9538,7 +9581,7 @@ mod tests {
         pre_line.white_space_collapse = WhiteSpaceCollapse::PreserveBreaks;
         let mut pre_spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1),
             owners: Vec::new(),
             style: pre_line.clone(),
@@ -9570,7 +9613,7 @@ mod tests {
         preserved.white_space_collapse = WhiteSpaceCollapse::Preserve;
         let mut tab_spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1),
             owners: Vec::new(),
             style: preserved.clone(),
@@ -9599,7 +9642,7 @@ mod tests {
         let forced_text = "one\ntwo";
         let mut forced_spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1),
             owners: Vec::new(),
             style: base.clone(),
@@ -9635,7 +9678,7 @@ mod tests {
         ideographic.overflow_wrap = CssOverflowWrap::Anywhere;
         let mut ideographic_spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1),
             owners: Vec::new(),
             style: ideographic.clone(),
@@ -9661,7 +9704,7 @@ mod tests {
         let manual_text = transform_text(shy_word, &manual);
         let mut manual_spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1),
             owners: Vec::new(),
             style: manual.clone(),
@@ -9683,7 +9726,7 @@ mod tests {
         let no_hyphens_text = transform_text(shy_word, &no_hyphens);
         let mut no_hyphens_spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1),
             owners: Vec::new(),
             style: no_hyphens.clone(),
@@ -9718,7 +9761,7 @@ mod tests {
         let text = "a \tb ";
         let mut spans = vec![SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1_u8),
             owners: Vec::new(),
             style: style.clone(),
@@ -9763,7 +9806,7 @@ mod tests {
         style.text_wrap_mode = TextWrapMode::Nowrap;
         let mut spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1_u8),
             owners: Vec::new(),
             style: style.clone(),
@@ -9789,7 +9832,7 @@ mod tests {
         style.text_wrap_mode = TextWrapMode::Nowrap;
         let mut spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1_u8),
             owners: Vec::new(),
             style: style.clone(),
@@ -9812,7 +9855,7 @@ mod tests {
         style.overflow_wrap = CssOverflowWrap::Anywhere;
         let mut spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1_u8),
             owners: Vec::new(),
             style: style.clone(),
@@ -9842,7 +9885,7 @@ mod tests {
         let manual_text = transform_text(source, &style);
         let mut manual_spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1_u8),
             owners: Vec::new(),
             style: style.clone(),
@@ -9864,7 +9907,7 @@ mod tests {
         let no_hyphens_text = transform_text(source, &style);
         let mut no_hyphens_spans = [SourceSpan {
             first_letter: false,
-            selectable: true,
+            kind: SpanKind::Text,
             source: Some(1_u8),
             owners: Vec::new(),
             style: style.clone(),
@@ -10167,7 +10210,7 @@ mod tests {
         let mut rtl_spans = vec![
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(1),
                 owners: vec![1],
                 style: rtl_first,
@@ -10175,7 +10218,7 @@ mod tests {
             },
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(2),
                 owners: vec![2],
                 style: rtl_second,
@@ -10217,7 +10260,7 @@ mod tests {
         let mut ligature_spans = vec![
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(1),
                 owners: vec![1],
                 style: office_style,
@@ -10225,7 +10268,7 @@ mod tests {
             },
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(3),
                 owners: Vec::new(),
                 style: latin_root.clone(),
@@ -10233,7 +10276,7 @@ mod tests {
             },
             SourceSpan {
                 first_letter: false,
-                selectable: true,
+                kind: SpanKind::Text,
                 source: Some(2),
                 owners: vec![2],
                 style: following_style,
@@ -11937,6 +11980,7 @@ pub(crate) mod prepared_geometry_tests {
                                         source,
                                         fragment,
                                         line_y,
+                                        ..
                                     } => format!(
                                         "empty {:?} {:?} {:?}",
                                         source,
@@ -12476,8 +12520,8 @@ pub(crate) mod prepared_geometry_tests {
                     assert_eq!(fresh.spans.len(), prepared.spans.len());
                     for (a, b) in fresh.spans.iter().zip(&prepared.spans) {
                         assert_eq!(
-                            (a.selectable, a.source, &a.owners, &a.range),
-                            (b.selectable, b.source, &b.owners, &b.range)
+                            (a.kind, a.source, &a.owners, &a.range),
+                            (b.kind, b.source, &b.owners, &b.range)
                         );
                     }
                     println!(

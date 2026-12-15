@@ -865,6 +865,9 @@ fn build_spirv(
                             Decoration::BuiltIn,
                             [Operand::BuiltIn(BuiltIn::Position)],
                         );
+                        if tu.invariant_all || tu.invariants.contains_key("gl_Position") {
+                            b.decorate(var, Decoration::Invariant, []);
+                        }
                     }
                 },
                 ShaderStage::Fragment => {

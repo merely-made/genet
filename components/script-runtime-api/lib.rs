@@ -77,6 +77,7 @@ trait OwnerResolvedCx: script_engine_api::CallCx {
 }
 impl<T: script_engine_api::CallCx + ?Sized> OwnerResolvedCx for T {}
 
+mod autofocus;
 mod checkpoint;
 mod source_capture;
 mod crypto;
@@ -671,6 +672,7 @@ pub struct Runtime<E: ScriptEngine> {
 }
 
 const REALM_TASK_HOOKS: &[&str] = &[
+    "__flushAutofocus",
     "__dispatchHostEvent",
     "__rebindEventListener",
     "__dispatchTransition",
@@ -2282,6 +2284,7 @@ impl<E: ScriptEngine> Runtime<E> {
             "start",
             Some(format!("now_ms={now_ms}")),
         );
+        self.flush_autofocus()?;
         // All callbacks in this rendering update share the same publication
         // boundary, despite the microtask checkpoints between callbacks.
         self.publish_webgl_completions();
@@ -2339,10 +2342,13 @@ impl<E: ScriptEngine> Runtime<E> {
         Ok(queued)
     }
 
-    /// Whether any animation frame callbacks are registered. The host uses this
+    /// Whether autofocus or frame callbacks need a rendering turn. The host uses this
     /// (alongside its own animation state) to keep requesting frames only while
     /// script is animating, so idle surfaces stop ticking.
     pub fn has_animation_frame_callbacks(&mut self) -> Result<bool, E::Error> {
+        if self.autofocus_pending() {
+            return Ok(true);
+        }
         let value = self
             .call_task(MAIN_REALM, "__hasAnimationFrameCallbacks", &[])
             .map_err(|error| self.engine_error(&error.to_string()))?;

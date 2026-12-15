@@ -66,6 +66,11 @@ impl WebGlContext {
         match command {
             ColorBufferCommand::DrawBuffers(buffers) => self.set_draw_buffers(buffers)?,
             ColorBufferCommand::ReadBuffer(buffer) => self.set_read_buffer(buffer)?,
+            ColorBufferCommand::InvalidateFramebuffer {
+                target,
+                attachments,
+                rect,
+            } => self.invalidate_framebuffer(target, &attachments, rect)?,
             ColorBufferCommand::BlitFramebuffer {
                 source,
                 destination,
@@ -85,6 +90,34 @@ impl WebGlContext {
             },
         }
         Ok(Reply::None)
+    }
+
+    fn invalidate_framebuffer(
+        &self,
+        target: u32,
+        attachments: &[u32],
+        rect: Option<[i32; 4]>,
+    ) -> Result<(), WebGlError> {
+        if rect.is_some_and(|[_, _, width, height]| width < 0 || height < 0) {
+            return Err(WebGlError::InvalidValue);
+        }
+        let user = self.framebuffer_binding(self.framebuffer_target(target)?).is_some();
+        let limit = COLOR_ATTACHMENT0 + self.color_slot_limit() as u32;
+        for &attachment in attachments {
+            match attachment {
+                0x1800..=0x1802 if !user => (), // COLOR, DEPTH, STENCIL
+                DEPTH_ATTACHMENT | STENCIL_ATTACHMENT | DEPTH_STENCIL_ATTACHMENT if user => (),
+                COLOR_ATTACHMENT0..=0x8cff if user => {
+                    if attachment >= limit {
+                        return Err(WebGlError::InvalidOperation);
+                    }
+                },
+                _ => return Err(WebGlError::InvalidEnum),
+            }
+        }
+        // WebGL 2 permits ignoring discard hints. Even incomplete or absent
+        // attachments are legal here; retain both storage and sampling views.
+        Ok(())
     }
 
     fn set_draw_buffers(&mut self, buffers: Vec<u32>) -> Result<(), WebGlError> {

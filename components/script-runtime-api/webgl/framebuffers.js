@@ -89,6 +89,17 @@ function installFramebuffers(P, P2) {
     if (!ctx.lost) send(ctx, 'framebufferTextureLayer', u32(target), u32(attachment),
       resourceId(ctx, texture, 'texture', true), i32(level), i32(layer));
   };
+  P2.invalidateFramebuffer = function(target, attachments) {
+    var ctx = contextState(this);
+    if (ctx.profile !== 2 || arguments.length < 2) throw new TypeError('WebGL2 framebuffer attachments required');
+    if (!ctx.lost) send(ctx, 'invalidateFramebuffer', u32(target), bytes(typedInput(attachments, U32, 'Uint32Array')));
+  };
+  P2.invalidateSubFramebuffer = function(target, attachments, x, y, width, height) {
+    var ctx = contextState(this);
+    if (ctx.profile !== 2 || arguments.length < 6) throw new TypeError('WebGL2 framebuffer attachments and rectangle required');
+    if (!ctx.lost) send(ctx, 'invalidateSubFramebuffer', u32(target), bytes(typedInput(attachments, U32, 'Uint32Array')),
+      i32(x), i32(y), i32(width), i32(height));
+  };
   P.createRenderbuffer = function() {
     var ctx = contextState(this);
     return ctx.lost ? null : ctx.wrapQueryResult(ctx, 'renderbuffer', send(ctx, 'createRenderbuffer'));

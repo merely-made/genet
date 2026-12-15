@@ -18,6 +18,7 @@
   var hostFocusedRef = null, publishFocus = globalThis.__publishFocus;
   delete globalThis.__publishFocus;
   function setFocusRef(ref) {
+    if (!ref) focusedChild = null;
     hostFocusedRef = ref;
     publishFocus(ref || docRef);
   }
@@ -337,6 +338,8 @@
       documentHostname = hostname;
       platform.view = bodyLoadWindow;
       platform.readFocus = function() { return projectedFocus(docRef); };
+      platform.changeFocus = changeFocus;
+      platform.blurElement = blurElement;
       platform.readCookie = function() { return nativeReadCookie(); };
       platform.writeCookie = function(value) { nativeWriteCookie(value); };
       platform.readReadyState = function() { return nativeReadReadyState(); };
@@ -8255,7 +8258,7 @@
     eventCore.initializeEventState(event, trusted); return event;
   }
   var focusEventPrototype = globalThis.FocusEvent.prototype;
-  var focusGeneration = 0, forcedFocus = false;
+  var focusGeneration = 0, forcedFocus = false, focusedChild = null;
   globalThis.__flushAutofocus = function(raw) {
     if (!currentFocus()) changeFocus(nativeFormReflect(raw));
   };
@@ -8278,25 +8281,53 @@
       { __proto__:null, relatedTarget:wrapNode(related), detail:0, view:globalThis });
     applyDOMBrand(dispatchNodeEvent, wrapNode(ref), [e,source,related]);
   }
-  function changeFocus(next, source, force) {
-    var old = currentFocus();
-    if (old === next) return true;
+  function focusPlatform(ref) {
+    var owner = nativeOwnerDocumentOfRef(ref);
+    return owner && privateGet(documentPlatforms, owner);
+  }
+  function blurElement(ref, element) {
+    if (currentFocus() === ref || projectedFocus(docRef) === element) changeFocus(null, 'script');
+  }
+  function changeFocus(next, source, force, child) {
+    // An adopted wrapper's methods still belong to the creating realm.
+    // The currently owning document must publish focus and dispatch events.
+    var platform = privateGet(documentPlatforms, document);
+    if (next) {
+      var owner = focusPlatform(next);
+      if (owner && owner !== platform) return owner.changeFocus(next, source, force, child);
+    }
+    var old = currentFocus(), oldChild = focusedChild;
+    if (old === next && oldChild === (child || null)) return true;
     var turn = ++focusGeneration;
     if (formBindings) formBindings.blur();
     setFocusRef(null);
-    if (old) {
-      fireFocus(old, 'blur', next, false, source);
+    if (oldChild) {
+      oldChild.changeFocus(null, source);
+    } else if (old) {
+      fireFocus(old, 'blur', child ? null : next, false, source);
       if (turn !== focusGeneration) return false;
-      fireFocus(old, 'focusout', next, true, source);
+      fireFocus(old, 'focusout', child ? null : next, true, source);
     }
     if (turn !== focusGeneration) return false;
     if (!next) return true;
-    if (!nativeControlGet(next, force ? 'focus:available' : 'focus:current')) return false;
+    // A container in the parent focus chain projects its child document.
+    // It is not the element receiving the child's focus/focusin events.
+    var frame = platform && platform.embeddingFrame && platform.embeddingFrame();
+    if (frame) {
+      var container = privateGet(formRefs, frame);
+      var parent = container && focusPlatform(container);
+      if (!parent || parent === platform ||
+          !parent.changeFocus(container, source, false, platform)) return false;
+    }
+    if (turn !== focusGeneration || nativeOwnerDocumentOfRef(next) !== document ||
+        !nativeControlGet(next, force ? 'focus:available' : 'focus:current')) return false;
     forcedFocus = !!force;
+    focusedChild = child || null;
     setFocusRef(next);
-    fireFocus(next, 'focus', old, false, source);
+    if (child) return true;
+    fireFocus(next, 'focus', oldChild ? null : old, false, source);
     if (turn !== focusGeneration || currentFocus() !== next) return false;
-    fireFocus(next, 'focusin', old, true, source);
+    fireFocus(next, 'focusin', oldChild ? null : old, true, source);
     return currentFocus() === next;
   }
   function installFocus(focusPrototype, namespace) {
@@ -8313,7 +8344,8 @@
     };
     focusPrototype.blur = function() {
       var ref = focusRef(this);
-      if (currentFocus() === ref || projectedFocus(docRef) === this) changeFocus(null, 'script');
+      var owner = focusPlatform(ref);
+      if (owner) owner.blurElement(ref, this);
     };
     gcDefineProperty(focusPrototype, 'tabIndex', {
       configurable:true, enumerable:true,

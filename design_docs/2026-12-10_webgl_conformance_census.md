@@ -1105,6 +1105,44 @@ completed `shaders-with-invariance` failures moved from 16/3 to 19/0.
 All candidate pages called finish once. These are targeted results, not
 a revision of the frozen census. Journals: `Code/testing/genet/opc-points-1214/`.
 
+## Framebuffer and sampler replay (2026-12-15)
+
+O-PC, served production host, same worker, resolution, fixtures and
+90/105 second limits as the targeted control at `842faad4c3b`. These
+results do not revise the frozen census. Both engines completed all
+four WebGL 2 targets twice, each with one finish and zero failures,
+skips or absent-extension paths.
+
+| Page | Before (per engine) | Passing checks per replay |
+| --- | --- | ---: |
+| methods-2 | 2 passed, 2 failed | 3 |
+| framebuffer-texture-layer | 19 passed, 1 failed | 20 |
+| invalidate-framebuffer | stopped after 2 passes | 41 |
+| incompatible-texture-type-for-sampler | stopped after 56 passes | 5,468 |
+
+The methods page no longer reports missing functions. The sampler
+total is 231 texture setups (59 formats across four targets except
+five depth formats on 3D), 15 program links, 5,220 draws across six
+texture/sampler state combinations and two harness checks. Restoring
+invalidation alone exposed an RGB clear returning transparent black.
+The negative control failed on both engines before the attachment fix.
+The binding regression also checks destination-alpha blending and
+resampling after draw, which a readback-only conversion cannot fix.
+
+| All 13 selected profile/page pairs | Control | Candidate | Repeat |
+| --- | ---: | ---: | ---: |
+| Bole | 8 | 13 | 12 |
+| Vano | 9 | 11 | 12 |
+
+All seven other non-mask controls passed throughout. Keep both
+`color-mask-preserved-during-implicit-clears` profiles separate: Vano
+timed out at 77 and 78 passes on the first run. On repeat Bole WebGL 1
+and Vano WebGL 2 reached 81 but timed out without a successful finish.
+The control also had a Bole WebGL 1 timeout; a separate pre-change
+Vano WebGL 1 replay timed out at 51. Do not merge the best attempts.
+Local journals: `Code/testing/genet/fleet-review-1215/{opc,color-control}`
+and `Code/testing/genet/opc-conformance-1215/{served,repeat}`.
+
 ## Manifest and runner
 
 The release manifest selects 966 WebGL 1.0.4 cases and 2,857 WebGL 2.0.1

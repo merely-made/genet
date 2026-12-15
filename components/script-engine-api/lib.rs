@@ -1199,6 +1199,13 @@ pub trait CallCx {
         self.undefined()
     }
 
+    /// Creation realm of a directly identifiable function object, without
+    /// executing script or reading its prototype. None for unsupported
+    /// callables and non-function callback objects.
+    fn function_realm(&mut self, _value: &Self::Value) -> Option<RealmId> {
+        None
+    }
+
     /// Realm of the nearest authored caller at native entry. Backends supporting
     /// realms skip native call/apply trampolines and preserve authored callbacks.
     /// Hosts needing HTML's backup incumbent settings stack must track it separately.

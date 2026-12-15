@@ -644,6 +644,16 @@ mod native {
             NovaValue::new(Global::new(self.agent, value), &self.release)
         }
 
+        fn function_realm(&mut self, value: &Self::Value) -> Option<RealmId> {
+            let agent: &Agent = self.agent;
+            let realm = match value.get(agent, self.gc.nogc()) {
+                Value::ECMAScriptFunction(function) => function.realm(agent),
+                Value::BuiltinFunction(function) => function.realm(agent),
+                _ => return None,
+            };
+            realm.host_defined(agent)?.downcast_ref::<NovaHostSlot>().map(|slot| slot.id)
+        }
+
         fn caller_realm(&mut self) -> RealmId {
             self.agent
                 .native_caller_realm(self.gc.nogc())

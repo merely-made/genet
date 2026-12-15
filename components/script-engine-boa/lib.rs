@@ -691,6 +691,13 @@ impl CallCx for BoaCallCx<'_> {
         self.this.clone()
     }
 
+    fn function_realm(&mut self, value: &Self::Value) -> Option<RealmId> {
+        let object = value.as_object()?;
+        let function = object.downcast_ref::<boa_engine::builtins::function::OrdinaryFunction>()?;
+        let host = function.realm().host_defined();
+        host.get::<RealmSlot>().map(|slot| slot.id)
+    }
+
     fn caller_realm(&mut self) -> RealmId {
         self.ctx
             .native_caller_realm()

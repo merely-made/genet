@@ -137,6 +137,8 @@ mod uniform_limits;
 
 #[path = "webgl_binding/integer_sampling.rs"]
 mod integer_sampling;
+#[path = "webgl_binding/normalized_sampling.rs"]
+mod normalized_sampling;
 #[path = "webgl_binding/pixel_pack.rs"]
 mod pixel_pack;
 

@@ -26,6 +26,7 @@ use crate::{AgentState, Runtime};
 
 mod activation;
 mod rebind;
+mod listener;
 
 pub type DeferredForeignWork = Box<dyn FnOnce(&mut ScriptedDom)>;
 pub(crate) type ForeignWork = Box<dyn FnMut(u64) -> Vec<DeferredForeignWork>>;
@@ -585,6 +586,7 @@ impl<E: ScriptEngine> NativeFn<E> for EvTask {
 pub(crate) fn install<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
+    engine.set_function::<listener::ListenerRealm>("__evListenerRealm", 1)?;
     engine.set_function::<EvAdd>("__evAdd", 4)?;
     engine.set_function::<EvRemove>("__evRemove", 4)?;
     engine.set_function::<EvDispatch>("__evDispatch", 8)?;

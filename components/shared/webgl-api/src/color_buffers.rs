@@ -12,6 +12,11 @@ pub enum ColorBufferCommand {
         draw_buffer: i32,
         value: ClearBufferValue,
     },
+    InvalidateFramebuffer {
+        target: u32,
+        attachments: Vec<u32>,
+        rect: Option<[i32; 4]>,
+    },
     BlitFramebuffer {
         source: [i32; 4],
         destination: [i32; 4],

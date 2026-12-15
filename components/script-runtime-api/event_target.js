@@ -78,8 +78,18 @@
       { stores: new WeakMap(), next: 1 };   // target -> {token: listener record}
   }
   var callbackStores = callbackState.stores, EventWeakMap = WeakMap;
-  // The listener keeps its registration realm's slot across adoption.
+  // Capture the callback's own slot before adoption or realm retirement.
+  // Never read callback properties (especially handleEvent) at registration.
   var eventSlot = { __proto__: null, value: undefined };
+  var listenerRealm = globalThis.__evListenerRealm;
+  delete globalThis.__evListenerRealm;
+  var slots = callbackState.slots || (callbackState.slots = evCreate(null));
+  for (var rid in slots) if (!evApply(windows.deref, slots[rid], [])) delete slots[rid];
+  slots[globalThis.__realmId || 0] = windows.make(eventSlot);
+  function listenerSlot(callback) {
+    var ref = slots[listenerRealm(callback)];
+    return (ref && evApply(windows.deref, ref, [])) || eventSlot;
+  }
   var dropRegistry = typeof FinalizationRegistry === 'function'
     ? new FinalizationRegistry(function(id) { evDrop(id); }) : null;
   // A window is named per realm, not per object: the WindowProxy outlives a
@@ -129,7 +139,7 @@
     var flags = (o.capture ? 'c' : '') + (o.once ? 'o' : '') + (o.passive ? 'p' : '');
     if (evAdd(ref !== undefined ? ref : keyOf(target), type, evString(id), flags) === '1') {
       if (!store) { store = evCreate(null); evApply(evSet, callbackStores, [target, store]); }
-      store[id] = { type: type, capture: o.capture, once: o.once, callback: callback, slot: eventSlot, aliases: new EventWeakMap() };
+      store[id] = { type: type, capture: o.capture, once: o.once, callback: callback, slot: listenerSlot(callback), aliases: new EventWeakMap() };
     }
   }
   function removeListener(target, ref, type, callback, options) {
@@ -285,7 +295,7 @@
     if (listener.callback !== replacement) {
       evApply(evSet, listener.aliases, [listener.callback, true]);
       listener.callback = replacement;
-      listener.slot = eventSlot;
+      listener.slot = listenerSlot(replacement);
     }
     return true;
   } });

@@ -466,6 +466,7 @@ fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> 
             instances: n!(6, i32),
         },
         "readPixels" | "drawBuffers" | "readBuffer" | "blitFramebuffer"
+        | "invalidateFramebuffer" | "invalidateSubFramebuffer"
         | "clearBufferfv" | "clearBufferiv" | "clearBufferuiv" | "clearBufferfi" => {
             return color_buffers::decode::<E>(cx, &name);
         },

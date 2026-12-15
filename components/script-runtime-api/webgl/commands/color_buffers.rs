@@ -42,6 +42,15 @@ pub(super) fn decode<E: ScriptEngine>(
             ColorBufferCommand::DrawBuffers(typed_words::<E, u32>(cx, 2, u32::from_ne_bytes)?)
         },
         "readBuffer" => ColorBufferCommand::ReadBuffer(n(cx, 2)? as u32),
+        "invalidateFramebuffer" | "invalidateSubFramebuffer" => ColorBufferCommand::InvalidateFramebuffer {
+            target: n(cx, 2)? as u32,
+            attachments: typed_words::<E, u32>(cx, 3, u32::from_ne_bytes)?,
+            rect: if name == "invalidateSubFramebuffer" {
+                Some([n(cx, 4)? as i32, n(cx, 5)? as i32, n(cx, 6)? as i32, n(cx, 7)? as i32])
+            } else {
+                None
+            },
+        },
         "blitFramebuffer" => ColorBufferCommand::BlitFramebuffer {
             source: [n(cx, 2)? as i32, n(cx, 3)? as i32, n(cx, 4)? as i32, n(cx, 5)? as i32],
             destination: [n(cx, 6)? as i32, n(cx, 7)? as i32, n(cx, 8)? as i32, n(cx, 9)? as i32],

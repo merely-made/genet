@@ -31,6 +31,15 @@ impl WebGlContext {
             STENCIL_ATTACHMENT => fbo.stencil,
             DEPTH_STENCIL_ATTACHMENT if self.profile == Profile::WebGl1 => fbo.combined,
             DEPTH_STENCIL_ATTACHMENT if fbo.depth == fbo.stencil => fbo.depth,
+            // Object queries compare names even when different layers of that
+            // object make the framebuffer unsupported for rendering.
+            DEPTH_STENCIL_ATTACHMENT if matches!(pname, NAME | TYPE) => {
+                match (fbo.depth, fbo.stencil) {
+                    (Some(FramebufferAttachment::Texture(d)), Some(FramebufferAttachment::Texture(s)))
+                        if d.id == s.id => fbo.depth,
+                    _ => return Err(WebGlError::InvalidOperation),
+                }
+            },
             DEPTH_STENCIL_ATTACHMENT => return Err(WebGlError::InvalidOperation),
             _ => return Err(WebGlError::InvalidEnum),
         };
@@ -202,7 +211,7 @@ impl ColorAttachment<'_> {
         if let Some(row) = self.row.filter(|row| row.is_depth()) {
             bits[4..].copy_from_slice(&row.depth_stencil_bits());
         }
-        if self.row.is_some_and(|row| matches!(row.external_format(), 0x1907 | 0x8d98)) {
+        if self.implicit_alpha {
             bits[3] = 0;
         }
         bits

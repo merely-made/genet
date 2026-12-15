@@ -551,3 +551,38 @@ focus order 3 to 4 of 5 assertions. Keyboard and all four activation
 sets were unchanged. Each engine gained five pages and lost zero named
 passes. The M4 reproduced the previous release's 14 maps, not the new
 build. Local comparisons: `Code/testing/genet/opc-review-1214/{final,window}`.
+
+### Cross-document listener globals and focus (2026-12-15)
+
+The target, its current document, the realm of the registration method
+and the callback's global can differ. Bole and Vano identify ordinary
+functions from engine data. Capture the callback's Window event slot at
+registration and handler replacement. Do not read a callback's prototype
+or look up `handleEvent` early. The agent's index holds weak references;
+registered listeners retain their slot through adoption. Unidentified
+callables and listener objects keep the registration slot.
+
+A wrapper created in one document can be focused after adoption into a
+second. Route focus and blur through the current owner. The parent
+projects the embedding iframe as active, and the child projects its
+focused element. Crossing documents clears the old focus before blur,
+does not expose the other document's element as a related target and
+keeps the generation check for reentrant handlers. This covers the
+same-origin frame path, not physical keyboard or Cambium traversal.
+
+The 17 named O-PC checks went from 11 to 17 passes per engine. Both
+engines kept all 11 controls and gained the five failures Chrome and
+Firefox agree on (four foreign-target/adoption cases and the c-to-d
+focus transition). Count `Listener from a different global` separately:
+both engines now match WPT and Chrome by exposing the nested event in
+the callback window and preserving the parent load event. Firefox
+exposed it in the parent instead. Browser comparisons use the M4 runs
+in `Code/testing/genet/fleet-review-1215/m4`.
+
+Across the 14 broader O-PC maps there were zero named pass losses.
+Focus order rose from 4 to 5 of 5 assertions per engine. HTML focus rose
+from 328 to 330 of 652: the iframe autofocus checks for empty and
+nonexistent fragments passed, though both pages still have other
+failures (63/180 files pass). Keyboard and all four activation sets
+were unchanged. Local comparisons:
+`Code/testing/genet/opc-conformance-1215/{event,window,wide}`.

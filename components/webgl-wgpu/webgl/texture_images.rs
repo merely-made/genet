@@ -455,7 +455,9 @@ impl WebGlContext {
         }
         let gpu = object.gpu.as_ref().filter(|_| object.renderable)?;
         Some(ColorAttachment {
-            implicit_alpha: false,
+            // RGB and RGB_INTEGER can use RGBA backing. The spare channel
+            // stays one across clears, draws, blits and readback.
+            implicit_alpha: matches!(object.row.external_format(), 0x1907 | 0x8d98),
             texture: &gpu.texture,
             size: (size[0], size[1]),
             level: gpu_level,

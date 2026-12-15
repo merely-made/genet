@@ -708,6 +708,19 @@ divisors. The raster size clamp and `ALIASED_POINT_SIZE_RANGE` share the
 device's maximum 2D texture dimension. Native one-pixel points remain
 available when neither shader needs the adapter.
 
+WebGL 2 framebuffer and sampling follow-up (2026-12-15):
+both invalidation entry points pass the target, attachment sequence and
+optional signed rectangle through the same command. Validate dimensions,
+the read/draw binding and attachment enums in order. A successful discard
+hint may retain storage. Query depth/stencil object identity separately
+from completeness: different layers of one texture share a name but
+cannot form a renderable depth/stencil pair. Pass the logical RGB
+attachment's implicit alpha through the existing render target machinery,
+so clears and draws preserve one even when storage has a fourth channel.
+The four 8-bit SNORM formats are WebGL 2 constants. They use
+floating-point samplers, not integer ones;
+check actual negative channels and the implicit alpha, as well as errors.
+
 - Cover `G-joint.list` (46 cases) plus the backend/raster cases routed from
   `J-joint.list` (`point-size`, `point-with-gl-pointcoord-in-fragment-shader`,
   `clipping-wide-points`, `invalidate-framebuffer`,

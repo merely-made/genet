@@ -52,6 +52,9 @@
   }});
 
   var relation = __windowRelation;
+  // Use the same-origin container relation, not an authored frameElement getter.
+  var platform = globalThis.__agentTimers.domDocumentPlatforms.get(document);
+  if (platform) platform.embeddingFrame = function() { return relation('frameElement'); };
   define(globals, 'parent', {
     enumerable: true, configurable: true,
     get: function () { return relation('parent'); },

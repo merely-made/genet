@@ -1,8 +1,8 @@
 # Page defaults: a host's paper and ink for unstyled pages
 
-**Status (2026-12-14): plan, nothing built.** Every design question is answered (Decisions). The
-phases are written to be executed without further questions. Where a phase could meet a fact this
-plan did not verify, it names a stop condition that returns to Mark.
+**Status (2026-12-15): reviewed plan, unimplemented.** D1 to D4 govern top-level page
+defaults. D5 makes iframe colour correction independent of host opt-in. The review changed
+the compatibility boundary and tests, not the engine.
 
 This is the Genet half of two plans. The other is Cambium's
 `design_docs/cambium_docs/implementation_strategy/2026-12-10_paper_fallback_plan.md`, which holds
@@ -13,15 +13,16 @@ on this plan landing first. This plan names no Tabard type and can land and be t
 
 A host can give a top-level Livery document a paper colour and an ink colour for each colour
 scheme. A page that sets no colour of its own on its root or body is drawn on that paper in that
-ink, in light and in dark. Every other page looks as it does today: its own colours where it set
-them, Genet's white and black where it did not, and light unless it declares `color-scheme`.
-`prefers-color-scheme` reports the host's real mode to every page. A host that sets none of this
-gets today's behaviour, byte for byte.
+ink, in light and in dark. A partly styled page keeps its author colours and the host's
+ordinary scheme and palette for the rest. Top-level `prefers-color-scheme` reports the host's
+preference independently of the paper. A host setting nothing retains today's top-level
+rendering. Inside an iframe, the embedding element determines the preference and a scheme
+mismatch requires an opaque child canvas, even with page defaults off (D5).
 
 ## Decisions
 
-Each was answered by Mark on 2026-12-14 as a Cambium `paper-fallback` ruling. The full entries, with
-what was offered, are in the Cambium plan. They are restated here as they bind Genet.
+D1 to D4 restate Mark's 2026-12-14 Cambium `paper-fallback` rulings as they bind Genet.
+D5 is the Genet review decision.
 
 - **D1. `color-scheme: normal` gets its own input (Mark, 2026-12-14).** Asked how light or dark
   reaches an ordinary web page, Mark chose "A separate Genet input". The document's preferred scheme
@@ -44,6 +45,13 @@ what was offered, are in the Cambium plan. They are restated here as they bind G
   plan's palette.
   Links: area color · draws on cambium:paper-fallback D11 · summary the host pair replaces Canvas and CanvasText only
 
+- **D5. Correct iframe colours for every host (Mark, 2026-12-15).** Asked whether correcting
+  embedded documents belongs to Genet universally or only to hosts opting into page defaults,
+  Mark answered "ok, update" to the recommendation for universal correction. Outcome: *new*.
+  The iframe correction is the exception to unchanged rendering for hosts setting nothing.
+  D3's paper and ink remain exclusive to top-level documents.
+  Links: area color · draws on page-defaults D1 · summary iframe colour correction applies independently of host page defaults
+
 ### Readings Mark has not ruled
 
 These are choices this plan makes so that it can be executed. Build them as written. They are listed
@@ -57,7 +65,8 @@ so Mark can overrule one without reading the phases.
    author-origin and count like any other.
 2. **An unstyled page under page defaults follows the host preference for `normal`**, whatever the
    D1 input says. That is D3's second clause.
-3. **Child frames** follow the CSS Color Adjust rule and never take the pair (Phase 4).
+3. **Child frames** use the embedding element's scheme as their preference and inherit the
+   configured normal policy, not the parent's effective paper override (D5, Phase 4).
 4. **The residual hazard is accepted.** A page that leaves root and body bare and paints a light
    box over the whole viewport from a descendant, with no text colour, gets light ink on its light
    box in a dark mode. D3's definition does not see it. A test pins this behaviour (Phase 2) so it
@@ -66,7 +75,7 @@ so Mark can overrule one without reading the phases.
 
 ## Findings
 
-Read on 2026-12-14 at Genet `b3577a1697d`. `G` is `components`. Re-read each line before editing.
+Original inspection 2026-12-14. Review 2026-12-15 below. `G` is `components`. Recheck before editing.
 
 - **F1. Both default colours are palette entries.** The UA sheet sets no `html` or `body` background
   and no root `color`. The initial `color` is the system colour `CanvasText`, resolved through
@@ -80,8 +89,8 @@ Read on 2026-12-14 at Genet `b3577a1697d`. `G` is `components`. Re-read each lin
   `device.system_palette.get(device.preferred_color_scheme(), Canvas)`. An author background on
   `html` or `body` paints over it.
 - **F3. `normal` resolves to the host preference.** `G/livery/src/values/color_scheme.rs:61-70`:
-  `ColorSchemeList::used_scheme(host_preference)` returns `host_preference` for `Normal`. In CSS,
-  `normal` means light. Callers outside tests: `cascade.rs:1731` and `style.rs:1371`.
+  `ColorSchemeList::used_scheme(host_preference)` returns `host_preference` for `Normal`. This is Genet's
+  current fallback, distinct from a host explicitly requesting light. Callers outside tests: `cascade.rs:1731` and `style.rs:1371`.
 - **F4. The device holds the preference and the palette.** `G/livery/src/media.rs:258-280`: `Device`
   is `Copy`, with `color_scheme` (the media preference) and `system_palette`. `Device::screen` starts
   at `Light` and `SystemPalette::default()` (282 to 303). `SystemPalette::get` and `set` are at 32 to
@@ -112,15 +121,35 @@ Read on 2026-12-14 at Genet `b3577a1697d`. `G` is `components`. Re-read each lin
   preference, and `[244,239,227]` under `body { background:#f4efe3 }`.
 - **F10. Other hosts.** `ports/ortet` and `components/genet-cue-host` build
   `LiverySessionEngine::new(...)`; `ports/genet-wpt` builds `LiveryDocument::new(.., Device::screen(..))`
-  directly. None sets a scheme or a palette (read 2026-12-10, not re-read on 2026-12-14).
+  directly. None sets a scheme or a palette (rechecked 2026-12-15).
 - **F11. File sizes.** `line-ceiling.toml` sets 600. `document/frame.rs` is 599 lines.
   `genet-livery/src/document.rs` (646), `style.rs` (2691), `livery/src/media.rs` (741),
   `livery/src/cascade.rs` (1819) and `genet-documents/src/engines/livery.rs` (3108) are over it under
   existing exceptions. New logic goes in new files.
-- **Not verified.** How a session tells its host that a frame is stale after a change that did not
-  come from the page (Phase 3 finds this). Whether `text/plain` reaches Livery as an HTML document
-  (it is assumed to, and then takes the same defaults). Whether any crate outside this workspace
-  calls `ColorSchemeList::used_scheme` or `ColorComputeContext::new`.
+
+### Review findings (2026-12-15)
+
+- **F12. Style has several entry points.** `G/genet-livery/src/document.rs:392-407` applies a
+  mutation batch immediately. `invalidation.rs:154-176,267-318` separates full and subtree work.
+  `document/frame.rs:159-176` updates styles and runs container queries; `layout.rs:1125-1129`
+  matches again with container snapshots. `document.rs:486-505` can resolve CSSOM before layout.
+  A paint-only decision would leave other consumers on the wrong palette.
+- **F13. Frame freshness is observable.** A changed preference retires the cache; setting the
+  same value leaves the generation unchanged on a same-size frame. See `document.rs:359-368`,
+  `document/frame.rs:120-139` and `G/genet-documents/src/engines/livery.rs:1833-1841`.
+  `G/shared/document-session-api/src/session_engine.rs:1229-1242` separates script work and
+  settlement from layout dirtiness. Neither is a redraw notification.
+- **F14. Three compositors.** `G/genet-livery/src/paint.rs:147-156` gives each slot an owner and
+  geometry but not the embedding scheme. The consumers are `G/genet-documents/src/engines/livery.rs:611-657`,
+  `G/genet-scripted/document.rs:1478-1527` (live CSSOM in `G/genet-scripted/livery.rs`) and
+  `ports/genet-wpt/src/render.rs:193-225`. The old two-file limit excluded the actual consumers.
+- **F15. Opaque canvas is insufficient for alpha.** `paint.rs:4519-4530` marks any nonzero
+  canvas alpha as a fill; `paint.rs:551-555` then skips the base. CPU raster showed the same
+  translucent result with opacity on and off. Phase 4 must put the child's own base behind
+  translucent paint on mismatch, without changing unrelated top-level output.
+- **Still unverified:** routing of `text/plain` to Livery and callers of the changed public
+  signatures outside this workspace. The native Livery session uses a mutable DOM without a
+  JavaScript runtime (`G/genet-documents/src/engines/livery.rs:284-289`).
 
 ## Contract
 
@@ -154,21 +183,25 @@ and page defaults to its pair, or `None` when the person turns the pair off. The
 | sets a colour on root or body, no `color-scheme` | its colours, Genet's light defaults for the rest | the same as in light |
 | declares `color-scheme: dark`, unstyled, pair set | pair's dark | pair's dark |
 | declares `color-scheme: light dark`, styled | light | Genet's dark defaults for what it left unset |
-| any page | `prefers-color-scheme: light` matches | `prefers-color-scheme: dark` matches |
+| any top-level page | `prefers-color-scheme: light` matches | `prefers-color-scheme: dark` matches |
 
 **Session methods** on `LiveryDocumentSession`, each returning `true` only when something changed:
 `set_preferred_color_scheme(ColorScheme)`, `set_normal_scheme(NormalScheme)`,
 `set_page_defaults(Option<PageDefaults>)`, and getters for all three plus `page_is_unstyled()`.
+The latter reports eligibility for the current pair: false when disabled, otherwise the result for the current style inputs. A dirty
+read must not expose a stale decision. The setter's change bit tells the host whether to draw;
+it does not schedule a host event. See Phase 3.
 
 ## Phases
 
+Before the first code change capture the Phase 5 WPT baseline on the unmodified engine.
 Rules for every phase. One cargo command at a time. Every touched Rust file ends at or under 600
 lines, or no longer than it started if it is under an exception; new logic goes in new files, and
 `document/frame.rs` has one line of room. Do not run `cargo fmt` on existing files. No AI
 attribution in any file or commit. The main checkout may hold another session's uncommitted work:
 stage only the files a phase names, never `git add -A`. Append run evidence to
-`design_docs/archive_docs/receipts/2026-12-14_page_defaults_plan_receipts.md`, and a dated line to
-Progress when a phase lands.
+`Code/testing/genet/design_docs/archive_docs/receipts/2026-12-14_page_defaults_plan_receipts.md`
+per Genet's external receipt rule. Append a dated line to Progress when a phase lands.
 
 ### Phase 1: the normal scheme (D1)
 
@@ -215,7 +248,13 @@ Done when: those pass; F9's test is unedited and green; `rg` finds no caller of 
    root or the body does not rerun the check.
 4. Build the colour context from Contract. With page defaults `None` the check does not run and
    nothing is allocated for it.
-5. Leave `SystemPalette::default()`, the UA sheet and `Device::screen` alone.
+5. Leave `SystemPalette::default()`, the UA sheet and `Device::screen` behaviour alone.
+6. Keep configured inputs separate from the effective colour context. Use the same matching
+   inputs and effective context for full and incremental cascade, container-query passes,
+   generated styles, CSSOM (including before first paint), style explanations and canvas fill.
+   Re-evaluate eligibility when a container pass changes root/body matches. On a flip, discard
+   inherited colours and retained layout shortcuts based on the previous answer. Removing or
+   replacing the first body must retire its eligibility result even if the old node is dead.
 
 Tests, in a new `G/genet-livery/tests/page_defaults.rs`. The pair in the tests is a made-up one
 (say paper `#f4efe3` / ink `#23211c` in light, `#16181c` / `#e6e3dc` in dark), with preferred scheme
@@ -230,8 +269,14 @@ and normal scheme set as the Contract table's host does:
   not, and takes the dark pair under a light preference.
 - `Field`, `ButtonFace`, `LinkText` and `VisitedText` keep their default values on an unstyled page
   with page defaults set (D4).
-- A script adds `body.style.background`: the next frame has the author background, black root text
-  and `page_is_unstyled()` false. Removing it restores the pair.
+- Through `mutate_dom`, apply the attribute change produced by setting `body.style.background`:
+  the next frame has the author background, black root text and `page_is_unstyled()` false.
+  Removing it restores the pair. This tests DOM invalidation, not script execution.
+- Compare CSSOM and painted colours before and after a late sheet, removing `bgcolor`, replacing
+  the first body and a container query matching the body. Include a descendant-only edit that
+  cannot affect root/body matching: assert the eligibility check count stays fixed.
+- Read the root colour before first paint and after changing preferences. Verify it agrees with
+  the next frame at the same viewport. Clearing the pair restores a custom device palette too.
 - `set_page_defaults(None)` restores white and black. Setting the same pair twice returns `false`.
 - Reading 4, pinned: bare root and body, a full-viewport `div` with `background:#fff` and no text
   colour, in dark, gives light ink on the white box. Name the test so that it reads as a known
@@ -252,68 +297,110 @@ and offer the alternatives).
 
 1. `genet-documents`, feature `livery`, in a new file under `src/engines/`: the session methods in
    Contract, forwarding to the document.
-2. Find how a session reports a stale frame after a change the page did not make (Findings, not
-   verified). Each setter that returns `true` must cause the next `frame()` to repaint, with no
-   input event and no host nudge. Record the mechanism in Findings.
+2. Use document invalidation (F13). A changed setter makes `document().has_current_frame()`
+   false immediately. The next ordinary `frame()` must repaint without input, pumping or a second
+   invalidation. The caller owns scheduling that call. Leave `pending_work()` and `settled()`
+   about script work.
 3. No engine option and no change to `SessionSpawnRequest` (D2). A session starts as today.
 
 Tests, in the crate's existing test tree (`src/engines/tests/`):
 - After spawn, `set_page_defaults(Some(pair))` then `frame()` paints the paper.
 - `set_preferred_color_scheme(Dark)` with the pair set flips an unstyled page to the dark pair on
   the next frame.
-- Each setter returns `false` when nothing changed, and then the session reports no new frame.
+- For each setter, start with a rendered, idle session. Verify invalidation and a generation
+  advance on change. Repeat the value: expect `false`, a current frame and unchanged document
+  generation after a same-size `frame()`. The session still returns a scene.
 
 Commands: `cargo test -p genet-documents --features livery -- page_defaults`, then
 `cargo check -p ortet -p genet-wpt -p genet-cue`.
 
 Done when: those pass and the three hosts in F10 build unchanged.
 
-### Phase 4: child frames (reading 3)
+### Phase 4: child frames (D5)
 
-A child frame is built light with a transparent canvas (F8). Before this plan a dark parent needed
-`color-scheme: dark`; after it, any unstyled page in a dark mode is one. An unstyled child would
-then draw black text on the parent's dark paper.
+[CSS Color Adjustment 1, preferred colour schemes and their effects](https://drafts.csswg.org/css-color-adjust-1/)
+distinguishes the embedding element's negotiated scheme from the child root's own scheme.
+Apply this rule at every embedding boundary, including hosts that never call a setter.
 
-1. A child document takes its parent's preferred scheme and normal scheme when it is built and
-   whenever the parent's change. It never takes page defaults.
-2. The CSS Color Adjustment 1 rule for embedded documents: when the used scheme of the child's
-   root differs from the used scheme of the embedding `iframe` element, the child's canvas is
-   opaque, filled with the child's own `Canvas`. When they match it stays transparent, as today.
+1. In `genet-livery`, carry the iframe element's used scheme with its paint slot, from the
+   same style plane that paints it. Carry the configured normal policy separately. For each
+   child, set its preference to that slot's scheme before matching CSS, retain the configured
+   normal policy and never copy page defaults. `HostPreference` now refers to the child's
+   preference. Recompute on changes to the embedding style or host settings, including nested
+   frames. Never infer either scheme from the colour of a pixel.
+2. Compare the slot scheme with the child root's used scheme from the resulting style plane.
+   On mismatch put an opaque child `Canvas` behind author paint, including partially transparent
+   backgrounds (F15). Keep the base fixed to the child's viewport under scrolling and clipping.
+   On match preserve normal transparency and any author background. Do not change top-level
+   alpha handling as a side effect. Invalidate cached child paint when the comparison flips.
+3. Share the rule in `genet-livery` across the three paths in F14. The permitted boundary
+   includes style, document, paint and slot code there, native `frames.rs` and `livery.rs`,
+   scripted `document.rs` and `livery.rs`, WPT `render.rs`, their focused modules and tests.
+   Update the scripted realm's media device and use its existing media-query change delivery.
+   Keep host page-default setters on the native session as specified in Phase 3.
 
-Tests, beside the existing frame tests in `genet-documents`:
-- An unstyled parent in dark with page defaults, embedding an unstyled child: the child's box is
-  white with black text.
-- A light parent with a light child: the child stays transparent (today's behaviour).
-- A parent with `html { color-scheme: dark }` embedding a child with the same declaration: the
-  child stays transparent.
+Tests: exercise the real native compositor, scripted child realms and WPT renderer separately.
+Check backing pixels inside the child, not just its standalone paint list.
 
-Done when: those pass and no existing frame test changed.
+- Dark unstyled parent with the pair and configured normal `Light`, bare child: the child
+  prefers dark but uses light, with black text on opaque white. Clearing the pair or switching
+  the embedding element to light restores transparency when the schemes match.
+- With **all host inputs unset**, a light page with a dark iframe element and a child declaring
+  `color-scheme: light` must give the child a dark preference and a white base. Invert both
+  schemes. Equal light/light and dark/dark stay transparent over a distinctive parent colour.
+- On mismatch, the half-transparent green root in WPT's
+  `color-scheme-iframe-background-mismatch-alpha.html` blends over the child's dark canvas,
+  not the parent. Check opaque and transparent controls and a scrolled child. Assert the
+  resulting pixel independently: the WPT renderer puts white behind top-level references
+  (`ports/genet-wpt/src/render.rs:469`), so the same missing base on both sides can falsely pass.
+- Change only the iframe's scheme, then only the child's root scheme, without resizing.
+  Check CSS media queries, scripted `matchMedia` changes, repaint and a nested iframe whose
+  immediate embedding scheme differs from the top-level preference. A bare child with
+  `HostPreference` must follow its own preference rather than the top-level one.
 
-Stop and return to Mark if: child documents cannot learn the embedding element's used scheme
-without a change to the frame composite path that touches more than `frames.rs` and one new file.
-Say what it would take; Phases 1 to 3 stand without it.
+Commands: `cargo test -p genet-documents --features livery`, `cargo test -p genet-scripted`,
+`cargo test -p genet-wpt` and the Phase 5 reftests. Done when all three paths agree on the
+applicable cases and existing frame tests still pass. A static reftest skip is not evidence
+of dynamic behaviour.
+
+Stop and return to Mark if the shared rule requires changing host registration, the public
+session trait or a repository outside Genet. Report the missing contract and affected callers.
 
 ### Phase 5: closeout
 
-1. `cargo test --workspace` (README). Compare the WPT summary with the last recorded run. A line
-   that moves fails this plan, since `genet-wpt` sets none of the three inputs.
-2. `cargo clippy --all-targets` and the line-ceiling hook pass.
-3. One paragraph in the contextual colour plan
-   (`2026-07-28_livery_contextual_color_computation_plan.md`) pointing here for the normal scheme
-   and page defaults. Update this plan's Status and the `DOC_README.md` line.
+1. Compare exact WPT results for both `css/css-color-adjust` and `css/css-color`. Use the same
+   machine, GPU, corpus, manifest, renderer and scale before Phase 1 and after Phase 4.
+   For each subset run the following command template twice, substituting the subset and a
+   distinct absolute JSON path under `Code/testing/genet/` for each baseline and candidate:
 
-Done when: the workspace is green, WPT is unmoved, and the change is on `main`.
+   ```text
+   cargo run -p genet-wpt -- reftest <subset> --renderer livery --device-scale 1 --write-expectations <file>
+   ```
+
+   Compare by test ID, status and skip reason, not totals alone. Record the revisions and paths
+   in the receipt. Require identical coverage and results except for demonstrated D5 corrections
+   in iframe tests. Explain each changed case against its reference; reject regressions, new
+   skips, missing cases and unrelated changes. Do not overwrite the baseline. Match any broader
+   recorded WPT run against the same inputs before claiming broader parity.
+2. Run `cargo test --workspace`, `cargo clippy --all-targets` and the line-ceiling hook.
+3. Update this plan's Status, the [contextual colour plan](2026-07-28_livery_contextual_color_computation_plan.md)
+   cross-reference and the `DOC_README.md` entry to describe what actually landed.
+
+Done when all gates pass, only verified D5 changes remain in the WPT comparison, and the
+change is on `main`.
 
 ## What must not change
 
-- **Every host that sets nothing.** `SystemPalette::default()`, the UA sheet, `Device::screen`,
+- **Top-level rendering for hosts that set nothing.** `SystemPalette::default()`, the UA sheet, `Device::screen`,
   `LiverySessionEngine::new` and `with_author_css` behave as now. F9's test is not edited.
-- **WPT results and ortet.**
-- **Author colours.** A page that sets its own background or text colour on root or body is
-  drawn exactly as today in a light mode, and as today's light rendering in a dark mode unless it
-  declares `color-scheme`.
-- **Form controls, links and every other system colour** (D4).
-- **Media queries** read the preferred scheme and nothing else.
+- **WPT results and Ortet rendering outside D5.** The universal iframe rule is the sole exception.
+- **Author colours.** A matched author colour on root or body excludes the pair. Honour
+  the author's own media queries and scheme declarations; the light fallback in the table
+  applies to missing colours under the example host's configured `Light` policy.
+- **Form controls and links** keep the device's values for the used scheme. Only the pair's
+  two palette entries change (D4).
+- **Media queries** read the document's preference: the host's at top level, the embedding
+  element's used scheme in an iframe. The normal policy does not directly set a media preference.
 
 ## Not in this plan
 
@@ -325,5 +412,6 @@ Done when: the workspace is green, WPT is unmoved, and the change is on `main`.
 
 ## Progress
 
-- 2026-12-14: plan written from the rulings and a reading of the code at `b3577a1697d`. No code
-  touched.
+- 2026-12-14: plan written from the rulings and a reading of the code. No code touched.
+- 2026-12-15: reviewed against the live tree. Recorded D5, corrected the compositor boundary,
+  and specified style, freshness, alpha and WPT checks. Implementation remains open.

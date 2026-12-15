@@ -17,7 +17,7 @@ through Genet. Today events, focus and activation exist twice, so WPT progress o
 focus/activation behaviour is not under WPT at all.
 
 Cambium's ownership rule says otherwise
-([architecture, "Ownership"](../../mere/design_docs/cambium_docs/technical_architecture/2026-09-03_cambium_architecture.md)):
+([architecture, "Ownership"](../../cambium/design_docs/cambium_docs/technical_architecture/2026-09-03_cambium_architecture.md)):
 "Genet owns DOM, style, layout, paint, input, accessibility, and browser
 behavior." Two precedents already follow it: accessible names (Genet computes,
 Cambium's AccessKit tree and Mesquite selectors consume) and forms field
@@ -25,7 +25,7 @@ ownership (moved to Genet 2026-10-07).
 
 ## Verified current state (2026-10-16)
 
-Cambium (`mere/crates/cambium/cambium/src/`):
+Cambium (`cambium/crates/cambium/cambium/src/`):
 
 - `context.rs` keeps eight listener registries on `GenetCtx`:
   `register_click` (:339), `register_key` (:378), `register_focusable` (:422),

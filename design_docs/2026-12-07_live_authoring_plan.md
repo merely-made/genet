@@ -826,7 +826,7 @@ while the application runs, by the same path as any other document here.
 | --- | --- | --- |
 | Frame source and its edits | This plan: splices (D1), reconcile (D3) | Lanes A1 to B3 |
 | Regions the application fills | Slots in declarative shadow roots (`shadowrootmode`), which the parser builds with no JavaScript | Exists; the component model plan's P2 is the JavaScript upgrade path and is not needed |
-| Content inside a region | Cambium, which lowers Meristem view structure into Genet's DOM and custom-leaf seams (`graphshell/design_docs/cambium_docs/technical_architecture/2026-09-03_cambium_architecture.md`) | Cambium drives a `ScriptedDom` directly; the frame file is parsed into that tree (D16), which is new |
+| Content inside a region | Cambium, which lowers Meristem view structure into Genet's DOM and custom-leaf seams (`cambium/design_docs/cambium_docs/technical_architecture/2026-09-03_cambium_architecture.md`) | Cambium drives a `ScriptedDom` directly; the frame file is parsed into that tree (D16), which is new |
 | Theme | Tabard seeds and modes as custom properties (`--tabard-font-*` today) | Tabard holds no layouts; frames live in a library crate beside it (D42) |
 | Behaviour | Authored handlers on the Command contract (D7, D10, D11), run by Cambium's foreign invoker (D40) | Application actions are an `emit` command (D39) |
 
@@ -1102,7 +1102,7 @@ a host-side `already_started` set already exists.
 - **Removing a region's enclosing element destroys its content**
   (2026-12-08). `ScriptedDom`'s remove frees the subtree, which is why
   Cambium parks retained mounts in a hidden node
-  (`graphshell/host/crates/cambium/cambium/src/retained_mount.rs` L33). The
+  (`cambium/crates/cambium/cambium/src/retained_mount.rs` L33). The
   frames invariant "carried when its region moves" does not cover the region
   itself being removed.
 
@@ -1224,7 +1224,7 @@ a host-side `already_started` set already exists.
   and `Invocation` (L37) carries listener, dispatch id, targets, phase and
   passive, with no payload. D45 splits the walk from activation. Cambium's
   layer carries no payload either and its walk sets `activation_event:
-  false` (`graphshell/host/crates/cambium/cambium/src/events.rs` L237,
+  false` (`cambium/crates/cambium/cambium/src/events.rs` L237,
   `runner.rs` L245).
 - **Only two listener owners exist** (2026-12-08): `Owner::SCRIPT`,
   `Owner(0)` ([registry.rs](../components/genet-events/registry.rs#L30)),
@@ -1277,7 +1277,7 @@ a host-side `already_started` set already exists.
   (2026-12-06). `cambium-rootstock` depends on `genet-scripted-dom`,
   `genet-livery`, `sprigging` and `meristem`, and not on `genet-documents`.
   Its listeners live in a `genet_events::Registry` under `CAMBIUM_OWNER`
-  (`graphshell/host/crates/cambium/cambium/src/events.rs`). Slots project
+  (`cambium/crates/cambium/cambium/src/events.rs`). Slots project
   through declarative shadow roots, which the parser builds with no
   JavaScript ([parser.rs](../components/genet-scripted-dom/parser.rs#L511)).
 - **Cambium reads no `<style>` element** (2026-12-08). `OwnedLayout` builds
@@ -1287,7 +1287,7 @@ a host-side `already_started` set already exists.
   `ResolvedDocumentResources::discover` with `StyleSet::cambium_resources`
   instead (`mount_probe_tests.rs` L15).
 - **Tabard holds no layout** (2026-12-06).
-  `graphshell/host/crates/system/tabard` turns Tinct seeds into DTCG tokens
+  `cambium/crates/system/tabard` turns Tinct seeds into DTCG tokens
   and a Livery stylesheet, with a theme library store and portable JSON.
 - **Inker has the Djot ranges and no DOM lowering** (2026-12-05,
   2026-12-06). `inker/crates/nematic/illume` builds range-carrying Djot

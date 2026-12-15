@@ -28,7 +28,7 @@ Genet's root now patches `netrender-vello`, `vello_encoding` and `vello_shaders`
 together to maintained Vello `491c376cf2b01fc11132cf8f86419dec114ae032`.
 This matches Mere `11236fd4f8da9b7e2ce3712b4f036fbf676b1c8d` and its actual
 WorkshopState preview regression at
-`mere/crates/cambium/tabard-workshop/tests/native_preview_render.rs`. The
+`cambium/ports/tabard/workshop/tests/native_preview_render.rs`. The
 maintained renderer includes guarded coarse traversal and bounded bump sizing.
 Genet's engine APIs and netrender `9607d16f1` dependencies remain unchanged.
 

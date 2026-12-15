@@ -611,7 +611,7 @@ retirement hooks, staging before its ordinary raster pass, and a read-only
 resolved-style query for application hooks. Its existing custom-leaf
 constructor and Sprigging scene buffers alone do not establish the producer's
 native acceptance. The implementation belongs under
-`mere/crates/cambium/cambium-rootstock`, not in Genet or a second compositor.
+`cambium/crates/cambium/cambium-rootstock`, not in Genet or a second compositor.
 
 The host converts an admitted input point through Genet's inverse mapping
 into content-local coordinates. The application then maps it to its render
@@ -1522,7 +1522,7 @@ T3's ordinary image-composition receipt.
   `splice_host_leaf_slots` / `push_host_fragment_at`, and those are called only
   from tests. Ortet and `genet-wpt` never place a retained fragment, so neither
   the native canvas receipt nor WPT exercises T4. Cambium's Rootstock does:
-  `sync_leaf_fragments` in `mere/crates/cambium/cambium-rootstock/src/frame.rs`
+  `sync_leaf_fragments` in `cambium/crates/cambium/cambium-rootstock/src/frame.rs`
   runs every redraw and registers each custom leaf whose splice holds no
   `DrawExternalTexture` or `DrawShadow` as a retained fragment through
   `paint_list_render::translate_paint_cmds_to_fragment`. **Corrected

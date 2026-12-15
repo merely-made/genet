@@ -82,11 +82,10 @@ members = [
     # cambium-winit-a11y, cambium-genet-winit-host, cambium-genet-web-host,
     # cambium-nematic, meristem, sprigging), workbench and mere-surface-api
     # followed on 2026-09-03, under the same plan: they are application
-    # composition and a reusable UI surface, not web-platform behavior. They
-    # keep their published names, versions, and licenses, and speak genet's
-    # DOM, host, layout, paint, accessibility and input contracts from mere
-    # through downward-facing adapters. No member that stays depended on any
-    # of the eleven, so they left in one commit.
+    # composition and a reusable UI surface, not web-platform behavior.
+    # Their current home is cambium.git, including the renamed surface-api.
+    # The adapters consume Genet's DOM, host, layout, paint, accessibility
+    # and input contracts. The eleven left together in the original split.
     # The engine-management layer followed on 2026-09-03, under the same plan
     # and for the same reason: inker (the application-facing controller),
     # document-canvas, the scrying/graft/weld engine adapters, verso-tile,

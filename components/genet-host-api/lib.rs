@@ -9,7 +9,7 @@
 //! here is what an engine host must supply or may read: the engine profile
 //! and its capabilities, the resource-fetch seam, and href resolution. The
 //! application half, settings projection and surface admission, is
-//! `mere-surface-api`, split out under the platform boundary plan (P1) so
+//! Cambium’s `surface-api`, split out under the platform boundary plan (P1) so
 //! this crate depends on nothing in the workspace and Genet never names an
 //! application type.
 

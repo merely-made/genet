@@ -51,7 +51,7 @@ landing notes and the Realms status history, is archived whole as
 - [Shaping cost reduction](2026-11-01_shaping_cost_reduction_plan.md): cold-equivalence check and the long-buffer experiment open.
 - [Common-script font fallback](2026-09-04_common_script_font_fallback_plan.md): Windows accepted; other platforms, consumer pins and upstream disposition open.
 - [Contextual color](2026-07-28_livery_contextual_color_computation_plan.md): C0 to C3 and retained paint-view reuse landed; native receiving tracked in Turnstone.
-- [Page defaults](2026-12-14_page_defaults_plan.md): implemented, closeout under verification. Per-session paper and ink for unstyled top-level pages, independent `normal` resolution, and iframe colour correction for every host.
+- [Page defaults](2026-12-14_page_defaults_plan.md): implemented, workspace gate open. Per-session paper and ink for unstyled top-level pages, independent `normal` resolution, and iframe colour correction for every host.
 - [CSS 3D transforms and first frame](2026-09-12_css_3d_transforms_and_first_frame_plan.md): T3 seam and Bench B accepted; general 3D, first-frame scaling and planar retention open.
 - [Capture style fixes](2026-12-01_capture_style_fixes_plan.md): `clip` and `@charset` fixed; hit testing and accessibility under `clip` (C2, S2) open.
 - [Absolute CSS conformance ledger](2026-07-28_absolute_css_conformance_ledger.md): how the WPT-only CSS ledger joins two result maps; tools in [`docs/tools/`](../docs/tools/).

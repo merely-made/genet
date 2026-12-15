@@ -1,6 +1,6 @@
 # Page defaults: a host's paper and ink for unstyled pages
 
-**Status (2026-12-15): implemented, verification in progress.** The session API, live
+**Status (2026-12-15): implemented, workspace gate open.** The session API, live
 root/body decision and shared iframe rules are in the tree. See [the host
 guide](../components/genet-documents/README.md#set-paper-and-ink-on-a-live-livery-session)
 for the public imports and redraw contract. Closeout is tracked below.
@@ -454,3 +454,8 @@ change is on `main`.
 - 2026-12-15: implemented D1 to D5 across cascade, document, session and all three compositors.
   Added the [host guide](../components/genet-documents/README.md#set-paper-and-ink-on-a-live-livery-session).
   The paired WPT comparison found only the intended iframe preference improvements (F19).
+- 2026-12-15: the full Genet Livery suite, host and frame checks, Clippy and line ceiling
+  passed. Phase 5 remains open: the workspace retry stopped at Nova's opaque-root timing
+  bound, which passed in isolation. The separate debug session run missed worker deadlines;
+  the hidden-worker wake still failed alone. The unchanged worker suites passed in release.
+  Close after a passing workspace run and a passing debug worker recheck.

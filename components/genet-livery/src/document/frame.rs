@@ -455,7 +455,7 @@ where
     }
 
     /// CSS Color Adjust 1: the canvas takes `Canvas` under the root element's
-    /// used color scheme. Without a styled root, the host preference decides.
+    /// used color scheme. Without a styled root, use the normal policy.
     fn canvas_base_color(&self, styles: &StylePlane<D::NodeId>) -> livery::values::Color {
         let root = self
             .dom
@@ -464,7 +464,7 @@ where
         root.and_then(|root| styles.used_canvas_color(root))
             .unwrap_or_else(|| {
                 self.device.system_palette.get(
-                    self.device.preferred_color_scheme(),
+                    self.normal_scheme().resolve(self.preferred_color_scheme()),
                     livery::values::SystemColor::Canvas,
                 )
             })

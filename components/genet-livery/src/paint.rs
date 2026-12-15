@@ -55,6 +55,8 @@ use table_pieces::{emit_table_backgrounds, emit_collapsed_table_borders};
 mod legacy_clip;
 mod nested_scroll;
 mod canvas_slots;
+mod embedded;
+use embedded::record_frame_slot;
 mod retained_text;
 use canvas_slots::{CanvasContent, CanvasSlot};
 use retained_text::CommandStorage;
@@ -77,6 +79,8 @@ pub struct LiveryPaintList {
     /// placement and page zoom still transform the whole surface.
     #[serde(skip)]
     has_canvas_color: bool,
+    #[serde(skip)]
+    root_canvas: Option<(crate::ColorScheme, ColorF)>,
     #[serde(skip)]
     pub(crate) nested_scroll_slot: Option<NestedScrollSlot>,
     fonts: std::sync::Arc<Vec<FontResource>>,
@@ -145,6 +149,10 @@ impl TransformGap {
 /// integer into an attribute.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrameSlot {
+    /// The embedding element's used scheme is the child's media preference.
+    pub preferred_scheme: crate::ColorScheme,
+    /// Configured fallback, excluding the parent's top-level paper override.
+    pub normal_scheme: crate::NormalScheme,
     /// `LayoutDom::opaque_id` of the `<iframe>` element.
     pub owner_node: u64,
     /// The element's content box, in the parent document's coordinates. This
@@ -527,6 +535,7 @@ impl LiveryPaintList {
             walked_nodes: 0,
             queried_images: false,
             has_canvas_color: false,
+            root_canvas: None,
             nested_scroll_slot: None,
             fonts: Default::default(),
             images: Vec::new(),
@@ -1288,55 +1297,6 @@ fn rewrite_image_keys(command: &mut PaintCmd, remap: &HashMap<ImageKey, ImageKey
         },
         _ => {},
     }
-}
-
-/// Mark an `<iframe>`'s child browsing context in the current paint phase.
-///
-/// Recorded from the same two call sites as [`record_host_leaf_slot`], for the
-/// same reason: a positioned frame arrives through `emit_node` and a
-/// normal-flow one through `emit_normal_node`, and a marker left in only one
-/// of them silently drops half the frames on a page.
-///
-/// The recorded rectangle is the element's **content box**, which is both the
-/// child's viewport and the clip the composite applies. A frame with no
-/// computed style, no fragment, or an empty content box records nothing, so a
-/// `display: none` frame costs the composite nothing.
-fn record_frame_slot<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    fragments: &LiveryLayout<D::NodeId>,
-    id: D::NodeId,
-    list: &mut PaintBuilder<'_>,
-) where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    if dom.kind(id) != NodeKind::Element
-        || !dom
-            .element_name(id)
-            .is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("iframe"))
-    {
-        return;
-    }
-    let (Some(style), Some(fragment)) = (styles.get(id), fragments.get(id)) else {
-        return;
-    };
-    let (x, y, width, height) = crate::layout::content_box_rect(style, fragment);
-    if width <= 0.0 || height <= 0.0 {
-        return;
-    }
-    let command_index = list.commands.len();
-    let order = list.next_slot_order;
-    list.frame_slots.push(FrameSlot {
-        owner_node: dom.opaque_id(id),
-        content_rect: LayoutRect::new(
-            LayoutPoint::new(x, y),
-            LayoutPoint::new(x + width, y + height),
-        ),
-        command_index,
-        order,
-    });
-    list.next_slot_order += 1;
 }
 
 /// Flex and grid items are blockified for layout and paint even when their
@@ -4467,6 +4427,8 @@ where
     }
 
     let root_style = styles.get(root)?;
+    list.root_canvas = styles.frame_schemes(root).zip(styles.used_canvas_color(root))
+        .map(|((scheme, _), color)| (scheme, resolve_color(&ComputedColor::Absolute(color))));
     // CSS Backgrounds 3 section 2.11: if the element selected as the
     // canvas-background source has `display: none`, the canvas background is
     // transparent. There is no generated box whose absence may be replaced by

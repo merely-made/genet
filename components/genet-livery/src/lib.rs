@@ -115,7 +115,7 @@ pub use layout::{
     resolve_container_query_styles_with_images, resolve_container_relative_styles,
     used_value_context_with_text_system,
 };
-pub use livery::media::{Device, ViewportSize, ViewportSizes};
+pub use livery::media::{ColorScheme, Device, NormalScheme, ViewportSize, ViewportSizes};
 pub use livery::selector::StatePseudoClass;
 pub use livery::stylesheet::{CssomRule, CssomRuleKind, FontFaceRule, RuleMutationError};
 pub use livery::{
@@ -124,7 +124,7 @@ pub use livery::{
     is_implemented_shorthand, reconstruct_specified_shorthand, specified_shorthand_longhands,
 };
 pub use paint::{
-    LiveryPaintList, NestedScrollSlot, RetainedPaintWork, RetainedTextPaint, RetainedTextPaintEdit, TextPaintPhase, TransformGap, TransformGapKind, emit_paint_list,
+    FrameSlot, LiveryPaintList, NestedScrollSlot, RetainedPaintWork, RetainedTextPaint, RetainedTextPaintEdit, TextPaintPhase, TransformGap, TransformGapKind, emit_paint_list,
     emit_paint_list_with_text_system, emit_paint_list_with_text_system_scrolled_with_images,
     emit_paint_list_with_text_system_scrolled_with_images_and_document_base,
     emit_paint_list_with_text_system_scrolled_with_images_and_external_textures,
@@ -138,7 +138,9 @@ pub use presentational_hints::{
 pub use scroll_geometry::{
     ScrollMetrics, ancestor_scroll, inline_boxes, is_scroll_container, scroll_metrics,
 };
+pub use livery::values::Color;
 pub use style::{
+    PageColors, PageDefaults,
     DraftRefusal, explain_element_cascade, prepare_stylesheet_draft, write_inline_stylesheet,
     AuthorStylesheet, CssomImportOwner, CssomImportRule, StylePlane, StyleSet, UsedValueContext,
     resolve_styles, resolve_styles_with_presentational_hints,

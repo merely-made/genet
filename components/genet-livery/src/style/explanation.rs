@@ -85,7 +85,8 @@ where
     }
     let hints = PresentationalHints::from_html_dom(dom);
     let selector_tree = SelectorTree::new(dom, states);
-    let mut plane = StylePlane::with_color_context(ColorComputeContext::from_device(device));
+    let scopes = tree_scopes(dom, style_set);
+    let mut plane = page::prepare(&selector_tree, style_set, device, &hints, containers, &scopes);
     plane.explanation_probe = Some(ExplanationProbe {
         node,
         property,
@@ -102,7 +103,7 @@ where
         &mut plane,
         &hints,
         containers,
-        &tree_scopes(dom, style_set),
+        &scopes,
     );
     plane.explanation_probe?.explanation
 }

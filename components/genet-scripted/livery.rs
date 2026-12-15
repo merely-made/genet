@@ -157,6 +157,7 @@ struct LiveFrame {
 }
 
 mod author_sheets;
+mod embedded;
 mod authoring_geometry;
 use author_sheets::{DraftOverride, overlay_stylesheet_drafts};
 
@@ -583,7 +584,7 @@ impl LiveryCssom {
             device,
             resource_sink,
         );
-        Self::install_child_providers(runtime, fetcher, limits);
+        cssom.install_child_providers(runtime, fetcher, limits);
         cssom
     }
 
@@ -681,74 +682,8 @@ impl LiveryCssom {
         state: Rc<RefCell<LiveryState>>,
     ) -> Self {
         let cssom = Self::install_state_for_host(runtime.host(), state);
-        Self::install_child_providers(runtime, Rc::new(NoResourceFetch), ResourceLimits::default());
+        cssom.install_child_providers(runtime, Rc::new(NoResourceFetch), ResourceLimits::default());
         cssom
-    }
-
-    /// A child is a separate document arena. Bind its own live stylesheet
-    /// source before authored child script, including hosts using this CSSOM
-    /// adapter directly rather than LiveryScriptedDocument's paint registry.
-    fn install_child_providers<E: ScriptEngine>(
-        runtime: &mut Runtime<E>,
-        fetcher: Rc<dyn ResourceFetcher>,
-        limits: ResourceLimits,
-    ) {
-        let initialize = Rc::new(move |_: script_engine_api::RealmId, host: &SharedHost| {
-            let (url, viewport) = {
-                let h = host.borrow();
-                (
-                    h.document_base_url()
-                        .unwrap_or_else(|| "about:blank".to_owned()),
-                    h.viewport_size,
-                )
-            };
-            Self::install_live_host_with_optional_sink(
-                host,
-                fetcher.clone(),
-                url,
-                limits,
-                Device::screen(viewport.0.max(1.0), viewport.1.max(1.0)),
-                None,
-            );
-        });
-        let future = initialize.clone();
-        runtime.set_child_host_initializer(move |realm, host| future(realm, host));
-        // A host can install CSSOM after parsing a document which already has
-        // children. Bind those arenas as well as future inserted frames.
-        let mut parents = vec![runtime.top_realm()];
-        while let Some(parent) = parents.pop() {
-            let style = runtime
-                .host_in_realm(parent)
-                .ok()
-                .and_then(|host| host.borrow().computed_style.clone());
-            for (owner, realm) in runtime.frame_realms(parent) {
-                if let Ok(host) = runtime.host_in_realm(realm) {
-                    // Eager frame creation can precede installing this adapter.
-                    // Resolve the existing child's viewport against its parent's
-                    // newly installed provider before constructing its device.
-                    let dimension = |name: &str, fallback: f32| {
-                        style
-                            .as_ref()
-                            .and_then(|handler| handler.computed_value(owner, name))
-                            .and_then(|value| {
-                                value
-                                    .trim()
-                                    .strip_suffix("px")
-                                    .and_then(|value| value.parse::<f32>().ok())
-                            })
-                            .filter(|value| value.is_finite() && *value >= 0.0)
-                            .unwrap_or(fallback)
-                    };
-                    let viewport = host.borrow().viewport_size;
-                    host.borrow_mut().viewport_size = (
-                        dimension("width", viewport.0),
-                        dimension("height", viewport.1),
-                    );
-                    initialize(realm, &host);
-                }
-                parents.push(realm);
-            }
-        }
     }
 
     fn install_state_for_host(shared: &SharedHost, state: Rc<RefCell<LiveryState>>) -> Self {

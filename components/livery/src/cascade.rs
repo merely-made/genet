@@ -12,7 +12,7 @@ use std::{cmp::Ordering, fmt};
 use crate::custom::{
     CustomDeclaration, CustomDeclaredValue, CustomProperties, contains_var, substitute,
 };
-use crate::media::{Device, SystemPalette};
+use crate::media::{Device, NormalScheme, SystemPalette};
 use crate::values::{
     AnimationDelay, AnimationName, BackgroundAttachment, BackgroundBox, BackgroundImage,
     BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderStyle, BorderWidth, BoxShadow,
@@ -29,22 +29,21 @@ use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColorComputeContext {
     preferred_scheme: ColorScheme,
+    normal_scheme: NormalScheme,
     palette: SystemPalette,
 }
 
 impl ColorComputeContext {
     pub fn from_device(device: &Device) -> Self {
-        Self {
-            preferred_scheme: device.preferred_color_scheme(),
-            palette: device.system_palette,
-        }
+        Self::new(device.preferred_color_scheme(), device.normal_scheme(), device.system_palette)
     }
 
-    pub fn new(preferred_scheme: ColorScheme, palette: SystemPalette) -> Self {
-        Self {
-            preferred_scheme,
-            palette,
-        }
+    pub fn new(preferred_scheme: ColorScheme, normal_scheme: NormalScheme, palette: SystemPalette) -> Self {
+        Self { preferred_scheme, normal_scheme, palette }
+    }
+
+    pub fn normal_scheme(self) -> NormalScheme {
+        self.normal_scheme
     }
 
     /// The host preference remains distinct from every element's used scheme.
@@ -62,7 +61,7 @@ impl ColorComputeContext {
 
 impl Default for ColorComputeContext {
     fn default() -> Self {
-        Self::new(ColorScheme::Light, SystemPalette::default())
+        Self::new(ColorScheme::Light, NormalScheme::HostPreference, SystemPalette::default())
     }
 }
 
@@ -1728,7 +1727,7 @@ fn resolve_computed_colors(
 ) {
     let scheme = result
         .color_scheme
-        .used_scheme(color_context.preferred_scheme);
+        .used_scheme(color_context.preferred_scheme, color_context.normal_scheme);
     let initial_foreground = color_context.palette.get(scheme, SystemColor::CanvasText);
     let inherited_foreground = parent
         .map(|style| {

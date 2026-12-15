@@ -90,7 +90,7 @@ fn palette_context() -> ColorComputeContext {
         SystemColor::CanvasText,
         "#f0e0d0".parse().unwrap(),
     );
-    ColorComputeContext::new(ColorScheme::Light, palette)
+    ColorComputeContext::new(ColorScheme::Light, livery::values::NormalScheme::HostPreference, palette)
 }
 
 /// A valid contextual declaration must reach the cascade at all. This is the

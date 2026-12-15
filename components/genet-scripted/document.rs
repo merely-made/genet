@@ -1209,23 +1209,18 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
         let child_cssom_registry = child_cssoms.clone();
         let child_fetcher = fetcher.clone();
+        let top_cssom = cssom.clone();
+        let top_realm = rt.top_realm();
         let window_metrics = options.window_metrics;
         rt.set_child_host_initializer(move |realm, host| {
             host.borrow_mut().window_metrics = window_metrics.clone();
-            let (url, viewport) = {
-                let host = host.borrow();
-                (
-                    host.document_base_url()
-                        .unwrap_or_else(|| "about:blank".into()),
-                    host.viewport_size,
-                )
-            };
+            let url = host.borrow().document_base_url().unwrap_or_else(|| "about:blank".into());
+            let device = LiveryCssom::child_device(realm, host, host.borrow().viewport_size, |parent| {
+                if parent == top_realm { Some(top_cssom.clone()) }
+                else { child_cssom_registry.borrow().get(&parent).cloned() }
+            });
             let cssom = LiveryCssom::install_live_for_host(
-                host,
-                child_fetcher.clone(),
-                url,
-                ResourceLimits::default(),
-                Device::screen(viewport.0.max(1.0), viewport.1.max(1.0)),
+                host, child_fetcher.clone(), url, ResourceLimits::default(), device,
             );
             child_cssom_registry.borrow_mut().insert(realm, cssom);
         });
@@ -1496,6 +1491,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 .get(&realm)
                 .cloned()
                 .expect("installed child CSSOM");
+            cssom.apply_frame_slot(&slot);
             let (requested_scroll, into_view) = {
                 let mut host = host.borrow_mut();
                 host.viewport_size = (width as f32, height as f32);
@@ -1522,7 +1518,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 self.rt.run_microtasks();
             }
             self.composite_child_realms(realm, &mut child_list);
-            rendered.push((slot.owner_node, list.absorb_frame_commands(&child_list)));
+            rendered.push((slot.owner_node, list.absorb_child_frame(&slot, &child_list)));
         }
         list.splice_frame_slots(|owner| {
             rendered
@@ -3625,6 +3621,8 @@ mod tests {
     mod livery_render_tests {
         use super::*;
         use script_engine_boa::BoaEngine;
+
+        mod page_defaults;
 
         fn scripted_frame_paints_groove_shading<E: ScriptEngine>() {
             let mut doc = LiveryScriptedDocument::<E>::parse(

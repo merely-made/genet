@@ -22,7 +22,7 @@ pub use color::{
     Color, ColorSpace, ComputedColor, HueInterpolation, SpecifiedColor, SystemColor,
     UsedColorContext,
 };
-pub use color_scheme::{ColorScheme, ColorSchemeList};
+pub use color_scheme::{ColorScheme, ColorSchemeList, NormalScheme};
 pub use content::{Content, ContentItem};
 pub use counters::{CounterIncrement, CounterOperation, CounterReset, CounterSet};
 pub use length::{

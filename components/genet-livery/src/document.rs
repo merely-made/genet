@@ -42,6 +42,7 @@ mod animation;
 mod authoring;
 #[cfg(test)]
 mod damage_tests;
+mod colors;
 mod frame;
 #[cfg(all(test, windows))]
 mod line_scroll_tests;
@@ -271,7 +272,9 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    pub fn new(dom: D, style_set: StyleSet, device: Device) -> Self {
+    pub fn new(dom: D, mut style_set: StyleSet, device: Device) -> Self {
+        // A cloned sheet set is not authority to opt another document in.
+        style_set.page_defaults = None;
         let viewport = (
             device.viewport_width.max(0.0) as u32,
             device.viewport_height.max(0.0) as u32,
@@ -398,13 +401,19 @@ where
         self.mark_layout_dirty();
         self.transitions.clear();
         self.keyframe_animation = None;
-        self.style_session.update(
+        let was_unstyled = self.style_session.styles().page_is_unstyled();
+        let stats = self.style_session.update(
             &self.dom,
             &self.style_set,
             &self.device,
             &self.interactions,
             mutations,
-        )
+        );
+        if was_unstyled != self.style_session.styles().page_is_unstyled() {
+            self.record_full_layout_damage(LayoutDamageKind::Device);
+            self.retain_layout_identity();
+        }
+        stats
     }
 
     /// Mutate the owned DOM and atomically hand its exact recorded batch to
@@ -420,42 +429,6 @@ where
         self.dom.drain_mutations(&mut mutations);
         let stats = self.apply_dom_mutations(&mutations);
         (result, stats)
-    }
-
-    /// Set the host preference that media queries and an element's supported
-    /// `color-scheme` list consult. A real change invalidates style, layout,
-    /// and paint together; a repeated setting is intentionally a no-op.
-    pub fn set_preferred_color_scheme(&mut self, scheme: ColorScheme) -> bool {
-        if self.device.preferred_color_scheme() == scheme {
-            return false;
-        }
-        self.device.set_preferred_color_scheme(scheme);
-        self.invalidate();
-        true
-    }
-
-    /// Paint the root's `Canvas` color under a canvas the page leaves
-    /// transparent, as a browser does for a top-level document. Embedded
-    /// surfaces such as host chrome keep the default transparent canvas.
-    pub fn set_opaque_canvas(&mut self, opaque: bool) -> bool {
-        if self.opaque_canvas == opaque {
-            return false;
-        }
-        self.opaque_canvas = opaque;
-        self.cached = None;
-        true
-    }
-
-    /// Replace the host system palette. Palette values are consumed while
-    /// styles compute, so this has the same full retained invalidation as a
-    /// changed media preference.
-    pub fn set_system_palette(&mut self, palette: SystemPalette) -> bool {
-        if self.device.system_palette == palette {
-            return false;
-        }
-        self.device.set_system_palette(palette);
-        self.invalidate();
-        true
     }
 
     pub fn last_restyle_stats(&self) -> RestyleStats {
@@ -484,25 +457,7 @@ where
     /// no retained layout yet, styles resolve on demand at the current
     /// device. Unknown names and unstyled nodes return None.
     pub fn computed_style(&self, node: D::NodeId, property: &str) -> Option<String> {
-        let resolved;
-        let container_resolved;
-        let plane = match self.layout.as_ref() {
-            Some(layout) => &layout.styles,
-            None => {
-                resolved =
-                    resolve_styles(&self.dom, &self.style_set, &self.device, &self.interactions);
-                container_resolved = resolve_container_query_styles(
-                    &self.dom,
-                    &resolved,
-                    &self.style_set,
-                    &self.device,
-                    &self.interactions,
-                )
-                .ok();
-                container_resolved.as_ref().unwrap_or(&resolved)
-            },
-        };
-        plane.computed_style(node, property)
+        self.with_current_styles(|plane| plane.computed_style(node, property))
     }
 
     /// The last completed retained layout in document coordinates.

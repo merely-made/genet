@@ -1,8 +1,9 @@
 # Page defaults: a host's paper and ink for unstyled pages
 
-**Status (2026-12-15): reviewed plan, unimplemented.** D1 to D4 govern top-level page
-defaults. D5 makes iframe colour correction independent of host opt-in. The review changed
-the compatibility boundary and tests, not the engine.
+**Status (2026-12-15): implemented, verification in progress.** The session API, live
+root/body decision and shared iframe rules are in the tree. See [the host
+guide](../components/genet-documents/README.md#set-paper-and-ink-on-a-live-livery-session)
+for the public imports and redraw contract. Closeout is tracked below.
 
 This is the Genet half of two plans. The other is Cambium's
 `design_docs/cambium_docs/implementation_strategy/2026-12-10_paper_fallback_plan.md`, which holds
@@ -74,6 +75,8 @@ so Mark can overrule one without reading the phases.
 5. **Names.** Every name in Contract is illustrative.
 
 ## Findings
+
+### Pre-implementation state
 
 Original inspection 2026-12-14. Review 2026-12-15 below. `G` is `components`. Recheck before editing.
 
@@ -151,17 +154,50 @@ Original inspection 2026-12-14. Review 2026-12-15 below. `G` is `components`. Re
   signatures outside this workspace. The native Livery session uses a mutable DOM without a
   JavaScript runtime (`G/genet-documents/src/engines/livery.rs:284-289`).
 
+### Implementation findings (2026-12-15)
+
+- **F16. One colour context.** `genet-livery/src/style/page.rs` shares the declaration
+  collector with cascade. Full and container passes pre-match just the root and first HTML
+  body so the first root cascade already has the right ink. Incremental passes observe their
+  existing matches; only a change of eligibility or node identity calls for a new full pass.
+  The selector inputs live on the document's owned style set across author sheet changes.
+  The effective palette lives on the resulting style plane, leaving the device palette intact.
+  A new document clears any opt-in from cloned sheets.
+- **F17. Session boundary.** `genet-documents/src/engines/livery/page_defaults.rs` forwards
+  directly to `genet-livery/src/document/colors.rs`. The host consumes the boolean change
+  signal and schedules the next frame. The document owns cache invalidation (F13).
+- **F18. Embedded documents.** The slot carries the embedding scheme and configured normal
+  policy. `genet-livery/src/paint/embedded.rs` inserts an opaque base only for mismatches,
+  inside the slot clip but outside the child scroll transform. This preserves child paint
+  and its alpha without changing the top-level transparent-surface contract. Native, scripted
+  and WPT consumers all use it. Before paint, `script-runtime-api/frames/embedding.rs` looks
+  up the immediate owner so `genet-scripted/livery/embedded.rs` can resolve that same scheme
+  before the child's first script. Subsequent changes use the live media-device path.
+- **F19. Reference backdrop.** WPT's fixed white backdrop allowed a missing dark base to
+  match the same omission in a standalone reference. The runner now takes the root's own
+  `Canvas` for both sides. The standalone CPU test independently checks the blend and clip.
+  The two `color-scheme-iframe-preferred` cases (ordinary and cross-origin fixture)
+  now select the media colours of the individual iframe elements. The local fixture result
+  is not a network-origin isolation test.
+
+- **F20. D4 is a palette guarantee.** The minimal `CAMBIUM_UA_DEFAULTS` in
+  `genet-livery/src/lib.rs` does not assign `LinkText` to bare anchors. They can inherit
+  the page ink. Explicit link and control system colours retain their scheme values.
+  The UA sheet is unchanged.
+
 ## Contract
 
-Names and signatures are illustrative, not compile-ready.
+Public types: `genet_livery::{Color, ColorScheme, NormalScheme, PageColors, PageDefaults}`.
+Session: `genet_documents::LiveryDocumentSession` with the `livery` feature. Signatures below
+omit receivers and return types where stated in prose.
 
 **Three host inputs, each independent.**
 
 | Input | Where | Meaning | Default |
 |---|---|---|---|
 | preferred scheme | `Device::color_scheme` (exists) | what `prefers-color-scheme` reports, and which entry of a supported `color-scheme` list is used | `Light` |
-| normal scheme (D1) | new `Device::normal_scheme: NormalScheme { HostPreference, Light, Dark }` | what `color-scheme: normal` resolves to | `HostPreference`, which is today's behaviour (F3) |
-| page defaults (D2, D3) | new, on `LiveryDocument` | `Option<PageDefaults>`, where `PageDefaults { light: PageColors, dark: PageColors }` and `PageColors { paper: Color, ink: Color }` | `None` |
+| normal scheme (D1) | `Device::normal_scheme: NormalScheme { HostPreference, Light, Dark }` | what `color-scheme: normal` resolves to | `HostPreference`, which is today's behaviour (F3) |
+| page defaults (D2, D3) | on `LiveryDocument` | `Option<PageDefaults>`, where `PageDefaults { light: PageColors, dark: PageColors }` and `PageColors { paper: Color, ink: Color }` | `None` |
 
 **The colour context a document computes style with.**
 
@@ -351,8 +387,8 @@ Check backing pixels inside the child, not just its standalone paint list.
 - On mismatch, the half-transparent green root in WPT's
   `color-scheme-iframe-background-mismatch-alpha.html` blends over the child's dark canvas,
   not the parent. Check opaque and transparent controls and a scrolled child. Assert the
-  resulting pixel independently: the WPT renderer puts white behind top-level references
-  (`ports/genet-wpt/src/render.rs:469`), so the same missing base on both sides can falsely pass.
+  resulting pixel independently: the previous white reference backdrop could hide a
+  missing base on both sides (F19).
 - Change only the iframe's scheme, then only the child's root scheme, without resizing.
   Check CSS media queries, scripted `matchMedia` changes, repaint and a nested iframe whose
   immediate embedding scheme differs from the top-level preference. A bare child with
@@ -414,4 +450,7 @@ change is on `main`.
 
 - 2026-12-14: plan written from the rulings and a reading of the code. No code touched.
 - 2026-12-15: reviewed against the live tree. Recorded D5, corrected the compositor boundary,
-  and specified style, freshness, alpha and WPT checks. Implementation remains open.
+  and specified style, freshness, alpha and WPT checks.
+- 2026-12-15: implemented D1 to D5 across cascade, document, session and all three compositors.
+  Added the [host guide](../components/genet-documents/README.md#set-paper-and-ink-on-a-live-livery-session).
+  The paired WPT comparison found only the intended iframe preference improvements (F19).

@@ -46,6 +46,7 @@ use netrender::Scene;
 use super::*;
 
 mod author_sheets;
+mod page_defaults;
 mod authoring_reads;
 mod authored_events;
 pub use authored_events::{AuthoredDispatchRefusal, AuthoredDocumentCallback, DeferredDocumentWork};
@@ -615,9 +616,6 @@ fn composite_child_frames(
     if frames.is_empty() || list.frame_slots().is_empty() {
         return;
     }
-    // Each slot's content box is the child's viewport, which only exists once
-    // the parent is laid out — so the children are rendered here, between the
-    // parent's layout and its translation into a scene, rather than at spawn.
     let slots = list.frame_slots().to_vec();
     let mut rendered: Vec<(u64, Vec<paint_list_api::PaintCmd>)> = Vec::new();
     for slot in &slots {
@@ -629,10 +627,10 @@ fn composite_child_frames(
         if width == 0 || height == 0 {
             continue;
         }
-        let Some(child_list) = render_child(frame, width, height) else {
+        let Some(child_list) = render_child(frame, slot, width, height) else {
             continue;
         };
-        rendered.push((slot.owner_node, list.absorb_frame_commands(&child_list)));
+        rendered.push((slot.owner_node, list.absorb_child_frame(slot, &child_list)));
     }
     list.splice_frame_slots(|owner| {
         rendered
@@ -647,10 +645,12 @@ fn composite_child_frames(
 #[cfg(feature = "livery")]
 fn render_child(
     frame: &mut super::frames::ChildFrame,
+    slot: &genet_livery::FrameSlot,
     width: u32,
     height: u32,
 ) -> Option<genet_livery::LiveryPaintList> {
     let document = frame.document.as_mut()?;
+    document.apply_frame_slot(slot);
     frame.last_size = (width, height);
     let mut list = document.frame(width, height).ok()?;
     composite_child_frames(&mut list, &mut frame.children);
@@ -704,7 +704,7 @@ pub struct LiveryDocumentSession {
     /// The child browsing contexts of *this* document, each carrying its own
     /// children. The tree above is the identity and policy plane; this is the
     /// retained-document plane, joined by container `opaque_id`.
-    frames: Vec<super::frames::ChildFrame>,
+    pub(super) frames: Vec<super::frames::ChildFrame>,
 }
 
 #[cfg(feature = "livery")]

@@ -12,6 +12,8 @@ use std::{
 };
 
 mod batch_patch;
+mod page;
+pub use page::{PageColors, PageDefaults};
 pub(crate) use batch_patch::StylePatch;
 mod counters;
 #[cfg(test)]
@@ -273,6 +275,8 @@ impl SelectorIndex {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleSet {
+    // Document-owned input, retained across sheet edits, never a CSS declaration.
+    pub(crate) page_defaults: Option<PageDefaults>,
     ua: Stylesheet,
     authors: Vec<AuthorStylesheet>,
     document_base_url: Option<String>,
@@ -736,6 +740,7 @@ pub struct StylePlane<Id> {
     // property from its parent through `inherit`.
     explicit_inheritance: HashSet<Id>,
     explanation_probe: Option<ExplanationProbe<Id>>,
+    page: Option<page::PageMatch<Id>>,
     color_context: ColorComputeContext,
     // Derived numeric paint view. Every mutation gateway below invalidates it;
     // clones share only this immutable view, never mutable computed styles.
@@ -763,6 +768,7 @@ where
             && self.presentational_hint_diagnostics == other.presentational_hint_diagnostics
             && self.legacy_descendant_alignment == other.legacy_descendant_alignment
             && self.explicit_inheritance == other.explicit_inheritance
+            && self.page == other.page
             && self.color_context == other.color_context
     }
 }
@@ -779,6 +785,7 @@ impl<Id> Default for StylePlane<Id> {
             legacy_descendant_alignment: HashMap::new(),
             explicit_inheritance: HashSet::new(),
             explanation_probe: None,
+            page: None,
             color_context: ColorComputeContext::default(),
             used_colors: OnceLock::new(),
         }
@@ -856,7 +863,7 @@ where
             self.custom.get(&parent),
             rule.declarations.clone(),
             rule.custom.clone(),
-            ColorComputeContext::from_device(&rule.device),
+            self.color_context,
         );
         if style.float != livery::values::Float::None {
             return None;
@@ -1368,7 +1375,7 @@ where
     fn used_color_context_for(&self, values: &ComputedValues) -> UsedColorContext {
         let scheme = values
             .color_scheme
-            .used_scheme(self.color_context.preferred_scheme());
+            .used_scheme(self.color_context.preferred_scheme(), self.color_context.normal_scheme());
         let palette = self.color_context.palette();
         let inherited_foreground = palette.get(scheme, SystemColor::CanvasText);
         let foreground = values.color.resolve_used(UsedColorContext::with_palette(
@@ -1429,7 +1436,8 @@ where
     P: PresentationalHintProvider<D::NodeId>,
 {
     let selector_tree = SelectorTree::new(dom, states);
-    let mut plane = StylePlane::with_color_context(ColorComputeContext::from_device(device));
+    let scopes = tree_scopes(dom, style_set);
+    let mut plane = page::prepare(&selector_tree, style_set, device, hints, None, &scopes);
     resolve_subtree_with_containers(
         &selector_tree,
         style_set,
@@ -1441,7 +1449,7 @@ where
         &mut plane,
         hints,
         None,
-        &tree_scopes(dom, style_set),
+        &scopes,
     );
     resolve_counters(dom, &mut plane);
     plane
@@ -1478,7 +1486,8 @@ where
     P: PresentationalHintProvider<D::NodeId>,
 {
     let selector_tree = SelectorTree::new(dom, states);
-    let mut plane = StylePlane::with_color_context(ColorComputeContext::from_device(device));
+    let scopes = tree_scopes(dom, style_set);
+    let mut plane = page::prepare(&selector_tree, style_set, device, hints, Some(containers), &scopes);
     resolve_subtree_with_containers(
         &selector_tree,
         style_set,
@@ -1490,7 +1499,7 @@ where
         &mut plane,
         hints,
         Some(containers),
-        &tree_scopes(dom, style_set),
+        &scopes,
     );
     resolve_counters(dom, &mut plane);
     plane
@@ -1985,134 +1994,12 @@ where
         plane.legacy_descendant_alignment.remove(&id);
     }
     let element = selector_tree.element(id).expect("element kind has adapter");
-    let candidates = containers
-        .and_then(|containers| containers.get(&id))
-        .map_or(&[][..], Vec::as_slice);
-    let mut matched = Vec::new();
-    let mut matched_custom = Vec::new();
-    // Only the rules the selector index offers this element are matched.
-    // They arrive in ascending rule position, so the visit order — and
-    // with it the cascade order the `source_order` on each matched
-    // declaration carries — is the unbucketed loop's order exactly.
-    let mut rule_candidates = Vec::new();
-    style_set.index.candidates(
-        element_local_name(selector_tree.dom(), id).as_deref(),
-        selector_tree
-            .dom()
-            .attribute(id, &Namespace::from(""), &LocalName::from("id")),
-        selector_tree
-            .dom()
-            .attribute(id, &Namespace::from(""), &LocalName::from("class")),
-        &mut rule_candidates,
-    );
-    if scopes.is_empty() {
-        for &position in &rule_candidates {
-            let rule = &style_set.rules[position as usize];
-            matched.extend(with_source_url(
-                rule.matched_declarations_with_containers(&element, device, candidates),
-                style_set, position as usize,
-            ));
-            matched_custom.extend(
-                rule.matched_custom_declarations_with_containers(&element, device, candidates),
-            );
-        }
-    } else {
-        // This element's own tree scope: the shadow root containing it, or
-        // the document. A rule matches normally only inside its own scope;
-        // across the boundary only `:host`, `::slotted()` and `::part()`
-        // are offered, and only those three can then match.
-        let element_scope = selector_tree
-            .dom()
-            .containing_shadow_root(id)
-            .map(|root| selector_tree.dom().opaque_id(root));
-        for &position in &rule_candidates {
-            let index = position as usize;
-            let rule = &style_set.rules[index];
-            let rule_scope = scopes.scope_of(index);
-            // UA rules are not scoped: `slot { display: contents }` has to
-            // reach inside every shadow tree.
-            let same_scope = rule.origin() == Origin::UserAgent
-                || rule_scope.map(|(root, _)| root) == element_scope;
-            if !same_scope && !rule.crosses_tree_scope() {
-                continue;
-            }
-            let host = rule_scope.and_then(|(_, host)| selector_tree.element(host));
-            matched.extend(with_source_url(
-                rule.matched_declarations_scoped(&element, device, candidates, same_scope, host),
-                style_set, index,
-            ));
-            matched_custom.extend(rule.matched_custom_declarations_scoped(
-                &element, device, candidates, same_scope, host,
-            ));
-        }
+    let candidates = containers.and_then(|map| map.get(&id)).map_or(&[][..], Vec::as_slice);
+    let page::Matches { matched, matched_custom, rule_candidates } =
+        page::collect(selector_tree, style_set, device, id, plane, hints, containers, scopes);
+    if let Some(page) = &mut plane.page {
+        page.observe(id, &matched);
     }
-
-    if let Some(declarations) = hints.declarations_for(id) {
-        if !declarations.diagnostics().is_empty() {
-            plane
-                .presentational_hint_diagnostics
-                .insert(id, declarations.diagnostics().to_vec());
-        }
-        // Providers expose only ordinary typed longhands. The cascade
-        // origin, not synthetic selector specificity or a CSS layer,
-        // gives these declarations their HTML-defined precedence.
-        matched.extend(declarations.declarations().iter().cloned().enumerate().map(
-            |(index, declaration)| MatchedDeclaration {
-                declaration,
-                origin: Origin::AuthorPresentationalHint,
-                layer: CascadeLayer::Unlayered,
-                specificity: Specificity(0),
-                source_order: index as u64,
-                source_url: None,
-                occurrence: None,
-            },
-        ));
-    }
-
-    if let Some(inline) =
-        selector_tree
-            .dom()
-            .attribute(id, &Namespace::from(""), &LocalName::from("style"))
-    {
-        let block = parse_declaration_block(inline);
-        if !block.errors.is_empty() {
-            plane.inline_diagnostics.insert(id, block.errors);
-        }
-        let inline_order = u64::MAX.saturating_sub(65_535);
-        matched.extend(
-            block
-                .declarations
-                .into_iter()
-                .enumerate()
-                .map(|(index, declaration)| MatchedDeclaration {
-                    declaration,
-                    origin: Origin::Author,
-                    layer: CascadeLayer::Unlayered,
-                    specificity: Specificity::INLINE,
-                    source_order: inline_order.saturating_add(index as u64),
-                    source_url: style_set.document_base_url.clone(),
-                    occurrence: block.declaration_occurrences.get(index)
-                        .and_then(|occurrence| block.authored.get(*occurrence))
-                        .map(|authored| livery::cascade::DeclarationOccurrence::Inline {
-                            node: selector_tree.dom().opaque_id(id), occurrence: authored.ranges.name.start,
-                        }),
-                }),
-        );
-        matched_custom.extend(
-            block
-                .custom
-                .into_iter()
-                .enumerate()
-                .map(|(index, declaration)| MatchedCustomDeclaration {
-                    declaration,
-                    origin: Origin::Author,
-                    layer: CascadeLayer::Unlayered,
-                    specificity: Specificity::INLINE,
-                    source_order: inline_order.saturating_add(index as u64),
-                }),
-        );
-    }
-
     let explained = plane.explanation_probe.as_ref().filter(|probe| probe.node == id)
         .map(|_| matched.clone());
     let (mut computed, custom, mut explicit_inheritance) = cascade_reporting_logical_properties(
@@ -2120,7 +2007,7 @@ where
         parent_custom,
         matched,
         matched_custom,
-        ColorComputeContext::from_device(device),
+        plane.color_context,
     );
     if let Some((probe, declarations)) = plane.explanation_probe.as_mut().zip(explained) {
         probe.record(declarations, &computed, &custom, parent.is_some());
@@ -2219,7 +2106,7 @@ where
             Some(&custom),
             pseudo_matched,
             pseudo_custom,
-            ColorComputeContext::from_device(device),
+            plane.color_context,
         );
         explicit_inheritance |= pseudo_inheritance;
         resolve_viewport_units(&mut pseudo_style, device, tree_counts);

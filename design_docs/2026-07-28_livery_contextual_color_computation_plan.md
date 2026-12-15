@@ -7,11 +7,11 @@
 is landed with source-owner qualification. Native receiving is tracked in
 `turnstone/design_docs/2026-10-30_retained_projection_plan.md`.
 
-**Planned extension (2026-12-15):** [Page defaults](2026-12-14_page_defaults_plan.md)
+**Page colour extension (2026-12-15):** [Page defaults](2026-12-14_page_defaults_plan.md)
 separates the fallback for `color-scheme: normal` from the media preference and lets a host
 supply `Canvas` and `CanvasText` on unstyled top-level pages. Its iframe rule applies to every
 host: the embedding element supplies the child's preference, and mismatched schemes require
-an opaque child canvas beneath author paint. These changes are not part of the landed C2 work.
+an opaque child canvas beneath author paint. The extension uses the same style-plane colour context as C2.
 
 **Parent:** `2026-07-24_livery_fullweb_cutover_and_servo_retirement_plan.md`
 

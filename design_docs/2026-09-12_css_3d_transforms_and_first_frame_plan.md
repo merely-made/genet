@@ -1347,6 +1347,14 @@ T3's ordinary image-composition receipt.
 
 ## Findings
 
+**2026-12-15, axis-aligned picking.** The retained-motion test exposed a rounded
+reciprocal in the shared plane inverse. At scale 1.25 and translation (50, 30),
+the displayed point (60, 40) must map to (8, 8), not (8.000001, 8). Genet's
+`placement::unproject` subtracts the translation before dividing in double
+precision for axis-aligned affine planes. It rejects invalid scales and keeps
+the shared homography inverse for rotation, skew and perspective. Content,
+border, clip and authoring queries use the same conversion.
+
 - **2026-09-12** — `css/css-transforms` stands at 143 / 2,296 subtests, 13 of
   924 files passing, in the 2026-09-07 disk-mode Boa run (its first
   measurement; no prior baseline). Source: harness repair plan gate F6.

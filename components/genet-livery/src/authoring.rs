@@ -124,7 +124,7 @@ where
             if !children.shows(point[0], point[1]) {
                 return None;
             }
-            let local = children.plane().unproject_point(point)?;
+            let local = crate::placement::unproject(&children.plane(), point)?;
             Some((local, self.vertical_text(node)))
         })?;
         let map = self.display_offsets(source, frame)?;

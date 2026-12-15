@@ -36,6 +36,25 @@ pub struct ElementGeometry {
     border_clip_count: usize,
 }
 
+/// Undo translation before division for an axis-aligned affine plane.
+/// Rounding the reciprocal to f32 first can move an exact border hit by
+/// one ULP, e.g. 60 * (1 / 1.25) - 40 instead of (60 - 50) / 1.25.
+pub(crate) fn unproject(plane: &PlaneTransform, point: [f32; 2]) -> Option<[f32; 2]> {
+    let m = &plane.m;
+    if m[1] != 0.0 || m[4] != 0.0 || m[3] != 0.0 || m[7] != 0.0 || m[15] != 1.0 {
+        return plane.unproject_point(point);
+    }
+    let [sx, sy] = [m[0], m[5]];
+    if sx == 0.0 || sy == 0.0 || !sx.is_finite() || !sy.is_finite() {
+        return None;
+    }
+    let local = [
+        ((f64::from(point[0]) - f64::from(m[12])) / f64::from(sx)) as f32,
+        ((f64::from(point[1]) - f64::from(m[13])) / f64::from(sy)) as f32,
+    ];
+    local.iter().all(|v| v.is_finite()).then_some(local)
+}
+
 impl ElementGeometry {
     pub fn content_size(&self) -> (f32, f32) {
         (self.content_rect.2, self.content_rect.3)
@@ -80,13 +99,13 @@ impl ElementGeometry {
     /// Inverse paint transform into content-local coordinates, including
     /// positions outside the element. Intended for an existing pointer capture.
     pub fn map_to_local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
-        let [x, y] = self.plane.unproject_point([x, y])?;
+        let [x, y] = unproject(&self.plane, [x, y])?;
         Some((x - self.content_rect.0, y - self.content_rect.1))
     }
 
     /// Inverse-only border-local coordinates for ordinary DOM controls.
     pub fn map_to_border_local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
-        let [x, y] = self.plane.unproject_point([x, y])?;
+        let [x, y] = unproject(&self.plane, [x, y])?;
         Some((x - self.border_rect.0, y - self.border_rect.1))
     }
 
@@ -109,9 +128,7 @@ impl ElementGeometry {
         self.clips[..self.border_clip_count]
             .iter()
             .all(|clip| clip.contains(x, y))
-            && self
-                .plane
-                .unproject_point([x, y])
+            && unproject(&self.plane, [x, y])
                 .is_some_and(|[x, y]| {
                     // A column gap belongs to the container, not to either
                     // fragment, even when both pieces have the same DOM owner.
@@ -189,7 +206,7 @@ struct GeometryClip {
 
 impl GeometryClip {
     fn contains(&self, x: f32, y: f32) -> bool {
-        let Some([x, y]) = self.plane.unproject_point([x, y]) else {
+        let Some([x, y]) = unproject(&self.plane, [x, y]) else {
             return false;
         };
         match &self.clip.kind {
@@ -268,7 +285,7 @@ impl PlacementState {
         {
             return false;
         }
-        plane.unproject_point([x, y]).is_some_and(|[x, y]| {
+        unproject(&plane, [x, y]).is_some_and(|[x, y]| {
                 contains(
                     (fragment.x, fragment.y, fragment.width, fragment.height),
                     (x, y),
@@ -409,4 +426,21 @@ fn point_in_polygon(points: &[(f32, f32)], x: f32, y: f32) -> bool {
         previous = (cx, cy);
     }
     winding != 0
+}
+
+#[test]
+fn inverse_scale_preserves_exact_edges_and_rejects_singular_planes() {
+    let mut plane = PlaneTransform {
+        m: [1.25, 0., 0., 0., 0., -1.25, 0., 0., 0., 0., 1., 0., 50., 30., 0., 1.],
+    };
+    assert_eq!(unproject(&plane, [60., 40.]), Some([8., -8.]));
+    let adjacent = [60.0_f32.next_up(), 40.];
+    assert!(unproject(&plane, adjacent).unwrap()[0] > 8.);
+    plane.m[0] = 0.;
+    assert_eq!(unproject(&plane, [60., 40.]), None);
+    plane.m[0] = f32::INFINITY;
+    assert_eq!(unproject(&plane, [60., 40.]), None);
+    plane.m[0] = 1.;
+    plane.m[3] = 0.001;
+    assert_eq!(unproject(&plane, adjacent), plane.unproject_point(adjacent));
 }

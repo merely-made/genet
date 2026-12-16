@@ -84,7 +84,7 @@ impl AlgorithmRun<'_> {
             .grid_container
             .take()
             .unwrap_or_default();
-        let output = self.grid_with_input(node_id, &container, inputs);
+        let output = self.inside_grid(|run| run.grid_with_input(node_id, &container, inputs));
         self.tree.nodes[index].grid_container = Some(container);
         output
     }
@@ -417,14 +417,16 @@ impl AlgorithmRun<'_> {
                         y: area.y,
                     },
                 });
-            let mut result = compute_oof_layout_for_area(
-                self,
-                node_id,
-                slice::from_ref(candidate),
-                area,
-                direction,
-                claims,
-            );
+            let mut result = self.inside_grid(|run| {
+                compute_oof_layout_for_area(
+                    run,
+                    node_id,
+                    slice::from_ref(candidate),
+                    area,
+                    direction,
+                    claims,
+                )
+            });
             hoisted.append(&mut result.hoisted);
             unclaimed.append(&mut result.unclaimed);
         }

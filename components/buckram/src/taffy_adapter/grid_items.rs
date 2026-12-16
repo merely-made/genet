@@ -165,16 +165,27 @@ pub(super) struct Items<'r, 'a> {
 }
 
 impl Items<'_, '_> {
-    fn input(&self, query: SizeQuery, run_mode: RunMode, axis: RequestedAxis) -> LayoutInput {
+    fn input(
+        &self,
+        item: usize,
+        query: SizeQuery,
+        run_mode: RunMode,
+        axis: RequestedAxis,
+    ) -> LayoutInput {
+        let node = AlgorithmNodeId::from_taffy(self.nodes[item]);
+        let own_flow = self.run.tree.nodes[node.index()].block_style.flow;
+        let content_sized = physical(self.flow, query.content_sized);
         LayoutInput {
             run_mode,
             sizing_mode: SizingMode::InherentSize,
             axis,
             known_dimensions: physical(self.flow, query.known),
-            known_dimensions_are_definite: physical(
-                self.flow,
-                PerAxis::new(true, !query.block_indefinite),
-            ),
+            // A used inline size is definite for the item's contents however
+            // it was found.
+            known_dimensions_are_definite: taffy::Size {
+                width: own_flow.is_horizontal() || !content_sized.width,
+                height: !own_flow.is_horizontal() || !content_sized.height,
+            },
             parent_size: physical(self.flow, query.basis),
             available_space: physical(
                 self.flow,
@@ -196,13 +207,13 @@ impl ItemMeasure for Items<'_, '_> {
         } else {
             RequestedAxis::Vertical
         };
-        let input = self.input(query, RunMode::ComputeSize, requested);
+        let input = self.input(item, query, RunMode::ComputeSize, requested);
         let size = self.run.compute_child_layout(self.nodes[item], input).size;
         if horizontal { size.width } else { size.height }
     }
 
     fn layout(&mut self, item: usize, query: SizeQuery) -> ItemOutput {
-        let input = self.input(query, RunMode::PerformLayout, RequestedAxis::Both);
+        let input = self.input(item, query, RunMode::PerformLayout, RequestedAxis::Both);
         let output = self.run.compute_child_layout(self.nodes[item], input);
         let size = logical(self.flow, output.size.width, output.size.height);
         // Taffy reports baselines along y only.

@@ -35,6 +35,8 @@ mod grid_geometry;
 mod grid_items;
 mod grid_run;
 #[cfg(test)]
+mod grid_block_tests;
+#[cfg(test)]
 mod grid_tests;
 mod promotion;
 mod table_rows;
@@ -152,6 +154,9 @@ struct AlgorithmNode {
     intrinsic_shrink_to_fit_enabled: bool,
     flex_content_base_query: bool,
     flex_content_base_probe_active: bool,
+    /// A size query formatted a grid item here or below since this node's
+    /// layout was cached, so the rectangles below no longer match it.
+    layout_is_stale: bool,
     intrinsic_inline_sizes: Option<IntrinsicSizes>,
     table_wrapper_inline_size: Option<f32>,
     table_rows: Option<Box<crate::multicol::TableRows>>,
@@ -316,6 +321,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             intrinsic_shrink_to_fit_enabled: false,
             flex_content_base_query: false,
             flex_content_base_probe_active: false,
+            layout_is_stale: false,
             intrinsic_inline_sizes: None,
             table_wrapper_inline_size: None,
             table_rows: None,

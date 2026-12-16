@@ -2,10 +2,12 @@
 
 **Date:** 2026-12-08
 
-**Status (2026-12-09):** in progress; rulings D1 to D4 taken, G0 to G2 landed locally, G3 next. Branch `grid` in
+**Status (2026-12-16):** in progress; rulings D1 to D7 taken, G0 to G2 landed, G3 under way (the grid
+port and grid items on Buckram's block layout are in). Branch `grid` in
 `Code/worktrees/genet-grid`, cut from the `writing-modes` tip `9f000fe8e7b`
-with `main` `f6e6c6dd7fb` merged (the branch alone no longer resolves: Didgeridoo
-renamed its package and Netrender dropped a feature it asked for).
+with `main` `f6e6c6dd7fb`, then `a8d21833ba7` (2026-12-16), merged (the
+branch alone no longer resolves: Didgeridoo renamed its package and
+Netrender dropped a feature it asked for).
 Successor to item 3 of [flex and grid remaining](2026-11-03_flex_grid_remaining_plan.md),
 which keeps flex; its item 4 (the sixteen grid pass-to-fail cases) moves here.
 
@@ -288,10 +290,48 @@ from `genet-taffy 0.16.2`, upstream `taffy 0.15.1`. Upstream `main` at
 item's margin box and baseline shim, not its border box (#1362); and a
 block size measured from content reaches the item's layout as indefinite,
 so percentages inside do not resolve against it (#1438; the Taffy block
-fallback ignores the flag, Buckram's block layout reads it). Every other
+fallback ignores the flag, and Buckram's block layout reads it since F22). Every other
 upstream grid change since the 0.13 rebase was already in 0.15.1. Twenty-two
 flex, block and abspos fixes on upstream `main` since 0.15.1 (#1363 to
 #1459) are not in `genet-taffy`; that fork is outside this lane.
+
+**F21. Merging main (2026-12-16).** main and this branch had each built
+event handler content attributes (F7, F9). They are now one: this branch's
+arena change queue feeds every `on*` type, and main's private agent-wide
+slots hold the handlers under its CSP, sandbox and inactive-document policy.
+The css-grid reftest map and the css-grid, css-align and css-writing-modes
+testharness maps lose nothing to the merge.
+
+**F22. Grid items on Buckram's block layout (2026-12-16).** A grid
+container's block children, positioned ones included, now run in Buckram's
+block formatter with their own writing mode (`taffy_adapter/run/grid_item.rs`).
+The item's inline size is settled first in its own flow, then the block
+formatter runs at it. What it cannot answer still goes to Taffy, one query
+at a time and by name: ratio, replaced and size-contained boxes, nonlinear
+lengths, table wrappers, and intrinsic sizes of content the intrinsic query
+does not admit (percentage or limited inline sizes, auto-width floats). An
+item can therefore be measured by Taffy and laid out by Buckram; the node
+records only its last answer. Widening intrinsic admission closes that.
+Left open:
+- The atomic pre-pass, which sizes inline grids, stacks a line's
+  inline-blocks as blocks. `grid-size-with-orthogonal-child-001` passed only
+  because Taffy stacked them down the page whatever the writing mode; it now
+  fails, and the same test with a block-level grid passes.
+- `grid-with-orthogonal-child-within-flexbox`: a column sized before its
+  auto row gets one line from a vertical item. The second column pass that
+  Grid 2 section 12.1 asks for when a contribution changes does not reach the
+  grid's own intrinsic size.
+
+**F23. Fable review of F22 (2026-12-16).** No blocker. Fixed: a size query
+on an item left its children's rectangles behind under a cached layout of a
+grid above it, and the guard against that also dropped the item's
+measurements; float, line and column state from around the grid reached items
+that are not blocks; a block size measured from content counted as definite
+for an orthogonal item; the first-baseline comment cited the wrong source;
+tests for each, for limits and for baselines. Open: the mixed answers in
+F22; each block-size query formats the item in full, so nested grids cost no
+less than under Taffy; the search for ratio boxes with percentage block
+sizes walks the item's subtree on each inline query.
 
 ## Target model
 
@@ -513,3 +553,9 @@ landing, critique recorded in Findings.
   411; Vano css-flexbox 2963, css-align 1672 to 1674, css-writing-modes
   184. Losses in F18 and the receipts. Fable reviewed it (F19). The G3
   questions on the recommended answers, confirmed 2026-12-10 (D5 to D7).
+- 2026-12-16. Merged `main` `a8d21833ba7` (`09f8f3f685c`, F21). G3, second
+  step: grid items on Buckram's block layout (F22). Against the merge:
+  Bole css-grid 5823 to 5874 subtests, 214 to 245 all-pass files, none lost;
+  css-grid reftests 5 gained, 1 lost (F22); Vano css-flexbox 2963, css-align
+  1681, css-writing-modes 184, none lost; css-flexbox, css-multicol and
+  css-break reftests unchanged. Fable reviewed it (F23).

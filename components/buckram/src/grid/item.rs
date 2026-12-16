@@ -331,7 +331,7 @@ impl GridItem {
                 known,
                 basis: area,
                 available,
-                block_indefinite: false,
+                content_sized: PerAxis::default(),
             };
             let inline = measure.measure(self.index, LogicalAxis::Inline, query);
             let [min, max] = self.limits(area);
@@ -341,7 +341,7 @@ impl GridItem {
             known,
             basis: area,
             available,
-            block_indefinite: false,
+            content_sized: PerAxis::default(),
         };
         measure.measure(self.index, axis, query)
     }

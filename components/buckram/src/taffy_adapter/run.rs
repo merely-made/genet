@@ -14,7 +14,10 @@
 use super::*;
 
 mod columns;
+mod grid_item;
 mod spanners;
+
+use grid_item::BlockRoot;
 
 /// The leaf measure callback, type-erased.
 ///
@@ -1197,6 +1200,10 @@ impl AlgorithmRun<'_> {
         inputs: LayoutInput,
     ) -> Result<LayoutOutput, BlockDeferral> {
         let node = AlgorithmNodeId::from_taffy(node_id);
+        if self.is_grid_child(node) {
+            self.tree.nodes[node.index()].exported_float_state = None;
+            return self.compute_grid_item_block(node, inputs);
+        }
         if let Some(output) = self.compute_flex_base_intrinsic_block(node, inputs)? {
             return Ok(output);
         }
@@ -1270,7 +1277,6 @@ impl AlgorithmRun<'_> {
             self.tree.nodes[parent.index()].columns.is_some()
         });
         style.establishes_bfc |= measured_content_flex_item || spanner;
-        let is_layout_root = self.tree.nodes[node_index].parent.is_none();
         let mut orthogonal_shrink_to_fit_root = None;
         if let Some(deferral) = style.deferral() {
             let resolved_shrink_to_fit = self.resolved_shrink_to_fit == Some(node)
@@ -1302,14 +1308,43 @@ impl AlgorithmRun<'_> {
                 orthogonal_shrink_to_fit_root = Some(deferral);
             }
         }
+        let containing_inline = logical_optional_size(
+            style.containing_flow,
+            PhysicalOptionalSize::from_taffy(inputs.parent_size),
+        )
+        .inline
+        .or(logical_optional_size(
+            style.containing_flow,
+            PhysicalOptionalSize::from_available(inputs.available_space),
+        )
+        .inline)
+        .ok_or(BlockDeferral::IndefiniteInlineSize)?;
+        self.format_owned_block(
+            node,
+            style,
+            inputs,
+            BlockRoot {
+                containing_inline,
+                orthogonal_shrink_to_fit: orthogonal_shrink_to_fit_root,
+                block_size_is_definite: true,
+            },
+        )
+    }
+
+    /// Format an admitted block container's in-flow content in its own flow.
+    /// `style` is the node's style with its parent's effects applied.
+    fn format_owned_block(
+        &mut self,
+        node: AlgorithmNodeId,
+        mut style: BlockStyle,
+        inputs: LayoutInput,
+        root: BlockRoot,
+    ) -> Result<LayoutOutput, BlockDeferral> {
+        let node_index = node.index();
+        let is_layout_root = self.tree.nodes[node_index].parent.is_none();
+        let containing_inline = root.containing_inline;
         let parent_physical = PhysicalOptionalSize::from_taffy(inputs.parent_size);
         let available_physical = PhysicalOptionalSize::from_available(inputs.available_space);
-        let containing_parent = logical_optional_size(style.containing_flow, parent_physical);
-        let containing_available = logical_optional_size(style.containing_flow, available_physical);
-        let containing_inline = containing_parent
-            .inline
-            .or(containing_available.inline)
-            .ok_or(BlockDeferral::IndefiniteInlineSize)?;
         // Physical CSS width/height resolve against the containing block's
         // physical axes. Once resolved, keep the box's own logical axes until
         // its auto block size is known.
@@ -1408,7 +1443,7 @@ impl AlgorithmRun<'_> {
                 // A shrink-to-fit root admitted only for its orthogonal
                 // fit-content size returns to its deferral rather than
                 // stretching to the available size.
-                _ => match orthogonal_shrink_to_fit_root {
+                _ => match root.orthogonal_shrink_to_fit {
                     Some(deferral) => return Err(deferral),
                     None => None,
                 },
@@ -1446,11 +1481,12 @@ impl AlgorithmRun<'_> {
         let content_block = outer_logical.block.map(|size| {
             (size - content_padding_border.block_start - content_padding_border.block_end).max(0.0)
         });
+        let child_block_basis = content_block.filter(|_| root.block_size_is_definite);
         let content_physical = physical_optional_size(
             style.flow,
             LogicalOptionalSize {
                 inline: Some(content_inline),
-                block: content_block,
+                block: child_block_basis,
             },
         );
 
@@ -1520,11 +1556,11 @@ impl AlgorithmRun<'_> {
                         border_box_inline_size: None,
                         containing_size: LogicalOptionalSize {
                             inline: Some(content_inline),
-                            block: content_block,
+                            block: child_block_basis,
                         },
                         available_size: AlgorithmSize::new(
                             AlgorithmAvailableSpace::Definite(content_inline),
-                            content_block
+                            child_block_basis
                                 .map_or(own_available.height, AlgorithmAvailableSpace::Definite),
                         ),
                     },
@@ -1581,11 +1617,11 @@ impl AlgorithmRun<'_> {
                 .then_some(inline.border_box),
                 containing_size: LogicalOptionalSize {
                     inline: Some(content_inline),
-                    block: content_block,
+                    block: child_block_basis,
                 },
                 available_size: AlgorithmSize::new(
                     AlgorithmAvailableSpace::Definite(content_inline),
-                    content_block.map_or(own_available.height, AlgorithmAvailableSpace::Definite),
+                    child_block_basis.map_or(own_available.height, AlgorithmAvailableSpace::Definite),
                 ),
             };
             if child_style.is_out_of_flow() {
@@ -1974,6 +2010,7 @@ impl AlgorithmRun<'_> {
             },
             |columns| columns.source_size,
         );
+        let mut first_baseline = None;
         for child in placed_children {
             let containing = if tracks.is_some() && self.tree.nodes[child.child.index()].spans_columns {
                 style.flow.physical_size(LogicalSize {
@@ -1992,6 +2029,17 @@ impl AlgorithmRun<'_> {
             };
             if child.static_position {
                 child_layout.static_location = child_layout.location;
+            }
+            if first_baseline.is_none()
+                && !child.static_position
+                && self.tree.nodes[child.child.index()].block_style.float == FloatSide::None
+            {
+                first_baseline = child_first_baseline(
+                    child.output.baselines.first,
+                    child.output.size.height,
+                    self.style(child.child.into_taffy()).overflow.y,
+                )
+                .map(|baseline| child_layout.location.y + baseline);
             }
             child_layout.size = child.output.size;
             child_layout.scrollbar_size = taffy::Size::ZERO;
@@ -2017,7 +2065,11 @@ impl AlgorithmRun<'_> {
             self.tree.nodes[node_index].exported_float_state =
                 Some(formatting_context.exported_float_state());
         }
-        Ok(LayoutOutput::from_outer_size(final_size))
+        let mut output = LayoutOutput::from_outer_size(final_size);
+        if style.flow.is_horizontal() {
+            output.baselines = taffy::Baselines::from_first(first_baseline);
+        }
+        Ok(output)
     }
 
     /// The one entry every level of the layout computation passes through: the
@@ -2403,15 +2455,19 @@ impl LayoutContainingBlock for AlgorithmRun<'_> {
 
 impl CacheTree for AlgorithmRun<'_> {
     fn cache_get(&mut self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.tree.nodes[AlgorithmNodeId::from_taffy(node_id).index()]
-            .cache
-            .get(input)
+        let node = &mut self.tree.nodes[AlgorithmNodeId::from_taffy(node_id).index()];
+        if input.run_mode == RunMode::PerformLayout && node.layout_is_stale {
+            return None;
+        }
+        node.cache.get(input)
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, output: LayoutOutput) {
-        self.tree.nodes[AlgorithmNodeId::from_taffy(node_id).index()]
-            .cache
-            .store(input, output);
+        let node = &mut self.tree.nodes[AlgorithmNodeId::from_taffy(node_id).index()];
+        if input.run_mode == RunMode::PerformLayout {
+            node.layout_is_stale = false;
+        }
+        node.cache.store(input, output);
     }
 
     fn cache_clear(&mut self, node_id: NodeId) {
@@ -2487,6 +2543,22 @@ impl RoundTree for AlgorithmRun<'_> {
 
     fn set_final_layout(&mut self, node_id: NodeId, layout: &Layout) {
         self.tree.nodes[AlgorithmNodeId::from_taffy(node_id).index()].final_layout = *layout;
+    }
+}
+
+/// The first baseline a child gives its container, from the child's top
+/// border edge. A scroll container's is clamped to its border box (CSS Align
+/// 3 section 9.1); one without a baseline gives its bottom edge, as Taffy's
+/// block fallback does (csswg-drafts issue 7660).
+fn child_first_baseline(
+    baseline: Option<f32>,
+    height: f32,
+    overflow: taffy::Overflow,
+) -> Option<f32> {
+    if overflow.is_scroll_container() {
+        Some(baseline.unwrap_or(height).min(height).max(0.0))
+    } else {
+        baseline
     }
 }
 

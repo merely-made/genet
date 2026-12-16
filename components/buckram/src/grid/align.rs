@@ -239,7 +239,7 @@ pub(crate) fn place_item(
                     known: PerAxis::default(),
                     basis,
                     available: PerAxis::new(space, Available::Definite(room.block)),
-                    block_indefinite: false,
+                    content_sized: PerAxis::default(),
                 },
             )),
             None => stretched(LogicalAxis::Inline),
@@ -260,13 +260,16 @@ pub(crate) fn place_item(
                         Available::Definite(size.inline.unwrap_or(room.inline)),
                         space,
                     ),
-                    block_indefinite: false,
+                    content_sized: PerAxis::default(),
                 },
             )),
             None => stretched(LogicalAxis::Block),
         });
     // A block size measured from content is not definite (Taffy #1438).
-    let block_indefinite = size.block.is_none() && keyword_space(LogicalAxis::Block).is_some();
+    let content_sized = PerAxis::new(
+        inherent.inline.is_none() && keyword_space(LogicalAxis::Inline).is_some(),
+        size.block.is_none() && keyword_space(LogicalAxis::Block).is_some(),
+    );
     let size = apply_ratio(PerAxis::new(size.inline, block), boxed.aspect_ratio);
     let known = PerAxis::new(
         size.inline.map(|size| clamp(size, min.inline, max.inline)),
@@ -281,7 +284,7 @@ pub(crate) fn place_item(
                 Available::Definite(room.inline),
                 Available::Definite(room.block),
             ),
-            block_indefinite,
+            content_sized,
         },
     );
     let size = PerAxis::new(

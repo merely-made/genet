@@ -249,7 +249,7 @@ pub(super) fn run_target_probe(engine: &str) {
         fetch,
         wake.clone(),
         #[cfg(feature = "scripted")]
-        Some(presenter.webgl()),
+        Some(presenter.graphics(config.canvas_gpu)),
         #[cfg(feature = "scripted")]
         config.rtc_bind,
         #[cfg(feature = "scripted")]
@@ -283,7 +283,7 @@ pub(super) fn run_target_probe(engine: &str) {
     };
     event_loop
         .run_on_demand_ext()
-        .expect("on-demand event loop")
+        .expect("desktop winit runs on demand")
         .run_app_on_demand(&mut probe)
         .unwrap();
     assert_eq!(probe.app.failure, None);

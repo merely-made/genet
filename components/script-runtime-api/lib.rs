@@ -77,16 +77,22 @@ trait OwnerResolvedCx: script_engine_api::CallCx {
 }
 impl<T: script_engine_api::CallCx + ?Sized> OwnerResolvedCx for T {}
 
+mod autofocus;
+mod checkpoint;
+mod source_capture;
 mod crypto;
 mod dom;
 mod events;
 mod fetch;
+mod file_reader;
 pub mod form_encoding;
 mod form_data;
 mod form_submission;
 pub use form_submission::FormKeyModifiers;
 mod frames;
 mod harness;
+mod indexeddb;
+pub use indexeddb::{FileStorage, StoragePartitioning};
 mod messaging;
 mod window_geometry;
 pub use window_geometry::{SharedWindowMetrics, WindowMetrics};
@@ -101,12 +107,17 @@ mod subtle;
 mod text_encoding;
 mod timing;
 mod webgl;
+mod attachments;
+mod blob_url;
+mod canvas;
 mod websocket;
 mod webrtc;
 pub use webrtc::{WebRtcError, WebRtcFactory, WebRtcOperation, WebRtcPeer};
 mod worker;
 #[cfg(not(target_arch = "wasm32"))]
 mod worker_process;
+#[cfg(not(target_arch = "wasm32"))]
+mod worker_wire;
 
 pub use crypto::RandomSource;
 pub use dom::markup_insertion::{MarkupState, ReadyState};
@@ -121,6 +132,8 @@ pub use parse::{NoScriptLoader, ParseReport, ParserScriptLoader};
 pub use timing::{SharedClock, TimeResolution};
 pub use platform::StorageProvider;
 pub use webgl::{WebGlFactory, WebGlHandler};
+pub use webgl_api;
+pub use genet_canvas2d::{CanvasBackendPolicy, CanvasSurface, SurfaceFactory};
 pub use websocket::{WebSocketHandler, WebSocketRequest};
 pub use worker::{ScriptResourceLoader, WorkerPolicy, WorkerShutdownReport};
 #[cfg(not(target_arch = "wasm32"))]
@@ -184,6 +197,8 @@ impl<'cx, E: ScriptEngine + 'cx> Surface<'_, 'cx, E> {
         // installer needs a configurable property to be in place first.
         let setup_only = name.starts_with("__webgl_")
             || name.starts_with("__rtc_")
+            || name.starts_with("__canvas2d")
+            || name.starts_with("__blobUrl")
             || matches!(
                 name,
                 "__formFileAllocate"
@@ -230,6 +245,8 @@ impl<'cx, E: ScriptEngine + 'cx> Surface<'_, 'cx, E> {
 #[derive(Default)]
 pub struct HostState {
     pub(crate) agent: std::rc::Weak<RefCell<AgentState>>,
+    /// This global's IndexedDB agent id and checkpoint flag.
+    pub(crate) idb: crate::indexeddb::IdbHost,
     /// Native `reportValidity()` feedback, drained by the owning user agent.
     pub(crate) pending_validation_reports: VecDeque<PendingValidationReport>,
     /// `console.log` / `console.error` output, in call order.
@@ -263,6 +280,9 @@ pub struct HostState {
     /// The live document the `document`/`Node` surface mutates. Native DOM
     /// callbacks reach it through `CallCx::host_data` (a `RefCell<HostState>`).
     pub dom: ScriptedDom,
+    /// Live focus published before listeners run. Hosts route native input to
+    /// this node even when focus moved from script rather than a pointer.
+    pub(crate) focused_node: Option<NodeId>,
     /// Nodes pinned by a live reflector (G1/G3). The DOM surface pins a node
     /// when it hands script a reflector (pin-on-mint); [`Runtime::collect_garbage`]
     /// retires the ids the engine reports dead and passes the survivors to
@@ -367,7 +387,7 @@ pub struct HostState {
     /// Live WebGL contexts, indexed by the id in the JS bootstrap's private
     /// context brand. Each captured `__webgl_*` sink routes by its leading
     /// context-id argument. Grows by one per `getContext('webgl')`.
-    pub webgl_contexts: Vec<Option<Box<dyn WebGlHandler>>>,
+    pub(crate) webgl_contexts: Vec<Option<webgl::ContextSlot>>,
     /// While the host device is detached, creation is refused in this realm.
     pub webgl_suspended: bool,
     /// Canvas elements that have minted a live drawing context, by raw node id.
@@ -376,8 +396,11 @@ pub struct HostState {
     /// so such a canvas cannot cross into another arena. A canvas that never
     /// asked for a context carries nothing and adopts like any other element.
     pub canvas_contexts: std::collections::HashSet<u64>,
-    pub(crate) canvas_2d: std::collections::HashMap<NodeId, dom::canvas_2d::Canvas2d>,
-    pub(crate) canvas_2d_generation: u64,
+    pub(crate) canvas: canvas::CanvasRegistry,
+    /// Binary payloads staged for, or held from, the worker wire.
+    pub(crate) attachments: attachments::AttachmentTable,
+    /// `blob:` URLs, shared with same-agent frames and thread workers.
+    pub(crate) blob_urls: blob_url::BlobUrlStore,
     /// The host's cryptographically secure random source for `crypto`. `None` =
     /// the operating system's CSPRNG through `getrandom` on native targets, and
     /// no source at all on wasm. Installed by
@@ -649,15 +672,45 @@ pub struct Runtime<E: ScriptEngine> {
 }
 
 const REALM_TASK_HOOKS: &[&str] = &[
-    "__dispatchHostEvent", "__dispatchTransition", "__dispatchTouch",
-    "__dispatchWheel", "__dispatchAnimation", "__dispatchScriptLoadError", "__dispatchFrameLoad",
-    "__reportListenerException", "__reportScriptException", "__fetchSettle", "__fetchFail",
-    "__fetchStartStream", "__fetchPushChunk", "__fetchClose", "__fetchError",
-    "__fetchPendingCount", "__fetchFailAll",
-    "__moPump", "__ioUpdate", "__websocketOpen", "__websocketMessageText",
-    "__websocketMessageBinary", "__websocketFlushed", "__websocketError",
-    "__websocketClose", "__websocketPending", "__websocketFailAll",
-    "__subtleExposure", "__rtcDeliver", "__rtcDiscard", "__webglDeviceTransition",
+    "__flushAutofocus",
+    "__dispatchHostEvent",
+    "__rebindEventListener",
+    "__dispatchTransition",
+    "__dispatchTouch",
+    "__dispatchWheel",
+    "__dispatchAnimation",
+    "__dispatchScriptLoadError",
+    "__dispatchFrameLoad",
+    "__reportListenerException",
+    "__reportTaskException",
+    "__reportScriptException",
+    "__fetchSettle",
+    "__fetchFail",
+    "__fetchStartStream",
+    "__fetchPushChunk",
+    "__fetchClose",
+    "__fetchError",
+    "__fetchPendingCount",
+    "__fetchFailAll",
+    "__moPump",
+    "__cePump",
+    "__ioUpdate",
+    "__websocketOpen",
+    "__websocketMessageText",
+    "__websocketMessageBinary",
+    "__websocketFlushed",
+    "__websocketError",
+    "__websocketClose",
+    "__websocketPending",
+    "__websocketFailAll",
+    "__subtleExposure",
+    "__rtcDeliver",
+    "__rtcDiscard",
+    "__webglDeviceTransition",
+    "__idbCleanup",
+    "__idbPoll",
+    "__canvas2dLoss",
+    "__imgBirths",
 ];
 const AGENT_TASK_HOOKS: &[&str] = &[
     "__runTimers", "__nextTimerDelay", "__runOneAnimationFrameCallback",
@@ -695,6 +748,18 @@ fn capture_task_hooks<E: ScriptEngine>(
     }
     Ok(hooks)
 }
+
+/// Slots a realm's bootstrap writes on the shared agent state only so later
+/// scripts of the same bootstrap can read them. Each holds a function of that
+/// realm, so realm setup deletes them: left there, the last realm installed
+/// would stay reachable after its browsing context is discarded.
+pub(crate) const BOOTSTRAP_HANDOFFS: &str = concat!(
+    "delete globalThis.__agentTimers.eventTask;",
+    "delete globalThis.__agentTimers.eventHasListeners;",
+    "delete globalThis.__agentTimers.reportException;",
+    "delete globalThis.__agentTimers.geometry;",
+    "delete globalThis.__agentTimers.makeStringList;",
+);
 
 fn restored_task_hooks<E: ScriptEngine>(
     engine: &mut E,
@@ -752,8 +817,19 @@ pub(crate) struct AgentState {
     /// Runs the listeners other owners registered in `events`, in the same walk
     /// as script's own.
     pub(crate) foreign_invoker: Option<Rc<RefCell<Box<dyn genet_events::Invoker>>>>,
+    pub(crate) event_trace: Option<genet_events::DispatchTrace>,
+    pub(crate) script_bindings: std::collections::HashMap<u64, genet_events::bindings::Bindings>,
+    pub(crate) foreign_work: Option<Rc<RefCell<events::ForeignWork>>>,
     /// Allocator for the ids of windows and plain `EventTarget` objects.
     pub(crate) next_event_target: u64,
+    /// Script listeners running now, across the agent's realms. One that
+    /// returns to depth 0 leaves only the host's frames on the stack.
+    pub(crate) listener_depth: std::cell::Cell<u32>,
+    /// Host tasks that fire events, open now: a dispatch inside one is
+    /// dispatched from a task (see [`checkpoint::EventTask`]).
+    pub(crate) event_task_depth: std::cell::Cell<u32>,
+    /// HTML's "performing a microtask checkpoint" flag.
+    pub(crate) performing_microtask_checkpoint: std::cell::Cell<bool>,
     pub(crate) frames: crate::frames::FrameState,
     pub(crate) validation_message_catalog: ValidationMessageCatalog,
     pub(crate) next_validation_report_sequence: u64,
@@ -774,6 +850,9 @@ pub(crate) struct AgentState {
     /// them is deliberately not reachable from any global.
     pub(crate) cancel_realm_tasks: Option<Rc<dyn std::any::Any>>,
     pub(crate) hosts: std::collections::BTreeMap<RealmId, SharedHost>,
+    /// Stores of discarded documents that script still reaches, keyed by the
+    /// discarded realm (see `dom::retained`).
+    pub(crate) retired_hosts: std::collections::BTreeMap<RealmId, dom::retained::RetiredStore>,
     /// Hosts can outlive their execution registration through retained JS or
     /// host references. Track them weakly so Runtime::drop can release their
     /// resources before engine heap/TLS destruction without extending their life.
@@ -781,6 +860,14 @@ pub(crate) struct AgentState {
     pub(crate) fetch_realms: std::collections::HashMap<u64, RealmId>,
     pending_trace: Vec<PendingTraceEvent>,
     pub(crate) opaque_roots: std::collections::BTreeMap<RealmId, OpaqueRootState>,
+    /// The IndexedDB service every global of this agent talks to.
+    pub(crate) idb: Option<genet_idb::IdbService>,
+    /// Whether a framed global's databases are keyed by its top-level site.
+    pub(crate) storage_partitioning: crate::indexeddb::StoragePartitioning,
+    /// Whether `file:` pages get storage, and how many keys they share.
+    pub(crate) file_storage: crate::indexeddb::FileStorage,
+    /// Names this runtime's partitions under opaque top-level pages.
+    pub(crate) partition_nonce: crate::indexeddb::PartitionNonce,
 }
 
 impl AgentState {
@@ -1034,7 +1121,7 @@ impl<E: ScriptEngine> Runtime<E> {
             capture_task_hooks(&mut engine, MAIN_REALM, AGENT_TASK_HOOKS)
                 .map_err(|e| engine.eval(&format!("throw new Error({})", js_str(&e.to_string()))).err().expect("error construction"))?,
         );
-        engine.eval("delete globalThis.__agentTimers")?;
+        engine.eval(&format!("{BOOTSTRAP_HANDOFFS} delete globalThis.__agentTimers"))?;
         {
             let mut agent = agent.borrow_mut();
             agent.timer_state = Some(Rc::new(timer_state));
@@ -1195,6 +1282,23 @@ impl<E: ScriptEngine> Runtime<E> {
             .map_err(|error| self.engine_error(&error.to_string()))
     }
 
+    /// [`call_task`](Self::call_task) for a hook that fires events as a task.
+    fn call_event_task(
+        &mut self,
+        realm: RealmId,
+        name: &'static str,
+        args: &[&str],
+    ) -> Result<E::Value, RealmError> {
+        self.publish_webgl_completions();
+        let _task = checkpoint::EventTask::enter(&self.agent);
+        self.call_task(realm, name, args)
+    }
+
+    fn call_event_task_top(&mut self, name: &'static str, args: &[&str]) -> Result<E::Value, E::Error> {
+        self.call_event_task(self.top_realm(), name, args)
+            .map_err(|error| self.engine_error(&error.to_string()))
+    }
+
     fn task_text(&mut self, value: &E::Value) -> Result<String, E::Error> {
         self.engine.value_to_string(value)
     }
@@ -1215,10 +1319,8 @@ impl<E: ScriptEngine> Runtime<E> {
     /// Report a parsed script failure through the same guarded window error
     /// path used for listener exceptions. Parsing continues after this report.
     pub fn report_script_exception(&mut self, message: &str, source: Option<&str>) {
-        if let Err(error) = self.call_task_top(
-            "__reportScriptException",
-            &[message, source.unwrap_or("")],
-        ) {
+        let _task = crate::checkpoint::EventTask::enter(&self.agent);
+        if let Err(error) = self.call_task_top("__reportScriptException", &[message, source.unwrap_or("")]) {
             self.host.borrow_mut().console.push(format!(
                 "Uncaught: {message} (error reporting failed: {})",
                 self.engine.describe_error(&error)
@@ -1228,7 +1330,7 @@ impl<E: ScriptEngine> Runtime<E> {
 
     /// The external `<script>` owns a nonbubbling resource `error` event.
     pub(crate) fn report_script_load_failure(&mut self, node: NodeId, source: &str) {
-        let result = self.call_task_top("__dispatchScriptLoadError", &[&node.raw().to_string()]);
+        let result = self.call_event_task_top("__dispatchScriptLoadError", &[&node.raw().to_string()]);
         if let Err(error) = result {
             self.host.borrow_mut().console.push(format!(
                 "Script load failed ({source}); error dispatch failed: {}",
@@ -1272,6 +1374,7 @@ impl<E: ScriptEngine> Runtime<E> {
                 host.script_loader = parent.script_loader.clone();
             }
             host.worker_policy = parent.worker_policy;
+            host.blob_urls = parent.blob_urls.clone();
             #[cfg(not(target_arch = "wasm32"))]
             { host.worker_process_launcher = parent.worker_process_launcher.clone(); }
             if host.worker_wake.is_none() {
@@ -1339,7 +1442,7 @@ impl<E: ScriptEngine> Runtime<E> {
             install_webassembly(&mut self.engine, realm).map_err(RealmError::Engine)?;
             self.engine.eval_in_realm(
                 realm,
-                "delete globalThis.__agentTimers; delete globalThis.__realmId",
+                &format!("{BOOTSTRAP_HANDOFFS} delete globalThis.__agentTimers; delete globalThis.__realmId"),
             )?;
             let agent = self.agent.clone();
             frames::bind_window_proxy_hooks_in_realm(&mut self.engine, &agent, realm, realm)?;
@@ -1474,39 +1577,9 @@ impl<E: ScriptEngine> Runtime<E> {
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
     fn perform_microtask_checkpoint(&mut self) {
-        // Step 3: "While the event loop's microtask queue is not empty:"
-        // Backend boundary: the VM owns the queue, budget behavior, and kept-object cleanup.
         self.trace_scheduler("pump_microtasks", "start", None);
-        // Custom element reactions recorded with no reactions scope open (the
-        // parser, a native host edit) go to the backup element queue, which
-        // the bootstrap processes in a microtask of this checkpoint.
-        let reacting = std::iter::once((self.top_realm(), self.host.clone()))
-            .chain(self.child_hosts().iter().map(|(&realm, host)| (realm, host.clone())))
-            .filter_map(|(realm, host)| host.borrow().dom.has_reaction_candidates().then_some(realm))
-            .collect::<Vec<_>>();
-        for realm in reacting {
-            if let Err(error) = self.call_task(realm, "__cePump", &[]) {
-                self.report_script_exception(&format!("custom element reactions: {error}"), None);
-            }
-        }
-        // MutationObserver: hand the arena's pending record to the registry
-        // before the queue is pumped, so "notify mutation observers" is a
-        // microtask of *this* checkpoint. Costs nothing until something observes.
-        let observing = std::iter::once((self.top_realm(), self.host.clone()))
-            .chain(self.child_hosts().iter().map(|(&realm, host)| (realm, host.clone())))
-            .filter_map(|(realm, host)| host.borrow().dom.is_observing().then_some(realm))
-            .collect::<Vec<_>>();
-        for realm in observing {
-            if let Err(error) = self.call_task(realm, "__moPump", &[]) {
-                self.report_script_exception(&format!("MutationObserver delivery: {error}"), None);
-            }
-        }
-        self.engine.pump_microtasks();
-        // An error the engine could not throw (a limit, say) would otherwise cost
-        // the page its work without a trace: report it like any script failure.
-        if let Some(error) = self.engine.take_pump_error() {
-            self.report_script_exception(&format!("Job queue error: {error}"), None);
-        }
+        let agent = self.agent.clone();
+        checkpoint::perform(&agent, &mut checkpoint::RuntimeSite(self));
         self.flush_host_trace_events();
         self.trace_scheduler("pump_microtasks", "end", None);
     }
@@ -1538,7 +1611,7 @@ impl<E: ScriptEngine> Runtime<E> {
             return result;
         }
         // The tagged raw id crosses as a decimal string, preserving all 64 bits.
-        let v = match self.call_task_top("__dispatchHostEvent", &[&raw_node_id.to_string(), event_type]) {
+        let v = match self.call_event_task_top("__dispatchHostEvent", &[&raw_node_id.to_string(), event_type]) {
             Ok(value) => value,
             Err(error) => {
                 self.flush_host_trace_events();
@@ -1572,7 +1645,7 @@ impl<E: ScriptEngine> Runtime<E> {
         property_name: &str,
         elapsed_time: f64,
     ) -> Result<(), E::Error> {
-        self.call_task_top("__dispatchTransition", &[
+        self.call_event_task_top("__dispatchTransition", &[
             &raw_node_id.to_string(), event_type, property_name, &elapsed_time.to_string(),
         ])?;
         self.perform_microtask_checkpoint();
@@ -1607,7 +1680,7 @@ impl<E: ScriptEngine> Runtime<E> {
         y: f64,
         identifier: i32,
     ) -> Result<bool, E::Error> {
-        let v = self.call_task_top("__dispatchTouch", &[
+        let v = self.call_event_task_top("__dispatchTouch", &[
             &raw_node_id.to_string(), event_type, &x.to_string(), &y.to_string(),
             &identifier.to_string(),
         ])?;
@@ -1631,7 +1704,7 @@ impl<E: ScriptEngine> Runtime<E> {
         delta_y: f64,
         delta_mode: u32,
     ) -> Result<bool, E::Error> {
-        let v = self.call_task_top("__dispatchWheel", &[
+        let v = self.call_event_task_top("__dispatchWheel", &[
             &raw_node_id.to_string(), &x.to_string(), &y.to_string(),
             &delta_x.to_string(), &delta_y.to_string(), &delta_mode.to_string(),
         ])?;
@@ -1655,7 +1728,7 @@ impl<E: ScriptEngine> Runtime<E> {
         animation_name: &str,
         elapsed_time: f64,
     ) -> Result<(), E::Error> {
-        self.call_task_top("__dispatchAnimation", &[
+        self.call_event_task_top("__dispatchAnimation", &[
             &raw_node_id.to_string(), event_type, animation_name, &elapsed_time.to_string(),
         ])?;
         self.perform_microtask_checkpoint();
@@ -1750,7 +1823,7 @@ impl<E: ScriptEngine> Runtime<E> {
         // refreshed inventory semantics for multi-realm agents; only the sole
         // realm uses the transaction inventory directly.
         let refreshed;
-        let sole_realm = self.child_hosts().is_empty();
+        let sole_realm = self.child_hosts().is_empty() && self.agent.borrow().retired_hosts.is_empty();
         let minted = if sole_realm {
             minted
         } else {
@@ -1788,16 +1861,12 @@ impl<E: ScriptEngine> Runtime<E> {
                 }
             }
         } else {
+            use dom::retained::TreeClass;
             for &d in minted {
-                let id = NodeId::from_raw(d);
-                if let Some((_, owner)) = dom::adoption::owner_host(&host_handle, id) {
-                    let mut host = owner.borrow_mut();
-                    let doc = LayoutDom::document(&host.dom);
-                    match host.tree_root_of(id) {
-                        Some(root) if root == doc => connected.push(d),
-                        Some(root) => detached.push((d, root.raw() as ReflectorData)),
-                        None => {},
-                    }
+                match dom::retained::classify(&host_handle, NodeId::from_raw(d)) {
+                    Some(TreeClass::Rooted) => connected.push(d),
+                    Some(TreeClass::Detached(root)) => detached.push((d, root.raw() as ReflectorData)),
+                    None => {},
                 }
             }
         }
@@ -1859,8 +1928,7 @@ impl<E: ScriptEngine> Runtime<E> {
                 .insert(realm, owned_roots);
         }
 
-        let other_realms = self.child_hosts();
-        if other_realms.is_empty() && dirty_roots.is_empty() && clear.is_empty() {
+        if sole_realm && dirty_roots.is_empty() && clear.is_empty() {
             return;
         }
         let mut by_root: std::collections::HashMap<ReflectorData, Vec<ReflectorData>> =
@@ -1870,7 +1938,7 @@ impl<E: ScriptEngine> Runtime<E> {
                 by_root.entry(root).or_default().push(d);
             }
         }
-        if !other_realms.is_empty() {
+        if !sole_realm {
             // A detached component can contain wrappers created in several
             // realms. Every ephemeron group must contain its complete canonical
             // wrapper set; a child-realm descendant can be the sole live key
@@ -1895,15 +1963,12 @@ impl<E: ScriptEngine> Runtime<E> {
             all_minted.sort_unstable();
             all_minted.dedup();
             for raw in all_minted {
-                let id = NodeId::from_raw(raw);
-                if let Some((_, owner)) = dom::adoption::owner_host(&host_handle, id) {
-                    let mut host = owner.borrow_mut();
-                    let document = LayoutDom::document(&host.dom);
-                    match host.tree_root_of(id) {
-                        Some(root) if root == document => clear.push(raw),
-                        Some(root) => by_root.entry(root.raw()).or_default().push(raw),
-                        None => {},
-                    }
+                match dom::retained::classify(&host_handle, NodeId::from_raw(raw)) {
+                    Some(dom::retained::TreeClass::Rooted) => clear.push(raw),
+                    Some(dom::retained::TreeClass::Detached(root)) => {
+                        by_root.entry(root.raw()).or_default().push(raw)
+                    },
+                    None => {},
                 }
             }
         }
@@ -1930,6 +1995,13 @@ impl<E: ScriptEngine> Runtime<E> {
         // arbitrary foreign wrappers by substituting a raw-id group spec.
         dom::adoption::apply_gc_policy::<E>(self, realm, &clear_arg, &spec)
             .expect("registered realm GC policy");
+    }
+
+    /// How many discarded documents' DOM stores script still reaches. Each is
+    /// freed by [`collect_garbage`](Self::collect_garbage) once its last
+    /// reflector dies.
+    pub fn retained_document_count(&self) -> usize {
+        self.agent.borrow().retired_hosts.len()
     }
 
     /// How many reflectors the opaque-root policy currently holds an engine root
@@ -2014,15 +2086,22 @@ impl<E: ScriptEngine> Runtime<E> {
         }
         for shared in std::iter::once(&self.host).chain(children.values()) {
             let mut host = shared.borrow_mut();
-            let HostState { dom, pins, canvas_2d, .. } = &mut *host;
+            let HostState { dom, pins, canvas, .. } = &mut *host;
             totals.1 += dom.collect(pins.iter());
-            canvas_2d.retain(|node, _| dom.is_live(*node));
+            canvas.retain_nodes(|node| dom.is_live(node));
         }
+        totals.1 += dom::retained::collect(&self.agent);
         // Listeners go with their node: drop the targets no store holds any more.
         let events = self.agent.borrow().events.clone();
         events
             .borrow_mut()
             .retain_nodes(|id| dom::adoption::owner_host(&self.host, id).is_some());
+        if totals.1 > 0 {
+            let events = events.borrow();
+            for bindings in self.agent.borrow_mut().script_bindings.values_mut() {
+                bindings.retain_script_slots(|slot| events.token_in_use(slot.target, slot.owner, slot.token));
+            }
+        }
         totals
     }
 
@@ -2163,6 +2242,11 @@ impl<E: ScriptEngine> Runtime<E> {
             self.task_count(&value)?;
         }
         let mut fired = 0;
+        if budget > 0 && !self.worker_closing() {
+            // Database tasks another agent queued for a global here.
+            fired += self.deliver_indexeddb_events();
+            self.perform_microtask_checkpoint();
+        }
         for _ in 0..budget {
             // Step 2.6: "Perform oldestTask's steps."
             // The host drive loop supplies `now_ms`; the JS timer queue chooses one due task.
@@ -2200,6 +2284,10 @@ impl<E: ScriptEngine> Runtime<E> {
             "start",
             Some(format!("now_ms={now_ms}")),
         );
+        self.flush_autofocus()?;
+        // All callbacks in this rendering update share the same publication
+        // boundary, despite the microtask checkpoints between callbacks.
+        self.publish_webgl_completions();
         let mut ran = 0usize;
         loop {
             // Step 3: "For each handle in callbackHandles, if handle exists in
@@ -2254,10 +2342,13 @@ impl<E: ScriptEngine> Runtime<E> {
         Ok(queued)
     }
 
-    /// Whether any animation frame callbacks are registered. The host uses this
+    /// Whether autofocus or frame callbacks need a rendering turn. The host uses this
     /// (alongside its own animation state) to keep requesting frames only while
     /// script is animating, so idle surfaces stop ticking.
     pub fn has_animation_frame_callbacks(&mut self) -> Result<bool, E::Error> {
+        if self.autofocus_pending() {
+            return Ok(true);
+        }
         let value = self
             .call_task(MAIN_REALM, "__hasAnimationFrameCallbacks", &[])
             .map_err(|error| self.engine_error(&error.to_string()))?;
@@ -2265,9 +2356,14 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     fn run_one_timer_task(&mut self, now_ms: Option<f64>) -> Result<usize, E::Error> {
+        // A closing worker discards its queued tasks (`close()`).
+        if self.worker_closing() {
+            return Ok(0);
+        }
         if now_ms.is_none() && self.pending_fetches() > 0 {
             return Ok(0);
         }
+        self.publish_webgl_completions();
         let now_text = now_ms.map(|now| now.to_string());
         let args = match now_text.as_deref() {
             Some(now) => vec!["1", now],
@@ -2476,6 +2572,11 @@ impl<E: ScriptEngine> Runtime<E> {
         for realm in self.child_hosts().keys().copied().collect::<Vec<_>>() {
             work += worker::pump_in_realm(self, realm);
         }
+        // Each delivery is a task: its reactions run now, at this turn's time,
+        // before the drive loop can judge the agent quiescent and jump a clock.
+        if work > 0 {
+            self.perform_microtask_checkpoint();
+        }
         work
     }
 
@@ -2511,8 +2612,8 @@ impl<E: ScriptEngine> Runtime<E> {
             .unwrap_or_else(|| self.agent.borrow().frames.top_realm());
         let id_text = id.to_string();
         let result = match payload {
-            Some(payload) => self.call_task(realm, hook, &[&id_text, payload]),
-            None => self.call_task(realm, hook, &[&id_text]),
+            Some(payload) => self.call_event_task(realm, hook, &[&id_text, payload]),
+            None => self.call_event_task(realm, hook, &[&id_text]),
         };
         // A task gets its checkpoint even if its body threw after scheduling jobs.
         self.perform_microtask_checkpoint();
@@ -2577,7 +2678,7 @@ impl<E: ScriptEngine> Runtime<E> {
             .chain(self.child_hosts().keys().copied())
             .collect::<Vec<_>>();
         for realm in realms {
-            match self.call_task(realm, "__fetchFailAll", &[message]) {
+            match self.call_event_task(realm, "__fetchFailAll", &[message]) {
                 Ok(_) => self.agent.borrow_mut().fetch_realms.retain(|_, owner| *owner != realm),
                 Err(error) => {
                     self.report_script_exception(&format!("fetch failure delivery: {error}"), None);
@@ -2632,7 +2733,7 @@ impl<E: ScriptEngine> Runtime<E> {
             return Err(RealmError::Refused("fetch belongs to another realm"));
         }
         let json = fetch::encode_outcome(&outcome);
-        let result = self.call_task(realm, "__fetchSettle", &[&id.to_string(), &json]);
+        let result = self.call_event_task(realm, "__fetchSettle", &[&id.to_string(), &json]);
         self.perform_microtask_checkpoint();
         result?;
         self.agent.borrow_mut().fetch_realms.remove(&id);
@@ -2654,7 +2755,7 @@ impl<E: ScriptEngine> Runtime<E> {
         {
             return Err(RealmError::Refused("fetch belongs to another realm"));
         }
-        let result = self.call_task(realm, "__fetchFail", &[&id.to_string(), message]);
+        let result = self.call_event_task(realm, "__fetchFail", &[&id.to_string(), message]);
         self.perform_microtask_checkpoint();
         result?;
         self.agent.borrow_mut().fetch_realms.remove(&id);
@@ -2712,20 +2813,6 @@ impl<E: ScriptEngine> Runtime<E> {
     /// Configure HTML decoding for subsequent frame loads and navigation.
     pub fn set_html_decode_options(&mut self, options: HtmlDecodeOptions) {
         self.host.borrow_mut().dom.set_html_decode_options(options);
-    }
-
-    /// The agent's listener registry, shared with every realm. A host registers
-    /// its own listeners here (under an owner other than `Owner::SCRIPT`) so
-    /// they interleave with script's on one node.
-    pub fn events(&self) -> Rc<RefCell<genet_events::Registry>> {
-        self.agent.borrow().events.clone()
-    }
-
-    /// Install the invoker that runs listeners of owners other than script when
-    /// a script-driven dispatch reaches them, at their place in registration
-    /// order. Without one such a listener is skipped.
-    pub fn set_foreign_invoker(&mut self, invoker: Option<Box<dyn genet_events::Invoker>>) {
-        self.agent.borrow_mut().foreign_invoker = invoker.map(|i| Rc::new(RefCell::new(i)));
     }
 
     /// The shared host state (e.g. to read `console` output after a run).
@@ -2946,40 +3033,7 @@ impl<E: ScriptEngineSnapshot> Runtime<E> {
 /// it as an ordinary writable data property, so `self = 1` sticks. Neither is a
 /// global `var` (which would be non-configurable *and* a data property) and neither
 /// is a plain assignment (which would be writable, configurable and deletable).
-const SELF_WINDOW_BOOTSTRAP: &str = r#"
-(function() {
-  // `globalThis` here is already the browsing context's WindowProxy: the host
-  // installs it as the realm's global `this` before this bootstrap runs, so
-  // every reference an author can reach - `window`, `self`, `frames`, `parent`,
-  // `top`, `contentWindow`, `globalThis` and the global `this` - is that one
-  // object, and the identity survives a navigation that replaces the realm. The
-  // proxy is transparent while this runs, so what it defines lands on the
-  // global object behind it.
-  var g = globalThis;
-  // HTML's [LegacyUnforgeable] attributes are defined on the *Window*, not
-  // through the browsing context's WindowProxy: a non-configurable property
-  // defined through a Proxy pins its descriptor on the proxy's target for good,
-  // and these have to outlive the navigations that replace the Window. The
-  // value they answer with is still the proxy.
-  var w = typeof __windowProxyGlobal === 'object' && __windowProxyGlobal
-    ? __windowProxyGlobal : g;
-  Object.defineProperty(g, 'self', {
-    enumerable: true,
-    configurable: true,
-    get: function() { return g; },
-    set: function(v) {
-      Object.defineProperty(g, 'self', {
-        value: v, writable: true, enumerable: true, configurable: true
-      });
-    }
-  });
-  Object.defineProperty(w, 'window', {
-    enumerable: true,
-    configurable: false,
-    get: function() { return g; }
-  });
-})();
-"#;
+const SELF_WINDOW_BOOTSTRAP: &str = include_str!("self_window.js");
 
 /// A worker global's `self`: an ordinary read-only attribute — an accessor with a
 /// getter, no setter and `configurable: true` — and no `window` at all.
@@ -3059,7 +3113,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     streams::install_streams_surface(engine)?;
     // The `fetch()` / `Response` / `Headers` surface over the host fetch seam.
     fetch::install_fetch_surface(engine)?;
-
+    file_reader::install(engine)?;
     // `WebSocket` + `CloseEvent` over their own host seam. After the fetch
     // surface, which installs the `__resolve_url` / `__url_parse` / `__url_with`
     // sinks the constructor validates its URL on, and the `Blob` a binary
@@ -3074,8 +3128,25 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     // `structuredClone` + the serialize/deserialize algorithm. After `fetch` so
     // `Blob` / `File` exist for the platform-object cases.
     structured_clone::install_structured_clone_surface(engine)?;
+    // Geometry interfaces, then Canvas 2D (window and worker): natives and the
+    // shared script layer. After structured clone, whose registries they join,
+    // and before the forms private surface (Blob) is withdrawn.
+    engine.eval(concat!(include_str!("geometry/geometry.js"), include_str!("geometry/matrix.js")))?;
+    canvas::install(engine)?;
+    engine.eval(concat!(
+        include_str!("canvas/canvas2d.js"),
+        include_str!("canvas/canvas2d_paint.js"),
+        include_str!("canvas/canvas2d_filters.js"),
+        include_str!("canvas/canvas2d_svg.js"),
+        include_str!("canvas/canvas2d_resources.js"),
+        include_str!("canvas/canvas2d_context.js"),
+    ))?;
+    engine.eval(include_str!("canvas/image_element.js"))?;
+    engine.eval(include_str!("canvas/offscreen.js"))?;
+    engine.eval(include_str!("webgl/texture-sources.js"))?;
+    engine.eval(include_str!("canvas/clone.js"))?;
+    blob_url::install(engine)?;
     engine.eval("delete globalThis.__formsPrivate")?;
-    streams::finish_streams_install(engine)?;
     // `performance` (hr-time, user timing) + `PerformanceObserver`.
     timing::install_timing_surface(engine, scope == GlobalScopeKind::Window)?;
     // `IntersectionObserver`: after `dom` (Element, Document, the geometry
@@ -3098,7 +3169,12 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     // Window platform services: `location` (reflecting the document URL), plus
     // `localStorage` / `history` as they land. After `dom` so `document` exists.
     platform::install_platform_surface(engine)?;
-
+    // IndexedDB, in window and worker scopes. After `structured_clone`, which
+    // stores values, and `platform`, whose `DOMStringList` it returns.
+    indexeddb::install_indexeddb_surface(engine)?;
+    streams::finish_streams_install(engine)?;
+    // The private dispatch core, read by the surfaces above at install.
+    engine.eval("delete globalThis.__eventCore")?;
     if scope == GlobalScopeKind::Window {
         frames::install_frame_surface(engine)?;
     }
@@ -3155,6 +3231,55 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
     }
   };
   globalThis.clearInterval = globalThis.clearTimeout;
+  // A host task on the timer queue that no page id names, so clearTimeout
+  // cannot drop it. FileReader captures it; IndexedDB, the last consumer,
+  // deletes it.
+  var hostTaskId = {};
+  globalThis.__hostTask = function(cb) {
+    var seq = state.nextId++;
+    apply(push, timers, [{ id: hostTaskId, cb: cb, global: ownerGlobal, delay: 0, at: state.now, seq: seq, realm: realm, repeat: false }]);
+  };
+  // Legacy accessor methods (ECMAScript Annex B.2.2.2 to B.2.2.5), for an
+  // engine without them. WPT's IndexedDB support.js uses __defineSetter__.
+  (function() {
+    var OP = Object.prototype, define = Object.defineProperty;
+    var getDesc = Object.getOwnPropertyDescriptor, getProto = Object.getPrototypeOf;
+    function key(p) { return typeof p === 'symbol' ? p : String(p); }
+    function method(name, fn) {
+      if (typeof OP[name] !== 'function') define(OP, name, { value: fn, writable: true, enumerable: false, configurable: true });
+    }
+    function definer(slot) {
+      return function(p, fn) {
+        if (this === null || this === undefined) throw new TypeError('Cannot convert undefined or null to object');
+        var o = Object(this);
+        if (typeof fn !== 'function') throw new TypeError('Accessor must be a function');
+        var desc = { enumerable: true, configurable: true };
+        desc[slot] = fn;
+        define(o, key(p), desc);
+      };
+    }
+    function lookup(slot) {
+      return function(p) {
+        if (this === null || this === undefined) throw new TypeError('Cannot convert undefined or null to object');
+        var k = key(p);
+        for (var o = Object(this); o !== null; o = getProto(o)) {
+          var d = getDesc(o, k);
+          if (d) return d[slot];
+        }
+        return undefined;
+      };
+    }
+    method('__defineGetter__', definer('get'));
+    method('__defineSetter__', definer('set'));
+    method('__lookupGetter__', lookup('get'));
+    method('__lookupSetter__', lookup('set'));
+  })();
+  // A user-agent task: queued with the timers, but under an id no page
+  // clearTimeout can name. The first private consumer captures and deletes it.
+  Object.defineProperty(globalThis, '__queueTask', { configurable: true, value: function(cb) {
+    var seq = state.nextId++;
+    apply(push, timers, [{ id: {}, cb: cb, global: ownerGlobal, delay: 0, at: state.now, seq: seq, realm: realm, repeat: false }]);
+  } });
   // Legacy escape() / unescape() (ECMAScript Annex B): percent-escape bytes
   // (%XX) and code units > 255 (%uXXXX). Some WPT tests build byte sequences
   // with escape(); provide them if the engine doesn't.
@@ -3233,7 +3358,7 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       // timer must still fire while a fetch is outstanding — an XHR `timeout`
       // and `AbortSignal.timeout` exist precisely to interrupt one.
       var pending = globalThis.__pending;
-      if (!realtime && pending && Object.keys(pending).length > 0) break;
+      if (!realtime && ((pending && Object.keys(pending).length > 0) || state.rawInFlight > 0)) break;
       var idx = -1, bestKey = 0, bestSeq = 0;
       for (var i = 0; i < timers.length; i++) {
         var t = timers[i];
@@ -3249,14 +3374,14 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       fired++;
       if (due.repeat) { due.at = state.now + due.delay; due.seq = state.nextId++; apply(push, timers, [due]); }
       if (typeof globalThis.__traceProtocol === 'function') globalThis.__traceProtocol('timer_realm', 'performed', 'realm=' + due.realm + ';sequence=' + due.seq);
-      var reportTimerException = state.taskHooks[due.realm].__reportListenerException;
+      var reportTimerException = state.taskHooks[due.realm].__reportTaskException;
       try { apply(due.cb, due.global, []); }
       catch (ex) { reportTimerException(ex); }
       // If a timer callback issued a deferred fetch (left a pending entry), stop so
       // the host drive loop can settle it before later timers (e.g. the harness
       // timeout) fire. No-op when nothing is pending (the disk path).
       var p = globalThis.__pending;
-      if (p && Object.keys(p).length > 0) break;
+      if ((p && Object.keys(p).length > 0) || state.rawInFlight > 0) break;
     }
     return fired;
   };
@@ -3290,483 +3415,10 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
 
 /// `EventTarget` (with the global as one) + a minimal `Event`. Listeners are kept
 /// per target keyed by type; `dispatchEvent` calls them synchronously over a copy.
-const EVENT_TARGET_BOOTSTRAP: &str = r#"
-(function() {
-  // Shared across the agent's realms, then hidden with __agentTimers. Public
-  // redispatch must clear trust even when a UA event came from another realm.
-  var uaEventTrust = globalThis.__agentTimers.domEventTrust;
-  var trustGet = WeakMap.prototype.get, trustSet = WeakMap.prototype.set;
-  var trustApply = Reflect.apply;
-  var eventNow = globalThis.__realmClock.now;
-  var eventTimestamps = globalThis.__agentTimers.eventTimestamps;
-  var defineEventProperty = Object.defineProperty;
-  function getEventTrust() {
-    var trusted = trustApply(trustGet, uaEventTrust, [this]);
-    if (trusted === undefined) throw new evTypeError('Illegal invocation');
-    return trusted;
-  }
-  function initializeEventState(event, trusted) {
-    if (trustApply(trustGet, eventTimestamps, [event]) !== undefined)
-      throw new evTypeError('Event is already initialized');
-    trustApply(trustSet, eventTimestamps, [event, eventNow()]);
-    trustApply(trustSet, uaEventTrust, [event, trusted]);
-    defineEventProperty(event, 'isTrusted', { __proto__: null, enumerable: true, get: getEventTrust });
-  }
-  var nodeDispatch = globalThis.__agentTimers.domNodeDispatch;
-  var mouseEvents = globalThis.__agentTimers.domMouseEvents;
-  function clearUAEventTrust(event) {
-    if (trustApply(trustGet, uaEventTrust, [event]) !== undefined) {
-      trustApply(trustSet, uaEventTrust, [event, false]);
-    }
-  }
-  // Shared EventTarget over the Rust listener registry (genet-events). The
-  // registry owns listener order, phases, once/passive and the dispatch walk; a
-  // callback itself stays here, on its target (a WeakMap entry keyed by the
-  // wrapper), so a detached node and its listeners are collected together. The
-  // realm's `evHook`, handed to every native dispatch, is how Rust runs one.
-  function eventOpts(arg) {
-    if (arg && typeof arg === 'object') {
-      return { capture: !!arg.capture, once: !!arg.once, passive: !!arg.passive };
-    }
-    return { capture: !!arg, once: false, passive: false };
-  }
-  var evAdd = globalThis.__evAdd, evRemove = globalThis.__evRemove, evDispatch = globalThis.__evDispatch;
-  var evComposed = globalThis.__evComposedPath, evNonPassive = globalThis.__evHasNonPassive;
-  var evHasListeners = globalThis.__evHasListeners, evNewId = globalThis.__evNewId, evDrop = globalThis.__evDropObject;
-  delete globalThis.__evAdd; delete globalThis.__evRemove; delete globalThis.__evDispatch;
-  delete globalThis.__evComposedPath; delete globalThis.__evHasNonPassive;
-  delete globalThis.__evHasListeners; delete globalThis.__evNewId; delete globalThis.__evDropObject;
-  var evApply = Reflect.apply, evString = String, evCreate = Object.create, evSplit = String.prototype.split;
-  var evTypeError = TypeError;
-  var evGet = WeakMap.prototype.get, evSet = WeakMap.prototype.set;
-  // Agent-wide, so every realm names one window or EventTarget object by one key.
-  var targetKeys = globalThis.__agentTimers.eventTargetKeys;
-  if (!targetKeys) targetKeys = globalThis.__agentTimers.eventTargetKeys = new WeakMap();
-  var windows = globalThis.__agentTimers.eventWindows;
-  if (!windows) windows = globalThis.__agentTimers.eventWindows = evCreate(null);
-  // Agent-wide too: a node keeps its listeners when it is adopted into another
-  // realm or its creation realm is discarded, and any realm's hook can run them.
-  var callbackState = globalThis.__agentTimers.eventCallbacks;
-  if (!callbackState) {
-    callbackState = globalThis.__agentTimers.eventCallbacks =
-      { stores: new WeakMap(), ids: new WeakMap(), next: 1 };   // target -> {id: cb}; cb -> id
-  }
-  var callbackStores = callbackState.stores, callbackIds = callbackState.ids;
-  var dropRegistry = typeof FinalizationRegistry === 'function'
-    ? new FinalizationRegistry(function(id) { evDrop(id); }) : null;
-  // A window is named per realm, not per object: the WindowProxy outlives a
-  // navigation, but its listeners belong to the page, so they must not.
-  var ownWindowKey = null;
-  function windowKey() {
-    if (ownWindowKey === null) {
-      var id = evNewId();
-      ownWindowKey = 'w' + id; windows[id] = globalThis;
-    }
-    return ownWindowKey;
-  }
-  function keyOf(target) {
-    if (target === globalThis) return windowKey();
-    var key = evApply(evGet, targetKeys, [target]);
-    if (key !== undefined) return key;
-    var id = evNewId();
-    key = 'o' + id;
-    if (dropRegistry) dropRegistry.register(target, id);
-    evApply(evSet, targetKeys, [target, key]);
-    return key;
-  }
-  function callbackId(callback) {
-    var id = evApply(evGet, callbackIds, [callback]);
-    if (id === undefined) { id = callbackState.next++; evApply(evSet, callbackIds, [callback, id]); }
-    return id;
-  }
-  // `ref` is a node wrapper's reflector (the registry keys nodes by it); other
-  // targets are keyed through `keyOf`.
-  // The DOM bootstrap's event handler content attribute drain: run before a
-  // listener is added or an event dispatched, so a parser-set `onload` holds
-  // its place ahead of listeners script adds later.
-  var handlerSync = null;
-  function syncHandlers() { if (handlerSync !== null) handlerSync(); }
-  function addListener(target, ref, type, callback, options) {
-    syncHandlers();
-    type = evString(type);
-    if (callback === null || callback === undefined) return;
-    if (typeof callback !== 'function' && typeof callback !== 'object') {
-      throw new evTypeError("Failed to execute 'addEventListener': parameter 2 is not of type 'EventListener'.");
-    }
-    var o = eventOpts(options);
-    var id = callbackId(callback);
-    var flags = (o.capture ? 'c' : '') + (o.once ? 'o' : '') + (o.passive ? 'p' : '');
-    if (evAdd(ref !== undefined ? ref : keyOf(target), type, evString(id), flags) === '1') {
-      var store = evApply(evGet, callbackStores, [target]);
-      if (!store) { store = evCreate(null); evApply(evSet, callbackStores, [target, store]); }
-      store[id] = callback;
-    }
-  }
-  function removeListener(target, ref, type, callback, options) {
-    type = evString(type);
-    if (callback === null || callback === undefined) return;
-    var id = evApply(evGet, callbackIds, [callback]);
-    if (id === undefined) return;
-    var o = eventOpts(options);
-    var removed = evRemove(ref !== undefined ? ref : keyOf(target), type, evString(id), o.capture ? '1' : '0');
-    if (removed === '2') {
-      var store = evApply(evGet, callbackStores, [target]);
-      if (store) delete store[id];
-    }
-  }
-  // The DOM bootstrap supplies what only it can: wrapping a node key and the
-  // form activation behaviours.
-  var nodeOps = null;
-  function resolveKey(key, objectTarget) {
-    var kind = key.charAt(0), rest = key.slice(1);
-    if (kind === 'n') return nodeOps ? nodeOps.resolve(rest) : null;
-    if (kind === 'w') return windows[rest] || null;
-    return objectTarget;
-  }
-  // Rust-initiated callbacks. `invoke` runs one listener and reports the event's
-  // flags back as a bitmask (1 stop, 2 stop-immediate, 4 canceled).
-  // Passed to every native dispatch: Rust calls back through the realm's own code.
-  function evHook(op, a, b, c, d, e, f, g) {
-    if (op === 'invoke') {
-      var current = resolveKey(a, g);
-      var store = current && evApply(evGet, callbackStores, [current]);
-      var callback = store && store[b];
-            if (callback === undefined || callback === null) return '0';
-      var target = d ? resolveKey(d, g) : null;
-      c.target = target; c.srcElement = target; c.currentTarget = current;
-      c.eventPhase = +e.charAt(0); c.__inPassive = e.length > 1; c.__eid = +f;
-      try {
-        if (typeof callback === 'function') {
-          evApply(callback, current, [c]);
-        } else {
-          var handler = callback.handleEvent;
-          if (typeof handler !== 'function') throw new evTypeError('EventListener.handleEvent is not callable');
-          evApply(handler, callback, [c]);
-        }
-      } catch (ex) { reportException(ex, '', 'Uncaught (in listener): '); }
-      c.__inPassive = false;
-      return evString((c.__stop ? 1 : 0) + (c.__stopImmediate ? 2 : 0) + (c.__canceled ? 4 : 0));
-    }
-    if (op === 'activationTarget') return nodeOps && nodeOps.activationTarget(resolveKey(a)) ? '1' : '0';
-    if (op === 'activate') { if (nodeOps) nodeOps.activate(resolveKey(a), b); return ''; }
-    return '';
-  }
-  function dispatchTo(target, ref, event, windowKey, activation) {
-    syncHandlers();
-    event.__dispatch = true;
-    var flags = (event.bubbles ? 'b' : '') + (event.composed ? 'c' : '') + (event.__stop ? 's' : '') +
-      (event.__stopImmediate ? 'i' : '') + (event.__canceled ? 'x' : '') + (activation ? 'a' : '');
-    var out = '00';
-    try {
-      out = evDispatch(ref !== undefined ? ref : keyOf(target), event, target, windowKey || '', evString(event.type), flags, evHook);
-    } finally {
-      // DOM clears the transient state after dispatch; `clearTargets` also
-      // nulls the target of an event that ended inside a shadow tree.
-      event.__dispatch = false; event.currentTarget = null; event.eventPhase = 0;
-      event.__stop = false; event.__stopImmediate = false; event.__eid = 0;
-      event.target = out.charAt(1) === '1' ? null : target;
-      event.srcElement = event.target;
-    }
-    return out.charAt(0) !== '1';
-  }
-  function composedPathOf(event) {
-    var id = event.__eid;
-    if (!id) return [];
-    var list = evComposed(evString(id));
-    if (!list) return [];
-    var keys = evApply(evSplit, list, [',']), out = [];
-    for (var i = 0; i < keys.length; i++) {
-      var entry = resolveKey(keys[i], event.currentTarget);
-      if (entry) out[out.length] = entry;
-    }
-    return out;
-  }
-  globalThis.__agentTimers.eventHasListeners = function(target) {
-    return evHasListeners(keyOf(target)) === '1';
-  };
-  Object.defineProperty(globalThis, '__eventCore', { configurable: true, writable: true, value: {
-    add: addListener, remove: removeListener, dispatch: dispatchTo, composedPath: composedPathOf,
-    initializeEventState: initializeEventState,
-    windowKey: function() { return windowKey().slice(1); },
-    hasNonPassive: function(ref, type, windowKey) { syncHandlers(); return evNonPassive(ref, evString(type), windowKey || '') === '1'; },
-    setNodeOps: function(ops) { nodeOps = ops; },
-    setHandlerSync: function(fn) { handlerSync = fn; }
-  } });
-  function EventTarget() {}
-  EventTarget.prototype.addEventListener = function(type, cb, opts) {
-    addListener(this, undefined, type, cb, opts);
-  };
-  EventTarget.prototype.removeEventListener = function(type, cb, opts) {
-    removeListener(this, undefined, type, cb, opts);
-  };
-  EventTarget.prototype.dispatchEvent = function(event) {
-    if (event.__initialized === false || event.__dispatch) {
-      throw new DOMException("The event is not initialized or is being dispatched.", "InvalidStateError");
-    }
-    clearUAEventTrust(event);
-    var dispatcher = trustApply(trustGet, nodeDispatch, [this]);
-    if (dispatcher) return trustApply(dispatcher, this, [event]);
-    return dispatchTo(this, undefined, event, '', false);
-  };
-  globalThis.EventTarget = EventTarget;
-
-  function Event(type, init) {
-    initializeEventState(this, false);
-    this.type = type;
-    init = init || {};
-    this.bubbles = !!init.bubbles;
-    this.cancelable = !!init.cancelable;
-    // `composed` decides whether this event escapes a shadow boundary. Read at
-    // dispatch time to build the propagation path; false by default, which is
-    // why a `click` script constructs without it stops at the shadow root.
-    this.composed = !!init.composed;
-    this.defaultPrevented = false;
-    this.__canceled = false;
-    this.__eid = 0;
-    this.eventPhase = 0; // NONE until dispatch sets the phase
-    this.target = null;
-    this.currentTarget = null;
-    // Initialized flag (DOM §dom-event-initevent). A constructed Event is
-    // initialized; an event from document.createEvent() is NOT until initEvent()
-    // runs — dispatchEvent throws InvalidStateError before then.
-    this.__initialized = true;
-  }
-  defineEventProperty(Event.prototype, 'timeStamp', { configurable: true, enumerable: true,
-    get: function() {
-      var stamp = trustApply(trustGet, eventTimestamps, [this]);
-      if (stamp === undefined) throw new evTypeError('Illegal invocation');
-      return stamp;
-    }
-  });
-  Event.prototype.preventDefault = function() {
-    // A passive listener (addEventListener {passive:true}) cannot cancel the
-    // default action — preventDefault is a no-op while one is firing (DOM;
-    // __inPassive is set around the listener call in dom.rs's `fire`).
-    if (this.cancelable && !this.__inPassive) {
-      this.__canceled = true;
-      this.defaultPrevented = true;
-    }
-  };
-  // Legacy alias: `event.returnValue = false` is preventDefault(); reading it
-  // reflects whether the default is still allowed (DOM, Window event handlers).
-  Object.defineProperty(Event.prototype, 'returnValue', {
-    configurable: true,
-    get: function() { return !this.__canceled; },
-    set: function(v) { if (!v) { this.preventDefault(); } },
-  });
-  globalThis.Event = Event;
-
-  function UIEvent(type, init) {
-    Event.call(this, type, init);
-    init = init || {};
-    this.view = init.view || null;
-    this.detail = Number(init.detail || 0);
-  }
-  UIEvent.prototype = Object.create(Event.prototype);
-  UIEvent.prototype.constructor = UIEvent;
-  globalThis.UIEvent = UIEvent;
-
-  function initializeMouseEvent(type, init) {
-    UIEvent.call(this, type, init);
-    init = init || {};
-    this.screenX = Number(init.screenX || 0);
-    this.screenY = Number(init.screenY || 0);
-    this.clientX = Number(init.clientX || 0);
-    this.clientY = Number(init.clientY || 0);
-    this.ctrlKey = !!init.ctrlKey;
-    this.shiftKey = !!init.shiftKey;
-    this.altKey = !!init.altKey;
-    this.metaKey = !!init.metaKey;
-    this.button = Number(init.button || 0);
-    this.buttons = Number(init.buttons || 0);
-    this.relatedTarget = init.relatedTarget || null;
-  }
-  function MouseEvent(type, init) {
-    if (!new.target) throw new TypeError('MouseEvent requires new');
-    trustApply(initializeMouseEvent, this, [type, init]);
-    trustApply(trustSet, mouseEvents, [this, true]);
-  }
-  MouseEvent.prototype = Object.create(UIEvent.prototype);
-  MouseEvent.prototype.constructor = MouseEvent;
-  globalThis.MouseEvent = MouseEvent;
-
-  // PointerEvent extends MouseEvent (Pointer Events): pointer identity + geometry.
-  function PointerEvent(type, init) {
-    if (!new.target) throw new TypeError("PointerEvent requires new");
-    trustApply(initializeMouseEvent, this, [type, init]);
-    trustApply(trustSet, mouseEvents, [this, true]);
-    init = init || {};
-    this.pointerId = Number(init.pointerId || 0);
-    this.width = Number(init.width || 1);
-    this.height = Number(init.height || 1);
-    this.pressure = Number(init.pressure || 0);
-    this.tangentialPressure = Number(init.tangentialPressure || 0);
-    this.tiltX = Number(init.tiltX || 0);
-    this.tiltY = Number(init.tiltY || 0);
-    this.twist = Number(init.twist || 0);
-    this.pointerType = init.pointerType !== undefined ? String(init.pointerType) : '';
-    this.isPrimary = !!init.isPrimary;
-  }
-  PointerEvent.prototype = Object.create(MouseEvent.prototype);
-  PointerEvent.prototype.constructor = PointerEvent;
-  globalThis.PointerEvent = PointerEvent;
-
-  // WheelEvent extends MouseEvent (CSSOM View / UI Events): scroll deltas.
-  var WHEEL_MODE = { PIXEL: 0, LINE: 1, PAGE: 2 };
-  function WheelEvent(type, init) {
-    if (!new.target) throw new TypeError("WheelEvent requires new");
-    trustApply(initializeMouseEvent, this, [type, init]);
-    trustApply(trustSet, mouseEvents, [this, true]);
-    init = init || {};
-    this.deltaX = Number(init.deltaX || 0);
-    this.deltaY = Number(init.deltaY || 0);
-    this.deltaZ = Number(init.deltaZ || 0);
-    this.deltaMode = Number(init.deltaMode || 0);
-  }
-  WheelEvent.prototype = Object.create(MouseEvent.prototype);
-  WheelEvent.prototype.constructor = WheelEvent;
-  WheelEvent.DOM_DELTA_PIXEL = WHEEL_MODE.PIXEL;
-  WheelEvent.DOM_DELTA_LINE = WHEEL_MODE.LINE;
-  WheelEvent.DOM_DELTA_PAGE = WHEEL_MODE.PAGE;
-  globalThis.WheelEvent = WheelEvent;
-
-  // KeyboardEvent extends UIEvent (UI Events): key identity + modifiers.
-  function KeyboardEvent(type, init) {
-    UIEvent.call(this, type, init);
-    init = init || {};
-    this.key = init.key !== undefined ? String(init.key) : '';
-    this.code = init.code !== undefined ? String(init.code) : '';
-    this.location = Number(init.location || 0);
-    this.ctrlKey = !!init.ctrlKey;
-    this.shiftKey = !!init.shiftKey;
-    this.altKey = !!init.altKey;
-    this.metaKey = !!init.metaKey;
-    this.repeat = !!init.repeat;
-    this.isComposing = !!init.isComposing;
-  }
-  KeyboardEvent.prototype = Object.create(UIEvent.prototype);
-  KeyboardEvent.prototype.constructor = KeyboardEvent;
-  KeyboardEvent.prototype.getModifierState = function(k) {
-    switch (String(k)) {
-      case 'Control': return this.ctrlKey;
-      case 'Shift': return this.shiftKey;
-      case 'Alt': return this.altKey;
-      case 'Meta': return this.metaKey;
-      default: return false;
-    }
-  };
-  globalThis.KeyboardEvent = KeyboardEvent;
-
-  // Touch + TouchList + TouchEvent (Touch Events). A Touch is a plain data
-  // object (not an Event); TouchList is array-like; TouchEvent extends UIEvent
-  // and carries the three touch lists plus the modifier flags.
-  function Touch(init) {
-    init = init || {};
-    this.identifier = Number(init.identifier || 0);
-    this.target = init.target || null;
-    this.screenX = Number(init.screenX || 0);
-    this.screenY = Number(init.screenY || 0);
-    this.clientX = Number(init.clientX || 0);
-    this.clientY = Number(init.clientY || 0);
-    this.pageX = Number(init.pageX || 0);
-    this.pageY = Number(init.pageY || 0);
-    this.radiusX = Number(init.radiusX || 0);
-    this.radiusY = Number(init.radiusY || 0);
-    this.rotationAngle = Number(init.rotationAngle || 0);
-    this.force = Number(init.force || 0);
-  }
-  globalThis.Touch = Touch;
-  function makeTouchList(touches) {
-    var list = { length: touches.length };
-    for (var i = 0; i < touches.length; i++) { list[i] = touches[i]; }
-    list.item = function(i) { return this[i] || null; };
-    return list;
-  }
-  globalThis.TouchList = function() { return makeTouchList([]); };
-  function TouchEvent(type, init) {
-    UIEvent.call(this, type, init);
-    init = init || {};
-    this.touches = makeTouchList(init.touches || []);
-    this.targetTouches = makeTouchList(init.targetTouches || []);
-    this.changedTouches = makeTouchList(init.changedTouches || []);
-    this.ctrlKey = !!init.ctrlKey;
-    this.shiftKey = !!init.shiftKey;
-    this.altKey = !!init.altKey;
-    this.metaKey = !!init.metaKey;
-  }
-  TouchEvent.prototype = Object.create(UIEvent.prototype);
-  TouchEvent.prototype.constructor = TouchEvent;
-  globalThis.TouchEvent = TouchEvent;
-
-  // The Window's listeners are registered against `globalThis` **itself**, not a
-  // private EventTarget instance, so the window the registry puts at the top of
-  // a connected node's path is the object `window.addEventListener` registers.
-  //
-  // The options argument is forwarded, so `{capture, once, passive}` reaches the
-  // window too (dropping it silently made every window listener non-passive).
-  globalThis.addEventListener = function(type, cb, opts) {
-    EventTarget.prototype.addEventListener.call(globalThis, type, cb, opts);
-  };
-  globalThis.removeEventListener = function(type, cb, opts) {
-    EventTarget.prototype.removeEventListener.call(globalThis, type, cb, opts);
-  };
-  globalThis.dispatchEvent = function(event) {
-    return EventTarget.prototype.dispatchEvent.call(globalThis, event);
-  };
-  // "Report the exception" (HTML): fire an ErrorEvent-shaped `error` event at
-  // the global, then fall back to the console. This is what a listener's
-  // exception does instead of propagating out of dispatchEvent — and it is how
-  // testharness.js notices: it does `addEventListener("error", …)` and reads
-  // `message` / `error` / `filename` / `lineno` / `colno` to fail the running
-  // test. Guard against recursion: a throwing error-listener must not re-enter.
-  var reporting = false;
-  var reportString = String, reportError = Error;
-  var reportConsole = globalThis.console && globalThis.console.error;
-  var workerErrorSink = null;
-  Object.defineProperty(globalThis, '__setWorkerErrorSink', {
-    configurable: true, writable: true, enumerable: false,
-    value: function(sink) {
-      workerErrorSink = sink;
-      delete globalThis.__setWorkerErrorSink;
-    }
-  });
-  function reportException(ex, filename, label) {
-    var msg = (ex && ex.message !== undefined) ? reportString(ex.message) : reportString(ex);
-    if (!reporting) {
-      reporting = true;
-      try {
-        var ev = new Event('error', { cancelable: true });
-        ev.message = msg;
-        ev.error = ex;
-        ev.filename = filename || '';
-        ev.lineno = 0;
-        ev.colno = 0;
-        var notCanceled = trustApply(EventTarget.prototype.dispatchEvent, globalThis, [ev]);
-        // A dedicated worker's unhandled error is also reported to its owner:
-        // the sink is installed only by the worker scope.
-        if (notCanceled && workerErrorSink) {
-          workerErrorSink(msg, ev.filename, ev.lineno, ev.colno);
-        }
-      } catch (ignored) {
-        // An error handler that itself threw: fall through to the console.
-      }
-      reporting = false;
-    }
-    if (reportConsole) {
-      trustApply(reportConsole, undefined, [label + msg]);
-    }
-  }
-  globalThis.__reportListenerException = function(ex) {
-    reportException(ex, '', 'Uncaught (in listener): ');
-  };
-  globalThis.__reportScriptException = function(message, filename) {
-    reportException(new reportError(reportString(message)), reportString(filename || ''), 'Uncaught: ');
-  };
-  // The agent queue can report callback exceptions without consulting a public
-  // global that an authored page may replace.
-  globalThis.__agentTimers.reportException = globalThis.__reportListenerException;
-})();
-"#;
+const EVENT_TARGET_BOOTSTRAP: &str = concat!(
+    include_str!("event_target.js"),
+    include_str!("event_exceptions.js"),
+);
 
 /// A JS string literal (quotes + minimal escaping) for embedding a Rust string in
 /// evaluated source. Used to build the `location` object from URL components and to
@@ -4051,6 +3703,8 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
   // DOMRectReadOnly / DOMRect (Geometry Interfaces): four doubles in a private
   // slot, the edges derived from them.
   var rectSlots = new WeakMap();
+  // geometry.js serializes rects from their slots, not their getters.
+  if (globalThis.__agentTimers) globalThis.__agentTimers.rectSlots = rectSlots;
   function rectSlot(object) {
     var slot = rectSlots.get(object);
     if (!slot) throw new TypeError('Illegal invocation');
@@ -4173,11 +3827,17 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
       if (webglLives && webglLives[target]) {
         webglLives[target].current.live = false;
         webglLives[target].closed = true;
+        // The record was built in the discarded realm; holding it here would
+        // keep that realm, and its document, alive for the agent's life.
+        delete webglLives[target];
       }
       for (var t = cancelTimers.length - 1; t >= 0; t--) {
         if (cancelTimers[t].realm === target) rafApply(cancelSplice, cancelTimers, [t, 1]);
       }
       if (rafState.taskHooks) delete rafState.taskHooks[target];
+      // A realm whose setup failed never reached BOOTSTRAP_HANDOFFS.
+      delete rafState.eventTask; delete rafState.eventHasListeners; delete rafState.reportException;
+      delete rafState.geometry; delete rafState.makeStringList;
       var contexts = rafState.animationContexts;
       for (var c = contexts.length - 1; c >= 0; c--) {
         if (contexts[c].realm !== target) continue;
@@ -4235,7 +3895,7 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
         var callback = context.callbacks[handle];
         delete context.callbacks[handle];
         rafTrace('animation_frame_realm', 'performed', 'realm=' + context.realm + ';handle=' + handle);
-        var reportFrameException = rafState.taskHooks[context.realm].__reportListenerException;
+        var reportFrameException = rafState.taskHooks[context.realm].__reportTaskException;
         try { rafApply(callback, context.global, [now]); }
         catch (ex) { reportFrameException(ex); }
         return 1;

@@ -104,3 +104,44 @@ fn retained_stages_still_reject_an_interface_conflict() {
         Err(LinkedCompileError::Link(_))
     ));
 }
+
+#[test]
+fn shader_versions_agree_between_artifacts_and_source_linking() {
+    let vertex_100 = "void main() { gl_Position = vec4(0.0); }";
+    let fragment_100 =
+        "#version 100\nprecision mediump float; void main() { gl_FragColor = vec4(1.0); }";
+    let vertex_300 = "#version 300 es\nvoid main() { gl_Position = vec4(0.0); }";
+    let fragment_300 = "#version 300 es\nprecision mediump float; out vec4 color;\n\
+                        void main() { color = vec4(1.0); }";
+
+    for (vertex, vertex_version, fragment, fragment_version) in [
+        (vertex_100, 100, fragment_100, 100),
+        (vertex_300, 300, fragment_300, 300),
+        (vertex_100, 100, fragment_300, 300),
+        (vertex_300, 300, fragment_100, 100),
+    ] {
+        let vertex_artifact =
+            compile_artifact(vertex, ShaderStage::Vertex).expect("vertex compiles");
+        let fragment_artifact =
+            compile_artifact(fragment, ShaderStage::Fragment).expect("fragment compiles");
+        assert_eq!(vertex_artifact.version(), vertex_version);
+        assert_eq!(fragment_artifact.version(), fragment_version);
+        let from_artifacts = link_compiled(&vertex_artifact, &fragment_artifact);
+        let from_source = compile_linked(vertex, fragment);
+        if vertex_version == fragment_version {
+            from_artifacts.expect("same-version artifacts link");
+            from_source.expect("same-version source pair links");
+        } else {
+            for result in [from_artifacts, from_source] {
+                assert!(
+                    matches!(
+                        result,
+                        Err(LinkedCompileError::Link(ref message))
+                            if message.contains("shader language version mismatch")
+                    ),
+                    "{result:?}"
+                );
+            }
+        }
+    }
+}

@@ -48,6 +48,7 @@ use crate::fetch::OrtetFetcher;
 use crate::mutate::MutationPlan;
 use crate::receipt;
 use crate::timing::{FrameTiming, Phase, TimingLog, TimingSummary, json_string};
+mod authoring_guides;
 mod nested_scroll;
 #[cfg(test)]
 mod nested_scroll_tests;
@@ -59,7 +60,7 @@ mod root_scroll;
 mod root_scroll_tests;
 use presenter::Presenter;
 #[cfg(feature = "scripted")]
-use presenter::WebGlSlot;
+use presenter::{GraphicsSlots, WebGlSlot};
 
 #[cfg(any(all(test, target_os = "linux"), feature = "native-recovery-fixture"))]
 mod presenter_tests;
@@ -270,7 +271,7 @@ pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
         fetcher.clone(),
         wake.clone(),
         #[cfg(feature = "scripted")]
-        Some(presenter.webgl()),
+        Some(presenter.graphics(config.canvas_gpu)),
         #[cfg(feature = "scripted")]
         config.rtc_bind,
         #[cfg(feature = "scripted")]
@@ -302,7 +303,7 @@ pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
     }
     event_loop
         .run_on_demand_ext()
-        .ok_or("this platform has no on-demand event loop")?
+        .ok_or("this platform's winit cannot return from its event loop")?
         .run_app_on_demand(&mut app)
         .map_err(|error| format!("the ortet event loop failed: {error}"))?;
     // The timing receipt is written even for a failed run: a run that died
@@ -366,12 +367,16 @@ fn make_engine(
 }
 
 #[cfg(feature = "scripted")]
-fn scripted_document_options(host: &WebGlSlot) -> genet_scripted::ScriptedDocumentOptions {
-    let host = host.clone();
+fn scripted_document_options(slots: &GraphicsSlots) -> genet_scripted::ScriptedDocumentOptions {
+    let host: WebGlSlot = slots.webgl.clone();
     genet_scripted::ScriptedDocumentOptions {
-        webgl: Some(Box::new(move |width, height| {
-            host.lock().expect("Ortet WebGL slot").as_ref()?.create_handler(width, height)
+        webgl: Some(Box::new(move |request| {
+            host.lock().expect("Ortet WebGL slot").as_ref()?.create_handler(request)
         })),
+        canvas_gpu: slots
+            .canvas2d
+            .clone()
+            .map(|slot| std::sync::Arc::new(slot) as std::sync::Arc<dyn script_runtime_api::SurfaceFactory>),
         ..Default::default()
     }
 }
@@ -381,7 +386,7 @@ fn make_engine_with_wake(
     choice: crate::args::EngineChoice,
     fetcher: OrtetFetcher,
     wake: ScriptWake,
-    webgl: Option<WebGlSlot>,
+    webgl: Option<GraphicsSlots>,
     rtc_bind: std::net::IpAddr,
     window_metrics: script_runtime_api::SharedWindowMetrics,
 ) -> Result<Box<dyn SessionEngine<Scene>>, String> {
@@ -554,9 +559,7 @@ impl Ortet {
             .then_some(start + config.receipt_timeout);
         #[cfg(not(feature = "scripted"))]
         let _ = wake;
-        let mutations = MutationPlan::resolve(&config.mutations, |prefix| {
-            session.element_ids_with_prefix(prefix)
-        });
+        let mutations = MutationPlan::resolve_for_session(&config.mutations, session.as_ref());
         let timing = TimingLog::new(config.warmup_frames);
         let mut host = Self {
             #[cfg(feature = "scripted")]
@@ -634,7 +637,7 @@ impl Ortet {
         if self.frames == 0 || self.mutations.is_empty() {
             return;
         }
-        let batch = self.mutations.batch(self.frames);
+        let batch = self.mutations.batch(self.frames - 1);
         if batch.is_empty() {
             return;
         }
@@ -1157,6 +1160,7 @@ impl Ortet {
             // session). Present that, not the geometry probe above.
             scene = self.driver_frame(width, height);
         }
+        self.add_authoring_guides(&mut scene);
         timing.frame_us = phase.lap();
         // Drain the engine's phase spans for this frame. On the first frame
         // the parse span, recorded during document spawn, comes with them.
@@ -1374,9 +1378,7 @@ impl ApplicationHandler for Ortet {
                 Ok(page) => {
                     let outcome = self.session_driver().install(page, address);
                     self.present_driver_outcome(&outcome);
-                    self.mutations = MutationPlan::resolve(&self.config.mutations, |prefix| {
-                        self.session.element_ids_with_prefix(prefix)
-                    });
+                    self.mutations = MutationPlan::resolve_for_session(&self.config.mutations, self.session.as_ref());
                     self.start = Instant::now();
                     if self.receipt_deadline.is_some() {
                         self.receipt_deadline = Some(self.start + self.config.receipt_timeout);

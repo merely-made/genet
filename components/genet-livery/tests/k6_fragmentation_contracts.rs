@@ -19,6 +19,13 @@ use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 use paint_list_api::{PaintCmd, PaintList};
 
+#[path = "k6/nested_spanners.rs"]
+mod nested_spanners;
+#[path = "k6/parallel.rs"]
+mod parallel;
+#[path = "k6/spanners.rs"]
+mod spanners;
+
 type NodeId = <StaticDocument as LayoutDom>::NodeId;
 
 const COLUMNS: &str =
@@ -532,7 +539,6 @@ fn empty_block_flow_preserves_unpainted_child_geometry() {
 }
 
 #[test]
-#[ignore = "K6: table continuation kernel not implemented"]
 fn continued_table_root_repeats_its_header_and_footer_in_each_column() {
     let fixture = Fixture::new(&table_html());
     let table = fixture.node("table");
@@ -556,7 +562,6 @@ fn continued_table_root_repeats_its_header_and_footer_in_each_column() {
 }
 
 #[test]
-#[ignore = "K6: fragmented table session consumers not implemented"]
 fn document_session_hosts_a_continued_table_root() {
     let mut session = session(&table_html());
     session.frame(800, 600).expect("frame");

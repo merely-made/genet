@@ -170,6 +170,7 @@ macro_rules! break_value {
     };
 }
 
+break_value!(ColumnSpan, [None => "none", All => "all"]);
 break_value!(BoxDecorationBreak, [Slice => "slice", Clone => "clone"]);
 
 break_value!(BreakBefore, [

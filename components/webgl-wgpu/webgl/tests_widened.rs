@@ -168,6 +168,64 @@ void main() {
 }
 
 #[test]
+fn raster_clips_against_webgl_near_and_far_planes() {
+    let mut context = make_context_with_depth(8, 8);
+    let input = context.create_buffer();
+    context.bind_buffer(BufferTarget::ArrayBuffer, Some(input));
+    context.buffer_data_f32(
+        BufferTarget::ArrayBuffer,
+        &[-2.0, -2.0, 6.0, -2.0, -2.0, 6.0],
+        BufferUsage::StaticDraw,
+    );
+
+    // Test the direct position result and a shader returning other
+    // varying outputs alongside position.
+    for (varying, assign, color) in [
+        ("", "", "vec4(0.0, 1.0, 0.0, 1.0)"),
+        (
+            "varying vec4 tint;",
+            "tint = vec4(0.0, 1.0, 0.0, 1.0);",
+            "tint",
+        ),
+    ] {
+        let vertex = format!(
+            "attribute vec2 xy; uniform float z; {varying}
+             void main() {{ gl_Position = vec4(xy, z, 2.0); {assign} }}"
+        );
+        let fragment = format!(
+            "precision mediump float; {varying}
+             void main() {{ gl_FragColor = {color}; }}"
+        );
+        let program = context
+            .create_program_from_essl(&vertex, &fragment)
+            .expect("program");
+        context.use_program(Some(program));
+        let xy = context.get_attrib_location(program, "xy") as u32;
+        context.vertex_attrib_pointer_f32(xy, 2, false, 0, 0);
+        context.enable_vertex_attrib_array(xy);
+        let depth = context.get_uniform_location(program, "z").expect("clip Z");
+        for (z, expected) in [
+            (-2.5, [255, 0, 0, 255]),
+            (-1.5, [0, 255, 0, 255]),
+            (1.5, [0, 255, 0, 255]),
+            (2.5, [255, 0, 0, 255]),
+        ] {
+            context.clear(wgpu::Color {
+                r: 1.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            });
+            context.uniform1f(depth, z);
+            context.draw_arrays(PrimitiveMode::Triangles, 0, 3);
+            let center = context.read_pixels(4, 4, 1, 1).expect("pixel");
+            assert_eq!(center, expected, "clip Z {z} with w=2 and {varying:?}");
+        }
+    }
+    assert_eq!(context.get_error(), WebGlError::NoError);
+}
+
+#[test]
 fn mvp_matrix_drives_3d_triangle() {
     // The classic 3D draw: vec3 position + mat4 MVP uniform.
     // The MVP here is an identity scale that brings each vertex

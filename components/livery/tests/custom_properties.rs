@@ -32,6 +32,7 @@ fn matched_block(
             specificity: Specificity(specificity),
             source_order: index as u64,
             source_url: None,
+            occurrence: None,
         })
         .collect();
     let custom = block

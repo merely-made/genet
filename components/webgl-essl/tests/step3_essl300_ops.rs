@@ -2,11 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-//! Step 3 first chunk: ESSL 3.00 shift / bitwise / `~` operators.
-//! Parser gets the binding-power table entries; typecheck enforces
-//! `int <op> int -> int` (uint / ivec come when we add those types to
-//! the AST). No `#version 300 es` directive handling yet, so the
-//! validator does not gate these as 3.00-only.
+//! Parser and type-checker coverage for shift, bitwise and complement
+//! operators. The separate shader validator gates them to ESSL 300.
 
 use webgl_essl::ast::*;
 use webgl_essl::check::check;

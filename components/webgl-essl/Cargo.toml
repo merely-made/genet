@@ -20,5 +20,9 @@ path = "lib.rs"
 naga = { version = "30", default-features = false, features = ["spv-in", "wgsl-in", "wgsl-out"] }
 rspirv = "0.13"
 
+[dev-dependencies]
+# Exercise the Vulkan writer on the same WGSL that wgpu consumes.
+naga = { version = "30", default-features = false, features = ["spv-out"] }
+
 [lints]
 workspace = true

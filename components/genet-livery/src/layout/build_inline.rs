@@ -192,6 +192,13 @@ where
                 );
                 self.tree
                     .set_column_break_avoidance(node, multicol::break_avoidance(&computed));
+                if computed.column_span == livery::values::ColumnSpan::All
+                    && self.boxes[box_id].display.outside == Some(DisplayOutside::Block)
+                    && self.boxes[box_id].positioning.is_in_flow()
+                    && block_style.float == FloatSide::None
+                {
+                    self.tree.set_column_span_all(node);
+                }
                 if kind == AlgorithmKind::Block
                     && matches!(
                         self.boxes[box_id].display.inside,
@@ -203,9 +210,9 @@ where
                             .is_some_and(|context| context.formatting_owner == box_id)),
                     )
                 {
-                    self.tree
-                        .set_column_line_reader(multicol::measured_column_lines);
-                    self.tree.set_block_columns(node, columns);
+                    multicol::install(
+                        &mut self.tree, self.dom, self.boxes, self.styles, node, dom_node, columns,
+                    );
                 }
                 if let Some((grid, cell_nodes, out_of_flow_parts)) = table_handoff {
                     self.pending_tables.push(PendingTable {

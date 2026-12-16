@@ -8,6 +8,7 @@
 //! so the visitor can route a `None` result into a diagnostic.
 
 use crate::ast::{BinOp, TypeKind, UnaryOp};
+use crate::constructors::{ConstructorShape, matrix_product, numeric_constructor};
 
 /// Result type for a binary operator on already-typed operands.
 /// Returns None when the operand pair does not match any ESSL rule.
@@ -15,10 +16,10 @@ pub(super) fn binary_result(op: BinOp, lhs: TypeKind, rhs: TypeKind) -> Option<T
     use BinOp::*;
     use TypeKind::*;
     match op {
-        Add | Sub | Mul | Div | Rem => arithmetic_result(op, lhs, rhs),
+        Add | Sub | Mul | Div => arithmetic_result(op, lhs, rhs),
+        Rem => common_integer_kind(lhs, rhs),
         Lt | Le | Gt | Ge => {
-            // Scalar numeric only: int < int, float < float.
-            if matches!(lhs, Int | Float) && lhs == rhs {
+            if matches!(lhs, Int | Uint | Float) && lhs == rhs {
                 Some(Bool)
             } else {
                 None
@@ -33,80 +34,64 @@ pub(super) fn binary_result(op: BinOp, lhs: TypeKind, rhs: TypeKind) -> Option<T
                 None
             }
         },
-        LogAnd | LogOr => {
+        LogAnd | LogXor | LogOr => {
             if lhs == Bool && rhs == Bool {
                 Some(Bool)
             } else {
                 None
             }
         },
-        // ESSL 3.00 only. Both operands must be integer; result type
-        // is the LHS's. ESSL 1.00 has no `uint` / `ivec_n`, so the
-        // strict rule here is "Int with Int produces Int". When ivec
-        // and uint types land in the AST, this widens to integer
-        // family element-wise.
-        Shl | Shr | BitAnd | BitOr | BitXor => {
-            if lhs == Int && rhs == Int {
-                Some(Int)
-            } else {
-                None
-            }
+        // Shifts preserve the left type and do not require equal signedness.
+        Shl | Shr => {
+            let (_, left_width) = integer_shape(lhs)?;
+            let (_, right_width) = integer_shape(rhs)?;
+            (right_width == 1 || right_width == left_width).then_some(lhs)
         },
+        BitAnd | BitOr | BitXor => common_integer_kind(lhs, rhs),
     }
 }
 
 fn arithmetic_result(op: BinOp, lhs: TypeKind, rhs: TypeKind) -> Option<TypeKind> {
     use BinOp::*;
     use TypeKind::*;
-    // Same type: result is that type, modulo non-arithmetic kinds.
-    if lhs == rhs {
-        return match lhs {
-            Int | Float | Vec2 | Vec3 | Vec4 | Ivec2 | Ivec3 | Ivec4 | Mat2 | Mat3 | Mat4 => {
-                Some(lhs)
-            },
-            _ => None,
-        };
+    if integer_shape(lhs).is_some() || integer_shape(rhs).is_some() {
+        return common_integer_kind(lhs, rhs);
     }
-    // Scalar broadcast:
-    //   float-vec / float-mat: `+ - * /` produce the vec/mat type.
-    //   int-ivec: `+ - * /` produce the ivec type.
-    if lhs == Float {
-        if let Vec2 | Vec3 | Vec4 | Mat2 | Mat3 | Mat4 = rhs {
-            return Some(rhs);
-        }
+    let left = ConstructorShape::of(lhs)?;
+    let right = ConstructorShape::of(rhs)?;
+    if left.element() != Float || right.element() != Float {
+        return None;
     }
-    if rhs == Float {
-        if let Vec2 | Vec3 | Vec4 | Mat2 | Mat3 | Mat4 = lhs {
-            return Some(lhs);
-        }
-    }
-    if lhs == Int {
-        if let Ivec2 | Ivec3 | Ivec4 = rhs {
-            return Some(rhs);
-        }
-    }
-    if rhs == Int {
-        if let Ivec2 | Ivec3 | Ivec4 = lhs {
-            return Some(lhs);
-        }
-    }
-    // No scalar match; check matrix-vector mul for `*` only.
-    if matches!(op, Mul) {
-        matrix_mul(lhs, rhs)
-    } else {
-        None
+    match (left, right) {
+        (ConstructorShape::Scalar(_), _) => Some(rhs),
+        (_, ConstructorShape::Scalar(_)) => Some(lhs),
+        (ConstructorShape::Matrix { .. }, _) | (_, ConstructorShape::Matrix { .. })
+            if op == Mul =>
+        {
+            matrix_product(lhs, rhs)
+        },
+        _ if lhs == rhs => Some(lhs),
+        _ => None,
     }
 }
 
-fn matrix_mul(lhs: TypeKind, rhs: TypeKind) -> Option<TypeKind> {
-    use TypeKind::*;
-    match (lhs, rhs) {
-        (Mat2, Vec2) => Some(Vec2),
-        (Mat3, Vec3) => Some(Vec3),
-        (Mat4, Vec4) => Some(Vec4),
-        (Vec2, Mat2) => Some(Vec2),
-        (Vec3, Mat3) => Some(Vec3),
-        (Vec4, Mat4) => Some(Vec4),
+fn integer_shape(kind: TypeKind) -> Option<(TypeKind, u32)> {
+    use crate::constructors::ConstructorShape;
+    let shape = ConstructorShape::of(kind)?;
+    let element = shape.element();
+    matches!(element, TypeKind::Int | TypeKind::Uint).then_some((element, shape.components()))
+}
+
+fn common_integer_kind(lhs: TypeKind, rhs: TypeKind) -> Option<TypeKind> {
+    let (left, left_width) = integer_shape(lhs)?;
+    let (right, right_width) = integer_shape(rhs)?;
+    if left != right {
+        return None;
+    }
+    match (left_width, right_width) {
+        (1, _) => Some(rhs),
+        (_, 1) => Some(lhs),
+        (left, right) if left == right => Some(lhs),
         _ => None,
     }
 }
@@ -117,11 +102,8 @@ pub(super) fn unary_result(op: UnaryOp, operand: TypeKind) -> Option<TypeKind> {
     use TypeKind::*;
     use UnaryOp::*;
     match op {
-        Neg | Pos => match operand {
-            Int | Float | Vec2 | Vec3 | Vec4 | Ivec2 | Ivec3 | Ivec4 | Mat2 | Mat3 | Mat4 => {
-                Some(operand)
-            },
-            _ => None,
+        Neg | Pos | PreInc | PreDec | PostInc | PostDec => {
+            (ConstructorShape::of(operand)?.element() != Bool).then_some(operand)
         },
         Not => {
             if operand == Bool {
@@ -131,116 +113,22 @@ pub(super) fn unary_result(op: UnaryOp, operand: TypeKind) -> Option<TypeKind> {
             }
         },
         // ESSL 3.00 only. Operand must be integer family.
-        BitNot => {
-            if operand == Int {
-                Some(Int)
-            } else {
-                None
-            }
-        },
-        PreInc | PreDec | PostInc | PostDec => match operand {
-            Int | Float | Vec2 | Vec3 | Vec4 | Ivec2 | Ivec3 | Ivec4 | Mat2 | Mat3 | Mat4 => {
-                Some(operand)
-            },
-            _ => None,
-        },
+        BitNot => integer_shape(operand).map(|_| operand),
     }
 }
 
 /// Result type for `vec_n(args)` / `mat_n(args)` / `float(arg)` etc.
-/// Constructor rules follow ESSL 1.00 §5.4.2: scalar promotes to all
-/// components; vectors and scalars combine to fill the component count;
-/// matrices truncate / promote per the spec.
-pub(super) fn constructor_result(name: &str, args: &[TypeKind]) -> Option<TypeKind> {
-    use TypeKind::*;
-    let target = match name {
-        "float" => CtorTarget::Scalar(Float),
-        "int" => CtorTarget::Scalar(Int),
-        "bool" => CtorTarget::Scalar(Bool),
-        "vec2" => CtorTarget::Vec(2, Vec2),
-        "vec3" => CtorTarget::Vec(3, Vec3),
-        "vec4" => CtorTarget::Vec(4, Vec4),
-        "ivec2" => CtorTarget::Vec(2, Ivec2),
-        "ivec3" => CtorTarget::Vec(3, Ivec3),
-        "ivec4" => CtorTarget::Vec(4, Ivec4),
-        "bvec2" => CtorTarget::Vec(2, Bvec2),
-        "bvec3" => CtorTarget::Vec(3, Bvec3),
-        "bvec4" => CtorTarget::Vec(4, Bvec4),
-        "mat2" => CtorTarget::Mat(2, Mat2),
-        "mat3" => CtorTarget::Mat(3, Mat3),
-        "mat4" => CtorTarget::Mat(4, Mat4),
-        _ => return None,
-    };
-    match target {
-        CtorTarget::Scalar(ty) => {
-            // Scalar constructors take exactly one scalar arg.
-            if args.len() == 1 && is_scalar(args[0]) {
-                Some(ty)
-            } else {
-                None
-            }
-        },
-        CtorTarget::Vec(n, ty) => {
-            if args.len() == 1 {
-                // Single scalar: broadcast. Single vector: copy or
-                // truncate from a wider vector.
-                match args[0] {
-                    Int | Float | Bool => Some(ty),
-                    Vec2 | Vec3 | Vec4 => {
-                        let m = vec_size(args[0])?;
-                        if m >= n { Some(ty) } else { None }
-                    },
-                    _ => None,
-                }
-            } else {
-                let total: u32 = args.iter().map(|t| component_count(*t).unwrap_or(0)).sum();
-                if total == n { Some(ty) } else { None }
-            }
-        },
-        CtorTarget::Mat(n, ty) => {
-            if args.len() == 1 {
-                match args[0] {
-                    Float => Some(ty),
-                    Mat2 | Mat3 | Mat4 => Some(ty),
-                    _ => None,
-                }
-            } else {
-                let total: u32 = args.iter().map(|t| component_count(*t).unwrap_or(0)).sum();
-                if total == n * n { Some(ty) } else { None }
-            }
-        },
-    }
-}
-
-enum CtorTarget {
-    Scalar(TypeKind),
-    Vec(u32, TypeKind),
-    Mat(u32, TypeKind),
-}
-
-fn is_scalar(ty: TypeKind) -> bool {
-    matches!(ty, TypeKind::Float | TypeKind::Int | TypeKind::Bool)
+/// Check scalar conversion and vector/matrix arguments under ESSL §5.4.
+pub(super) fn constructor_result(name: &str, args: &[TypeKind], version: u32) -> Option<TypeKind> {
+    let (kind, shape) = numeric_constructor(name, version)?;
+    shape.accepts(args).then_some(kind)
 }
 
 fn vec_size(ty: TypeKind) -> Option<u32> {
     match ty {
-        TypeKind::Vec2 | TypeKind::Bvec2 | TypeKind::Ivec2 => Some(2),
-        TypeKind::Vec3 | TypeKind::Bvec3 | TypeKind::Ivec3 => Some(3),
-        TypeKind::Vec4 | TypeKind::Bvec4 | TypeKind::Ivec4 => Some(4),
-        _ => None,
-    }
-}
-
-fn component_count(ty: TypeKind) -> Option<u32> {
-    use TypeKind::*;
-    match ty {
-        Float | Int | Bool => Some(1),
-        Vec2 => Some(2),
-        Vec3 => Some(3),
-        Vec4 => Some(4),
-        Mat2 => Some(4),
-        Mat3 => Some(9),
-        Mat4 => Some(16),
+        TypeKind::Vec2 | TypeKind::Bvec2 | TypeKind::Ivec2 | TypeKind::Uvec2 => Some(2),
+        TypeKind::Vec3 | TypeKind::Bvec3 | TypeKind::Ivec3 | TypeKind::Uvec3 => Some(3),
+        TypeKind::Vec4 | TypeKind::Bvec4 | TypeKind::Ivec4 | TypeKind::Uvec4 => Some(4),
         _ => None,
     }
 }
@@ -272,25 +160,31 @@ pub(super) fn swizzle_result(base: TypeKind, field: &str) -> Option<TypeKind> {
         Float,
         Bool,
         Int,
+        Uint,
     }
     let element = match base {
         TypeKind::Bvec2 | TypeKind::Bvec3 | TypeKind::Bvec4 => ElementKind::Bool,
         TypeKind::Ivec2 | TypeKind::Ivec3 | TypeKind::Ivec4 => ElementKind::Int,
+        TypeKind::Uvec2 | TypeKind::Uvec3 | TypeKind::Uvec4 => ElementKind::Uint,
         _ => ElementKind::Float,
     };
     match (chars.len(), element) {
         (1, ElementKind::Float) => Some(TypeKind::Float),
         (1, ElementKind::Bool) => Some(TypeKind::Bool),
         (1, ElementKind::Int) => Some(TypeKind::Int),
+        (1, ElementKind::Uint) => Some(TypeKind::Uint),
         (2, ElementKind::Float) => Some(TypeKind::Vec2),
         (2, ElementKind::Bool) => Some(TypeKind::Bvec2),
         (2, ElementKind::Int) => Some(TypeKind::Ivec2),
+        (2, ElementKind::Uint) => Some(TypeKind::Uvec2),
         (3, ElementKind::Float) => Some(TypeKind::Vec3),
         (3, ElementKind::Bool) => Some(TypeKind::Bvec3),
         (3, ElementKind::Int) => Some(TypeKind::Ivec3),
+        (3, ElementKind::Uint) => Some(TypeKind::Uvec3),
         (4, ElementKind::Float) => Some(TypeKind::Vec4),
         (4, ElementKind::Bool) => Some(TypeKind::Bvec4),
         (4, ElementKind::Int) => Some(TypeKind::Ivec4),
+        (4, ElementKind::Uint) => Some(TypeKind::Uvec4),
         _ => None,
     }
 }

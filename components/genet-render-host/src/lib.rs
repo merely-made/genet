@@ -31,6 +31,19 @@
 use netrender::{ColorLoad, NetrenderOptions, Renderer, Scene};
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-webgl"))]
 pub mod webgl;
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-canvas2d"))]
+pub mod canvas2d;
+
+/// External texture keys for canvases (WebGL and GPU 2D), unique for the
+/// process so a key never names a previous device's texture.
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(feature = "native-webgl", feature = "native-canvas2d")
+))]
+pub(crate) fn next_texture_key() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
 pub use netrender::profiling::ThreadCpuStamp as NativeThreadCpuStamp;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, Weak};
@@ -120,6 +133,18 @@ struct CoreBootRecipe {
     tile_dirty_overlay_window_frames: u32,
     backends: Option<wgpu::Backends>,
     optional_features: wgpu::Features,
+}
+
+fn webgl_optional_features() -> wgpu::Features {
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-webgl"))]
+    {
+        // WebGL 2 requires this float depth/stencil format, optional in wgpu.
+        webgl_wgpu::extension_device_features() | wgpu::Features::DEPTH32FLOAT_STENCIL8
+    }
+    #[cfg(not(all(not(target_arch = "wasm32"), feature = "native-webgl")))]
+    {
+        wgpu::Features::empty()
+    }
 }
 impl CoreBootRecipe {
     fn from_options(o: &NetrenderOptions) -> Self {
@@ -505,7 +530,7 @@ impl RenderCore {
         // would drop whatever the host decided.
         let needs = netrender::TenantNeeds {
             apply_limit_buckets: options.apply_limit_buckets,
-            optional_features: options.optional_features,
+            optional_features: options.optional_features | webgl_optional_features(),
             ..Default::default()
         };
         let handles = netrender::boot_shared(
@@ -530,7 +555,7 @@ impl RenderCore {
         return Err(CLASSIC_UNAVAILABLE.into());
         let needs = netrender::TenantNeeds {
             apply_limit_buckets: options.apply_limit_buckets,
-            optional_features: options.optional_features,
+            optional_features: options.optional_features | webgl_optional_features(),
             ..Default::default()
         };
         let handles = netrender::boot_async_shared(

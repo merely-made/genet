@@ -6,13 +6,13 @@
 
 //! DOM-neutral declaration parsing and cascade ordering.
 
-use cssparser::Parser;
+use crate::css_source::split_top_level;
 use std::{cmp::Ordering, fmt};
 
 use crate::custom::{
     CustomDeclaration, CustomDeclaredValue, CustomProperties, contains_var, substitute,
 };
-use crate::media::{Device, SystemPalette};
+use crate::media::{Device, NormalScheme, SystemPalette};
 use crate::values::{
     AnimationDelay, AnimationName, BackgroundAttachment, BackgroundBox, BackgroundImage,
     BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderStyle, BorderWidth, BoxShadow,
@@ -29,22 +29,21 @@ use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColorComputeContext {
     preferred_scheme: ColorScheme,
+    normal_scheme: NormalScheme,
     palette: SystemPalette,
 }
 
 impl ColorComputeContext {
     pub fn from_device(device: &Device) -> Self {
-        Self {
-            preferred_scheme: device.preferred_color_scheme(),
-            palette: device.system_palette,
-        }
+        Self::new(device.preferred_color_scheme(), device.normal_scheme(), device.system_palette)
     }
 
-    pub fn new(preferred_scheme: ColorScheme, palette: SystemPalette) -> Self {
-        Self {
-            preferred_scheme,
-            palette,
-        }
+    pub fn new(preferred_scheme: ColorScheme, normal_scheme: NormalScheme, palette: SystemPalette) -> Self {
+        Self { preferred_scheme, normal_scheme, palette }
+    }
+
+    pub fn normal_scheme(self) -> NormalScheme {
+        self.normal_scheme
     }
 
     /// The host preference remains distinct from every element's used scheme.
@@ -62,7 +61,7 @@ impl ColorComputeContext {
 
 impl Default for ColorComputeContext {
     fn default() -> Self {
-        Self::new(ColorScheme::Light, SystemPalette::default())
+        Self::new(ColorScheme::Light, NormalScheme::HostPreference, SystemPalette::default())
     }
 }
 
@@ -135,6 +134,9 @@ pub struct DeclarationBlock {
     /// `--name` declarations, case-sensitive, in source order.
     pub custom: Vec<CustomDeclaration>,
     pub errors: Vec<DeclarationError>,
+    pub authored: Vec<crate::css_source::AuthoredDeclaration>,
+    pub declaration_occurrences: Vec<usize>,
+    pub custom_occurrences: Vec<usize>,
 }
 
 /// One authored declaration before property-specific value parsing. The list
@@ -144,41 +146,6 @@ pub struct ParsedDeclaration {
     pub name: String,
     pub value: String,
     pub important: bool,
-}
-
-fn split_top_level(input: &str, delimiter: char) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut start = 0;
-    let mut depth = 0_u32;
-    let mut quote = None;
-    let mut escaped = false;
-    for (index, ch) in input.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        if let Some(active_quote) = quote {
-            if ch == '\\' {
-                escaped = true;
-            } else if ch == active_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '\\' => escaped = true,
-            '\'' | '"' => quote = Some(ch),
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth = depth.saturating_sub(1),
-            _ if ch == delimiter && depth == 0 => {
-                parts.push(&input[start..index]);
-                start = index + ch.len_utf8();
-            },
-            _ => {},
-        }
-    }
-    parts.push(&input[start..]);
-    parts
 }
 
 pub(crate) fn contains_top_level_declaration_delimiter(input: &str) -> bool {
@@ -228,72 +195,13 @@ fn split_components(input: &str) -> Vec<&str> {
     parts
 }
 
-fn strip_important(value: &str) -> (&str, bool) {
-    let trimmed = value.trim();
-    let parts = split_top_level(trimmed, '!');
-    let Some(tail) = parts.last() else {
-        return (trimmed, false);
-    };
-    if parts.len() > 1 && tail.trim().eq_ignore_ascii_case("important") {
-        let bang = trimmed.len() - tail.len() - 1;
-        (trimmed[..bang].trim_end(), true)
-    } else {
-        (trimmed, false)
-    }
-}
-
-fn parse_declaration_syntax(input: &str) -> Vec<Result<ParsedDeclaration, DeclarationError>> {
-    let clean = crate::css_comments::without_comments(input);
-    split_top_level(&clean, ';')
-        .into_iter()
-        .filter_map(|raw| {
-            let declaration = raw.trim();
-            if declaration.is_empty() {
-                return None;
-            }
-            let colon = split_top_level(declaration, ':').first().map(|head| head.len())?;
-            if colon == declaration.len() {
-                return Some(Err(DeclarationError {
-                    name: declaration.to_owned(),
-                    value: String::new(),
-                    kind: DeclarationErrorKind::MalformedDeclaration,
-                }));
-            }
-            let raw_name = declaration[..colon].trim();
-            let mut parser = Parser::new(raw_name);
-            let name = parser
-                .expect_ident_cloned()
-                .ok()
-                .filter(|_| parser.expect_exhausted().is_ok());
-            let (value, important) = strip_important(&declaration[colon + 1..]);
-            let Some(name) = name.filter(|name| name.len() != 2 || !name.starts_with("--")) else {
-                return Some(Err(DeclarationError {
-                    name: raw_name.to_owned(),
-                    value: value.to_owned(),
-                    kind: DeclarationErrorKind::MalformedDeclaration,
-                }));
-            };
-            let name = if name.starts_with("--") {
-                name.to_string()
-            } else {
-                name.to_ascii_lowercase()
-            };
-            Some(Ok(ParsedDeclaration {
-                name,
-                value: value.to_owned(),
-                important,
-            }))
-        })
-        .collect()
-}
-
 /// Parse one complete declaration list using the cascade parser's comment,
 /// delimiter, identifier, and priority rules. Invalid syntax is skipped; value
 /// validation remains the selected CSS engine's separate responsibility.
 pub fn parse_cssom_declarations(input: &str) -> Vec<ParsedDeclaration> {
-    parse_declaration_syntax(input)
+    crate::css_source::parse_declarations_with_ranges(input)
         .into_iter()
-        .filter_map(Result::ok)
+        .map(|declaration| declaration.parsed)
         .collect()
 }
 
@@ -1342,114 +1250,123 @@ fn expand_css_wide_shorthand(
 /// diagnostics while valid declarations continue through CSS error recovery.
 pub fn parse_declaration_block(input: &str) -> DeclarationBlock {
     let mut block = DeclarationBlock::default();
-    for parsed in parse_declaration_syntax(input) {
-        let ParsedDeclaration {
-            name,
-            value,
-            important,
-        } = match parsed {
+    for parsed in crate::css_source::parse_declaration_syntax(input) {
+        let declaration = match parsed {
             Ok(declaration) => declaration,
             Err(error) => {
                 block.errors.push(error);
                 continue;
             },
         };
-        if name.starts_with("--") {
-            // Custom property names stay case-sensitive; CSS-wide keywords
-            // in the value position keep their usual meaning.
-            let declared = match value.trim().to_ascii_lowercase().as_str() {
-                "initial" => CustomDeclaredValue::Initial,
-                "inherit" => CustomDeclaredValue::Inherit,
-                "unset" => CustomDeclaredValue::Unset,
-                _ => CustomDeclaredValue::Value(value.trim().to_owned()),
-            };
-            block.custom.push(CustomDeclaration {
-                name,
-                value: declared,
-                important,
-            });
-            continue;
-        }
-        if push_longhand(&mut block, &name, &value, important) {
-            continue;
-        }
-        if let Some(shorthand) = ShorthandId::from_css_name(&name)
-            && contains_var(&value)
-        {
-            // The fork's WithVariables shape: every expanded longhand
-            // carries the raw shorthand value and re-expands after
-            // substitution at computed-value time.
-            for longhand in shorthand.metadata().longhands {
-                block.declarations.push(Declaration {
-                    property: *longhand,
-                    value: DeclaredValue::Pending(PendingSubstitution {
-                        raw: value.clone(),
-                        from_shorthand: Some(shorthand),
-                    }),
-                    important,
-                });
-            }
-            continue;
-        }
-        let Some(shorthand) = ShorthandId::from_css_name(&name) else {
-            let kind = if crate::unimplemented_longhand(&name).is_some()
-                || crate::unimplemented_shorthand(&name).is_some()
-            {
-                DeclarationErrorKind::KnownUnimplemented
-            } else {
-                DeclarationErrorKind::UnknownProperty
-            };
-            block.errors.push(DeclarationError {
-                name,
-                value: value.clone(),
-                kind,
-            });
-            continue;
-        };
-        if matches!(
-            value.to_ascii_lowercase().as_str(),
-            "initial" | "inherit" | "unset"
-        ) {
-            expand_css_wide_shorthand(&mut block, shorthand, &value, important);
-        } else if expand_box_shorthand(&mut block, shorthand, &value, important) {
-        } else if shorthand == ShorthandId::Background {
-            expand_background(&mut block, &value, important);
-        } else if shorthand == ShorthandId::Transition {
-            expand_transition(&mut block, &value, important);
-        } else if shorthand == ShorthandId::Animation {
-            expand_animation(&mut block, &value, important);
-        } else if matches!(
-            shorthand,
-            ShorthandId::Border
-                | ShorthandId::BorderTop
-                | ShorthandId::BorderRight
-                | ShorthandId::BorderBottom
-                | ShorthandId::BorderLeft
-                | ShorthandId::ColumnRule
-        ) {
-            expand_border(&mut block, shorthand, &value, important);
-        } else if matches!(
-            shorthand,
-            ShorthandId::GridRow | ShorthandId::GridColumn | ShorthandId::GridArea
-        ) {
-            expand_grid_placement(&mut block, shorthand, &value, important);
-        } else if matches!(shorthand, ShorthandId::Grid | ShorthandId::GridTemplate) {
-            expand_grid_template(&mut block, shorthand, &value, important);
-        } else if shorthand == ShorthandId::PlaceItems {
-            expand_place_items(&mut block, &value, important);
-        } else if shorthand == ShorthandId::WhiteSpace {
-            expand_white_space(&mut block, &value, important);
-        } else if shorthand == ShorthandId::Font {
-            expand_font(&mut block, &value, important);
-        } else if shorthand == ShorthandId::Flex {
-            expand_flex(&mut block, &value, important);
-        } else if shorthand == ShorthandId::FlexFlow {
-            expand_flex_flow(&mut block, &value, important);
-        } else if shorthand == ShorthandId::Columns {
-            expand_columns(&mut block, &value, important);
-        }
+        let occurrence = block.authored.len();
+        let longhand_start = block.declarations.len();
+        let custom_start = block.custom.len();
+        lower_declaration(&mut block, &declaration.parsed);
+        block.authored.push(declaration);
+        block.declaration_occurrences.resize(block.declaration_occurrences.len() + block.declarations.len() - longhand_start, occurrence);
+        block.custom_occurrences.resize(block.custom_occurrences.len() + block.custom.len() - custom_start, occurrence);
     }
     block
+}
+
+fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
+    let name = parsed.name.as_str();
+    let value = parsed.value.as_str();
+    let important = parsed.important;
+    if name.starts_with("--") {
+        // Custom property names stay case-sensitive; CSS-wide keywords
+        // in the value position keep their usual meaning.
+        let declared = match value.trim().to_ascii_lowercase().as_str() {
+            "initial" => CustomDeclaredValue::Initial,
+            "inherit" => CustomDeclaredValue::Inherit,
+            "unset" => CustomDeclaredValue::Unset,
+            _ => CustomDeclaredValue::Value(value.trim().to_owned()),
+        };
+        block.custom.push(CustomDeclaration {
+            name: name.to_owned(),
+            value: declared,
+            important,
+        });
+        return;
+    }
+    if push_longhand(block, name, value, important) {
+        return;
+    }
+    if let Some(shorthand) = ShorthandId::from_css_name(name)
+        && contains_var(value)
+    {
+        // The fork's WithVariables shape: every expanded longhand
+        // carries the raw shorthand value and re-expands after
+        // substitution at computed-value time.
+        for longhand in shorthand.metadata().longhands {
+            block.declarations.push(Declaration {
+                property: *longhand,
+                value: DeclaredValue::Pending(PendingSubstitution {
+                    raw: value.to_owned(),
+                    from_shorthand: Some(shorthand),
+                }),
+                important,
+            });
+        }
+        return;
+    }
+    let Some(shorthand) = ShorthandId::from_css_name(name) else {
+        let kind = if crate::unimplemented_longhand(name).is_some()
+            || crate::unimplemented_shorthand(name).is_some()
+        {
+            DeclarationErrorKind::KnownUnimplemented
+        } else {
+            DeclarationErrorKind::UnknownProperty
+        };
+        block.errors.push(DeclarationError {
+            name: name.to_owned(),
+            value: value.to_owned(),
+            kind,
+        });
+        return;
+    };
+    if matches!(
+        value.to_ascii_lowercase().as_str(),
+        "initial" | "inherit" | "unset"
+    ) {
+        expand_css_wide_shorthand(block, shorthand, value, important);
+    } else if expand_box_shorthand(block, shorthand, value, important) {
+    } else if shorthand == ShorthandId::Background {
+        expand_background(block, value, important);
+    } else if shorthand == ShorthandId::Transition {
+        expand_transition(block, value, important);
+    } else if shorthand == ShorthandId::Animation {
+        expand_animation(block, value, important);
+    } else if matches!(
+        shorthand,
+        ShorthandId::Border
+            | ShorthandId::BorderTop
+            | ShorthandId::BorderRight
+            | ShorthandId::BorderBottom
+            | ShorthandId::BorderLeft
+            | ShorthandId::ColumnRule
+    ) {
+        expand_border(block, shorthand, value, important);
+    } else if matches!(
+        shorthand,
+        ShorthandId::GridRow | ShorthandId::GridColumn | ShorthandId::GridArea
+    ) {
+        expand_grid_placement(block, shorthand, value, important);
+    } else if matches!(shorthand, ShorthandId::Grid | ShorthandId::GridTemplate) {
+        expand_grid_template(block, shorthand, value, important);
+    } else if shorthand == ShorthandId::PlaceItems {
+        expand_place_items(block, value, important);
+    } else if shorthand == ShorthandId::WhiteSpace {
+        expand_white_space(block, value, important);
+    } else if shorthand == ShorthandId::Font {
+        expand_font(block, value, important);
+    } else if shorthand == ShorthandId::Flex {
+        expand_flex(block, value, important);
+    } else if shorthand == ShorthandId::FlexFlow {
+        expand_flex_flow(block, value, important);
+    } else if shorthand == ShorthandId::Columns {
+        expand_columns(block, value, important);
+    }
 }
 
 /// Stylesheet origin.
@@ -1481,6 +1398,12 @@ impl Specificity {
     pub const INLINE: Self = Self(u32::MAX);
 }
 
+mod explanation;
+pub use explanation::{
+    CandidateExplanation, CascadeExplanation, CascadeLoss, DeclarationOccurrence, ValueSource,
+    explain_cascade,
+};
+
 /// One declaration whose selector and media condition already matched.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MatchedDeclaration {
@@ -1492,6 +1415,7 @@ pub struct MatchedDeclaration {
     /// Base of the stylesheet or inline declaration that supplied this value.
     /// Kept with the declaration through winner selection and var() reparsing.
     pub source_url: Option<String>,
+    pub occurrence: Option<DeclarationOccurrence>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1780,7 +1704,7 @@ fn resolve_computed_colors(
 ) {
     let scheme = result
         .color_scheme
-        .used_scheme(color_context.preferred_scheme);
+        .used_scheme(color_context.preferred_scheme, color_context.normal_scheme);
     let initial_foreground = color_context.palette.get(scheme, SystemColor::CanvasText);
     let inherited_foreground = parent
         .map(|style| {

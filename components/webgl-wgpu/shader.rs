@@ -26,8 +26,13 @@ void main() {
 
 #[derive(Clone)]
 pub(crate) struct TranslatedProgram {
+    pub(crate) point_raster: bool,
     pub(crate) vertex_wgsl: String,
+    pub(crate) image_vertex_wgsl: String,
     pub(crate) fragment_wgsl: String,
+    pub(crate) fragment_without_depth_wgsl: Option<String>,
+    pub(crate) fragment_window: webgl_essl::FragmentWindow,
+    pub(crate) depth_range: webgl_essl::DepthRangeOverrides,
     pub(crate) reflection: ProgramReflection,
 }
 
@@ -35,11 +40,13 @@ pub(crate) struct TranslatedProgram {
 pub(crate) struct ProgramCacheKey {
     vertex: String,
     fragment: String,
+    extensions: [webgl_essl::ShaderExtensions; 2],
 }
 
-#[derive(Debug, Clone, Eq, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ProgramReflection {
-    /// Every vertex attribute the shader declared, in source order.
+    /// Shader inputs in declaration order, one entry per location. Matrix
+    /// columns share a name; active_attributes retains the original type.
     pub(crate) attributes: Vec<VertexAttributeReflection>,
     /// Every uniform that lives inside the per-shader `Block`
     /// struct (vec_n / float / int / mat_n), in source order.
@@ -47,14 +54,22 @@ pub(crate) struct ProgramReflection {
     /// Block, so a setter can mutate one member without
     /// disturbing the others.
     pub(crate) uniforms: Vec<UniformReflection>,
-    /// Every sampler uniform (sampler2D / samplerCube), in
-    /// source order. webgl-essl puts the image at
-    /// `@binding(N)` and the sampler at `@binding(N+1)`.
+    /// Every sampler uniform in source order. The image is at `@binding(N)`,
+    /// and its sampler or integer sampling state is at `@binding(N+1)`.
     pub(crate) samplers: Vec<SamplerReflection>,
+    pub(crate) mip_sizes: Option<webgl_essl::reflect::MipSizeTable>,
     /// Total byte size of the uniform `Block` buffer. `0` when
     /// the program has no non-sampler uniforms.
     pub(crate) uniform_block_size: u32,
     pub(crate) fragment_float_precision: WebGlPrecision,
+    pub(crate) active_attributes: Vec<webgl_essl::reflect::ActiveAttribute>,
+    /// Authored slots are also the WebGL fetch indices, ahead of API requests.
+    pub(crate) explicit_attribute_locations: Vec<u32>,
+    pub(crate) active_uniforms: Vec<webgl_essl::reflect::ActiveUniform>,
+    pub(crate) uniform_blocks: Vec<webgl_essl::reflect::UniformBlockBinding>,
+    pub(crate) block_uniforms: Vec<webgl_essl::reflect::ActiveBlockUniform>,
+    pub(crate) fragment_outputs: Vec<webgl_essl::reflect::OutputBinding>,
+    pub(crate) legacy_color_output: bool,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -70,6 +85,33 @@ pub(crate) enum VertexAttributeKind {
     Float32x2,
     Float32x3,
     Float32x4,
+    Sint32,
+    Sint32x2,
+    Sint32x3,
+    Sint32x4,
+    Uint32,
+    Uint32x2,
+    Uint32x3,
+    Uint32x4,
+}
+
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub(crate) enum VertexScalar {
+    #[default]
+    Float,
+    Sint,
+    Uint,
+}
+
+impl VertexAttributeKind {
+    pub(crate) fn scalar(self) -> VertexScalar {
+        use VertexAttributeKind::*;
+        match self {
+            Float32 | Float32x2 | Float32x3 | Float32x4 => VertexScalar::Float,
+            Sint32 | Sint32x2 | Sint32x3 | Sint32x4 => VertexScalar::Sint,
+            Uint32 | Uint32x2 | Uint32x3 | Uint32x4 => VertexScalar::Uint,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -89,16 +131,19 @@ pub(crate) struct UniformReflection {
     /// Byte size of this member's contribution inside the
     /// Naga's emitted WGSL member type size. `0` for samplers.
     pub(crate) block_size: u32,
+    pub(crate) array_length: Option<u32>,
+    pub(crate) array_stride: Option<u32>,
     /// Matrix column stride in bytes as emitted by WGSL/Naga.
     pub(crate) matrix_stride: Option<u32>,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(crate) struct SamplerReflection {
+    pub(crate) stages: [bool; 2],
     pub(crate) name: String,
     pub(crate) image_binding: u32,
     pub(crate) sampler_binding: u32,
-    pub(crate) kind: UniformKind,
+    pub(crate) kind: webgl_essl::ast::SamplerType,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -110,9 +155,45 @@ pub(crate) enum UniformKind {
     Matrix2,
     Matrix3,
     Matrix4,
+    Matrix2x3,
+    Matrix2x4,
+    Matrix3x2,
+    Matrix3x4,
+    Matrix4x2,
+    Matrix4x3,
     Int,
-    Sampler2D,
-    SamplerCube,
+    Int2,
+    Int3,
+    Int4,
+    Uint,
+    Uint2,
+    Uint3,
+    Uint4,
+    Bool,
+    Bool2,
+    Bool3,
+    Bool4,
+}
+
+impl UniformKind {
+    pub(crate) fn block_shape(self) -> (u32, u32) {
+        use UniformKind::*;
+        match self {
+            Float32 | Int | Uint | Bool => (1, 1),
+            Float32x2 | Int2 | Uint2 | Bool2 => (2, 1),
+            Float32x3 | Int3 | Uint3 | Bool3 => (3, 1),
+            Float32x4 | Int4 | Uint4 | Bool4 => (4, 1),
+            Matrix2 => (2, 2),
+            Matrix3 => (3, 3),
+            Matrix4 => (4, 4),
+            Matrix2x3 => (3, 2),
+            Matrix2x4 => (4, 2),
+            Matrix3x2 => (2, 3),
+            Matrix3x4 => (4, 3),
+            Matrix4x2 => (2, 4),
+            Matrix4x3 => (3, 4),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]

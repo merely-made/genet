@@ -32,12 +32,18 @@ fn retained_document_capabilities(find_reason: impl Into<String>) -> DocumentCap
 #[cfg(test)]
 #[path = "engines/tests/a11y_contract.rs"]
 mod a11y_contract_tests;
+#[cfg(feature = "livery")]
+mod authored_declarations;
 #[cfg(any(feature = "livery", feature = "scripted"))]
 mod clip;
 #[cfg(feature = "livery")]
 mod frames;
 #[cfg(feature = "livery")]
+mod host_mutations;
+#[cfg(feature = "livery")]
 mod livery;
+#[cfg(feature = "livery")]
+mod source_mount;
 #[cfg(feature = "scripted")]
 mod scripted;
 #[cfg(test)]
@@ -54,11 +60,12 @@ pub(crate) use clip::{
 pub(crate) use livery::EditableKind;
 #[cfg(feature = "livery")]
 pub use livery::{
+    AuthoredDispatchRefusal, AuthoredDocumentCallback, DeferredDocumentWork,
     LiveryDocumentSession, LiveryHostLayer, LiveryHostLayerFn, LiveryResourcePreparation,
     LiverySessionEngine, NestedScrollPaint, RootScrollPaint,
 };
 #[cfg(feature = "scripted")]
-pub use scripted::{ScriptedDocumentSession, ScriptedSessionEngine};
+pub use scripted::{AuthoredScriptedCallback, DeferredDomWork, ScriptedDocumentSession, ScriptedSessionEngine};
 
 /// Add the shared inert validation alert after document geometry is projected.
 #[cfg(feature = "livery")]
@@ -125,4 +132,15 @@ fn with_validation_alert(
         actions: Vec::new(),
     });
     DocumentA11yProjection::new(0, projection.support().clone(), root, nodes)
+}
+
+#[cfg(feature = "livery")]
+fn stylesheet_refusal(error: genet_livery::DraftRefusal) -> document_session_api::authoring_stylesheet::StylesheetEditRefusal {
+    use document_session_api::authoring_stylesheet::{StylesheetDraftProblem, StylesheetEditRefusal};
+    match error {
+        genet_livery::DraftRefusal::MissingSheet => StylesheetEditRefusal::MissingSheet,
+        genet_livery::DraftRefusal::InvalidDraft(diagnostics) => StylesheetEditRefusal::InvalidDraft(
+            diagnostics.into_iter().map(|diagnostic| StylesheetDraftProblem { bytes: diagnostic.bytes, message: diagnostic.message }).collect(),
+        ),
+    }
 }

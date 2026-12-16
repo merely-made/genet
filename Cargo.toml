@@ -4,7 +4,9 @@ members = [
     "components/shared/browsing-context",
     "components/media/examples",
     "components/shared/engine-observables-api",
+    "components/shared/webgl-api",
     "components/shared/document-session-api",
+    "components/shared/source-splice",
     "components/shared/paint-types",
     "components/shared/css-flow",
     "components/xpath",
@@ -27,6 +29,8 @@ members = [
     # Render-free live-document extraction and structured reader shapes.
     "components/fleece",
     "components/genet-text",
+    "components/genet-canvas2d",
+    "components/genet-fonts",
     # The content lanes as session engines (2026-07-10 session-engines plan):
     # static/scripted/smolweb retained documents, promoted out of pelt.
     "components/genet-cue-host",
@@ -62,6 +66,7 @@ members = [
     # Subresource Integrity, shared by netfetcher and genet-scripted (2026-11-14:
     # "sure, new crate."). No transport, so it builds for wasm32.
     "components/genet-sri",
+    "components/genet-idb",
     # The wire engines moved in from Murm on 2026-11-08 (mere cycle-breaks D20): Genet is their
     # only consumer, so HTTP/1-3 and WebSocket carriage (genet-wire, used by netfetcher) and the
     # WebRTC protocol leaf (genet-rtc, used by genet-webrtc) are Genet capabilities. History kept.
@@ -77,11 +82,10 @@ members = [
     # cambium-winit-a11y, cambium-genet-winit-host, cambium-genet-web-host,
     # cambium-nematic, meristem, sprigging), workbench and mere-surface-api
     # followed on 2026-09-03, under the same plan: they are application
-    # composition and a reusable UI surface, not web-platform behavior. They
-    # keep their published names, versions, and licenses, and speak genet's
-    # DOM, host, layout, paint, accessibility and input contracts from mere
-    # through downward-facing adapters. No member that stays depended on any
-    # of the eleven, so they left in one commit.
+    # composition and a reusable UI surface, not web-platform behavior.
+    # Their current home is cambium.git, including the renamed surface-api.
+    # The adapters consume Genet's DOM, host, layout, paint, accessibility
+    # and input contracts. The eleven left together in the original split.
     # The engine-management layer followed on 2026-09-03, under the same plan
     # and for the same reason: inker (the application-facing controller),
     # document-canvas, the scrying/graft/weld engine adapters, verso-tile,
@@ -118,7 +122,7 @@ default-members = ["ports/ortet"]
 # path, which genet-wpt absorbed. The platform compositor half of
 # servo-paint survives as components/genet-compositor. See
 # design_docs/2026-09-07_servo_cone_retirement_plan.md.
-exclude = [".cargo", "support/patches/regress-0.11.1", "support/patches/taffy"]
+exclude = [".cargo", "support/patches/html5ever", "support/patches/regress-0.11.1", "support/patches/taffy"]
 
 [workspace.package]
 version = "0.2.0"
@@ -207,7 +211,7 @@ headers = "0.4"
 hitrace = { version = "0.2.0", features = ["api-19", "tracing-rs"] }
 hkdf = "0.13"
 hmac = "0.13"
-html5ever = "0.40"
+html5ever = { version = "0.40.1", path = "support/patches/html5ever" }
 http = "1.4"
 http-body-util = "0.1"
 hyper = "1.9"
@@ -265,6 +269,7 @@ document-session-api = { version = ">=0.3.0,<0.4.0", path = "components/shared/d
 genet-documents = { version = ">=0.1.0,<0.2.0", path = "components/genet-documents", default-features = false }
 genet-document-resources = { version = ">=0.4.0,<0.5.0", path = "components/genet-document-resources" }
 genet-host-api = { version = ">=0.3.1,<0.4.0", path = "components/genet-host-api" }
+genet-idb = { version = ">=0.1.0,<0.2.0", path = "components/genet-idb" }
 genet-presenter = { version = ">=0.3.0,<0.4.0", path = "components/genet-render-host" }
 # Members choose their tier: `classic-vello` for page presentation, plain
 # `vello-cpu` for device-free canvas and worker builds.
@@ -286,9 +291,9 @@ rand = "0.9"
 rangemap = "1.7.1"
 raw-window-handle = "0.6"
 rayon = "1"
-read-fonts = ">=0.46.0"
+read-fonts = ">=0.47.0"
 regex = "1.12"
-resvg = "0.47.0"
+resvg = { version = "0.47.0", default-features = false }
 roxmltree = { version = "0.21", default-features = false }
 rsa = { version = "0.9.10", features = ["sha1", "sha2"] }
 rustc-hash = "2.1.2"
@@ -308,7 +313,7 @@ speexdsp-resampler = "0.1.0"
 # cascade's font-metrics provider resolves fonts identically to text layout).
 fontique = { package = "genet-fontique", version = ">=0.11.0", path = "support/patches/fontique" }
 fontsan = { version = "0.7.0", default-features = false, features = ["libz-sys", "wuff"] }
-skrifa = ">=0.49.0,<0.50.0"
+skrifa = ">=0.50.0,<0.51.0"
 smallvec = { version = "1.15", features = ["serde", "union"] }
 stacker = "0.1.21"
 string_cache = "0.9"
@@ -355,7 +360,7 @@ windows = { version = "0.62", features = [
 ] }
 winapi = "0.3"
 windows-sys = "0.61"
-winit = ">=0.31.0-beta.4"
+winit = ">=0.31.0-beta.5"
 wio = "0.2"
 x25519-dalek = { version = "2.0.1", features = ["static_secrets"] }
 xml5ever = "0.40"
@@ -403,6 +408,7 @@ servo-media-streams = { version = ">=0.2.0,<0.3.0", path = "components/media/str
 servo-media-traits = { version = ">=0.2.0,<0.3.0", path = "components/media/traits" }
 servo-media-webrtc = { version = ">=0.2.0,<0.3.0", path = "components/media/webrtc" }
 webgl_wgpu = { package = "genet-webgl", version = ">=0.2.0,<0.3.0", path = "components/webgl-wgpu" }
+webgl_api = { package = "genet-webgl-api", version = ">=0.2.0,<0.3.0", path = "components/shared/webgl-api" }
 xpath = { package = "genet-xpath", version = ">=0.2.1,<0.3.0", path = "components/xpath" }
 # End workspace-version dependencies - Don't change this comment, we grep for it in scripts!
 
@@ -507,7 +513,10 @@ sonic-rs = { path = "support/patches/sonic-rs-0.5.8" }
 
 [workspace.lints.rust]
 # `--cfg genet_vano` compiles the genet-vano test rows; genet-vano is a test-only dependency.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(genet_vano)"] }
+# `--cfg genet_no_form_patterns` treats every `pattern` attribute as satisfied, so
+# a build with no pattern-constrained forms (the read-only Graphshell viewer)
+# links no regex engine.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(genet_vano)", "cfg(genet_no_form_patterns)"] }
 
 [workspace.lints.clippy]
 missing_errors_doc = "warn"

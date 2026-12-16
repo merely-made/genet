@@ -320,11 +320,87 @@
   }
   DOM.formPrototype.submit = function () { DOM.ref(this, 'form'); submit(this, null, true, 0, 0); };
   DOM.formPrototype.requestSubmit = function (submitter) { DOM.ref(this, 'form'); submitter = submitter == null ? null : submitter; validateSubmitter(this, submitter); submit(this, submitter, false, 0, 0); };
-  function info(target) { if (!DOM.isElement(target)) return null; return Core.call(parse, undefined, [nativeInfo(DOM.nodeRef(target))]); }
-  function activate(target, event) { var s = info(target); if (!s || !s.submit || s.disabled) return; var form = DOM.owner(target); if (!form) return; var p = Core.get(positions, event); submit(form, target, false, p ? p[0] : 0, p ? p[1] : 0); }
-  function click(target, trusted, x, y) { DOM.elementRef(target); var s = info(target); if (s && s.disabled) return true; var event = DOM.pointer(trusted); Core.set(positions, event, [x, y]); return DOM.dispatch(target, event); }
-  DOM.htmlPrototype.click = function () { DOM.elementRef(this); if (Core.get(clicking, this)) return; Core.set(clicking, this, true); try { click(this, false, 0, 0); } finally { Core.delete(clicking, this); } };
-  function key(target, details) { var d = Core.call(parse, undefined, [details]); if (!DOM.key(target, d)) return false; if (d.down === false || d.key !== 'Enter' || d.alt || d.ctrl || d.meta || d.shift || !DOM.focused(target)) return true; var state = info(target); if (!state || !state.implicit || state.disabled) return true; var form = DOM.owner(target); if (!form) return true; var choice = nativeImplicit(DOM.ref(form, 'form')); if (choice === 'form') submit(form, null, false, 0, 0); else if (choice !== 'blocked') click(DOM.wrap(choice), true, 0, 0); return true; }
+  // Only the realm-specific effects of the native dispatch decision live here.
+  var reset = DOM.formPrototype.reset, toggles = Core.sharedMap('forms.toggles');
+  var postEvent = globalThis.__hostTask, taskEvents = globalThis.__agentTimers.eventTask;
+  var getControl = globalThis.__formControlGet, setControl = globalThis.__formControlSet;
+  Core.define(DOM.inputPrototype, 'indeterminate', {
+    configurable: true, enumerable: true,
+    get: function () { return getControl(DOM.ref(this, 'input'), 'indeterminate') === 'true'; },
+    set: function (value) { setControl(DOM.ref(this, 'input'), 'indeterminate', value ? 'true' : 'false'); }
+  });
+  function labelControl(label) { return DOM.wrap(getControl(DOM.ref(label, 'label'), 'labelControl')); }
+  Core.define(HTMLLabelElement.prototype, 'control', {
+    configurable: true, enumerable: true,
+    get: function () { return labelControl(this); }
+  });
+  Core.define(HTMLLabelElement.prototype, 'form', {
+    configurable: true, enumerable: true,
+    get: function () { var control = labelControl(this); return control ? DOM.owner(control) : null; }
+  });
+  function complete(op, target, event, trusted) {
+    if (op === 'i') {
+      DOM.fire(target, 'input', true, false, true);
+      DOM.fire(target, 'change', true, false, false);
+    } else if (op === 'l') {
+      click(target, trusted, 0, 0, trusted ? undefined : 'script');
+    } else if (op === 's' || op === 'r') {
+      var form = DOM.owner(target);
+      if (!form) return;
+      if (op === 'r') { Core.call(reset, form, []); return; }
+      var p = Core.get(positions, event);
+      submit(form, target, false, p ? p[0] : 0, p ? p[1] : 0);
+    } else if (op === 'o' || op === 'c') {
+      var entry = Core.get(toggles, target);
+      var next = op === 'o' ? 'open' : 'closed';
+      if (entry) { entry.newState = next; return; }
+      entry = Core.record();
+      entry.oldState = op === 'o' ? 'closed' : 'open';
+      entry.newState = next;
+      Core.set(toggles, target, entry);
+      postEvent(function () {
+        Core.delete(toggles, target);
+        taskEvents(function () { DOM.fire(target, 'toggle', false, false, false, entry); });
+      });
+    }
+  }
+  function click(target, trusted, x, y, source) {
+    DOM.elementRef(target);
+    if (nativeInfo(DOM.nodeRef(target), '', '') === 'disabled') return true;
+    var event = DOM.pointer(trusted);
+    Core.set(positions, event, [x, y]);
+    return DOM.dispatch(target, event, source);
+  }
+  DOM.htmlPrototype.click = function () {
+    DOM.elementRef(this);
+    if (Core.get(clicking, this)) return;
+    Core.set(clicking, this, true);
+    try { click(this, false, 0, 0, 'script'); } finally { Core.delete(clicking, this); }
+  };
+  var spaceTarget = null;
+  function key(target, details) {
+    var d = Core.call(parse, undefined, [details]);
+    var space = d.key === ' ', down = d.down !== false, armed = spaceTarget === target;
+    if (space && (!down || !d.repeat)) spaceTarget = null;
+    if (!DOM.key(target, d)) return false;
+    if (down && !d.alt && !d.ctrl && !d.meta && (d.key === 'Enter' || d.key.length === 1)) {
+      if (!DOM.key(target, d, true)) return false;
+    }
+    if (d.alt || d.ctrl || d.meta || d.shift || !DOM.focused(target)) return true;
+    if (!DOM.isElement(target)) return true;
+    var phase = down ? (d.repeat ? 'repeat' : 'down') : (armed ? 'release' : 'up');
+    var action = nativeInfo(DOM.nodeRef(target), d.key, phase);
+    if (action === 'arm') spaceTarget = target;
+    else if (action === 'click') click(target, true, 0, 0);
+    else if (action === 'implicit') {
+      var form = DOM.owner(target);
+      if (!form) return true;
+      var choice = nativeImplicit(DOM.ref(form, 'form'));
+      if (choice === 'form') submit(form, null, false, 0, 0);
+      else if (choice !== 'blocked') click(DOM.wrap(choice), true, 0, 0);
+    }
+    return true;
+  }
   Core.define(DOM.inputPrototype, 'files', { configurable: true, enumerable: true, get: function () { var state = refreshSelection(DOM.ref(this, 'input')); return state === null ? null : state.list; }, set: function (value) { var ref = DOM.ref(this, 'input'); if (value === null) return; var q = copyList(fileListValues(value)); if (nativeReplace(ref, value) === 'true') selectedState(ref).files = q; } });
   function encode(fd, encoding, kind) { record(fdSlots, fd, 'FormData'); var r = Core.call(parse, undefined, [nativeEncode(fd, encoding, kind)]); var result = Core.record(); result.bytes = bytesFromArray(r.bytes); result.type = r.type; return result; }
   var Ops = Core.record(); Ops.isBlob = function (x) { return Core.has(blobSlots, x); }; Ops.isFile = function (x) { return Core.has(fileSlots, x); }; Ops.isData = function (x) { return Core.has(fdSlots, x); }; Ops.isList = function (x) { return Core.has(listSlots, x); }; Ops.listValues = fileListValues; Ops.makeList = function (q) { var copy = list(); for (var i = 0; i < q.length; i++) add(copy, q[i]); return makeFileList(function () { return copy; }); };
@@ -339,7 +415,13 @@
     else if (kind === 'fd') { q = record(fdSlots, value, 'FormData'); for (var i = 0; i < q.length; i++) out += (i ? ',' : '') + '{"name":' + quote(q[i].name) + ',' + (Core.has(fileSlots, q[i].value) ? '"file":' + fileWire(q[i].value) : '"text":' + quote(q[i].value)) + '}'; }
     else throw new TE('Unknown private operation'); return out + ']';
   };
-  Ops.activation = activate; Ops.activationTarget = function (target) { var s = info(target); return s && s.submit; }; Ops.click = click; Ops.hostClick = function(target,x,y) { DOM.nodeRef(target); if (DOM.isElement(target)) return click(target,true,x,y); return DOM.dispatch(target,DOM.pointer(true)); }; Ops.key = key;
+  Ops.complete = complete; Ops.click = click; Ops.key = key;
+  Ops.blur = function () { spaceTarget = null; };
+  Ops.hostClick = function(target,x,y) {
+    DOM.nodeRef(target);
+    if (DOM.isElement(target)) return click(target,true,x,y,'host');
+    return DOM.dispatch(target,DOM.pointer(true),'host');
+  };
   Ops.event = creatorFormEvent; DOM.complete(Ops); globalThis.__formsPrivate = Ops;
   var interfaces = { Blob: Blob, File: File, FileList: FileList, DataTransfer: DataTransfer, DataTransferItem: DataTransferItem, DataTransferItemList: DataTransferItemList, FormData: FormData, SubmitEvent: SubmitEvent, FormDataEvent: FormDataEvent };
   var lengths = { Blob: 0, File: 2, FileList: 0, DataTransfer: 0, DataTransferItem: 0, DataTransferItemList: 0, FormData: 0, SubmitEvent: 1, FormDataEvent: 2 };

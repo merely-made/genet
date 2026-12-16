@@ -1,0 +1,8 @@
+{
+  "conformance/more/functions/readPixelsBadArgs.html": "opengl_logo.jpg",
+  "conformance/more/functions/texImage2DHTML.html": "thunderbird-logo-64x64.png",
+  "conformance/more/functions/texSubImage2DHTML.html": "thunderbird-logo-64x64.png",
+  "conformance/textures/misc/origin-clean-conformance.html": "opengl_logo.jpg",
+  "conformance/textures/misc/origin-clean-conformance-offscreencanvas.html": "opengl_logo.jpg",
+  "conformance2/textures/misc/origin-clean-conformance-offscreencanvas.html": "opengl_logo.jpg"
+}

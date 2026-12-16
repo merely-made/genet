@@ -32,11 +32,14 @@ usage: ortet --url <address> [options]
   --trust-ca <pem>     Also trust the certificates in this PEM file for https,
                        e.g. a test server's own CA (WPT's tools/certs/cacert.pem).
   --rtc-bind <IP>     Concrete local RTC address (default 127.0.0.1; host candidates only).
+  --canvas-gpu        Draw 2D canvases on the GPU (default: the CPU).
   --retain-nested-paint Try retained paint for one nested scrollport.
   --retain-root-paint  Try retained root-scroll paint in native Livery.
   --size <WxH>         Window size in physical pixels (default 960x640).
   --frames <N>         Present N frames, then exit once any receipt condition matches.
   --artifact <path>    Write the captured frame as a PNG and print its digest.
+  --authoring-guide <x>,<y>
+                      Draw the box model and text caret at a viewport point.
   --a11y-dump <path>   Append every accessibility projection this run publishes
                        to a text file, one block per revision. A receipt reads
                        the role, name, actions and viewport bounds of the nodes
@@ -54,7 +57,7 @@ usage: ortet --url <address> [options]
   --mutate <list>      Apply a deterministic host-driven DOM mutation every
                        frame, with no script engine in the session. Streams are
                        separated by ';' and shaped <id-prefix>:<op>[:<per-frame>],
-                       with <op> one of style, class or child.
+                       with <op> one of style, class, text or child.
                        e.g. --mutate 'ctl:style:4; view:style; ctl:child'
   --timing-json <path> Write the per-frame phase receipt: actual work
                        (mutate, frame, raster, compose) and presentation wait
@@ -109,11 +112,14 @@ pub struct Config {
     pub engine: EngineChoice,
     pub webdriver: Option<u16>,
     pub rtc_bind: std::net::IpAddr,
+    /// Element canvases draw on the GPU (R1: the CPU is the default).
+    pub canvas_gpu: bool,
     pub size: (u32, u32),
     pub retain_root_paint: bool,
     pub retain_nested_paint: bool,
     pub frames: Option<u32>,
     pub artifact: Option<PathBuf>,
+    pub authoring_guide: Option<[f32; 2]>,
     /// Where to append the accessibility projections this run publishes. This
     /// is a receipt seam beside `--artifact`, not a live API: it lets a headed
     /// receipt read the projection the host actually advertised at the frame
@@ -156,11 +162,13 @@ where
     let mut engine = EngineChoice::default();
     let mut webdriver = None;
     let mut rtc_bind: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    let mut canvas_gpu = false;
     let mut size = DEFAULT_SIZE;
     let mut retain_root_paint = false;
     let mut retain_nested_paint = false;
     let mut frames = None;
     let mut artifact = None;
+    let mut authoring_guide = None;
     let mut a11y_dump = None;
     let mut expect_heading = None;
     let mut receipt_timeout = std::time::Duration::from_millis(DEFAULT_RECEIPT_TIMEOUT_MS);
@@ -187,6 +195,7 @@ where
                 rtc_bind = value("--rtc-bind")?.parse().map_err(|_| "--rtc-bind requires an IP address")?;
                 if rtc_bind.is_unspecified() { return Err("--rtc-bind requires a concrete IP address".into()); }
             },
+            "--canvas-gpu" => canvas_gpu = true,
             "--size" => size = parse_size(&value("--size")?)?,
             "--retain-root-paint" => retain_root_paint = true,
             "--retain-nested-paint" => retain_nested_paint = true,
@@ -201,6 +210,7 @@ where
                 frames = Some(count);
             },
             "--artifact" => artifact = Some(PathBuf::from(value("--artifact")?)),
+            "--authoring-guide" => authoring_guide = Some(parse_guide_point(&value("--authoring-guide")?)?),
             "--a11y-dump" => a11y_dump = Some(PathBuf::from(value("--a11y-dump")?)),
             "--expect-heading" => expect_heading = Some(value("--expect-heading")?),
             "--timeout-ms" => {
@@ -241,11 +251,13 @@ where
         engine,
         webdriver,
         rtc_bind,
+        canvas_gpu,
         size,
         retain_root_paint,
         retain_nested_paint,
         frames,
         artifact,
+        authoring_guide,
         a11y_dump,
         expect_heading,
         receipt_timeout,
@@ -317,6 +329,14 @@ fn parse_action(step: &str) -> Result<Action, String> {
         }),
         other => Err(format!("unknown action {other}")),
     }
+}
+
+fn parse_guide_point(raw: &str) -> Result<[f32; 2], String> {
+    let invalid = || format!("--authoring-guide wants two finite coordinates, got {raw}");
+    let (x, y) = raw.split_once(',').ok_or_else(invalid)?;
+    let x: f32 = x.trim().parse().map_err(|_| invalid())?;
+    let y: f32 = y.trim().parse().map_err(|_| invalid())?;
+    (x.is_finite() && y.is_finite()).then_some([x, y]).ok_or_else(invalid)
 }
 
 /// Turn what the user typed into an address the fetch lanes and `resolve_href`

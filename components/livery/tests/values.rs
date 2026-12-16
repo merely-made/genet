@@ -12,7 +12,7 @@ use livery::values::{
     Alignment, AnimationDelay, AnimationName, AspectRatio, BackgroundAttachment, BackgroundBox,
     BackgroundImage, BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderCollapse,
     BorderStyle, BorderWidth, BoxDecorationBreak, BoxShadow, BoxSizing, BreakAfter, BreakBefore, BreakInside,
-    CaptionSide, Clear, ClipPath, Color, ColumnCount, ColumnFill, ColumnWidth, Contain,
+    CaptionSide, Clear, ClipPath, Color, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain,
     ContainIntrinsicSize, CssValue, Direction, Display, Duration, EmptyCells, FlexBasis,
     FlexDirection, FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSettings, FontSize,
     FontStyle, FontVariantLigatures, FontWeight, Gap, Inset, Interpolate, LengthPercentage,
@@ -55,6 +55,11 @@ fn k6a_fragmentation_values_enforce_css_grammars() {
     ] {
         assert_round_trip::<ColumnWidth>(value);
     }
+    for value in ["none", "all"] {
+        assert_round_trip::<ColumnSpan>(value);
+    }
+    assert!("2".parse::<ColumnSpan>().is_err());
+    assert!("auto".parse::<ColumnSpan>().is_err());
     for value in ["auto", "balance", "balance-all"] {
         assert_round_trip::<ColumnFill>(value);
     }

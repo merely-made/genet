@@ -22,6 +22,19 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlOwner {
     }
 }
 
+pub(crate) struct PublishFocus;
+impl<E: ScriptEngine> NativeFn<E> for PublishFocus {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let value = cx.arg(0);
+        if let Some(node) = cx.owned_node(&value)? {
+            node.with_host(|host| {
+                host.focused_node = (node.id() != host.dom.document()).then_some(node.id());
+            });
+        }
+        Ok(cx.make_null())
+    }
+}
+
 pub(crate) struct FormControlGet;
 impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -31,7 +44,40 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
         };
         let key_value = cx.arg(1);
         let key = cx.value_to_string(&key_value)?;
+        if let Some(action) = key.strip_prefix("focus:") {
+            let target = node.with_dom(|dom| {
+                let scope = genet_events::focus::FocusScope::new(dom, dom.document());
+                let id = node.id();
+                match action {
+                    "resolve" => scope.resolve(id),
+                    "pointer" => scope.pointer(id),
+                    "available" => scope.available(id).then_some(id),
+                    "current" => scope.focusable(id).then_some(id),
+                    "next" | "previous" => scope.sequential(
+                        (id != dom.document()).then_some(id), action == "previous", true
+                    ),
+                    _ => None,
+                }
+            });
+            return match target {
+                Some(id) => reflect_pinned::<E>(cx, id.raw() as u64),
+                None => Ok(cx.make_null()),
+            };
+        }
+        if key == "labelControl" {
+            return match node.with_dom(|dom| dom.label_control(node.id())) {
+                Some(id) => reflect_pinned::<E>(cx, id.raw() as u64),
+                None => Ok(cx.make_null()),
+            };
+        }
         let value = node.with_dom(|dom| {
+            if key == "tabIndex" {
+                let scope = genet_events::focus::FocusScope::new(dom, dom.document());
+                return Some(scope.tab_index(node.id()).to_string());
+            }
+            if key == "labelable" {
+                return Some(dom.is_labelable(node.id()).to_string());
+            }
             if key == "kind" {
                 return dom
                     .element_name(node.id())
@@ -70,6 +116,7 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
             let state = dom.form_control_state(node.id())?;
             match key.as_str() {
                 "checked" => Some(state.checked.to_string()),
+                "indeterminate" => Some(dom.input_indeterminate(node.id()).to_string()),
                 "selectionStart" => state.selection_start.map(|v| v.to_string()),
                 "selectionEnd" => state.selection_end.map(|v| v.to_string()),
                 "selectionDirection" if state.selection_start.is_some() => Some(
@@ -111,6 +158,10 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlSet {
                     return Some("TypeError");
                 }
                 dom.set_form_control_checked(node.id(), value == "true");
+                None
+            },
+            "indeterminate" => {
+                dom.set_input_indeterminate(node.id(), value == "true");
                 None
             },
             "selectedIndex" => {
@@ -346,6 +397,7 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlListCount {
         let kind = cx.value_to_string(&kind_value)?;
         let count = node.with_dom(|dom| match kind.as_str() {
             "form" => dom.associated_form_controls(node.id()).len(),
+            "labels" => dom.control_labels(node.id()).len(),
             "select" => dom.select_options(node.id()).len(),
             _ => 0,
         });
@@ -370,6 +422,7 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlListItem {
         let item = node.with_dom(|dom| {
             let controls = match kind.as_str() {
                 "form" => dom.associated_form_controls(node.id()),
+                "labels" => dom.control_labels(node.id()),
                 "select" => dom.select_options(node.id()),
                 _ => return None,
             };

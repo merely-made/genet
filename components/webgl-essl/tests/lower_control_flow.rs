@@ -227,8 +227,9 @@ void main() {
 
 #[test]
 fn while_loop_with_local_counter_lowers() {
-    let src = r#"
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform vec4 u_color;
 void main() {
     vec4 acc = vec4(0.0);
@@ -237,7 +238,7 @@ void main() {
         acc = acc + u_color;
         ++i;
     }
-    gl_FragColor = acc;
+    color = acc;
 }
 "#;
     let wgsl = compile(src, ShaderStage::Fragment).expect("compile").wgsl;
@@ -380,12 +381,10 @@ void main() {
     assert!(r.wgsl.contains("for") || r.wgsl.contains("loop"));
 }
 
-/// Audit #6: same-named locals of different types in two if
-/// branches. Multiple paths fail: (a) the dedup keeps only the
-/// first type's `OpVariable`, (b) `float(int)` isn't a
-/// constructor today. Pinned at whichever stage rejects first.
+/// Branch-scoped locals with the same name have independent types;
+/// the integer branch converts only at the output vector constructor.
 #[test]
-fn same_named_locals_in_if_branches_with_different_types_does_not_lower() {
+fn same_named_locals_in_if_branches_with_different_types_lower() {
     let src = r#"
 precision mediump float;
 uniform float a;
@@ -400,14 +399,14 @@ void main() {
     }
 }
 "#;
-    let err = compile(src, ShaderStage::Fragment).unwrap_err();
-    assert!(
-        matches!(
-            err,
-            webgl_essl::CompileError::Lower(_) | webgl_essl::CompileError::Check(_)
-        ),
-        "got: {err:?}"
-    );
+    let result = compile(src, ShaderStage::Fragment).expect("compile");
+    let has_local_type = |ty| {
+        result.wgsl.lines().map(str::trim_start).any(|line| {
+            line.starts_with("var ") && line.rsplit_once(": ").is_some_and(|(_, kind)| kind == ty)
+        })
+    };
+    assert!(has_local_type("f32;"), "{}", result.wgsl);
+    assert!(has_local_type("i32;"), "{}", result.wgsl);
 }
 
 /// HAPPY (resolved). `continue;` inside a loop body branches to
@@ -541,19 +540,16 @@ void main() {
     );
 }
 
-/// Audit #11: `while (true)` infinite loop with a writing body.
-/// Appendix A's for-loop shape rules don't apply to `while`, so
-/// the degenerate-but-legal condition lowers cleanly. The merge
-/// block is structurally reachable but dynamically unreachable,
-/// which SPIR-V permits.
 #[test]
-fn while_true_infinite_loop_lowers() {
-    let src = r#"
+fn constant_while_condition_lowers_in_essl300() {
+    let src = r#"#version 300 es
 precision mediump float;
+out vec4 color;
 uniform vec4 u_color;
 void main() {
     while (true) {
-        gl_FragColor = u_color;
+        color = u_color;
+        break;
     }
 }
 "#;

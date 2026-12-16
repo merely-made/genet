@@ -5,11 +5,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-
+#[cfg(feature = "livery")]
+mod page_defaults;
 #[cfg(feature = "livery")]
 #[path = "tests/text_input.rs"]
 mod text_input_tests;
-
 use std::any::Any;
 
 use document_session_api::session_engine::SessionRegistry;

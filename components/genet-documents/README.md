@@ -51,3 +51,46 @@ Construction seams (fetchers, cookie jars, themes) live on the engine at
 registration; the spawn request stays plain data. The session wrappers are
 public for hosts with richer seams. Unpublished: this crate rides genet's
 in-tree components; consume it as a git dependency.
+
+## Set paper and ink on a live Livery session
+
+Enable the `livery` feature. After spawning, downcast the boxed session through
+`session.as_any().downcast_mut::<genet_documents::LiveryDocumentSession>()`.
+Apply all three inputs before the first frame and when a setting changes:
+
+```rust
+use genet_documents::LiveryDocumentSession;
+use genet_livery::{Color, ColorScheme, NormalScheme, PageColors, PageDefaults};
+
+fn apply_colors(session: &mut LiveryDocumentSession, mode: ColorScheme, enabled: bool) -> bool {
+    let pair = PageDefaults {
+        light: PageColors {
+            paper: Color::srgb8(244, 239, 227, 1.0),
+            ink: Color::srgb8(35, 33, 28, 1.0),
+        },
+        dark: PageColors {
+            paper: Color::srgb8(22, 24, 28, 1.0),
+            ink: Color::srgb8(230, 227, 220, 1.0),
+        },
+    };
+    let mut changed = session.set_preferred_color_scheme(mode);
+    changed |= session.set_normal_scheme(NormalScheme::Light);
+    changed |= session.set_page_defaults(enabled.then_some(pair));
+    changed
+}
+```
+
+Schedule a frame when the result is true. Each setter invalidates the
+document only when its value changes. The host preference drives top-level
+media queries. `NormalScheme::Light` keeps undeclared scheme defaults light
+on partly styled pages. `NormalScheme::HostPreference` is the original
+fallback. Clearing the pair leaves the other settings intact.
+
+`page_is_unstyled()` reports eligibility for the enabled pair. Matching any
+author `color`, `background-color` or `background-image` on the root or first
+HTML body disables both replacements, including inline and legacy colour
+hints. A descendant-only background can still contrast poorly with inherited
+ink. The link and control system colours are unchanged. A bare link can
+still inherit ink: the UA sheet does not assign it `LinkText`. Iframes take
+their preference from the embedding element, independently of this opt-in,
+and never inherit the pair.

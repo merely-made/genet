@@ -36,6 +36,9 @@ mod grid_items;
 mod grid_run;
 #[cfg(test)]
 mod grid_tests;
+mod promotion;
+mod table_rows;
+mod retained_geometry;
 mod run;
 #[cfg(test)]
 mod tests;
@@ -151,6 +154,7 @@ struct AlgorithmNode {
     flex_content_base_probe_active: bool,
     intrinsic_inline_sizes: Option<IntrinsicSizes>,
     table_wrapper_inline_size: Option<f32>,
+    table_rows: Option<Box<crate::multicol::TableRows>>,
     style: Style,
     /// Whether the caller attached a measure context. The context itself is
     /// stored beside the node so the algorithms never depend on its type.
@@ -179,6 +183,8 @@ struct AlgorithmNode {
     baselines: Baselines,
     sequential_multicol: Option<SequentialMulticolInput>,
     columns: Option<crate::BlockColumnInput>,
+    spans_columns: bool,
+    span_slice: promotion::SpanSlice,
     column_break_avoidance: crate::ColumnBreakAvoidance,
     column_layout: Option<Box<crate::BlockColumnLayout>>,
     column_lines: crate::ColumnLineMeasure,
@@ -312,6 +318,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             flex_content_base_probe_active: false,
             intrinsic_inline_sizes: None,
             table_wrapper_inline_size: None,
+            table_rows: None,
             style,
             has_context: context.is_some(),
             vertical_leaf_intrinsics: false,
@@ -329,6 +336,8 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             baselines: Baselines::default(),
             sequential_multicol: None,
             columns: None,
+            spans_columns: false,
+            span_slice: promotion::SpanSlice::default(),
             column_break_avoidance: crate::ColumnBreakAvoidance::default(),
             column_layout: None,
             column_lines: crate::ColumnLineMeasure::default(),
@@ -422,6 +431,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             fixed_leaf_intrinsics_enabled: false,
             record_column_lines: false,
             column_block_limit: None,
+            column_block_start: 0.0,
         };
         let result = run.measure_intrinsic_inline_subtree(id, None).ok();
         run.tree.nodes[id.index()].block_style = original_style;
@@ -441,6 +451,10 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
 
     pub fn set_block_columns(&mut self, id: AlgorithmNodeId, columns: crate::BlockColumnInput) {
         self.nodes[id.index()].columns = Some(columns);
+    }
+
+    pub fn set_column_span_all(&mut self, id: AlgorithmNodeId) {
+        self.nodes[id.index()].spans_columns = true;
     }
 
     pub fn set_column_break_avoidance(
@@ -579,27 +593,7 @@ impl AlgorithmCore {
         &mut self.nodes[id.index()].style
     }
 
-    /// Publish a table algorithm's used grid width to its generated wrapper.
-    ///
-    /// Backend root setup may offer the containing width as a provisional
-    /// known dimension. The table grid is the standards-owned authority for
-    /// its wrapper's border-edge width, so this explicit carrier outranks that
-    /// provisional value when Buckram admits the wrapper as a block child.
-    pub fn set_table_wrapper_inline_size(&mut self, id: AlgorithmNodeId, size: f32) {
-        assert!(
-            size.is_finite() && size >= 0.0,
-            "a table wrapper inline size must be finite and non-negative"
-        );
-        let node = &mut self.nodes[id.index()];
-        node.table_wrapper_inline_size = Some(size);
-        let size = BlockSizeValue::Length(FlowLength::px(size));
-        if node.block_style.flow.is_horizontal() {
-            node.block_style.size.width = size;
-        } else {
-            node.block_style.size.height = size;
-        }
-        node.cache.clear();
-    }
+
 
     /// Admit this direct flex/grid child to the renderer's static-position
     /// provider. Buckram selects the narrow participation boundary and keeps
@@ -904,16 +898,6 @@ impl AlgorithmCore {
         &self.nodes[id.index()].children
     }
 
-    pub fn layout(&self, id: AlgorithmNodeId) -> AlgorithmLayout {
-        let layout = self.nodes[id.index()].final_layout;
-        AlgorithmLayout {
-            x: layout.location.x,
-            y: layout.location.y,
-            width: layout.size.width,
-            height: layout.size.height,
-        }
-    }
-
     /// The formatting coordinate assigned before CSS positioning applies
     /// insets. This carries a formatter output into Buckram's K5 positioning
     /// pass; it does not expose backend node identity or parent selection.
@@ -1185,6 +1169,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             fixed_leaf_intrinsics_enabled: false,
             record_column_lines: false,
             column_block_limit: None,
+            column_block_start: 0.0,
         };
         compute_root_layout(&mut run, root.into_taffy(), available);
         round_layout(&mut run, root.into_taffy());

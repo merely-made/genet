@@ -40,13 +40,13 @@ impl ParallelShaping {
     pub(super) fn shape(
         &mut self,
         keys: &[ShapeKey],
-        fonts: &parley::FontContext,
+        fonts: &genet_fonts::FontSet,
         timing: bool,
     ) -> Vec<(UnbrokenText, u64)> {
         let pool = self.pool.as_ref().expect("admitted pool");
         let slots = keys.len().min(pool.current_num_threads());
         self.workers.resize_with(slots, || ShapeWorker {
-            font_context: fonts.clone(),
+            fonts: fonts.clone(),
             layout_context: parley::LayoutContext::new(),
         });
         let next = AtomicUsize::new(0);

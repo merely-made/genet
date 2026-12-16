@@ -153,7 +153,7 @@ fn borrowed_input_checks_nonempty_spans_and_current_slots() {
     first.font_family = CssFontFamily::Named("first face".into());
     let spans = vec![SourceSpan {
         first_letter: false,
-        selectable: true,
+        kind: SpanKind::Text,
         source: Some(1u8),
         owners: vec![1],
         style: first.clone(),

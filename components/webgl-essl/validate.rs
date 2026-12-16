@@ -27,18 +27,16 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use crate::ast::{
-    BinOp, Expr, ExternalDecl, ForInit, FunctionDef, GlobalDecl, LocalDecl, PrecisionDecl, Stmt,
-    TranslationUnit, TypeKind, UnaryOp,
-};
+mod constants;
+mod stage_locations;
+mod uniform_packing;
 
-/// WebGL 1 §6.4 minimum-guaranteed packing limits. Real
-/// implementations may support more; these are the floors a shader
-/// must respect to be portable.
-const MAX_VERTEX_ATTRIBS: u32 = 8;
-const MAX_VARYING_VECTORS: u32 = 8;
-const MAX_VERTEX_UNIFORM_VECTORS: u32 = 128;
-const MAX_FRAGMENT_UNIFORM_VECTORS: u32 = 16;
+pub(crate) use constants::{ConstantBindings, lvalue_name, modified_name};
+
+use crate::ast::{
+    BinOp, Expr, ExternalDecl, ForInit, FunctionDef, GlobalDecl, LocalDecl, MAX_EXPR_NODES,
+    PrecisionDecl, Stmt, TranslationUnit, TypeKind, UnaryOp,
+};
 
 /// Slot count for a single declaration of the given type, with no
 /// inter-decl packing. Conservative: scalars and vec_n cost one vec4
@@ -47,21 +45,21 @@ const MAX_FRAGMENT_UNIFORM_VECTORS: u32 = 16;
 /// each storage class.
 fn slot_count_for(ty: TypeKind) -> u32 {
     match ty {
-        TypeKind::Bool | TypeKind::Int | TypeKind::Float => 1,
+        TypeKind::Bool | TypeKind::Int | TypeKind::Uint | TypeKind::Float => 1,
         TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4 => 1,
         TypeKind::Bvec2 | TypeKind::Bvec3 | TypeKind::Bvec4 => 1,
-        TypeKind::Ivec2 | TypeKind::Ivec3 | TypeKind::Ivec4 => 1,
-        TypeKind::Mat2 => 2,
-        TypeKind::Mat3 => 3,
-        TypeKind::Mat4 => 4,
-        TypeKind::Void | TypeKind::Sampler2D | TypeKind::SamplerCube => 0,
-        // Conservative: count a struct as 1 vec4 slot. Real
-        // packing follows the struct's field layout; first-pass
-        // tolerates over-counting if anything (rarely a packing
-        // hazard for small uniform structs).
+        TypeKind::Ivec2
+        | TypeKind::Ivec3
+        | TypeKind::Ivec4
+        | TypeKind::Uvec2
+        | TypeKind::Uvec3
+        | TypeKind::Uvec4 => 1,
+        TypeKind::Void => 0,
         TypeKind::Struct(_) => 1,
+        _ => ty.matrix_dimensions().map_or(0, |(columns, _)| columns),
     }
 }
+
 use crate::span::{Span, line_column};
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
@@ -72,6 +70,63 @@ use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 pub enum ShaderStage {
     Vertex,
     Fragment,
+}
+
+/// Hardware-backed limits for the two ESSL location-qualified interfaces.
+#[derive(Debug, Clone, Copy)]
+pub struct StageLocationLimits {
+    pub vertex_attributes: u32,
+    pub fragment_outputs: u32,
+}
+
+impl Default for StageLocationLimits {
+    fn default() -> Self {
+        Self {
+            vertex_attributes: 16,
+            fragment_outputs: 8,
+        }
+    }
+}
+
+impl StageLocationLimits {
+    pub(crate) fn max_draw_buffers(self, version: u32) -> i32 {
+        if version == 100 {
+            // The legacy language only exposes gl_FragData[0].
+            1
+        } else {
+            i32::try_from(self.fragment_outputs).unwrap_or(i32::MAX)
+        }
+    }
+}
+
+/// Effective per-stage capacity for uniforms outside named blocks.
+#[derive(Debug, Clone, Copy)]
+pub struct UniformVectorLimits {
+    pub vertex: u32,
+    pub fragment: u32,
+}
+
+impl UniformVectorLimits {
+    pub fn portable(version: u32) -> Self {
+        if version == 100 {
+            Self {
+                vertex: 128,
+                fragment: 16,
+            }
+        } else {
+            Self {
+                vertex: 256,
+                fragment: 224,
+            }
+        }
+    }
+
+    fn for_stage(self, stage: ShaderStage) -> u32 {
+        match stage {
+            ShaderStage::Vertex => self.vertex,
+            ShaderStage::Fragment => self.fragment,
+        }
+    }
 }
 
 /// Run the validator over a parsed translation unit, producing the
@@ -88,8 +143,8 @@ pub enum ShaderStage {
 /// annotations; rules R9 / R10 use them to gate switch-discriminant
 /// and case-value typing.
 pub fn validate(tu: &TranslationUnit, source: &str, stage: ShaderStage) -> ValidationResult {
-    let check_result = crate::check::check(tu);
-    validate_with_types(tu, source, stage, &check_result.types)
+    let check_result = crate::check::check_in_stage(tu, stage);
+    validate_with_types(tu, source, stage, &check_result)
 }
 
 /// Validate using the type facts retained by the compiler's check phase.
@@ -97,11 +152,32 @@ pub(crate) fn validate_with_types(
     tu: &TranslationUnit,
     source: &str,
     stage: ShaderStage,
-    types: &std::collections::HashMap<Span, TypeKind>,
+    checked: &crate::check::CheckResult,
 ) -> ValidationResult {
-    let mut v = ValidatorVisitor::new(stage, types.clone(), tu.version);
+    validate_with_limits(
+        tu,
+        source,
+        stage,
+        checked,
+        crate::shader_constants::ShaderConstants::new(
+            tu.effective_version(),
+            StageLocationLimits::default(),
+            UniformVectorLimits::portable(tu.effective_version()),
+        )
+        .limits,
+    )
+}
+
+pub(crate) fn validate_with_limits(
+    tu: &TranslationUnit,
+    source: &str,
+    stage: ShaderStage,
+    checked: &crate::check::CheckResult,
+    limits: crate::ContextShaderLimits,
+) -> ValidationResult {
+    let mut v = ValidatorVisitor::new(stage, checked, tu);
     walk_translation_unit(&mut v, tu);
-    v.finalize(tu, source)
+    v.finalize(tu, source, limits)
 }
 
 #[derive(Debug, Default)]
@@ -139,10 +215,14 @@ pub enum Severity {
 pub enum WebGlDiagnosticKind {
     /// User function is part of a recursive cycle. ESSL 1.00 §6.1
     /// "Recursion is not allowed."
-    Recursion { cycle: Vec<String> },
+    Recursion {
+        cycle: Vec<String>,
+    },
     /// `discard` used outside a fragment shader. ESSL 1.00 §6.4
     /// reserves discard for fragment shaders.
-    DiscardOutsideFragment { function: String },
+    DiscardOutsideFragment {
+        function: String,
+    },
     /// No `main` function defined; every shader must have one.
     MainNotDefined,
     /// `main` is defined but with the wrong signature; spec mandates
@@ -155,26 +235,44 @@ pub enum WebGlDiagnosticKind {
     /// (ESSL 1.00 Appendix A §4): a counter-style loop with
     /// integer / float init, comparison cond against a constant, and
     /// loop-var increment / decrement step.
-    ForLoopAppendixA { what: &'static str },
+    ForLoopAppendixA {
+        what: &'static str,
+    },
+    UnsupportedEssl100Loop {
+        syntax: &'static str,
+    },
+    MixedLegacyFragmentOutputs,
     /// User declaration of an identifier reserved for the
     /// implementation. Names beginning with `gl_`, `webgl_`,
     /// `_webgl_`, or containing `__` are reserved (ESSL 1.00 §3.7).
-    ReservedIdentifier { name: String, reason: &'static str },
-    /// Expression has more AST nodes than the per-expression complexity
-    /// cap allows. Mirrors ANGLE's `limitExpressionComplexity`
-    /// `CompileOptions` flag; the default cap is hardcoded today.
-    ExpressionTooComplex { count: usize, limit: usize },
+    ReservedIdentifier {
+        name: String,
+        reason: &'static str,
+    },
+    /// Expression has more operations than the per-expression work bound.
+    ExpressionTooComplex {
+        count: usize,
+        limit: usize,
+    },
     /// Call chain reachable from a user function exceeds the call
     /// stack depth cap. Mirrors ANGLE's `limitCallStackDepth` flag.
-    CallStackTooDeep { depth: usize, limit: usize },
+    CallStackTooDeep {
+        depth: usize,
+        limit: usize,
+    },
     /// Fragment-stage declaration of a float-family type with no
     /// precision qualifier and no preceding `precision <q> float;`
     /// default. ESSL 1.00 §4.5.3: "The fragment language has no
     /// default precision qualifier for floating point types."
-    PrecisionMissingForFloat { name: String, ty: TypeKind },
+    PrecisionMissingForFloat {
+        name: String,
+        ty: TypeKind,
+    },
     /// `switch` discriminant did not resolve to an integer type
     /// (ESSL 3.00 §6.5: "The init-expression must be of type int").
-    SwitchDiscriminantNotInt { actual: TypeKind },
+    SwitchDiscriminantNotInt {
+        actual: TypeKind,
+    },
     /// `case <value>:` label's value is not a literal integer
     /// constant (ESSL 3.00 §6.5: case labels must be integer
     /// constant expressions). The first-pass implementation only
@@ -182,26 +280,38 @@ pub enum WebGlDiagnosticKind {
     CaseValueNotIntegerConstant,
     /// Two `case` labels inside the same switch share the same
     /// integer value.
-    DuplicateCaseValue { value: i64 },
+    DuplicateCaseValue {
+        value: i64,
+    },
     /// `arr[<expr>]` where `<expr>` is neither a literal integer
     /// constant nor an active loop induction variable. ESSL 1.00
     /// Appendix A restricts WebGL 1 array indexing to constant-
     /// index-expressions. ESSL 3.00 relaxes this; the rule is
     /// gated to ESSL 1.00 source.
     IndirectArrayIndex,
+    Essl300IntegerOperator,
+    NonConstantTexelOffset,
     /// `const T x;` declared without an initializer.
     /// ESSL §4.3 requires `const` to have an init.
-    ConstWithoutInit { name: String },
+    ConstWithoutInit {
+        name: String,
+    },
     /// `const T x = <expr>;` where `<expr>` is not a constant
     /// expression per the first-pass acceptance set (literal +
     /// recursive unary/binary on constants).
-    ConstInitNotConstant { name: String },
-    /// Assignment whose LHS targets a `const`-qualified local.
-    ConstAssignment { name: String },
+    ConstInitNotConstant {
+        name: String,
+    },
+    /// Assignment whose LHS targets a constant or a read-only input parameter.
+    ConstAssignment {
+        name: String,
+    },
     /// A non-void user function's body does not end with a
     /// `return <expr>;`. ESSL §6.4: every path through a non-void
     /// function must return a value.
-    MissingReturnInNonVoidFunction { name: String },
+    MissingReturnInNonVoidFunction {
+        name: String,
+    },
     /// `return <expr>;` whose expression type does not match the
     /// declared return type. ESSL §6.1 forbids implicit conversions.
     ReturnTypeMismatch {
@@ -210,21 +320,18 @@ pub enum WebGlDiagnosticKind {
     },
     /// Two user function definitions share the same name AND the
     /// same parameter types. ESSL §6.1.1.
-    FunctionRedefinition { name: String },
+    FunctionRedefinition {
+        name: String,
+    },
     /// `attribute T x;` declared in a fragment shader. ESSL §4.3.3
     /// restricts `attribute` to the vertex stage.
-    AttributeInFragmentShader { name: String },
-    /// A storage class exceeds its WebGL 1 minimum-guaranteed slot
-    /// count. WebGL 1 spec §6.4 fixes:
-    /// - attribute: 8 (MAX_VERTEX_ATTRIBS)
-    /// - varying: 8 (MAX_VARYING_VECTORS)
-    /// - vertex uniform: 128 (MAX_VERTEX_UNIFORM_VECTORS)
-    /// - fragment uniform: 16 (MAX_FRAGMENT_UNIFORM_VECTORS)
-    /// The slot-count rule is one slot per declaration for
-    /// scalars/vec_n, n slots for mat_n; samplers do not count.
-    /// Conservative — does not yet implement Appendix A's
-    /// inter-declaration packing scheme, so it rejects some shaders
-    /// real implementations could pack.
+    AttributeInFragmentShader {
+        name: String,
+    },
+    StageLocation {
+        message: String,
+    },
+    /// Attribute, varying, or default uniform storage exceeds its limit.
     PackingLimitExceeded {
         class: &'static str,
         used: u32,
@@ -253,6 +360,12 @@ impl WebGlDiagnosticKind {
             WebGlDiagnosticKind::ForLoopAppendixA { what } => {
                 format!("`for` loop does not match Appendix A restricted form: {what}")
             },
+            WebGlDiagnosticKind::UnsupportedEssl100Loop { syntax } => {
+                format!("`{syntax}` loops are disallowed for WebGL ESSL 1.00 (Appendix A)")
+            },
+            WebGlDiagnosticKind::MixedLegacyFragmentOutputs => {
+                "a fragment shader may not write to both gl_FragColor and gl_FragData".into()
+            },
             WebGlDiagnosticKind::ReservedIdentifier { name, reason } => {
                 format!("identifier `{name}` is reserved ({reason})")
             },
@@ -280,6 +393,12 @@ impl WebGlDiagnosticKind {
                 "array index must be a constant or a loop induction variable (ESSL 1.00 Appendix A)"
                     .to_string()
             },
+            WebGlDiagnosticKind::Essl300IntegerOperator => {
+                "integer remainder and bitwise operators require ESSL 300".into()
+            },
+            WebGlDiagnosticKind::NonConstantTexelOffset => {
+                "a texel fetch offset must be a constant expression".into()
+            },
             WebGlDiagnosticKind::ConstWithoutInit { name } => {
                 format!("`const {name}` declared without an initializer")
             },
@@ -305,15 +424,14 @@ impl WebGlDiagnosticKind {
                     "`attribute {name}` declared in a fragment shader (attribute is vertex-only per ESSL §4.3.3)"
                 )
             },
+            WebGlDiagnosticKind::StageLocation { message } => message.clone(),
             WebGlDiagnosticKind::PackingLimitExceeded { class, used, limit } => {
-                format!("too many {class} slots: {used} declared, WebGL minimum is {limit}")
+                format!("too many {class} slots: need at least {used}, limit is {limit}")
             },
         }
     }
 }
 
-/// Per-expression AST node count cap (matches ANGLE's default).
-const MAX_EXPR_COMPLEXITY: usize = 256;
 /// Maximum reachable call-chain depth from any user function
 /// (matches ANGLE's default).
 const MAX_CALL_STACK_DEPTH: usize = 16;
@@ -325,13 +443,17 @@ impl WebGlDiagnostic {
     /// (Chrome/ANGLE) format, since web authors mostly care about the
     /// line number.
     pub fn render_log_line(&self, src: &str) -> String {
-        let (severity, _) = match self.severity {
-            Severity::Error => ("ERROR", true),
-            Severity::Warning => ("WARNING", false),
-        };
         let line = self.span.map(|s| line_column(src, s.start).0).unwrap_or(0);
+        self.render_log_at(0, line)
+    }
+
+    fn render_log_at(&self, file: u32, line: u32) -> String {
+        let severity = match self.severity {
+            Severity::Error => "ERROR",
+            Severity::Warning => "WARNING",
+        };
         format!(
-            "{severity}: 0:{line}: {message}",
+            "{severity}: {file}:{line}: {message}",
             message = self.kind.message()
         )
     }
@@ -351,17 +473,20 @@ impl fmt::Display for WebGlDiagnostic {
 
 struct ValidatorVisitor<'tree> {
     stage: ShaderStage,
-    current_function: Option<&'tree str>,
-    /// `caller -> {callees}`. Built-ins reach here too; cycle detection
-    /// only considers edges where the target is also a key (i.e., a
-    /// user function defined in this translation unit).
-    call_graph: HashMap<String, HashSet<String>>,
+    current_function: Option<(&'tree str, Span)>,
+    /// Resolved definition spans keep overloaded functions distinct.
+    call_graph: HashMap<Span, HashSet<Span>>,
+    resolved_calls: HashMap<Span, Span>,
+    parameter_lengths: HashMap<Span, u32>,
     discard_sites: Vec<DiscardSite<'tree>>,
     main_info: Option<MainInfo>,
     /// (span, list of violation descriptions). Each `for` loop produces
     /// at most one entry; the description is the first thing it failed
     /// to match, to match ANGLE's halt-on-first-issue diagnostic style.
     for_loop_violations: Vec<(Span, &'static str)>,
+    unsupported_loop_sites: Vec<(Span, &'static str)>,
+    legacy_color_write: Option<Span>,
+    legacy_data_write: Option<Span>,
     /// (span where declared, name, reason it is reserved).
     reserved_identifiers: Vec<(Span, String, &'static str)>,
     /// Recursion depth inside `visit_expr`. When this is 0 on Pre, we
@@ -384,6 +509,7 @@ struct ValidatorVisitor<'tree> {
     /// Per-span type annotations from [`crate::check`]. Consulted by
     /// R9 to gate the switch discriminant type.
     types: HashMap<Span, TypeKind>,
+    call_outputs: HashSet<Span>,
     /// (switch-stmt span, discriminant type) for switches whose
     /// discriminant did not resolve to `int`.
     switch_discriminant_bad: Vec<(Span, TypeKind)>,
@@ -414,18 +540,18 @@ struct ValidatorVisitor<'tree> {
     /// Appendix A constrains array indexing to constant-index-
     /// expressions; full WebGL conformance requires this.
     indirect_index_sites: Vec<Span>,
+    integer_operator_sites: Vec<Span>,
+    nonconstant_texel_offsets: Vec<Span>,
+    fragment_output_arrays: HashSet<&'tree str>,
+    nonconstant_output_indices: Vec<Span>,
     /// (name span, name) for `const T x;` declarations missing
     /// an initializer. ESSL §4.3 requires `const` to be initialized.
     const_without_init_named: Vec<(Span, String)>,
     /// (name span, name) for `const T x = <expr>;` declarations
     /// whose initializer is not a constant expression.
     const_init_not_constant_named: Vec<(Span, String)>,
-    /// Names of currently-in-scope `const` locals. Used by R15 to
-    /// flag assignments that target a const binding.
-    const_locals: HashSet<String>,
-    /// (assignment-expression span, target name) for assignments
-    /// whose LHS is a `const`-qualified local. ESSL §4.3 forbids
-    /// modifying a `const` variable.
+    constant_bindings: ConstantBindings<'tree>,
+    /// (expression span, target name) for modifications of a const binding.
     const_assignment_sites: Vec<(Span, String)>,
     /// (function-def span, name) for non-void user functions whose
     /// body does not end with a `Stmt::Return`. ESSL §6.4 requires
@@ -442,7 +568,7 @@ struct ValidatorVisitor<'tree> {
     /// Map name -> first-seen (param types, span) for user
     /// function definitions. R18 fires when a second definition
     /// with the same name and same param types arrives.
-    function_signatures: HashMap<String, (Vec<TypeKind>, Span)>,
+    function_signatures: HashSet<(&'tree str, Vec<(TypeKind, Option<u32>)>)>,
     /// (function-def span, name) for redefined user functions.
     function_redefinition_sites: Vec<(Span, String)>,
     /// (global-decl span, name) for `attribute T x;` declared in a
@@ -478,44 +604,81 @@ impl<'tree> ValidatorVisitor<'tree> {
     fn is_constant_index_expr(&self, e: &Expr) -> bool {
         match e {
             Expr::IntLit { .. } => true,
-            Expr::Ident { name, .. } => self.loop_var_stack.iter().any(|v| v == name),
+            Expr::Ident { name, .. } => {
+                self.constant_bindings.contains(name)
+                    || self.loop_var_stack.iter().any(|v| v == name)
+            },
             Expr::Unary { expr, .. } => self.is_constant_index_expr(expr),
             Expr::Binary { lhs, rhs, .. } => {
                 self.is_constant_index_expr(lhs) && self.is_constant_index_expr(rhs)
             },
+            Expr::ArithmeticChain { first, steps, .. } => {
+                self.is_constant_index_expr(first)
+                    && steps
+                        .iter()
+                        .all(|step| self.is_constant_index_expr(&step.rhs))
+            },
+            Expr::Sequence { .. } => self.constant_bindings.is_initializer(e, &self.types),
             _ => false,
         }
     }
 
-    fn new(stage: ShaderStage, types: HashMap<Span, TypeKind>, version: Option<u32>) -> Self {
+    fn new(
+        stage: ShaderStage,
+        checked: &crate::check::CheckResult,
+        tu: &'tree TranslationUnit,
+    ) -> Self {
         Self {
             stage,
             current_function: None,
             call_graph: HashMap::new(),
+            resolved_calls: checked.functions.calls.clone(),
+            parameter_lengths: checked.functions.param_lengths.clone(),
             discard_sites: Vec::new(),
             main_info: None,
             for_loop_violations: Vec::new(),
+            unsupported_loop_sites: Vec::new(),
+            legacy_color_write: None,
+            legacy_data_write: None,
             reserved_identifiers: Vec::new(),
             expr_depth: 0,
             expr_too_complex: Vec::new(),
             float_default_set: false,
             precision_missing: Vec::new(),
-            types,
+            types: checked.types.clone(),
+            call_outputs: checked.call_outputs.clone(),
             switch_discriminant_bad: Vec::new(),
             case_value_not_constant: Vec::new(),
             case_duplicates: Vec::new(),
             switch_case_stack: Vec::new(),
-            version,
+            version: tu.version,
             loop_var_stack: Vec::new(),
             indirect_index_sites: Vec::new(),
+            integer_operator_sites: Vec::new(),
+            nonconstant_texel_offsets: Vec::new(),
+            fragment_output_arrays: tu
+                .decls
+                .iter()
+                .filter_map(|decl| match decl {
+                    ExternalDecl::Global(global)
+                        if stage == ShaderStage::Fragment
+                            && global.storage == crate::ast::StorageQualifier::Out
+                            && global.array_length.is_some() =>
+                    {
+                        Some(global.name.as_str())
+                    },
+                    _ => None,
+                })
+                .collect(),
+            nonconstant_output_indices: Vec::new(),
             const_without_init_named: Vec::new(),
             const_init_not_constant_named: Vec::new(),
-            const_locals: HashSet::new(),
+            constant_bindings: ConstantBindings::new(tu),
             const_assignment_sites: Vec::new(),
             missing_return_sites: Vec::new(),
             current_return_ty: None,
             return_type_mismatch_sites: Vec::new(),
-            function_signatures: HashMap::new(),
+            function_signatures: HashSet::new(),
             function_redefinition_sites: Vec::new(),
             attribute_in_fragment_sites: Vec::new(),
         }
@@ -547,24 +710,55 @@ impl<'tree> ValidatorVisitor<'tree> {
         self.precision_missing.push((span, name.to_string(), ty));
     }
 
-    fn finalize(self, src: &TranslationUnit, source_text: &str) -> ValidationResult {
+    fn note_const_initializer(&mut self, name: &str, span: Span, init: Option<&Expr>) {
+        match init {
+            None => self.const_without_init_named.push((span, name.into())),
+            Some(init) if !self.constant_bindings.is_initializer(init, &self.types) => {
+                self.const_init_not_constant_named.push((span, name.into()));
+            },
+            Some(_) => {},
+        }
+    }
+
+    fn finalize(
+        self,
+        src: &TranslationUnit,
+        source_text: &str,
+        limits: crate::ContextShaderLimits,
+    ) -> ValidationResult {
         let mut result = ValidationResult::default();
+        stage_locations::check(src, self.stage, limits.locations, &mut result.errors);
+        for span in self.nonconstant_output_indices {
+            result.errors.push(WebGlDiagnostic {
+                severity: Severity::Error,
+                kind: WebGlDiagnosticKind::StageLocation {
+                    message: "fragment output arrays require constant integral subscripts".into(),
+                },
+                span: Some(span),
+            });
+        }
 
         // R1: No recursion. Restrict the call graph to user-defined
         // functions (built-ins can't cycle), then DFS for back edges.
-        let user_fns: HashSet<String> = src
+        let user_fns: HashMap<Span, &str> = src
             .decls
             .iter()
             .filter_map(|d| match d {
-                ExternalDecl::Function(f) => Some(f.name.clone()),
+                ExternalDecl::Function(f) => Some((f.name_span, f.name.as_str())),
                 _ => None,
             })
             .collect();
-        let cycles = find_cycles(&self.call_graph, &user_fns);
+        let cycles = find_cycles(&self.call_graph);
         for cycle in cycles {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
-                kind: WebGlDiagnosticKind::Recursion { cycle },
+                kind: WebGlDiagnosticKind::Recursion {
+                    cycle: cycle
+                        .iter()
+                        .filter_map(|span| user_fns.get(span))
+                        .map(|name| (*name).to_owned())
+                        .collect(),
+                },
                 span: None,
             });
         }
@@ -611,6 +805,24 @@ impl<'tree> ValidatorVisitor<'tree> {
                 span: Some(span),
             });
         }
+        for (span, syntax) in self.unsupported_loop_sites {
+            result.errors.push(WebGlDiagnostic {
+                severity: Severity::Error,
+                kind: WebGlDiagnosticKind::UnsupportedEssl100Loop { syntax },
+                span: Some(span),
+            });
+        }
+        if let (Some(color), Some(data)) = (self.legacy_color_write, self.legacy_data_write) {
+            result.errors.push(WebGlDiagnostic {
+                severity: Severity::Error,
+                kind: WebGlDiagnosticKind::MixedLegacyFragmentOutputs,
+                span: Some(if color.start > data.start {
+                    color
+                } else {
+                    data
+                }),
+            });
+        }
 
         // R5: Reserved identifier prefixes.
         for (span, name, reason) in self.reserved_identifiers {
@@ -627,7 +839,7 @@ impl<'tree> ValidatorVisitor<'tree> {
                 severity: Severity::Error,
                 kind: WebGlDiagnosticKind::ExpressionTooComplex {
                     count,
-                    limit: MAX_EXPR_COMPLEXITY,
+                    limit: MAX_EXPR_NODES,
                 },
                 span: Some(span),
             });
@@ -637,7 +849,7 @@ impl<'tree> ValidatorVisitor<'tree> {
         // subgraph. Only meaningful when no R1 cycle was detected
         // (cycles produce infinite depth, but R1 already flagged them).
         if cycles_were_empty(&result) {
-            let depth = longest_user_call_depth(&self.call_graph, &user_fns);
+            let depth = longest_user_call_depth(&self.call_graph);
             if depth > MAX_CALL_STACK_DEPTH {
                 result.errors.push(WebGlDiagnostic {
                     severity: Severity::Error,
@@ -693,6 +905,20 @@ impl<'tree> ValidatorVisitor<'tree> {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
                 kind: WebGlDiagnosticKind::IndirectArrayIndex,
+                span: Some(span),
+            });
+        }
+        for span in self.integer_operator_sites {
+            result.errors.push(WebGlDiagnostic {
+                severity: Severity::Error,
+                kind: WebGlDiagnosticKind::Essl300IntegerOperator,
+                span: Some(span),
+            });
+        }
+        for span in self.nonconstant_texel_offsets {
+            result.errors.push(WebGlDiagnostic {
+                severity: Severity::Error,
+                kind: WebGlDiagnosticKind::NonConstantTexelOffset,
                 span: Some(span),
             });
         }
@@ -768,100 +994,90 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R13: WebGL packing limits. Walk the global decls and sum
-        // slot counts per storage class, comparing against the
-        // stage's minimum-guaranteed limit. Conservative — uses one
-        // slot per scalar/vec_n decl, n slots per mat_n decl, no
-        // inter-declaration packing.
+        // R13: retain the separate attribute and varying slot checks.
+        // Default uniforms use the effective per-stage packing capacity.
         let mut attr_slots: u32 = 0;
         let mut varying_slots: u32 = 0;
-        let mut uniform_slots: u32 = 0;
         let mut first_attr: Option<Span> = None;
         let mut first_varying: Option<Span> = None;
-        let mut first_uniform: Option<Span> = None;
         for d in &src.decls {
             let ExternalDecl::Global(g) = d else { continue };
-            let slots = slot_count_for(g.ty.kind);
+            let slots = slot_count_for(g.ty.kind).saturating_mul(g.array_length.unwrap_or(1));
             if slots == 0 {
                 continue;
             }
             match g.storage {
                 crate::ast::StorageQualifier::Attribute => {
-                    attr_slots += slots;
+                    attr_slots = attr_slots.saturating_add(slots);
                     first_attr.get_or_insert(g.span);
                 },
                 crate::ast::StorageQualifier::Varying => {
-                    varying_slots += slots;
+                    varying_slots = varying_slots.saturating_add(slots);
                     first_varying.get_or_insert(g.span);
                 },
                 crate::ast::StorageQualifier::In if self.stage == ShaderStage::Vertex => {
-                    attr_slots += slots;
+                    attr_slots = attr_slots.saturating_add(slots);
                     first_attr.get_or_insert(g.span);
                 },
                 crate::ast::StorageQualifier::In => {
-                    varying_slots += slots;
+                    varying_slots = varying_slots.saturating_add(slots);
                     first_varying.get_or_insert(g.span);
                 },
                 crate::ast::StorageQualifier::Out if self.stage == ShaderStage::Vertex => {
-                    varying_slots += slots;
+                    varying_slots = varying_slots.saturating_add(slots);
                     first_varying.get_or_insert(g.span);
-                },
-                crate::ast::StorageQualifier::Uniform => {
-                    uniform_slots += slots;
-                    first_uniform.get_or_insert(g.span);
                 },
                 _ => {},
             }
         }
-        if attr_slots > MAX_VERTEX_ATTRIBS && self.stage == ShaderStage::Vertex {
+        if src.effective_version() == 100
+            && attr_slots > limits.locations.vertex_attributes
+            && self.stage == ShaderStage::Vertex
+        {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
                 kind: WebGlDiagnosticKind::PackingLimitExceeded {
                     class: "attribute",
                     used: attr_slots,
-                    limit: MAX_VERTEX_ATTRIBS,
+                    limit: limits.locations.vertex_attributes,
                 },
                 span: first_attr,
             });
         }
-        if varying_slots > MAX_VARYING_VECTORS {
+        if varying_slots > limits.varying_vectors {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
                 kind: WebGlDiagnosticKind::PackingLimitExceeded {
                     class: "varying",
                     used: varying_slots,
-                    limit: MAX_VARYING_VECTORS,
+                    limit: limits.varying_vectors,
                 },
                 span: first_varying,
             });
         }
-        let uniform_limit = match self.stage {
-            ShaderStage::Vertex => MAX_VERTEX_UNIFORM_VECTORS,
-            ShaderStage::Fragment => MAX_FRAGMENT_UNIFORM_VECTORS,
-        };
-        if uniform_slots > uniform_limit {
-            result.errors.push(WebGlDiagnostic {
-                severity: Severity::Error,
-                kind: WebGlDiagnosticKind::PackingLimitExceeded {
-                    class: match self.stage {
-                        ShaderStage::Vertex => "vertex uniform",
-                        ShaderStage::Fragment => "fragment uniform",
-                    },
-                    used: uniform_slots,
-                    limit: uniform_limit,
-                },
-                span: first_uniform,
-            });
-        }
+        result.errors.extend(uniform_packing::check(
+            src,
+            self.stage,
+            limits.uniforms.for_stage(self.stage),
+        ));
 
         // Render info_log. ANGLE / Chrome shape: one line per
         // error / warning, errors first, then warnings. Source text
         // resolves spans to 1-based line numbers.
         let mut lines: Vec<String> = result
             .errors
-            .iter()
-            .chain(result.warnings.iter())
-            .map(|d| d.render_log_line(source_text))
+            .iter_mut()
+            .chain(result.warnings.iter_mut())
+            .map(|diagnostic| {
+                let location = diagnostic
+                    .span
+                    .and_then(|span| src.source_map.location(span.start));
+                diagnostic.span = diagnostic.span.map(|span| src.source_map.original(span));
+                match location {
+                    Some(at) => diagnostic.render_log_at(at.file, at.line),
+                    None => diagnostic.render_log_line(source_text),
+                }
+            })
             .collect();
         if !lines.is_empty() {
             lines.push(String::new());
@@ -872,20 +1088,54 @@ impl<'tree> ValidatorVisitor<'tree> {
 }
 
 impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
+    fn visit_struct_decl(&mut self, s: &'tree crate::ast::StructDecl, visit: Visit) -> Walk {
+        if visit == Visit::Pre && s.span != crate::ast::DEPTH_RANGE_DECL {
+            if let (Some(name), Some(span)) = (&s.name, s.name_span) {
+                // Local structure names are made nominal by the parser.
+                let authored = name
+                    .strip_prefix("$struct_")
+                    .and_then(|scoped| scoped.split_once('_'))
+                    .map_or(name.as_str(), |(_, name)| name);
+                self.note_reserved_if_any(authored, span);
+            }
+            for field in &s.fields {
+                self.note_reserved_if_any(&field.name, field.name_span);
+            }
+        }
+        Walk::Continue
+    }
+
+    fn visit_function_prototype(
+        &mut self,
+        f: &'tree crate::ast::FunctionPrototype,
+        visit: Visit,
+    ) -> Walk {
+        if visit == Visit::Pre {
+            self.note_reserved_if_any(&f.name, f.name_span);
+            for param in f.params.iter().filter(|param| !param.name.is_empty()) {
+                self.note_reserved_if_any(&param.name, param.span);
+            }
+        }
+        Walk::Continue
+    }
+
     fn visit_function_def(&mut self, fd: &'tree FunctionDef, visit: Visit) -> Walk {
         match visit {
             Visit::Pre => {
-                self.current_function = Some(fd.name.as_str());
+                self.current_function = Some((fd.name.as_str(), fd.name_span));
                 if fd.name == "main" {
                     self.main_info = Some(MainInfo {
                         return_ty: fd.return_ty.kind,
                         param_count: fd.params.len(),
                     });
                 }
-                self.call_graph.entry(fd.name.clone()).or_default();
+                self.call_graph.entry(fd.name_span).or_default();
                 self.note_reserved_if_any(&fd.name, fd.name_span);
                 for p in &fd.params {
-                    self.note_reserved_if_any(&p.name, p.span);
+                    if !p.name.is_empty() {
+                        self.note_reserved_if_any(&p.name, p.span);
+                        self.constant_bindings.bind_parameter(&p.name, p.is_const);
+                    }
                 }
                 // R16: non-void function must end with a return on
                 // every path. First-pass check is purely structural:
@@ -897,18 +1147,15 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 // R17: track current return type so visit_stmt can
                 // gate `return <expr>;` against it.
                 self.current_return_ty = Some(fd.return_ty.kind);
-                // R18: redefinition. If this name + param types
-                // matches a previously-seen function, fire.
                 if fd.name != "main" {
-                    let param_kinds: Vec<TypeKind> = fd.params.iter().map(|p| p.ty.kind).collect();
-                    if let Some((existing_kinds, _)) = self.function_signatures.get(&fd.name) {
-                        if existing_kinds == &param_kinds {
-                            self.function_redefinition_sites
-                                .push((fd.span, fd.name.clone()));
-                        }
-                    } else {
-                        self.function_signatures
-                            .insert(fd.name.clone(), (param_kinds, fd.span));
+                    let params = fd
+                        .params
+                        .iter()
+                        .map(|p| (p.ty.kind, self.parameter_lengths.get(&p.span).copied()))
+                        .collect();
+                    if !self.function_signatures.insert((&fd.name, params)) {
+                        self.function_redefinition_sites
+                            .push((fd.span, fd.name.clone()));
                     }
                 }
             },
@@ -921,8 +1168,44 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
         Walk::Continue
     }
 
-    fn visit_global_decl(&mut self, g: &'tree GlobalDecl, visit: Visit) -> Walk {
+    fn visit_scope(&mut self, visit: Visit) {
+        match visit {
+            Visit::Pre => self.constant_bindings.push(),
+            Visit::Post => self.constant_bindings.pop(),
+            Visit::In => {},
+        }
+    }
+
+    fn visit_uniform_block(
+        &mut self,
+        block: &'tree crate::ast::UniformBlockDecl,
+        visit: Visit,
+    ) -> Walk {
         if visit == Visit::Pre {
+            self.note_reserved_if_any(&block.name, block.name_span);
+            if let Some(instance) = &block.instance {
+                self.note_reserved_if_any(&instance.name, instance.name_span);
+            }
+            for member in &block.members {
+                let field = &member.field;
+                self.note_reserved_if_any(&field.name, field.name_span);
+                self.note_precision_missing_if_any(
+                    &field.name,
+                    field.name_span,
+                    field.ty.kind,
+                    field.precision.is_some(),
+                );
+            }
+        }
+        Walk::Continue
+    }
+
+    fn visit_global_decl(&mut self, g: &'tree GlobalDecl, visit: Visit) -> Walk {
+        let is_const = g.storage == crate::ast::StorageQualifier::Const;
+        if visit == Visit::Pre {
+            if is_const {
+                self.note_const_initializer(&g.name, g.name_span, g.init.as_ref());
+            }
             self.note_reserved_if_any(&g.name, g.name_span);
             self.note_precision_missing_if_any(
                 &g.name,
@@ -937,6 +1220,8 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 self.attribute_in_fragment_sites
                     .push((g.span, g.name.clone()));
             }
+        } else if visit == Visit::Post {
+            self.constant_bindings.bind(&g.name, is_const);
         }
         Walk::Continue
     }
@@ -950,25 +1235,11 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 d.ty.kind,
                 d.precision.is_some(),
             );
-            // R14: `const T x = <expr>;` requires <expr> to be a
-            // constant expression. The first-pass acceptance set is
-            // literal IntLit / FloatLit / BoolLit and unary / binary
-            // expressions formed recursively from constants.
             if d.is_const {
-                match &d.init {
-                    None => {
-                        self.const_without_init_named
-                            .push((d.name_span, d.name.clone()));
-                    },
-                    Some(e) => {
-                        if !is_constant_initializer(e) {
-                            self.const_init_not_constant_named
-                                .push((d.name_span, d.name.clone()));
-                        }
-                    },
-                }
-                self.const_locals.insert(d.name.clone());
+                self.note_const_initializer(&d.name, d.name_span, d.init.as_ref());
             }
+        } else if visit == Visit::Post {
+            self.constant_bindings.bind(&d.name, d.is_const);
         }
         Walk::Continue
     }
@@ -988,17 +1259,26 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 // descending.
                 if self.expr_depth == 0 {
                     let count = count_expr_nodes(e);
-                    if count > MAX_EXPR_COMPLEXITY {
+                    if count > MAX_EXPR_NODES {
                         self.expr_too_complex.push((e.span(), count));
                     }
                 }
                 self.expr_depth += 1;
-                if let Expr::Call { callee, .. } = e {
-                    if let Some(caller) = self.current_function {
+                if let Expr::Call { callee, args, .. } = e {
+                    if self.version == Some(300)
+                        && callee == "texelFetchOffset"
+                        && let [_, _, _, offset] = args.as_slice()
+                        && !self.constant_bindings.is_initializer(offset, &self.types)
+                    {
+                        self.nonconstant_texel_offsets.push(offset.span());
+                    }
+                    if let Some((_, caller)) = self.current_function
+                        && let Some(&definition) = self.resolved_calls.get(&e.span())
+                    {
                         self.call_graph
-                            .entry(caller.to_string())
+                            .entry(caller)
                             .or_default()
-                            .insert(callee.clone());
+                            .insert(definition);
                     }
                 }
                 // R12: indirect array index. ESSL 1.00 Appendix A
@@ -1008,21 +1288,58 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 // induction variable references. Gated to ESSL 1.00
                 // (version == None or Some(100)).
                 if self.is_essl_100() {
+                    if matches!(
+                        e,
+                        Expr::Binary {
+                            op: BinOp::Rem
+                                | BinOp::Shl
+                                | BinOp::Shr
+                                | BinOp::BitAnd
+                                | BinOp::BitOr
+                                | BinOp::BitXor,
+                            ..
+                        } | Expr::Unary {
+                            op: UnaryOp::BitNot,
+                            ..
+                        }
+                    ) {
+                        self.integer_operator_sites.push(e.span());
+                    }
+                    if let Expr::ArithmeticChain { steps, .. } = e {
+                        self.integer_operator_sites.extend(
+                            steps
+                                .iter()
+                                .filter(|step| step.op == BinOp::Rem)
+                                .map(|step| step.span),
+                        );
+                    }
                     if let Expr::Index { index, .. } = e {
                         if !self.is_constant_index_expr(index) {
                             self.indirect_index_sites.push(index.span());
                         }
                     }
                 }
-                // R15: assignment to a `const` local. The LHS must
-                // not name an identifier the validator has seen
-                // declared `const` (tracked in `const_locals`).
-                if let Expr::Assign { lhs, span, .. } = e {
-                    if let Expr::Ident { name, .. } = lhs.as_ref() {
-                        if self.const_locals.contains(name) {
-                            self.const_assignment_sites.push((*span, name.clone()));
-                        }
+                if let Some(name) = modified_name(e, &self.call_outputs) {
+                    if self.constant_bindings.is_read_only(name) {
+                        self.const_assignment_sites.push((e.span(), name.into()));
                     }
+                    match name {
+                        "gl_FragColor" => {
+                            self.legacy_color_write.get_or_insert(e.span());
+                        },
+                        crate::ast::LEGACY_FRAG_DATA_ZERO | "gl_FragData" => {
+                            self.legacy_data_write.get_or_insert(e.span());
+                        },
+                        _ => {},
+                    }
+                }
+                if let Expr::Index { base, index, .. } = e
+                    && let Expr::Ident { name, .. } = base.as_ref()
+                    && self.fragment_output_arrays.contains(name.as_str())
+                    && !self.constant_bindings.shadows_global(name)
+                    && !self.constant_bindings.is_initializer(index, &self.types)
+                {
+                    self.nonconstant_output_indices.push(index.span());
                 }
             },
             Visit::Post => {
@@ -1037,7 +1354,7 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
         match visit {
             Visit::Pre => match s {
                 Stmt::Discard { span } => {
-                    if let Some(fname) = self.current_function {
+                    if let Some((fname, _)) = self.current_function {
                         self.discard_sites.push(DiscardSite {
                             span: *span,
                             function: fname,
@@ -1065,7 +1382,9 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                     }
                 },
                 Stmt::For { span, init, .. } => {
-                    if let Some(what) = check_for_appendix_a(s) {
+                    if self.is_essl_100()
+                        && let Some(what) = check_for_appendix_a(s)
+                    {
                         self.for_loop_violations.push((*span, what));
                     }
                     // R12 prelude: push the loop induction variable
@@ -1080,6 +1399,12 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                         // keeps push/pop balanced for Post.
                         self.loop_var_stack.push(String::new());
                     }
+                },
+                Stmt::While { span, .. } if self.is_essl_100() => {
+                    self.unsupported_loop_sites.push((*span, "while"));
+                },
+                Stmt::Do { span, .. } if self.is_essl_100() => {
+                    self.unsupported_loop_sites.push((*span, "do-while"));
                 },
                 Stmt::Switch {
                     discriminant, span, ..
@@ -1150,7 +1475,7 @@ fn check_for_appendix_a(stmt: &Stmt) -> Option<&'static str> {
     // an initializer.
     let loop_var: &str = match init {
         ForInit::Decl(d) => {
-            if !matches!(d.ty.kind, TypeKind::Int | TypeKind::Float) {
+            if d.array_length.is_some() || !matches!(d.ty.kind, TypeKind::Int | TypeKind::Float) {
                 return Some("loop variable must be `int` or `float`");
             }
             if d.init.is_none() {
@@ -1158,6 +1483,7 @@ fn check_for_appendix_a(stmt: &Stmt) -> Option<&'static str> {
             }
             d.name.as_str()
         },
+        ForInit::DeclList(_) => return Some("for-init must declare exactly one loop variable"),
         ForInit::Empty => return Some("missing loop variable declaration"),
         ForInit::Expr(_) => {
             return Some("loop variable must be declared inside the for-init");
@@ -1224,11 +1550,25 @@ fn check_for_appendix_a(stmt: &Stmt) -> Option<&'static str> {
 
 fn count_expr_nodes(e: &Expr) -> usize {
     1 + match e {
-        Expr::IntLit { .. } | Expr::FloatLit { .. } | Expr::BoolLit { .. } | Expr::Ident { .. } => {
-            0
-        },
+        Expr::IntLit { .. }
+        | Expr::UintLit { .. }
+        | Expr::FloatLit { .. }
+        | Expr::BoolLit { .. }
+        | Expr::Ident { .. } => 0,
         Expr::Binary { lhs, rhs, .. } | Expr::Assign { lhs, rhs, .. } => {
             count_expr_nodes(lhs) + count_expr_nodes(rhs)
+        },
+        Expr::ArithmeticChain { first, steps, .. } => {
+            count_expr_nodes(first)
+                + steps
+                    .iter()
+                    .map(|step| count_expr_nodes(&step.rhs))
+                    .sum::<usize>()
+                + steps.len()
+                - 1
+        },
+        Expr::Sequence { operands, .. } => {
+            operands.iter().map(count_expr_nodes).sum::<usize>() + operands.len().saturating_sub(2)
         },
         Expr::Unary { expr, .. } => count_expr_nodes(expr),
         Expr::Member { base, .. } => count_expr_nodes(base),
@@ -1248,41 +1588,35 @@ fn cycles_were_empty(r: &ValidationResult) -> bool {
         .any(|d| matches!(d.kind, WebGlDiagnosticKind::Recursion { .. }))
 }
 
-fn longest_user_call_depth(
-    graph: &HashMap<String, HashSet<String>>,
-    user_fns: &HashSet<String>,
-) -> usize {
-    let mut memo: HashMap<String, usize> = HashMap::new();
-    let mut max_depth = 0;
-    for n in user_fns {
-        let d = depth_of(n, graph, user_fns, &mut memo);
-        max_depth = max_depth.max(d);
-    }
-    max_depth
+fn longest_user_call_depth(graph: &HashMap<Span, HashSet<Span>>) -> usize {
+    let mut memo = HashMap::new();
+    graph
+        .keys()
+        .copied()
+        .map(|node| depth_of(node, graph, &mut memo))
+        .max()
+        .unwrap_or(0)
 }
 
 fn depth_of(
-    node: &str,
-    graph: &HashMap<String, HashSet<String>>,
-    user_fns: &HashSet<String>,
-    memo: &mut HashMap<String, usize>,
+    node: Span,
+    graph: &HashMap<Span, HashSet<Span>>,
+    memo: &mut HashMap<Span, usize>,
 ) -> usize {
-    if let Some(&d) = memo.get(node) {
-        return d;
+    if let Some(&depth) = memo.get(&node) {
+        return depth;
     }
-    let mut best_child = 0usize;
-    if let Some(callees) = graph.get(node) {
-        let snapshot: Vec<String> = callees.iter().cloned().collect();
-        for c in snapshot {
-            if user_fns.contains(&c) {
-                let d = depth_of(&c, graph, user_fns, memo);
-                best_child = best_child.max(d);
-            }
-        }
-    }
-    let d = 1 + best_child;
-    memo.insert(node.to_string(), d);
-    d
+    let best_child = graph
+        .get(&node)
+        .into_iter()
+        .flatten()
+        .copied()
+        .map(|child| depth_of(child, graph, memo))
+        .max()
+        .unwrap_or(0);
+    let depth = 1 + best_child;
+    memo.insert(node, depth);
+    depth
 }
 
 // ---------- R16: non-void function must return on every path --------
@@ -1319,36 +1653,13 @@ fn stmt_path_returns(s: &Stmt) -> bool {
     }
 }
 
-// ---------- R14: constant-expression check for `const` inits ---------
-
-/// First-pass acceptance set for an ESSL constant expression: any
-/// literal, optionally combined recursively by unary or binary
-/// operators. Identifiers (even `const`-bound ones) and calls are
-/// not yet folded.
-fn is_constant_initializer(e: &Expr) -> bool {
-    match e {
-        Expr::IntLit { .. } | Expr::FloatLit { .. } | Expr::BoolLit { .. } => true,
-        Expr::Unary { expr, .. } => is_constant_initializer(expr),
-        Expr::Binary { lhs, rhs, .. } => {
-            is_constant_initializer(lhs) && is_constant_initializer(rhs)
-        },
-        _ => false,
-    }
-}
-
 // ---------- R8: Float-family type check ------------------------------
 
 fn is_float_family(ty: TypeKind) -> bool {
     matches!(
         ty,
-        TypeKind::Float
-            | TypeKind::Vec2
-            | TypeKind::Vec3
-            | TypeKind::Vec4
-            | TypeKind::Mat2
-            | TypeKind::Mat3
-            | TypeKind::Mat4
-    )
+        TypeKind::Float | TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4
+    ) || ty.matrix_dimensions().is_some()
 }
 
 // ---------- R5: Reserved identifier prefix check ----------------------
@@ -1372,19 +1683,15 @@ fn reserved_reason(name: &str) -> Option<&'static str> {
     None
 }
 
-/// ESSL 1.00 §3.6 future-reserved keyword set. Names a shader is
-/// forbidden from using as identifiers because a future ESSL
-/// version may take them as keywords. Sorted for binary search.
-/// Notes: `switch`, `default`, `case`, `inline`, `noinline` are
-/// reserved in 1.00 but used in 3.00 — the parser handles those
-/// version-gated cases; the validator only flags names that are
-/// reserved in BOTH versions.
+/// ESSL §3.6 names reserved for future use in both language versions.
+/// Kept sorted for binary search. The lexer recognizes actual keywords.
 const FUTURE_RESERVED: &[&str] = &[
     "active",
     "asm",
     "cast",
     "class",
     "common",
+    "double",
     "dvec2",
     "dvec3",
     "dvec4",
@@ -1400,10 +1707,12 @@ const FUTURE_RESERVED: &[&str] = &[
     "hvec2",
     "hvec3",
     "hvec4",
+    "inline",
     "input",
     "interface",
     "long",
     "namespace",
+    "noinline",
     "output",
     "packed",
     "partition",
@@ -1437,84 +1746,42 @@ enum Color {
     Black,
 }
 
-fn find_cycles(
-    graph: &HashMap<String, HashSet<String>>,
-    user_fns: &HashSet<String>,
-) -> Vec<Vec<String>> {
-    let mut color: HashMap<String, Color> = HashMap::new();
-    let mut cycles: Vec<Vec<String>> = Vec::new();
-    let mut seen_cycle: HashSet<Vec<String>> = HashSet::new();
-    let nodes: Vec<String> = user_fns.iter().cloned().collect();
-    for start in &nodes {
-        if color.get(start).copied().unwrap_or(Color::White) != Color::White {
-            continue;
+fn find_cycles(graph: &HashMap<Span, HashSet<Span>>) -> Vec<Vec<Span>> {
+    let mut color = HashMap::new();
+    let mut cycles = Vec::new();
+    let mut path = Vec::new();
+    for start in graph.keys().copied() {
+        if color.get(&start).copied().unwrap_or(Color::White) == Color::White {
+            dfs(start, graph, &mut color, &mut path, &mut cycles);
         }
-        let mut path: Vec<String> = Vec::new();
-        dfs(
-            start,
-            graph,
-            user_fns,
-            &mut color,
-            &mut path,
-            &mut cycles,
-            &mut seen_cycle,
-        );
     }
     cycles
 }
 
 fn dfs(
-    node: &str,
-    graph: &HashMap<String, HashSet<String>>,
-    user_fns: &HashSet<String>,
-    color: &mut HashMap<String, Color>,
-    path: &mut Vec<String>,
-    cycles: &mut Vec<Vec<String>>,
-    seen: &mut HashSet<Vec<String>>,
+    node: Span,
+    graph: &HashMap<Span, HashSet<Span>>,
+    color: &mut HashMap<Span, Color>,
+    path: &mut Vec<Span>,
+    cycles: &mut Vec<Vec<Span>>,
 ) {
-    color.insert(node.to_string(), Color::Gray);
-    path.push(node.to_string());
-    if let Some(callees) = graph.get(node) {
-        let callees: Vec<String> = callees.iter().cloned().collect();
-        for callee in callees {
-            if !user_fns.contains(&callee) {
-                continue;
-            }
+    color.insert(node, Color::Gray);
+    path.push(node);
+    if let Some(callees) = graph.get(&node) {
+        for callee in callees.iter().copied() {
             match color.get(&callee).copied().unwrap_or(Color::White) {
                 Color::Gray => {
-                    if let Some(from) = path.iter().position(|n| n == &callee) {
-                        let mut cycle: Vec<String> = path[from..].to_vec();
-                        cycle.push(callee.clone());
-                        let canonical = canonicalize_cycle(&cycle);
-                        if seen.insert(canonical) {
-                            cycles.push(cycle);
-                        }
+                    if let Some(from) = path.iter().position(|n| *n == callee) {
+                        let mut cycle = path[from..].to_vec();
+                        cycle.push(callee);
+                        cycles.push(cycle);
                     }
                 },
-                Color::White => {
-                    dfs(&callee, graph, user_fns, color, path, cycles, seen);
-                },
+                Color::White => dfs(callee, graph, color, path, cycles),
                 Color::Black => {},
             }
         }
     }
     path.pop();
-    color.insert(node.to_string(), Color::Black);
-}
-
-fn canonicalize_cycle(cycle: &[String]) -> Vec<String> {
-    // Drop the duplicate trailing node, rotate so the smallest name
-    // leads. Lets `[f, g, f]` and `[g, f, g]` collapse to the same key.
-    if cycle.len() < 2 {
-        return cycle.to_vec();
-    }
-    let mut body: Vec<String> = cycle[..cycle.len() - 1].to_vec();
-    let min_pos = body
-        .iter()
-        .enumerate()
-        .min_by_key(|(_, n)| n.as_str())
-        .map(|(i, _)| i)
-        .unwrap_or(0);
-    body.rotate_left(min_pos);
-    body
+    color.insert(node, Color::Black);
 }

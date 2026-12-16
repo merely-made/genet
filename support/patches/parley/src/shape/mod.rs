@@ -319,7 +319,6 @@ fn fill_cluster_in_place(
             contributes_to_shaping,
             glyph_id: 0,
             style_index: *style_index,
-            is_control_character: info.is_control(),
         });
     }
 

@@ -55,6 +55,14 @@ pub fn scripted_dom_instances() -> usize {
         Doc::interactions_mut as *const (),
         Doc::apply_dom_mutations as *const (),
         Doc::set_preferred_color_scheme as *const (),
+        Doc::preferred_color_scheme as *const (),
+        Doc::normal_scheme as *const (),
+        Doc::set_normal_scheme as *const (),
+        Doc::page_defaults as *const (),
+        Doc::set_page_defaults as *const (),
+        Doc::page_is_unstyled as *const (),
+        Doc::apply_frame_slot as *const (),
+        Doc::click_on_node as *const (),
         Doc::set_opaque_canvas as *const (),
         Doc::set_system_palette as *const (),
         Doc::last_restyle_stats as *const (),
@@ -139,6 +147,7 @@ mod tests {
         let mut missing = Vec::new();
         for file in [
             "document.rs",
+            "document/colors.rs",
             "document/selection.rs",
             "document/frame.rs",
             "document/scrolling.rs",

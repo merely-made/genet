@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use crate::ast::TypeKind;
+use crate::ast::{SamplerClass, SamplerDimension, TypeKind};
 
 /// One overload of a callable: a parameter type list and a result.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,10 +37,36 @@ pub struct Registry {
 }
 
 impl Registry {
-    pub fn with_builtins() -> Self {
+    pub fn with_builtins(version: u32) -> Self {
         let mut r = Self::default();
-        populate(&mut r);
+        populate(&mut r, version);
         r
+    }
+
+    pub(super) fn register_texture_lod_ext(&mut self) {
+        use TypeKind::*;
+        for (sampler, coord, grad, stem) in [
+            (Sampler2D, Vec2, Vec2, "texture2D"),
+            (Sampler2D, Vec3, Vec2, "texture2DProj"),
+            (Sampler2D, Vec4, Vec2, "texture2DProj"),
+            (SamplerCube, Vec3, Vec3, "textureCube"),
+        ] {
+            self.register(&format!("{stem}LodEXT"), vec![sampler, coord, Float], Vec4);
+            self.register(
+                &format!("{stem}GradEXT"),
+                vec![sampler, coord, grad, grad],
+                Vec4,
+            );
+        }
+    }
+
+    pub(super) fn register_derivatives(&mut self) {
+        use TypeKind::*;
+        for name in crate::ast::DERIVATIVES {
+            for kind in [Float, Vec2, Vec3, Vec4] {
+                self.register(name, vec![kind], kind);
+            }
+        }
     }
 
     pub fn register(&mut self, name: &str, params: Vec<TypeKind>, result: TypeKind) {
@@ -75,7 +101,7 @@ pub enum LookupOutcome<'a> {
 
 // ---------- ESSL 1.00 §8 ---------------------------------------------
 
-fn populate(r: &mut Registry) {
+fn populate(r: &mut Registry, version: u32) {
     use TypeKind::*;
     let vec_t: &[TypeKind] = &[Float, Vec2, Vec3, Vec4];
 
@@ -149,16 +175,24 @@ fn populate(r: &mut Registry) {
     r.register("cross", vec![Vec3, Vec3], Vec3);
 
     // §8.5 Matrix.
-    for t in [Mat2, Mat3, Mat4] {
-        r.register("matrixCompMult", vec![t, t], t);
-        r.register("transpose", vec![t], t);
-        r.register("inverse", vec![t], t);
+    for columns in 2..=4 {
+        for rows in 2..=4 {
+            let matrix = TypeKind::matrix_kind(columns, rows).expect("matrix dimensions");
+            if version >= 300 || columns == rows {
+                r.register("matrixCompMult", vec![matrix, matrix], matrix);
+            }
+            if version >= 300 {
+                let transpose = TypeKind::matrix_kind(rows, columns).expect("matrix dimensions");
+                r.register("transpose", vec![matrix], transpose);
+                if rows == columns {
+                    r.register("inverse", vec![matrix], matrix);
+                }
+                let column = TypeKind::float_vector(rows).expect("matrix column type");
+                let row = TypeKind::float_vector(columns).expect("matrix row type");
+                r.register("outerProduct", vec![column, row], matrix);
+            }
+        }
     }
-    // outerProduct: square overloads only — TypeKind has no
-    // non-square matrix variants.
-    r.register("outerProduct", vec![Vec2, Vec2], Mat2);
-    r.register("outerProduct", vec![Vec3, Vec3], Mat3);
-    r.register("outerProduct", vec![Vec4, Vec4], Mat4);
 
     // §8.6 Vector relational. Per-component compare/test on
     // vectors; the result has matching width but element type
@@ -185,23 +219,96 @@ fn populate(r: &mut Registry) {
             r.register(name, vec![v, v], bv);
         }
     }
-    // Reduction: any/all collapse a bvec to a scalar bool; not
-    // negates component-wise.
-    for &(_, bv) in &vec_to_bvec {
+    for bv in [Bvec2, Bvec3, Bvec4] {
+        r.register("equal", vec![bv, bv], bv);
+        r.register("notEqual", vec![bv, bv], bv);
+        // any/all reduce; not preserves the width.
         r.register("any", vec![bv], Bool);
         r.register("all", vec![bv], Bool);
         r.register("not", vec![bv], bv);
     }
 
     // §8.7 Texture lookup.
-    r.register("texture2D", vec![Sampler2D, Vec2], Vec4);
-    r.register("texture2D", vec![Sampler2D, Vec2, Float], Vec4);
-    r.register("texture2DProj", vec![Sampler2D, Vec3], Vec4);
-    r.register("texture2DProj", vec![Sampler2D, Vec4], Vec4);
-    r.register("texture2DLod", vec![Sampler2D, Vec2, Float], Vec4);
-    r.register("texture2DProjLod", vec![Sampler2D, Vec3, Float], Vec4);
-    r.register("texture2DProjLod", vec![Sampler2D, Vec4, Float], Vec4);
-    r.register("textureCube", vec![SamplerCube, Vec3], Vec4);
-    r.register("textureCube", vec![SamplerCube, Vec3, Float], Vec4);
-    r.register("textureCubeLod", vec![SamplerCube, Vec3, Float], Vec4);
+    if version < 300 {
+        for (sample, level, sampler, coordinate) in [
+            ("texture2D", "texture2DLod", Sampler2D, Vec2),
+            ("textureCube", "textureCubeLod", SamplerCube, Vec3),
+            ("texture2DProj", "texture2DProjLod", Sampler2D, Vec3),
+            ("texture2DProj", "texture2DProjLod", Sampler2D, Vec4),
+        ] {
+            r.register(sample, vec![sampler, coordinate], Vec4);
+            r.register(sample, vec![sampler, coordinate, Float], Vec4);
+            r.register(level, vec![sampler, coordinate, Float], Vec4);
+        }
+    } else {
+        register_typed_textures(r);
+    }
+}
+
+fn register_typed_textures(r: &mut Registry) {
+    use SamplerDimension::{Cube, D2, D2Array, D3};
+    use TypeKind::*;
+    for kind in [
+        Sampler2D,
+        SamplerCube,
+        Sampler3D,
+        Sampler2DArray,
+        ISampler2D,
+        ISamplerCube,
+        ISampler3D,
+        ISampler2DArray,
+        USampler2D,
+        USamplerCube,
+        USampler3D,
+        USampler2DArray,
+        Sampler2DShadow,
+        SamplerCubeShadow,
+        Sampler2DArrayShadow,
+    ] {
+        let sampler = kind.sampler_type().expect("sampler overload kind");
+        let result = sampler.result_kind();
+        let coord = sampler.sample_coordinate();
+        let shadow = sampler.class == SamplerClass::Depth;
+        r.register("textureSize", vec![kind, Int], sampler.size_kind());
+        r.register("texture", vec![kind, coord], result);
+        if !shadow || sampler.dimension != D2Array {
+            r.register("texture", vec![kind, coord, Float], result);
+        }
+        if !shadow || sampler.dimension == D2 {
+            r.register("textureLod", vec![kind, coord, Float], result);
+        }
+        let grad = match sampler.dimension {
+            D2 | D2Array => Vec2,
+            Cube | D3 => Vec3,
+        };
+        r.register("textureGrad", vec![kind, coord, grad, grad], result);
+        if sampler.supports_fetch() {
+            r.register("texelFetch", vec![kind, sampler.size_kind(), Int], result);
+            let offset = if sampler.dimension == D3 {
+                Ivec3
+            } else {
+                Ivec2
+            };
+            r.register(
+                "texelFetchOffset",
+                vec![kind, sampler.size_kind(), Int, offset],
+                result,
+            );
+        }
+        let projected: &[TypeKind] = match (sampler.dimension, shadow) {
+            (D2, false) => &[Vec3, Vec4],
+            (D2, true) | (D3, false) => &[Vec4],
+            _ => &[],
+        };
+        for &projected_coord in projected {
+            r.register("textureProj", vec![kind, projected_coord], result);
+            r.register("textureProj", vec![kind, projected_coord, Float], result);
+            r.register("textureProjLod", vec![kind, projected_coord, Float], result);
+            r.register(
+                "textureProjGrad",
+                vec![kind, projected_coord, grad, grad],
+                result,
+            );
+        }
+    }
 }

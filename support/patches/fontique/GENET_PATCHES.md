@@ -40,9 +40,20 @@ Non-Windows targets retain Fontique's existing script-cache route. The text
 route clears its cache identity, so a following same-key script query cannot
 reuse text-specific families.
 
+## Fontconfig aliases and outline fallback
+
+The Fontconfig backend consults substitutions after registered and installed
+names. It resolves a configured alias to a physical family ID, but stops at
+the next family in the request. This keeps Fontconfig's implicit defaults
+from shadowing subsequent CSS families. Script fallback requests scalable
+outlines with default substitutions, checking the returned face because
+these preferences are not hard filters. Implicit text fallback avoids color
+faces with empty base outlines; explicitly named and generic emoji faces
+remain available.
+
 ## Patch commits
 
-Every commit that has touched this directory, newest first
+Earlier patch history, newest first
 (`git log --oneline -- support/patches/fontique`):
 
 | Commit | Subject |
@@ -50,7 +61,7 @@ Every commit that has touched this directory, newest first
 | `f2fb66aa1c9` | livery: transform property values, hit-testing and paint receipts, plus a workspace reflow |
 | `02b173a9db7` | Fix Windows symbol fallback with paired Parley and Fontique patch |
 
-The fork is one patch deep: `02b173a9db7` introduced the Windows codepoint
+`02b173a9db7` introduced the Windows codepoint
 fallback described above, paired with the matching Parley-side change, and
 `f2fb66aa1c9` carried it through a workspace reflow. There is no
 `0000-complete-fork-delta.patch` here as there is for taffy; the delta against

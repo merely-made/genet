@@ -162,28 +162,7 @@ struct FrameRecord {
     loaded: bool,
 }
 
-impl HostState {
-    /// The live child document's effective resource base for this iframe.
-    /// The child host owns its URL, inherited about-document base, and first
-    /// connected `<base>` element; callers must not reconstruct those facts
-    /// from the container's `src` attribute.
-    pub fn child_document_base_url(&self, container: NodeId) -> Option<String> {
-        let agent = self.agent.upgrade()?;
-        let child = {
-            let agent = agent.borrow();
-            let realm = agent.frames.records.iter().find_map(|(realm, record)| {
-                if record.owner != container {
-                    return None;
-                }
-                let parent = agent.hosts.get(&record.parent)?;
-                (parent.borrow().dom.arena_id() == self.dom.arena_id()).then_some(*realm)
-            })?;
-            agent.hosts.get(&realm)?.clone()
-        };
-        let base = child.borrow().document_base_url();
-        base
-    }
-}
+mod embedding;
 
 impl FrameState {
     pub(crate) fn ancestor_origins(&self, realm: RealmId) -> Option<Vec<String>> {
@@ -237,15 +216,26 @@ impl FrameState {
         self.ancestor_origins.insert(realm, list);
     }
 
+    pub(crate) fn autofocus_allowed(&self, realm: RealmId) -> bool {
+        self.document_is_active(realm)
+            && self.same_origin(realm, self.top_realm())
+            && self.contexts.get(&realm)
+                .and_then(|id| self.tree.as_ref()?.get(*id))
+                .is_none_or(|context| !context.sandbox().contains(SandboxFlags::AUTOMATIC_FEATURES))
+    }
+
     pub(crate) fn form_submission_allowed(&self, realm: RealmId) -> bool {
-        if self.document_is_detached(realm)
-            || (realm != self.top_realm() && !self.records.contains_key(&realm))
-        {
+        if !self.document_is_active(realm) {
             return false;
         }
         self.contexts.get(&realm)
             .and_then(|id| self.tree.as_ref()?.get(*id))
             .is_none_or(|context| !context.sandbox().contains(SandboxFlags::FORMS))
+    }
+
+    pub(crate) fn document_is_active(&self, realm: RealmId) -> bool {
+        !self.document_is_detached(realm)
+            && (realm == self.top_realm() || self.records.contains_key(&realm))
     }
 
     pub(crate) fn document_is_detached(&self, realm: RealmId) -> bool {
@@ -422,6 +412,18 @@ impl FrameState {
         self.window_proxies.insert(key, control);
     }
 
+    /// Drop a destroyed context's host-side hold on its `WindowProxy` control.
+    /// The control is bound to the context's last global, so the hold would
+    /// keep that realm, and every node its document reflected, alive for the
+    /// agent's life. A parent still holding the proxy keeps it alive itself.
+    fn drop_window_proxy(&mut self, realm: RealmId) {
+        if let Some(&key) = self.context_keys.get(&realm) {
+            if self.context_realms.get(&key) == Some(&realm) {
+                self.window_proxies.remove(&key);
+            }
+        }
+    }
+
     /// The context's `WindowProxy` control function, or `None` if the context
     /// never got one - a backend without the global-`this` entry, or a realm
     /// created outside the frame surface.
@@ -462,6 +464,11 @@ impl FrameState {
             .map(|context| context.document().origin.serialize())
             .or_else(|| self.last_origins.get(&realm).cloned())
     }
+
+    /// The browsing context showing `realm`'s document.
+    pub(crate) fn context_of(&self, realm: RealmId) -> Option<BrowsingContextId> {
+        self.contexts.get(&realm).copied()
+    }
 }
 
 fn host<E: ScriptEngine>(cx: &E::CallCx<'_>) -> Option<SharedHost> {
@@ -489,6 +496,27 @@ fn realm_eval<E: ScriptEngine>(
     source: &str,
 ) -> Result<E::Value, E::Error> {
     E::eval_in_realm_from_call(cx, realm, source)
+}
+
+/// Complete a document whose load the last image request was delaying: its
+/// frames, if any are still loading, complete it instead.
+pub(crate) fn finish_document_load<E: ScriptEngine>(
+    cx: &mut E::CallCx<'_>,
+    host: &crate::SharedHost,
+) -> Result<(), E::Error> {
+    let Some(agent) = host.borrow().agent.upgrade() else {
+        return Ok(());
+    };
+    let realm = cx.current_realm();
+    {
+        let mut a = agent.borrow_mut();
+        if realm == a.frames.top_realm() && a.frames.defer_main_load() {
+            return Ok(());
+        }
+    }
+    host.borrow_mut().markup.ready_state = crate::ReadyState::Complete;
+    dispatch_user_agent_event_in_realm::<E>(cx, realm, "document", "readystatechange", false)?;
+    dispatch_user_agent_event_in_realm::<E>(cx, realm, "window", "load", false)
 }
 
 fn dispatch_user_agent_event_in_realm<E: ScriptEngine>(
@@ -851,7 +879,9 @@ fn run_pending_teardown<E: ScriptEngine>(
             return Ok(());
         };
         let retiring: Vec<_> = group.iter().map(|(realm, _)| *realm).collect();
-        crate::dom::adoption::preserve_reflectors::<E>(cx, agent, &retiring)?;
+        // Script can still hold the removed documents' nodes; their stores
+        // outlive their realms under a surviving custody realm.
+        let custody = crate::dom::adoption::preserve_reflectors::<E>(cx, agent, &retiring, true)?;
         for (realm, context) in group.iter().rev() {
             agent.borrow_mut().frames.detached_relations.remove(realm);
             // A parent may still hold this global. Leave it reporting what HTML
@@ -867,9 +897,10 @@ fn run_pending_teardown<E: ScriptEngine>(
             crate::webrtc::discard_from_call::<E>(cx, agent, *realm);
             {
                 let mut a = agent.borrow_mut();
+                a.frames.drop_window_proxy(*realm);
                 a.frames.release_context(*realm);
                 a.dom_adoption.remove_realm(*realm);
-                if let Some(host) = a.hosts.remove(realm) { crate::webrtc::revoke(&host); }
+                crate::dom::retained::retire(&mut a, *realm, &custody);
                 a.task_hooks.retain(|(owner, _), _| owner != realm);
                 a.opaque_roots.remove(realm);
                 a.fetch_realms.retain(|_, owner| owner != realm);
@@ -1407,6 +1438,11 @@ fn open_document_realm<E: ScriptEngine>(
     let parent_secure = container.as_ref().and_then(|(realm, _)| {
         agent.borrow().hosts.get(realm).map(|host| host.borrow().secure_context)
     });
+    let inherited_body_load_policy = matches!(document_url.as_str(), "about:blank" | "about:srcdoc")
+        && container.as_ref().is_some_and(|(realm, _)| {
+            let parent = agent.borrow().hosts.get(realm).cloned();
+            parent.is_some_and(|parent| crate::dom::body_load::policy_blocks_body_load(&parent.borrow()))
+        });
     let secure_context =
         crate::secure_context::for_document(&document_url, parent_secure, seams.secure_context);
     let mut fresh = HostState {
@@ -1429,6 +1465,8 @@ fn open_document_realm<E: ScriptEngine>(
         ..HostState::default()
     };
     let document = fresh.dom.document();
+    fresh.markup.body_load_scripting_disabled = !scripts;
+    fresh.markup.body_load_inline_blocked = inherited_body_load_policy;
     fresh.dom.set_document_encoding(document, encoding);
     fresh.dom.set_html_decode_options(decode_options);
     if initial_blank {
@@ -1523,7 +1561,10 @@ fn open_document_realm<E: ScriptEngine>(
         crate::capture_task_hooks_from_call::<E>(child, agent, realm)?;
         E::eval_from_call(
             child,
-            "delete globalThis.__agentTimers; delete globalThis.__realmId;",
+            &format!(
+                "{} delete globalThis.__agentTimers; delete globalThis.__realmId;",
+                crate::BOOTSTRAP_HANDOFFS,
+            ),
         )?;
         // The realm has a surface now, so the context's WindowProxy can take
         // this realm's host hook - the native its cross-origin branch
@@ -1667,7 +1708,11 @@ fn complete_frame_load_chain<E: ScriptEngine>(
                     .any(|record| record.parent == top_realm && !record.lazy && !record.loaded);
                 if a.frames.pending_main_load && !waiting {
                     a.frames.pending_main_load = false;
-                    a.hosts.get(&top_realm).cloned()
+                    // Image requests still delaying the load finish it.
+                    a.hosts
+                        .get(&top_realm)
+                        .cloned()
+                        .filter(|host| !host.borrow_mut().canvas.defer_load_for_images())
                 } else {
                     None
                 }
@@ -1810,8 +1855,9 @@ impl<E: ScriptEngine> NativeFn<E> for LoadTopDocument {
         }
         // A document whose parse created frames waits for them; the last of them
         // completes it through `LoadFrameDocument`'s walk, which ends at the top
-        // realm and fires exactly this pair.
-        if agent.borrow_mut().frames.defer_main_load() {
+        // realm and fires exactly this pair. Image requests wait the same way.
+        let images = h.borrow_mut().canvas.defer_load_for_images();
+        if agent.borrow_mut().frames.defer_main_load() || images {
             return Ok(cx.undefined());
         }
         h.borrow_mut().markup.ready_state = crate::ReadyState::Complete;
@@ -2180,6 +2226,9 @@ fn without_fragment(url: &str) -> &str {
     }
 }
 
+/// Initial URL for a document without a host base URL.
+const NO_DOCUMENT_URL: &str = "about:blank";
+
 /// HTML's "navigate", as far as a browsing context in this agent is concerned.
 ///
 /// A fragment-only navigation is performed here and now: it keeps the document,
@@ -2188,10 +2237,7 @@ fn without_fragment(url: &str) -> &str {
 /// it was asked from - `location.href = ...` runs in exactly that realm - and a
 /// realm cannot free the frame it is running in. The queue is drained by
 /// `__runNavigations`, from a task on a realm that survives.
-/// The document URL of a document whose host has no base URL. HTML's initial
-/// top-level document URL, and what `location.href` already reports for one.
-const NO_DOCUMENT_URL: &str = "about:blank";
-fn navigate_context<E: ScriptEngine>(
+pub(crate) fn navigate_context<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     from: RealmId,
     target: RealmId,
@@ -2508,6 +2554,7 @@ fn release_navigation_realms<E: ScriptEngine>(
     agent: &Rc<RefCell<crate::AgentState>>,
     root: RealmId,
     group: Vec<RealmId>,
+    custody: crate::dom::retained::CustodyPlan,
 ) -> Vec<RealmId> {
     let cancel = agent.borrow().cancel_realm_tasks.clone();
     for realm in group.iter().rev() {
@@ -2533,7 +2580,7 @@ fn release_navigation_realms<E: ScriptEngine>(
             a.frames.ancestor_origins.remove(realm);
             a.frames.release_context(*realm);
             a.dom_adoption.remove_realm(*realm);
-            if let Some(host) = a.hosts.remove(realm) { crate::webrtc::revoke(&host); }
+            crate::dom::retained::retire(&mut a, *realm, &custody);
             a.task_hooks.retain(|(owner, _), _| owner != realm);
             a.opaque_roots.remove(realm);
             a.fetch_realms.retain(|_, owner| owner != realm);
@@ -2767,7 +2814,10 @@ fn perform_navigation<E: ScriptEngine>(
     // This is the last fallible preparation step before history selection and
     // teardown. A callback above may have changed the target; validate again
     // after preserving the outgoing reflectors.
-    crate::dom::adoption::preserve_reflectors::<E>(cx, agent, &unload_group)?;
+    // A top-level navigation reuses the outgoing host cell and leaves no
+    // surviving realm to reach the old document, so only a child's is kept.
+    let custody =
+        crate::dom::adoption::preserve_reflectors::<E>(cx, agent, &unload_group, !top_level)?;
     // The new document's origin, and the history join. HTML's initial
     // `about:blank` replaces; everything else obeys the caller.
     {
@@ -2812,7 +2862,7 @@ fn perform_navigation<E: ScriptEngine>(
             }
         }
     }
-    let discard = release_navigation_realms::<E>(cx, agent, target, unload_group);
+    let discard = release_navigation_realms::<E>(cx, agent, target, unload_group, custody);
     let plan = DocumentPlan {
         encoding,
         decode_options,

@@ -8,6 +8,8 @@
 
 use std::{error::Error, fmt};
 
+use crate::css_comments::CommentMap;
+use crate::css_source::{RuleRanges, find_close_brace, find_open_brace, find_statement_end};
 use crate::ComputedValues;
 use crate::cascade::{
     CascadeLayer, DeclarationBlock, MatchedCustomDeclaration, MatchedDeclaration, Origin,
@@ -445,6 +447,7 @@ pub struct Stylesheet {
     font_faces: Vec<FontFaceRule>,
     keyframes: Vec<Keyframes>,
     diagnostics: Vec<StylesheetDiagnostic>,
+    source_ranges: Vec<RuleRanges>,
 }
 
 impl Default for Stylesheet {
@@ -458,6 +461,7 @@ impl Default for Stylesheet {
             font_faces: Vec::new(),
             keyframes: Vec::new(),
             diagnostics: Vec::new(),
+            source_ranges: Vec::new(),
         }
     }
 }
@@ -490,13 +494,14 @@ impl Stylesheet {
     /// Parse a sheet whose first rule follows `source_order` rules already
     /// loaded at the same origin.
     pub fn parse_with_offset(input: &str, origin: Origin, source_order: u64) -> Self {
-        let clean = crate::css_comments::without_comments(input);
+        let source = crate::css_comments::strip_comments(input);
         let mut sheet = Self {
             origin,
             source_order_offset: source_order,
+            source_ranges: crate::css_source::sheet_ranges(input, &source),
             ..Self::default()
         };
-        parse_rule_list(&clean, origin, source_order, &mut sheet);
+        parse_rule_list(&source.clean, origin, source_order, &mut sheet, Some(&source));
         sheet.reindex();
         sheet
     }
@@ -504,6 +509,12 @@ impl Stylesheet {
     /// The ordered top-level object model.
     pub fn items(&self) -> &[CssRule] {
         &self.items
+    }
+
+    /// Ranges in the original parsed sheet. CSSOM edits are live-only and
+    /// do not rewrite or move these source coordinates.
+    pub fn source_ranges(&self) -> &[RuleRanges] {
+        &self.source_ranges
     }
 
     /// A monotonic mutation stamp: consumers holding derived state compare
@@ -524,7 +535,7 @@ impl Stylesheet {
             origin: self.origin,
             ..Self::default()
         };
-        parse_rule_list(&clean, self.origin, 0, &mut scratch);
+        parse_rule_list(&clean, self.origin, 0, &mut scratch, None);
         if let Some(diagnostic) = scratch.diagnostics.first() {
             return Err(RuleMutationError::Syntax(diagnostic.message.clone()));
         }
@@ -746,6 +757,7 @@ impl Error for StyleRuleError {}
 pub struct StyleRule {
     selectors: SelectorList,
     declarations: DeclarationBlock,
+    authored_ranges: bool,
     selector_text: String,
     declaration_text: String,
     media: Option<MediaQueryList>,
@@ -779,6 +791,7 @@ impl StyleRule {
         Ok(Self {
             selectors: SelectorList::parse(selectors).map_err(StyleRuleError::Selector)?,
             declarations: parse_declaration_block(declarations),
+            authored_ranges: false,
             selector_text: selectors.trim().to_owned(),
             declaration_text: declarations.trim().to_owned(),
             tree_counting: declares_tree_counting(declarations),
@@ -804,6 +817,24 @@ impl StyleRule {
 
     pub fn declaration_text(&self) -> &str {
         &self.declaration_text
+    }
+
+    /// Original byte position of the declaration that expanded to `index`.
+    /// A CSSOM-created rule has no authored file occurrence.
+    pub fn authored_occurrence(&self, index: usize) -> Option<usize> {
+        self.authored_ranges.then_some(())?;
+        let occurrence = *self.declarations.declaration_occurrences.get(index)?;
+        Some(self.declarations.authored.get(occurrence)?.ranges.name.start)
+    }
+
+    fn project_source(&mut self, body: &str, source: Option<&CommentMap>) {
+        if let Some(source) = source {
+            self.authored_ranges = true;
+            let base = body.as_ptr().addr() - source.clean.as_ptr().addr();
+            for declaration in &mut self.declarations.authored {
+                declaration.ranges.project_in_sheet(source, base);
+            }
+        }
     }
 
     fn cssom_rule(&self) -> CssomRule {
@@ -969,6 +1000,7 @@ impl StyleRule {
                     .saturating_mul(65_536)
                     .saturating_add(index as u64),
                 source_url: None,
+                occurrence: None,
             })
             .collect()
     }
@@ -1114,91 +1146,11 @@ where
     )
 }
 
-fn find_open_brace(input: &str, start: usize) -> Option<usize> {
-    let mut quote = None;
-    let mut escaped = false;
-    for (offset, ch) in input[start..].char_indices() {
-        if let Some(active_quote) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == active_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '\'' | '"' => quote = Some(ch),
-            '{' => return Some(start + offset),
-            ';' => return None,
-            _ => {},
-        }
-    }
-    None
-}
-
-/// The semicolon that ends the statement at-rule starting at `start`,
-/// outside any quoted string. A `{` first means it is a block rule.
-fn find_statement_end(input: &str, start: usize) -> Option<usize> {
-    let mut quote = None;
-    let mut escaped = false;
-    for (offset, ch) in input[start..].char_indices() {
-        if let Some(active_quote) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == active_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '\'' | '"' => quote = Some(ch),
-            ';' => return Some(start + offset),
-            '{' => return None,
-            _ => {},
-        }
-    }
-    None
-}
-
 /// `@charset` is an encoding declaration, not a rule: CSS Syntax ignores it.
 fn is_charset_statement(statement: &str) -> bool {
     statement
         .get(..8)
         .is_some_and(|keyword| keyword.eq_ignore_ascii_case("@charset"))
-}
-
-fn find_close_brace(input: &str, open: usize) -> Option<usize> {
-    let mut depth = 1_u32;
-    let mut quote = None;
-    let mut escaped = false;
-    for (offset, ch) in input[open + 1..].char_indices() {
-        if let Some(active_quote) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == active_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '\'' | '"' => quote = Some(ch),
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(open + 1 + offset);
-                }
-            },
-            _ => {},
-        }
-    }
-    None
 }
 
 fn keyframes_name(prelude: &str) -> Option<&str> {
@@ -1552,7 +1504,10 @@ fn parse_query_length(source: &str) -> Result<LengthPercentage, String> {
 /// Parse a top-level rule list into the sheet's object model. Source order
 /// is provisional here; [`Stylesheet::reindex`] renumbers the flattened
 /// view after every parse or mutation.
-fn parse_rule_list(input: &str, origin: Origin, source_order_offset: u64, sheet: &mut Stylesheet) {
+fn parse_rule_list(
+    input: &str, origin: Origin, source_order_offset: u64, sheet: &mut Stylesheet,
+    source: Option<&CommentMap>,
+) {
     let mut cursor = 0;
     while cursor < input.len() {
         let Some(non_space) = input[cursor..]
@@ -1620,7 +1575,7 @@ fn parse_rule_list(input: &str, origin: Origin, source_order_offset: u64, sheet:
                 });
             } else {
                 let rules =
-                    parse_media_style_rules(body, origin, condition, source_order_offset, sheet);
+                    parse_media_style_rules(body, origin, condition, source_order_offset, sheet, source);
                 sheet.items.push(CssRule::Media(MediaRule {
                     condition: condition.to_owned(),
                     rules,
@@ -1635,6 +1590,7 @@ fn parse_rule_list(input: &str, origin: Origin, source_order_offset: u64, sheet:
                         &query,
                         source_order_offset,
                         sheet,
+                        source,
                     );
                     sheet
                         .items
@@ -1660,7 +1616,10 @@ fn parse_rule_list(input: &str, origin: Origin, source_order_offset: u64, sheet:
                 CascadeLayer::Unlayered,
                 source_order,
             ) {
-                Ok(rule) => sheet.items.push(CssRule::Style(rule)),
+                Ok(mut rule) => {
+                    rule.project_source(body, source);
+                    sheet.items.push(CssRule::Style(rule));
+                },
                 Err(error) => sheet.diagnostics.push(StylesheetDiagnostic {
                     prelude: prelude.to_owned(),
                     message: error.to_string(),
@@ -1799,6 +1758,7 @@ fn parse_media_style_rules(
     condition: &str,
     source_order_offset: u64,
     sheet: &mut Stylesheet,
+    source: Option<&CommentMap>,
 ) -> Vec<StyleRule> {
     let mut rules = Vec::new();
     let mut cursor = 0;
@@ -1857,7 +1817,10 @@ fn parse_media_style_rules(
                 CascadeLayer::Unlayered,
                 source_order,
             ) {
-                Ok(rule) => rules.push(rule),
+                Ok(mut rule) => {
+                    rule.project_source(body, source);
+                    rules.push(rule);
+                },
                 Err(error) => sheet.diagnostics.push(StylesheetDiagnostic {
                     prelude: prelude.to_owned(),
                     message: error.to_string(),
@@ -1875,6 +1838,7 @@ fn parse_container_style_rules(
     query: &ContainerQuery,
     source_order_offset: u64,
     sheet: &mut Stylesheet,
+    source: Option<&CommentMap>,
 ) -> Vec<StyleRule> {
     let mut rules = Vec::new();
     let mut cursor = 0;
@@ -1919,6 +1883,7 @@ fn parse_container_style_rules(
                 source_order,
             ) {
                 Ok(mut rule) => {
+                    rule.project_source(body, source);
                     rule.container = Some(query.clone());
                     rules.push(rule);
                 },

@@ -82,6 +82,7 @@ mod hit_testing;
 mod multicol;
 mod positioned;
 mod query;
+mod retained_geometry;
 mod retained;
 mod retained_session;
 mod scroll_batch;
@@ -2123,32 +2124,7 @@ where
     }
 }
 
-/// Record flow-relative fragment geometry without changing the physical
-/// rectangle consumed by the retained text and paint lanes.
-fn fragment_for_box<Id>(
-    boxes: &GeneratedBoxTree<Id>,
-    box_id: BoxId,
-    physical: Fragment,
-    relative: Fragment,
-    containing: Fragment,
-) -> TreeFragment
-where
-    Id: Copy + Eq + Hash,
-{
-    let flow = boxes[box_id].flow;
-    if flow.is_horizontal() {
-        TreeFragment::from_horizontal_physical(box_id, physical)
-    } else {
-        let logical = flow.logical_rect(
-            relative,
-            PhysicalSize {
-                width: containing.width,
-                height: containing.height,
-            },
-        );
-        TreeFragment::from_physical_with_logical(box_id, physical, logical, flow)
-    }
-}
+use retained_geometry::fragment_for_box;
 
 /// The structural fragments Buckram emitted for each live table, keyed by the
 /// grid box that owns them.
@@ -2239,7 +2215,8 @@ where
                     );
                     let id = output.fragments.push(
                         fragment
-                            .with_baselines(fragment_baselines(tree, boxes, node, box_id, rect)),
+                            .with_baselines(fragment_baselines(tree, boxes, node, box_id, rect))
+                            .with_used_margins(tree.used_margins(node)),
                         parent,
                         parent,
                     );
@@ -2297,33 +2274,17 @@ where
         width: computed.width,
         height: computed.height,
     };
-    // K4d's structural table fragments retain Buckram's subpixel cell
-    // positions. Taffy's final rounding is still the ordinary algorithm-tree
-    // geometry, but using it as the origin for cell descendants accumulates a
-    // pixel of text drift across sibling columns. Descendants of an emitted
-    // cell therefore start from the authoritative structural rectangle that
-    // already exists in the fragment tree.
-    let rect = tree
-        .source(node)
-        .iter()
-        .find(|box_id| boxes[**box_id].display.internal_table == Some(InternalTableRole::Cell))
-        .and_then(|box_id| {
-            output
-                .fragments
-                .fragment_ids_for_box(*box_id)
-                .last()
-                .and_then(|id| output.fragments.get(*id))
-                .map(TreeFragment::physical_rect)
-        })
-        .unwrap_or(rounded_rect);
+    let rect = multicol::cell_origin(tree, boxes, node, output, rounded_rect);
     let column = output.column;
     let direct_group = column.and_then(|column| column.direct_group_rect(node));
     let rect = direct_group.unwrap_or(rect);
     let source_in_column = column.map(|column| column.logical(rect));
     if let Some((column, source)) = column.zip(source_in_column)
-        && !column.overlaps(source)
+        && let Some(result) = multicol::visit_parallel(
+            tree, boxes, node, cursor, rect, column, source, tables, output, text_frame, styles,
+        )
     {
-        return Ok(());
+        return result;
     }
     let origin = Point {
         x: rect.x,
@@ -2443,10 +2404,13 @@ where
                 child_parent.get_or_insert(existing);
                 continue;
             }
-            let structural_parent = boxes[box_id].parent().and_then(|parent_box| {
-                last_fragment_in_column(output.fragments, parent_box, column)
-            });
-            let parent = structural_parent.or(cursor.parent);
+            let parent = if tree.active_column_spanner(node) {
+                cursor.parent
+            } else {
+                boxes[box_id].parent().and_then(|parent_box| {
+                    last_fragment_in_column(output.fragments, parent_box, column)
+                }).or(cursor.parent)
+            };
             let line_fragments = placement
                 .as_ref()
                 .and_then(|placement| placement.fragments.get(&box_id))
@@ -2521,28 +2485,9 @@ where
                 }
             } else {
                 let flow = boxes[box_id].flow;
-                let static_rect = flow.logical_rect(
-                    Fragment {
-                        x: static_computed.x,
-                        y: static_computed.y,
-                        width: static_computed.width,
-                        height: static_computed.height,
-                    },
-                    PhysicalSize {
-                        width: cursor.containing.width,
-                        height: cursor.containing.height,
-                    },
+                let static_rect = multicol::static_anchor(
+                    tree, boxes, node, box_id, cursor, parent, static_computed, output,
                 );
-                if output.fragments.static_position_for_box(box_id).is_none() {
-                    record_static_position(
-                        boxes,
-                        box_id,
-                        parent,
-                        static_rect,
-                        tree.grid_positioned_area(node),
-                        output,
-                    );
-                }
                 let baselines = fragment_baselines(tree, boxes, node, box_id, rect);
                 let fragment_id = if let Some((column, source)) = column.zip(source_in_column) {
                     let column = column.resume(output.fragments, box_id, source);
@@ -2562,17 +2507,18 @@ where
                     };
                     let mut fragment =
                         TreeFragment::from_physical_with_logical(box_id, piece, logical, flow)
-                            .with_baselines(baselines);
-                    if boxes
-                        .origin_node(box_id)
+                            .with_baselines(baselines)
+                            .with_used_margins(tree.used_margins(node));
+                    let (resumed_ancestor, split_ancestor) = tree.column_slice(node);
+                    if boxes.origin_node(box_id)
                         .and_then(|node| styles.get(node))
                         .is_none_or(|style| {
                             style.box_decoration_break == livery::values::BoxDecorationBreak::Slice
                         })
                     {
                         fragment = fragment.with_sliced_block_edges(
-                            source.block_start < column.start,
-                            source.block_start + source.block_size > column.end,
+                            resumed_ancestor || source.block_start < column.start,
+                            split_ancestor || source.block_start + source.block_size > column.end,
                         );
                     }
                     if source.block_start + source.block_size > column.end {
@@ -2580,6 +2526,8 @@ where
                             block_offset: column.end - source.block_start,
                             nested_content: None,
                         });
+                    } else if split_ancestor {
+                        fragment.continuation = Some(buckram::BreakToken::ColumnSpanner);
                     }
                     output.fragments.push_in_fragmentainer(
                         fragment,
@@ -2590,7 +2538,8 @@ where
                 } else {
                     output.fragments.push(
                         fragment_for_box(boxes, box_id, rect, relative_rect, cursor.containing)
-                            .with_baselines(baselines),
+                            .with_baselines(baselines)
+                            .with_used_margins(tree.used_margins(node)),
                         parent,
                         parent,
                     )
@@ -2603,7 +2552,7 @@ where
         }
     }
     if let Some(column_layout) = tree.block_columns(node)
-        && !column_layout.plan.columns.is_empty()
+        && (!column_layout.plan.columns.is_empty() || !column_layout.sections.is_empty())
         && let [box_id] = tree.source(node).as_slice()
         && let Some(owner) = last_fragment_in_column(output.fragments, *box_id, column)
         && (!column_layout.is_direct_inline()

@@ -12,11 +12,16 @@ use script_runtime_api::{ValidationMessageCatalog, WebGlFactory, WorkerPolicy};
 /// owned by the document's `ScriptResourceBridge`.
 #[derive(Default)]
 pub struct ScriptedDocumentOptions {
+    /// Observe the actual parser only for an opted-in source-backed mount.
+    pub source_capture: Option<genet_scripted_dom::html_authoring::LiveHtmlSourceCapture>,
     /// Initial CSS-pixel viewport, installed before the first authored script.
     pub viewport: Option<(u32, u32)>,
     /// Shared native outer size and scale for this top-level window and its child realms.
     pub window_metrics: Option<script_runtime_api::SharedWindowMetrics>,
     pub webgl: Option<WebGlFactory>,
+    /// GPU 2D canvas surfaces; present means the document's element
+    /// canvases prefer them (R1).
+    pub canvas_gpu: Option<std::sync::Arc<dyn script_runtime_api::SurfaceFactory>>,
     /// Native peer factory installed before parser scripts; each realm owns its peers.
     pub webrtc: Option<std::rc::Rc<dyn script_runtime_api::WebRtcFactory>>,
     /// Built-in constraint-validation wording installed before any authored

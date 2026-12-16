@@ -136,6 +136,45 @@ pub fn set_harness_gc(on: bool) {
     HARNESS_GC.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// GPU canvas surfaces for `--canvas-gpu`, booted on first use. `None`
+/// inside when the GPU is unavailable, and canvases stay on the CPU.
+static CANVAS_GPU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_canvas_gpu(on: bool) {
+    CANVAS_GPU.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Boots the GPU on the first canvas that asks, so tests without one pay
+/// nothing.
+struct LazyCanvasGpu;
+
+impl script_runtime_api::SurfaceFactory for LazyCanvasGpu {
+    fn gpu(&self, width: u32, height: u32) -> Option<Box<dyn script_runtime_api::CanvasSurface>> {
+        script_runtime_api::SurfaceFactory::gpu(&canvas_gpu_host()?, width, height)
+    }
+}
+
+fn canvas_gpu_host() -> Option<genet_render_host::canvas2d::Canvas2dGpuHost> {
+    static HOST: std::sync::OnceLock<Option<genet_render_host::canvas2d::Canvas2dGpuHost>> =
+        std::sync::OnceLock::new();
+    if !CANVAS_GPU.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    HOST.get_or_init(|| {
+        let core = genet_render_host::RenderCore::boot(netrender::NetrenderOptions {
+            enable_vello: true,
+            ..Default::default()
+        })
+        .map_err(|error| eprintln!("--canvas-gpu: no GPU ({error}); canvases stay on the CPU"))
+        .ok()?;
+        Some(genet_render_host::canvas2d::Canvas2dGpuHost::new(
+            core.device().clone(),
+            core.queue().clone(),
+        ))
+    })
+    .clone()
+}
+
 /// One GC tick every [`GC_TURN_INTERVAL`] drive turns, when enabled.
 // The interval is currently 1, which makes the modulo trivially zero; the
 // expression stays because the interval is the knob and clippy is denying the
@@ -218,10 +257,9 @@ pub trait ScriptSrcLoader {
     /// (unresolvable, remote-in-disk-mode, or fetch failed).
     fn load_script(&self, src: &str) -> Option<String>;
 
-    /// The same route, detached from this borrow, for a worker agent to pull its
-    /// classic script and `importScripts` targets through. `None` leaves the
-    /// runtime on its `fetch()` seam, which is what server mode wants: a live
-    /// `wpt serve` generates the worker variants itself.
+    /// The route retained by the runtime for classic DOM scripts, navigations
+    /// and worker resources. A route can decline specific requests. The served
+    /// route handles only classic DOM scripts; worker requests still use fetch.
     fn resource_route(&self) -> Option<Box<dyn ScriptResourceLoader>> {
         None
     }
@@ -497,39 +535,6 @@ pub fn run_test_with_style_and_ws(
     )
 }
 
-/// Like [`run_test`] but also installs a WebGL context factory, so a test that
-/// calls `canvas.getContext('webgl')` (e.g. the Khronos conformance suite via
-/// `webgl-test-utils.js`) draws against a real backend. The factory is minted
-/// per `getContext`; pass `None` for the graphics-free default.
-#[allow(clippy::too_many_arguments)]
-// The free-function form of the Boa harness entry point. `run_test` is the
-// one every subcommand calls; this one takes the WebGL handler the WebGL
-// conformance lane will need and nothing drives yet.
-#[expect(dead_code, reason = "WebGL harness entry point, not yet driven")]
-pub fn run_test_with_webgl(
-    testharness_js: &str,
-    html: &str,
-    loader: &dyn ScriptSrcLoader,
-    base_url: Option<&str>,
-    handler: Option<Box<dyn FetchHandler>>,
-    completion: Option<&dyn CompletionSource>,
-    webgl: Option<WebGlFactory>,
-    engine: Engine,
-) -> HarnessOutcome {
-    run_test_with_webgl_and_style(
-        testharness_js,
-        html,
-        loader,
-        base_url,
-        handler,
-        None,
-        completion,
-        webgl,
-        engine,
-        StyleRoute::Livery,
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 fn run_test_with_webgl_and_style(
     testharness_js: &str,
@@ -572,6 +577,40 @@ pub fn run_test_with_encoding_and_style(
     style: StyleRoute,
     encoding: script_runtime_api::DocumentEncoding,
 ) -> HarnessOutcome {
+    run_test_with_capture(
+        testharness_js,
+        html,
+        loader,
+        base_url,
+        handler,
+        websocket,
+        completion,
+        webgl,
+        engine,
+        style,
+        encoding,
+        None,
+    )
+}
+
+mod khronos;
+pub(crate) use khronos::KhronosCapture;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_test_with_capture(
+    testharness_js: &str,
+    html: &str,
+    loader: &dyn ScriptSrcLoader,
+    base_url: Option<&str>,
+    handler: Option<Box<dyn FetchHandler>>,
+    websocket: Option<Box<dyn WebSocketHandler>>,
+    completion: Option<&dyn CompletionSource>,
+    webgl: Option<WebGlFactory>,
+    engine: Engine,
+    style: StyleRoute,
+    encoding: script_runtime_api::DocumentEncoding,
+    capture: Option<&mut KhronosCapture>,
+) -> HarnessOutcome {
     let route = loader.resource_route();
 
     match engine {
@@ -587,6 +626,7 @@ pub fn run_test_with_encoding_and_style(
             style,
             route,
             encoding,
+            capture,
         ),
         Engine::Nova => run_with::<script_engine_nova::NovaEngine>(
             testharness_js,
@@ -600,6 +640,7 @@ pub fn run_test_with_encoding_and_style(
             style,
             route,
             encoding,
+            capture,
         ),
     }
 }
@@ -729,6 +770,7 @@ impl NovaHarnessTemplate {
                 style,
                 route,
                 encoding,
+                None,
             );
         }
         let mut rt = match self.rt.snapshot_clone() {
@@ -816,6 +858,7 @@ fn run_with<E: ScriptEngine>(
     style: StyleRoute,
     route: Option<Box<dyn ScriptResourceLoader>>,
     encoding: script_runtime_api::DocumentEncoding,
+    mut capture: Option<&mut KhronosCapture>,
 ) -> HarnessOutcome {
     let mut rt = match Runtime::<E>::with_clock(
         script_runtime_api::SharedClock::skipping(),
@@ -823,22 +866,18 @@ fn run_with<E: ScriptEngine>(
         Ok(rt) => rt,
         Err(e) => return HarnessOutcome::Threw(format!("runtime init: {e:?}")),
     };
-    if looks_like_xml(html) {
+    let xml_scripts = if looks_like_xml(html) {
         let doc = parse_doc(html);
         let mut scripts = Vec::new();
         collect_scripts(&doc, doc.document(), loader, &mut scripts);
-        let test_src = scripts.join("\n;\n");
         rt.load_dom(&doc);
-        rt.set_document_encoding(encoding);
-        prepare_runtime(&mut rt, base_url, handler, websocket, webgl, route);
-        if let Err(e) = rt.load_testharness(testharness_js) {
-            return HarnessOutcome::Threw(format!("testharness load: {e:?}"));
+        Some(scripts.join("\n;\n"))
+    } else {
+        if html_requests_long_timeout(html) {
+            load_long_timeout_metadata(&mut rt);
         }
-        return run_loaded_with(&mut rt, &test_src, completion, style);
-    }
-    if html_requests_long_timeout(html) {
-        load_long_timeout_metadata(&mut rt);
-    }
+        None
+    };
     rt.set_document_encoding(encoding);
     prepare_runtime(&mut rt, base_url, handler, websocket, webgl, route);
     // The prelude: `testharness.js` and the results bridge are installed
@@ -848,7 +887,21 @@ fn run_with<E: ScriptEngine>(
     if let Err(e) = rt.load_testharness(testharness_js) {
         return HarnessOutcome::Threw(format!("testharness load: {e:?}"));
     }
-    run_parsed_with(&mut rt, html, loader, completion, style)
+    if let Some(probe) = capture.as_deref_mut()
+        && let Err(message) = KhronosCapture::install(&mut rt)
+    {
+        probe.result = Some(Err(message.clone()));
+        return HarnessOutcome::Threw(message);
+    }
+    let outcome = if let Some(test_src) = xml_scripts {
+        run_loaded_with(&mut rt, &test_src, completion, style)
+    } else {
+        run_parsed_with(&mut rt, html, loader, completion, style)
+    };
+    if let Some(probe) = capture {
+        probe.read(&mut rt);
+    }
+    outcome
 }
 
 /// WPT's serving rule: a test whose file name carries `.https.` is served over
@@ -907,6 +960,12 @@ fn prepare_runtime<E: ScriptEngine>(
     if let Some(factory) = webgl {
         rt.set_webgl_factory(factory);
     }
+    if CANVAS_GPU.load(std::sync::atomic::Ordering::Relaxed) {
+        rt.host().borrow_mut().set_canvas_backend(
+            script_runtime_api::CanvasBackendPolicy::PreferGpu,
+            Some(std::sync::Arc::new(LazyCanvasGpu)),
+        );
+    }
 }
 
 /// H7a (harness-exactness plan): the testharness lane's rendering session.
@@ -916,6 +975,15 @@ fn prepare_runtime<E: ScriptEngine>(
 /// test-driver consumers without creating a second DOM.
 struct RenderSession {
     cssom: LiveryCssom,
+    #[cfg(all(test, feature = "webgl-tests"))]
+    webgl_images: std::cell::RefCell<genet_render_host::webgl::WebGlImages>,
+}
+
+#[cfg(all(test, feature = "webgl-tests"))]
+impl Drop for RenderSession {
+    fn drop(&mut self) {
+        crate::webgl_census::retire_canvas_paints(self.webgl_images.get_mut());
+    }
 }
 
 impl RenderSession {
@@ -954,7 +1022,11 @@ impl RenderSession {
         // viewport: the wheel/scroll cluster computes its hit point from them
         // (`Math.floor(window.innerWidth / 2)`).
         rt.set_viewport_size(VIEWPORT_W, VIEWPORT_H);
-        Ok(Self { cssom })
+        Ok(Self {
+            cssom,
+            #[cfg(all(test, feature = "webgl-tests"))]
+            webgl_images: Default::default(),
+        })
     }
 
     /// Whether a declared CSS animation/transition is still live on the session
@@ -983,10 +1055,23 @@ impl RenderSession {
             let host = rt.host().borrow();
             host.dom.pending_mutations().1.len()
         };
-        if pending > 0 {
-            self.cssom
+        #[cfg(not(all(test, feature = "webgl-tests")))]
+        let stage_webgl = false;
+        #[cfg(all(test, feature = "webgl-tests"))]
+        let stage_webgl = rt.host().borrow().has_live_webgl_contexts()
+            || self.webgl_images.borrow().staged_count() != 0;
+        if pending > 0 || stage_webgl {
+            let frame = self.cssom
                 .frame(rt, VIEWPORT_W as u32, VIEWPORT_H as u32)
                 .map_err(|error| format!("retained frame: {error:?}"))?;
+            #[cfg(all(test, feature = "webgl-tests"))]
+            if stage_webgl {
+                // Use the frame's visible paint commands, not the registry of
+                // every canvas the script has ever created.
+                crate::webgl_census::stage_canvas_paints(&mut self.webgl_images.borrow_mut(), &frame)?;
+            }
+            #[cfg(not(all(test, feature = "webgl-tests")))]
+            let _ = frame;
             work += pending;
         }
         // The observers' update step runs after the callbacks and the relayout
@@ -1063,9 +1148,10 @@ fn process_testdriver_actions<E: ScriptEngine>(
     // target per touch id for the life of the transaction.
     let mut touch_targets: std::collections::HashMap<i32, DomNodeId> =
         std::collections::HashMap::new();
+    let mut keys = std::collections::HashSet::new();
     for tick in ticks {
         for event in tick.events {
-            dispatch_input_event(rt, render, &event, &mut touch_targets)?;
+            dispatch_input_event(rt, render, &event, &mut touch_targets, &mut keys)?;
         }
         if virtual_clock {
             *now_ms += tick.duration_ms as f64;
@@ -1163,6 +1249,7 @@ fn dispatch_input_event<E: ScriptEngine>(
     render: &RenderSession,
     event: &crate::testdriver::input_events::InputEvent,
     touch_targets: &mut std::collections::HashMap<i32, DomNodeId>,
+    keys: &mut std::collections::HashSet<String>,
 ) -> Result<(), String> {
     use crate::testdriver::WebViewPoint;
     use crate::testdriver::input_events::{InputEvent, MouseButtonAction, TouchEventType};
@@ -1243,9 +1330,31 @@ fn dispatch_input_event<E: ScriptEngine>(
                 MouseButtonAction::Up => &["pointerup", "mouseup", "click"],
             };
             for kind in kinds {
-                rt.dispatch_event(target.raw(), kind)
+                let allowed = rt.dispatch_event(target.raw(), kind)
                     .map_err(|error| format!("event dispatch: {error:?}"))?;
+                if *kind == "mousedown" && allowed {
+                    rt.dispatch_pointer_focus(target.raw())
+                        .map_err(|error| format!("pointer focus: {error:?}"))?;
+                }
             }
+        },
+        InputEvent::Keyboard(k) => {
+            let down = k.event.state == keyboard_types::KeyState::Down;
+            let key = k.event.key.to_string();
+            let repeat = if down {
+                !keys.insert(key.clone())
+            } else {
+                keys.remove(&key);
+                false
+            };
+            let modifiers = script_runtime_api::FormKeyModifiers {
+                shift: keys.contains("Shift"),
+                ctrl: keys.contains("Control"),
+                alt: keys.contains("Alt"),
+                meta: keys.contains("Meta"),
+            };
+            rt.dispatch_focused_key(&key, down, repeat, modifiers)
+                .map_err(|error| format!("keyboard dispatch: {error:?}"))?;
         },
         _ => {},
     }
@@ -1358,7 +1467,7 @@ fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -
         // Dedicated workers: answer their resource requests and deliver their
         // messages. A worker that has not reported idle can still speak, so it
         // holds the loop open the way a pending timer does.
-        let worked = rt.pump_workers();
+        let worked = rt.pump_workers() + rt.pump_canvas_loss();
         let rtc_work = rt.pump_webrtc(64);
         let rtc_live = rt.pending_webrtc() != 0;
         let workers_live = rt.has_worker_work();
@@ -1398,9 +1507,9 @@ fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -
         // timer while frames are wanted, else straight to the next timer. A turn
         // that did work but scheduled nothing time-based loops once more at the
         // same instant and then quiesces.
-        // A settled label resumes script that may ask for the next one; answer
-        // it at this instant, before the jump can fire a test's timeout.
-        let step = if labelled > 0 {
+        // Settling a driver request or a key listener can queue the next
+        // transaction. Poll it before jumping to a future harness timeout.
+        let step = if acted > 0 {
             0.0
         } else if has_raf || animating {
             match next_timer {
@@ -1514,7 +1623,7 @@ fn drive_wall<E: ScriptEngine>(
             Ok(work) => work + process_testdriver_labels(rt, render),
             Err(error) => return HarnessOutcome::Threw(error),
         };
-        let worked = rt.pump_workers();
+        let worked = rt.pump_workers() + rt.pump_canvas_loss();
         let rtc_work = rt.pump_webrtc(64);
         let rtc_live = rt.pending_webrtc() != 0;
         let workers_live = rt.has_worker_work();
@@ -1531,6 +1640,10 @@ fn drive_wall<E: ScriptEngine>(
             Ok(value) => value,
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
+        #[cfg(all(test, feature = "webgl-tests"))]
+        crate::webgl_census::diagnostics::turn(
+            turns, next_timer.is_some(), pending, workers_live, has_raf || animating,
+        );
         if rt.harness_completion().is_some() {
             break;
         }
@@ -1667,6 +1780,30 @@ fn finish_drive<E: ScriptEngine>(rt: &Runtime<E>, stop_reason: &'static str) -> 
             message: None,
         },
     }
+}
+
+/// Only needed when a Khronos-only page finishes while the idle WPT prelude
+/// times out. A page that explicitly loads WPT still owns its WPT verdict,
+/// even if it failed before registering its first test.
+#[cfg(all(test, feature = "webgl-tests"))]
+pub(crate) fn declares_wpt_harness(html: &str) -> bool {
+    let document = parse_doc(html);
+    let mut pending = vec![document.document()];
+    let namespace = Namespace::default();
+    let src = LocalName::from("src");
+    while let Some(node) = pending.pop() {
+        if document
+            .element_name(node)
+            .is_some_and(|name| name.local.as_str() == "script")
+            && document
+                .attribute(node, &namespace, &src)
+                .is_some_and(is_harness_src)
+        {
+            return true;
+        }
+        pending.extend(document.dom_children(node));
+    }
+    false
 }
 
 /// Give the harness real long-timeout metadata before it caches its deadline.
@@ -1878,6 +2015,27 @@ const TESTDRIVER_VENDOR_JS: &str = r#"
     return new Promise(function(resolve, reject) {
       globalThis.__tdQueue.push({ actions: fixed, resolve: resolve, reject: reject });
     });
+  };
+  window.test_driver_internal.send_keys = function(element, keys) {
+    if (element.ownerDocument !== document) return Promise.reject(new Error("foreign element"));
+    if (document.activeElement !== element) element.focus();
+    var actions = [], held = [];
+    function release() {
+      while (held.length) actions.push({type:'keyUp', value:held.pop()});
+    }
+    Array.from(keys).forEach(function(value) {
+      if (value === '\uE000') return release();
+      if (/^[\uE008-\uE00A\uE03D]$/.test(value)) {
+        if (held.indexOf(value) < 0) {
+          held.push(value);
+          actions.push({type:'keyDown', value:value});
+        }
+      } else {
+        actions.push({type:'keyDown', value:value}, {type:'keyUp', value:value});
+      }
+    });
+    release();
+    return window.test_driver_internal.action_sequence([{type:'key', id:'keyboard', actions:actions}]);
   };
   window.test_driver_internal.click = function(element, coords) {
     // This queue drives this document's viewport. A child document has its
@@ -2428,6 +2586,30 @@ async_test(function(t) {
             results[0].passed(),
             "the synthesized click should complete the async_test: {results:?}"
         );
+    }
+
+    #[test]
+    fn test_driver_chained_keys_finish_before_virtual_timeout() {
+        let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests");
+        let harness = fs::read_to_string(tests.join("resources/testharness.js")).unwrap();
+        let loader = DiskLoader::new(&tests, &tests);
+        let html = r#"<!DOCTYPE html>
+<script src="/resources/testdriver.js"></script>
+<script src="/resources/testdriver-vendor.js"></script>
+<input id="a"><button id="b">next</button>
+<script>
+promise_test(async () => {
+  const a = document.getElementById('a'), seen = [];
+  document.addEventListener('keydown', e => seen.push([e.target.id,e.key,e.shiftKey,e.isTrusted].join(':')));
+  await test_driver.send_keys(a, '\uE008x');
+  await test_driver.send_keys(a, '\uE004');
+  assert_array_equals(seen, ['a:Shift:true:true','a:x:true:true','a:Tab:false:true']);
+  assert_equals(document.activeElement.id, 'b');
+}, 'modifier release and Tab in separate transactions');
+</script>"#;
+        let results = unwrap_ran(run_test(&harness, html, &loader, None, None, None, Engine::Boa));
+        assert_eq!(results.len(), 1);
+        assert!(results[0].passed(), "{results:?}");
     }
 
     #[test]

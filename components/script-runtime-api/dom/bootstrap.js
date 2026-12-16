@@ -14,8 +14,14 @@
   delete globalThis.__domMakeHtmlDdaProxy;
   var makeNodeListLengthGetter = globalThis.__domMakeNodeListLengthGetter;
   delete globalThis.__domMakeNodeListLengthGetter;
-  var domRealmHooks, formOperations, privateValidateForm;
-  var hostFocusedRef = null;
+  var domRealmHooks, formBindings, privateValidateForm;
+  var hostFocusedRef = null, publishFocus = globalThis.__publishFocus;
+  delete globalThis.__publishFocus;
+  function setFocusRef(ref) {
+    if (!ref) focusedChild = null;
+    hostFocusedRef = ref;
+    publishFocus(ref || docRef);
+  }
   var focusParent = globalThis.__parentNode, focusType = globalThis.__nodeType;
   var focusBody = globalThis.__documentBody, focusRoot = globalThis.__documentElement;
   var focusShadowHost = globalThis.__shadowHost;
@@ -68,8 +74,9 @@
       if (key) setContentAttribute(canvas, 'data-genet-external-texture-key', key);
       else moRemoveAttribute(canvas.__ref, 'data-genet-external-texture-key');
     },
-    event: function(canvas, type) {
+    event: function(canvas, type, offscreen) {
       var ev = webglContextEvent(type, false, true, false, true, '');
+      if (offscreen) return eventCore.dispatch(canvas, undefined, ev, '', false);
       return applyDOMBrand(dispatchNodeEvent, canvas, [ev]);
     }
   };
@@ -92,9 +99,27 @@
   delete globalThis.__domRegisterHooks;
 
   // Annex B compatibility used by the upstream WebGL helpers. Nova and some
-  // Boa builds intentionally omit this legacy method from the base realm;
+  // Boa builds omit some legacy members from the base realm;
   // install the small ES-compatible surface at the browser-host boundary so
-  // third-party web content sees the same String API on both engines.
+  // third-party web content sees the same descriptors on both engines.
+  if (!Object.getOwnPropertyDescriptor(Object.prototype, '__proto__')) {
+    var builtInObject = Object, getPrototype = Object.getPrototypeOf, setPrototype = Object.setPrototypeOf;
+    var prototypeTypeError = TypeError;
+    var prototypeAccessor = Object.getOwnPropertyDescriptor({
+      get __proto__() {
+        'use strict';
+        return getPrototype(this);
+      },
+      set __proto__(prototype) {
+        'use strict';
+        if (this === null || this === undefined) throw new prototypeTypeError('Invalid __proto__ receiver');
+        if (builtInObject(this) === this && (prototype === null || builtInObject(prototype) === prototype))
+          setPrototype(this, prototype);
+      }
+    }, '__proto__');
+    prototypeAccessor.enumerable = false;
+    Object.defineProperty(Object.prototype, '__proto__', prototypeAccessor);
+  }
   if (typeof String.prototype.substr !== 'function') {
     String.prototype.substr = function(start, length) {
       var value = String(this);
@@ -144,7 +169,7 @@
   var gcStringSlice = String.prototype.slice;
   var gcDefineProperty = Object.defineProperty;
   var domObjectCreate = Object.create;
-  var formInvalidEventTrust = globalThis.__agentTimers.domEventTrust;
+  var eventTrust = globalThis.__agentTimers.domEventTrust;
   var formValidityObjects = globalThis.__agentTimers.domValidityObjects;
   var formValidityOwners = globalThis.__agentTimers.domValidityOwners;
   var formValidityCreators = globalThis.__agentTimers.domValidityCreators;
@@ -198,8 +223,8 @@
     }
   }
   function createFormEventLocal(kind, value) {
-    if (!formOperations) throw new formTypeError('Form operations unavailable');
-    return formOperations.event(kind, value);
+    if (!formBindings) throw new formTypeError('Form operations unavailable');
+    return formBindings.event(kind, value);
   }
   var wrapperGroups = globalThis.__agentTimers.domWrapperGroups;
   // A template retains its contents, but contents do not retain the template.
@@ -301,13 +326,23 @@
   if (!documentPlatforms) documentPlatforms = globalThis.__agentTimers.domDocumentPlatforms = new WeakMap();
   var documentHostname;
   var nativeReadCookie = __cookieGet, nativeWriteCookie = __cookieSet, nativeReadReadyState = __readyState;
+  var nativeBodyLoadState = globalThis.__bodyLoadState;
+  var bodyLoadWindow = globalThis;
+  var nativeBodyLoadLocalName = globalThis.__localName;
+  var nativeReadContentAttribute = globalThis.__getAttributeNS;
+  delete globalThis.__bodyLoadState;
   if (globalThis.window === globalThis) {
     globalThis.__domBindDocumentPlatform = function(platform, hostname) {
       documentHostname = hostname;
-      platform.view = globalThis;
+      platform.view = bodyLoadWindow;
+      platform.readFocus = function() { return projectedFocus(docRef); };
+      platform.changeFocus = changeFocus;
+      platform.blurElement = blurElement;
       platform.readCookie = function() { return nativeReadCookie(); };
       platform.writeCookie = function(value) { nativeWriteCookie(value); };
       platform.readReadyState = function() { return nativeReadReadyState(); };
+      platform.bodyLoadState = function(mode, ref) { return nativeBodyLoadState(docRef, mode, ref); };
+      platform.drainHandlerChanges = drainHandlerChanges;
       privateSet(documentPlatforms, document, platform);
     };
   }
@@ -358,7 +393,7 @@
     return isHtmlDocument(ownerDocumentOf(el)) ? asciiUpper(q) : q;
   }
 
-  var svgScriptProto;
+  var svgElementProto, svgScriptProto;
   function wrapNode(ref) {
     if (ref === undefined || ref === null) return null;
     if (wrappers.has(ref)) return wrappers.get(ref);
@@ -395,6 +430,8 @@
         // not a declared `SVGScriptElement` global — the SVG interfaces are not
         // in the generated table and adding one there is its own lane.
         proto = svgScriptProto;
+      } else if (__namespaceURI(ref) === SVG_NS) {
+        proto = svgElementProto;
       } else {
         proto = Element.prototype;
       }
@@ -1185,31 +1222,39 @@
     var key = doc ? applyDOMBrand(gcWeakMapGet, documentWindows, [doc]) : undefined;
     return key === undefined ? '' : key;
   }
-  function dispatchNodeEvent(event) {
-    // DOM §dispatch: an uninitialized event (createEvent without initEvent) or
-    // one already mid-dispatch is an InvalidStateError.
+  function dispatchNodeEvent(event, source, related) {
     if (event.__initialized === false || event.__dispatch) {
       throw new DOMException("The event is not initialized or is being dispatched.", "InvalidStateError");
     }
-    var activation = event.type === 'click' && applyDOMBrand(gcWeakMapGet, mouseEvents, [event]) && formOperations;
-    return eventCore.dispatch(this, this.__ref, event, windowKeyOf(this), !!activation);
+    var activation = event.type === 'click' && applyDOMBrand(gcWeakMapGet, mouseEvents, [event]);
+    return eventCore.dispatch(this, this.__ref, event, windowKeyOf(this), !!activation, null, source, related);
   }
+  // [Replaceable] Window.event. Worker realms share EventTarget but not Window.
+  gcDefineProperty(globalThis, 'event', {
+    __proto__: null, configurable: true, enumerable: true, get: eventCore.currentEvent,
+    set: function(value) {
+      gcDefineProperty(this, 'event', {
+        __proto__: null, configurable: true, enumerable: true, writable: true, value: value
+      });
+    }
+  });
   eventCore.setNodeOps({
     resolve: function(raw) { return nodeByRawId(userAgentString(raw)); },
-    activationTarget: function(node) { return !!(formOperations && node && formOperations.activationTarget(node)); },
-    activate: function(node, event) { if (formOperations && node) formOperations.activation(node, event); }
+    complete: function(op, node, event) {
+      formBindings.complete(op, node, event, privateGet(eventTrust, event) === true);
+    }
   });
   Node.prototype.dispatchEvent = function(event) {
     if (event.__initialized === false || event.__dispatch) {
       throw new DOMException("The event is not initialized or is being dispatched.", "InvalidStateError");
     }
     // A script redispatch is untrusted, including a retained UA invalid event.
-    if (applyDOMBrand(gcWeakMapGet, formInvalidEventTrust, [event]) !== undefined) {
-      applyDOMBrand(gcWeakMapSet, formInvalidEventTrust, [event, false]);
+    if (applyDOMBrand(gcWeakMapGet, eventTrust, [event]) !== undefined) {
+      applyDOMBrand(gcWeakMapSet, eventTrust, [event, false]);
     } else {
       gcDefineProperty(event, 'isTrusted', { configurable: true, enumerable: true, value: false });
     }
-    return applyDOMBrand(dispatchNodeEvent, this, [event]);
+    return applyDOMBrand(dispatchNodeEvent, this, [event, 'script']);
   };
   // stopPropagation halts further nodes (the current node's other listeners still
   // run). stopImmediatePropagation also halts the rest of the current node's
@@ -1225,8 +1270,8 @@
     // mid-dispatch, per spec.
     globalThis.Event.prototype.initEvent = function(type, bubbles, cancelable) {
       if (this.__dispatch) { return; }
-      if (applyDOMBrand(gcWeakMapGet, formInvalidEventTrust, [this]) !== undefined) {
-        applyDOMBrand(gcWeakMapSet, formInvalidEventTrust, [this, false]);
+      if (applyDOMBrand(gcWeakMapGet, eventTrust, [this]) !== undefined) {
+        applyDOMBrand(gcWeakMapSet, eventTrust, [this, false]);
       }
       this.__initialized = true;
       this.type = String(type);
@@ -1386,12 +1431,12 @@
   // Element : Node — attributes, reflection, selectors.
   function Element() {}
   Element.prototype = Object.create(Node.prototype);
-  var canvas2dContexts = new WeakMap();
-  var canvas2dOwners = new WeakMap();
-  var canvas2d = globalThis.__canvas2d;
+  // Filled by canvas/canvas2d.js, which owns the 2D context.
+  var canvas2dBridge = globalThis.__agentTimers.canvas2dBridge = { getContext: null, has: null, resized: null,
+    imageAttributeChanged: null };
   function resizeCanvas(element, name) {
     if (name !== 'width' && name !== 'height') return;
-    if (canvas2dContexts.has(element)) canvas2d(element.__ref, 'reset');
+    if (canvas2dBridge.resized) canvas2dBridge.resized(element);
     if (!element.__webglContext) return;
     var width = parseInt(element.getAttribute('width'), 10);
     var height = parseInt(element.getAttribute('height'), 10);
@@ -1423,6 +1468,7 @@
   function afterSetContentAttribute(element, name, oldValue, newValue) {
     if (name === 'style') inlineStyleStates.delete(element);
     resizeCanvas(element, name);
+    if (canvas2dBridge.imageAttributeChanged) canvas2dBridge.imageAttributeChanged(element, name);
     frameSourceChanged(element, name, oldValue, newValue);
     // The third re-preparation trigger: a connected script element gains a
     // `src` it did not have.
@@ -1497,6 +1543,7 @@
     if (!ns) {
       if (local === 'style') inlineStyleStates.delete(this);
       resizeCanvas(this, local);
+      if (canvas2dBridge.imageAttributeChanged) canvas2dBridge.imageAttributeChanged(this, local);
     }
   };
   Element.prototype.hasAttribute = function(name) { return __getAttribute(this.__ref, attributeName(this, String(name))) !== null; };
@@ -1511,6 +1558,7 @@
     moRemoveAttribute(this.__ref, name);
     if (name === 'style') inlineStyleStates.delete(this);
     if (hadCanvasDimension) resizeCanvas(this, name);
+    if (canvas2dBridge.imageAttributeChanged) canvas2dBridge.imageAttributeChanged(this, name);
   };
   Element.prototype.toggleAttribute = function(name, force) {
     name = String(name);
@@ -1550,7 +1598,8 @@
     configurable: true, get: function() { return __namespaceURI(this.__ref); }
   });
   // See `wrapNode`: the one reflected member an SVG `<script>` needs.
-  svgScriptProto = Object.create(Element.prototype);
+  svgElementProto = Object.create(Element.prototype);
+  svgScriptProto = Object.create(svgElementProto);
   Object.defineProperty(svgScriptProto, 'type', {
     configurable: true,
     get: function() { var v = this.getAttribute('type'); return v === null ? '' : v; },
@@ -2449,6 +2498,7 @@
     var ownerRef = __attributeOwner(ref);
     __setAttributeNodeValue(ref, value);
     if (ownerRef) {
+      if (!formNamespace(ref)) handlerAttributeMutated(nativeBodyLoadLocalName(ref));
       if (__nodeName(ref) === 'style') inlineStyleStates.delete(wrapNode(ownerRef));
       moAfterMutation(ownerRef);
     }
@@ -2565,6 +2615,7 @@
     var old = wrapNode(__setAttributeNode(elementRef, ref));
     ownerDocuments.set(attr, doc);
     if (old) ownerDocuments.set(old, doc);
+    if (!formNamespace(ref)) handlerAttributeMutated(nativeBodyLoadLocalName(ref));
     if (__nodeName(ref) === 'style') inlineStyleStates.delete(el);
     moAfterMutation(elementRef);
     return old;
@@ -3012,25 +3063,24 @@
       return documentLastModified(timestamp == null ? documentDateNow() : +timestamp);
     } }
   });
-  // This projection follows only private native-host focus, never authored properties.
+  function projectedFocus(root) {
+    var ref = currentFocus(), projected = ref;
+    while (ref) {
+      if (ref === root) return wrapNode(projected);
+      var parent = focusParent(ref);
+      if (parent) { ref = parent; continue; }
+      projected = ref = +focusType(ref) === 11 ? focusShadowHost(ref) : null;
+    }
+    return null;
+  }
   Object.defineProperty(Document.prototype, 'activeElement', {
     configurable: true, get: function() {
-      if (this !== document) return null;
-      var ref = hostFocusedRef, projected = ref;
-      while (ref) {
-        var parent = focusParent(ref);
-        if (parent) { ref = parent; continue; }
-        if (+focusType(ref) === 11) {
-          var host = focusShadowHost(ref);
-          if (host) { projected = host; ref = host; continue; }
-        }
-        break;
-      }
-      if (ref === docRef) return wrapNode(projected);
-      hostFocusedRef = null;
-      return wrapNode(focusBody(docRef) || focusRoot(docRef));
+      var platform = documentPlatformFor(this);
+      var ref = privateGet(formRefs, this);
+      return (platform && platform.readFocus()) || wrapNode(focusBody(ref) || focusRoot(ref));
     }
   });
+  Document.prototype.hasFocus = function() { return this === document; };
   Object.defineProperty(Document.prototype, 'defaultView', {
     get: function() {
       var platform = documentPlatformFor(this);
@@ -3860,16 +3910,17 @@
       privateValidateForm = function(form) { return validateForm(form, true); };
       proto.checkValidity = function() { return validateForm(this, false); };
       proto.reportValidity = function() { return validateForm(this, true); };
-      var resetting = new WeakSet();
+      var resetting = new WeakSet(), endReset = WeakSet.prototype.delete;
+      var resetControl = globalThis.__resetFormControl;
       proto.reset = function() {
         checkForm(this);
-        if (resetting.has(this)) return;
-        resetting.add(this);
+        if (privateSetHas(resetting, this)) return;
+        applyDOMBrand(addDOMNode, resetting, [this]);
         try {
-          if (!this.dispatchEvent(new Event('reset', { bubbles: true, cancelable: true }))) return;
+          if (!formsDOM.fire(this, 'reset', true, true, false)) return;
           var controls = nativeControlList(this, 'form');
-          for (var i = 0; i < controls.length; i++) __resetFormControl(controls[i].__ref);
-        } finally { resetting.delete(this); }
+          for (var i = 0; i < controls.length; i++) resetControl(privateElementRef(controls[i]));
+        } finally { applyDOMBrand(endReset, resetting, [this]); }
       };
       return;
     }
@@ -3979,29 +4030,23 @@
       if (!(this instanceof HTMLCanvasElement)) throw new TypeError('Illegal invocation');
       if (!arguments.length) throw new TypeError('Canvas context identifier required');
       var t = String(contextType);
-      var context2d = canvas2dContexts.get(this);
       if (t === '2d') {
-        if (context2d) return context2d;
-        if (this.__webglContext) return null;
-        var alpha = options == null ? undefined : options.alpha;
-        var mode = alpha !== undefined && !alpha ? 'opaque' : 'alpha';
-        if (canvas2d(this.__ref, 'create', mode) === null) return null;
-        context2d = Object.create(CanvasRenderingContext2D.prototype);
-        canvas2dContexts.set(this, context2d);
-        canvas2dOwners.set(context2d, this);
-        return context2d;
+        if (this.__webglContext || !canvas2dBridge.getContext) return null;
+        return canvas2dBridge.getContext(this, options);
       }
-      if (context2d) return null;
+      if (canvas2dBridge.has && canvas2dBridge.has(this)) return null;
       // `experimental-webgl` is the legacy alias retained by most browsers for
       // the WebGL 1.0 context; the conformance tests use both spellings.
-      if (t !== 'webgl' && t !== 'experimental-webgl') return null;
-      if (this.__webglContext) return this.__webglContext;
+      if (t !== 'webgl' && t !== 'experimental-webgl' && t !== 'webgl2') return null;
+      var profile = t === 'webgl2' ? 2 : 1;
+      if (this.__webglContext)
+        return webglCanvasBridge.profile(this.__webglContext) === profile ? this.__webglContext : null;
       if (typeof globalThis.WebGLRenderingContext !== 'function') return null;
       var create = globalThis.__createWebGLContext;
       if (typeof create !== 'function') return null;
       var w = parseInt(this.getAttribute('width'), 10); if (!(w >= 0)) w = 300;
       var h = parseInt(this.getAttribute('height'), 10); if (!(h >= 0)) h = 150;
-      var context = create(w, h);
+      var context = create(w, h, profile, options);
       if (context === null) return null;
       this.__webglContext = context;
       // WebGL helpers use the standard back-reference for drawing-buffer
@@ -4020,54 +4065,6 @@
     };
   }
 
-  function CanvasRenderingContext2D() { throw new TypeError('Illegal constructor'); }
-  function canvas2dOwner(context) {
-    var owner = canvas2dOwners.get(context);
-    if (!owner) throw new TypeError('Illegal invocation');
-    return owner;
-  }
-  Object.defineProperties(CanvasRenderingContext2D.prototype, {
-    canvas: { configurable: true, enumerable: true, get: function() { return canvas2dOwner(this); } },
-    fillStyle: { configurable: true, enumerable: true,
-      get: function() { return canvas2d(canvas2dOwner(this).__ref, 'style', ''); },
-      set: function(value) {
-        var owner = canvas2dOwner(this);
-        if (typeof value === 'string') canvas2d(owner.__ref, 'style', value);
-      }
-    }
-  });
-  CanvasRenderingContext2D.prototype.fillRect = function(x, y, width, height) {
-    var owner = canvas2dOwner(this);
-    if (arguments.length < 4) throw new TypeError('fillRect requires four coordinates');
-    canvas2d(owner.__ref, 'fill', x, y, width, height);
-  };
-  CanvasRenderingContext2D.prototype.getImageData = function(x, y, width, height) {
-    var owner = canvas2dOwner(this);
-    if (arguments.length < 4) throw new TypeError('getImageData requires four coordinates');
-    var rect = [x, y, width, height].map(function(value) {
-      var number = Math.trunc(+value);
-      if (!Number.isFinite(number) || number < -2147483648 || number > 2147483647) {
-        throw new TypeError('Canvas readback coordinate is out of range');
-      }
-      return number;
-    });
-    [x, y, width, height] = rect;
-    if (!width || !height) throw new DOMException('Empty readback rectangle', 'IndexSizeError');
-    if (width < 0) { x += width; width = -width; }
-    if (height < 0) { y += height; height = -height; }
-    var pixels = canvas2d(owner.__ref, 'read', x, y, width, height);
-    if (pixels === null) throw new RangeError('Canvas readback is too large');
-    var data = new Uint8ClampedArray(pixels.length);
-    for (var index = 0; index < pixels.length; index++) data[index] = pixels.charCodeAt(index);
-    return Object.defineProperties({}, {
-      width: { enumerable: true, value: width },
-      height: { enumerable: true, value: height },
-      colorSpace: { enumerable: true, value: 'srgb' },
-      data: { enumerable: true, value: data }
-    });
-  };
-  setClassString(CanvasRenderingContext2D.prototype, 'CanvasRenderingContext2D');
-  globalThis.CanvasRenderingContext2D = CanvasRenderingContext2D;
 
   function exposedOnWindow(def) {
     var e = def.exposed || [];
@@ -4566,6 +4563,13 @@
   // document with none pays one native call that returns the empty string
   // — and only outside a coalescing group, so `replaceChild` fires once.
   function moAfterMutation(target) {
+    if (hostFocusedRef) currentFocus();
+    var name = nativeBodyLoadLocalName(target);
+    if (name === 'head' || name === 'meta' || name === 'html') {
+      var owner = ownerDocumentOf(wrapNode(target));
+      var platform = owner && privateGet(documentPlatforms, owner);
+      if (platform) platform.bodyLoadState('capture');
+    }
     if ((domAgentDispatch || moActive) && !moGroupDepth) moFlush();
     if (!moGroupDepth) flushSlotChanges();
   }
@@ -4617,12 +4621,25 @@
   }
   function moSetAttribute(e, n, v, content) {
     var namespace = content ? __setContentAttribute(e, n, v) : __setAttribute(e, n, v);
+    if (namespace === null) handlerAttributeMutated(n);
     moAfterMutation(e);
     return namespace;
   }
-  function moRemoveAttribute(e, n) { __removeAttribute(e, n); moAfterMutation(e); }
-  function moSetAttributeNS(e, ns, q, v) { __setAttributeNS(e, ns, q, v); moAfterMutation(e); }
-  function moRemoveAttributeNS(e, ns, l) { __removeAttributeNS(e, ns, l); moAfterMutation(e); }
+  function moRemoveAttribute(e, n) {
+    __removeAttribute(e, n);
+    handlerAttributeMutated(n);
+    moAfterMutation(e);
+  }
+  function moSetAttributeNS(e, ns, q, v) {
+    __setAttributeNS(e, ns, q, v);
+    if (!ns) handlerAttributeMutated(q);
+    moAfterMutation(e);
+  }
+  function moRemoveAttributeNS(e, ns, l) {
+    __removeAttributeNS(e, ns, l);
+    if (!ns) handlerAttributeMutated(l);
+    moAfterMutation(e);
+  }
   function moSetTextContent(n, t) {
     var nodeType = +__nodeType(n);
     if (nodeType === 9 || nodeType === 10) return;
@@ -5882,7 +5899,12 @@
   var nodeListProxy = Proxy, nodeListHasOwn = Object.hasOwn;
   var nodeListDefine = Reflect.defineProperty, nodeListDelete = Reflect.deleteProperty;
   function NodeList() { throw new TypeError('Illegal constructor'); }
-  function liveNodeListLength(node) { return +__childNodesCount(node.__ref); }
+  function liveNodeListLength(node) {
+    return typeof node === 'function' ? node() : +__childNodesCount(node.__ref);
+  }
+  function liveNodeListItem(node, index) {
+    return typeof node === 'function' ? node(index) : childAt(node, index);
+  }
   var nativeNodeListLength = makeNodeListLengthGetter &&
     makeNodeListLengthGetter(nodeListItems, liveNodeListLength);
   Object.defineProperty(NodeList.prototype, 'length', {
@@ -5900,7 +5922,7 @@
     if (!arguments.length) throw new TypeError('item requires an index');
     index = index >>> 0;
     if (typeof backing === 'number') return index < backing ? this[index] : null;
-    return childAt(backing, index);
+    return liveNodeListItem(backing, index);
   };
   ['entries', 'keys', 'values', 'forEach'].forEach(function(name) {
     NodeList.prototype[name] = Array.prototype[name];
@@ -6149,27 +6171,42 @@
 
   var childNodeLists = globalThis.__agentTimers.domChildNodeLists;
   if (!childNodeLists) childNodeLists = globalThis.__agentTimers.domChildNodeLists = new WeakMap();
-  function liveChildNodeList(node) {
-    var list = privateGet(childNodeLists, node);
+  var labelLists = globalThis.__agentTimers.domLabelLists;
+  if (!labelLists) labelLists = globalThis.__agentTimers.domLabelLists = new WeakMap();
+  ['button','input','meter','output','progress','select','textarea'].forEach(function(kind) {
+    gcDefineProperty(elementSubclassProto[kind], 'labels', {
+      configurable: true, enumerable: true, get: function() {
+        var ref = formInterfaceRef(this, kind);
+        if (nativeControlGet(ref, 'labelable') !== 'true') return null;
+        return liveNodeList(this, labelLists, function(index) {
+          if (index === undefined) return +nativeControlListCount(ref, 'labels');
+          return wrapNode(nativeControlListItem(ref, 'labels', formToString(index)));
+        });
+      }
+    });
+  });
+  function liveChildNodeList(node) { return liveNodeList(node, childNodeLists, node); }
+  function liveNodeList(owner, lists, node) {
+    var list = privateGet(lists, owner);
     if (list) return list;
-    function supported(key) { return isArrayIndex(key) && +key < +__childNodesCount(node.__ref); }
+    function supported(key) { return isArrayIndex(key) && +key < liveNodeListLength(node); }
     list = new nodeListProxy(domObjectCreate(NodeList.prototype), {
       __proto__: null,
       get: function(target, key, receiver) {
         if (isArrayIndex(key)) {
-          var child = childAt(node, +key);
+          var child = liveNodeListItem(node, +key);
           if (child) return child;
         }
         return Reflect.get(target, key, receiver);
       },
       has: function(target, key) { return supported(key) || Reflect.has(target, key); },
       ownKeys: function(target) {
-        var count = +__childNodesCount(node.__ref), keys = [];
+        var count = liveNodeListLength(node), keys = [];
         for (var i = 0; i < count; i++) keys.push(String(i));
         return keys.concat(Reflect.ownKeys(target));
       },
       getOwnPropertyDescriptor: function(target, key) {
-        if (supported(key)) return { __proto__: null, value: childAt(node, +key), enumerable: true, configurable: true, writable: false };
+        if (supported(key)) return { __proto__: null, value: liveNodeListItem(node, +key), enumerable: true, configurable: true, writable: false };
         return Reflect.getOwnPropertyDescriptor(target, key);
       },
       set: function(target, key, value, receiver) {
@@ -6180,7 +6217,7 @@
       preventExtensions: staticNodeListMutations.preventExtensions
     });
     privateSet(nodeListItems, list, node);
-    privateSet(childNodeLists, node, list);
+    privateSet(lists, owner, list);
     return list;
   }
   // Raw (real Array) child nodes — internal, for collection backing and filtering.
@@ -6815,6 +6852,7 @@
   // ours to remove.
   var installedFrameIndices = 0;
   globalThis.__refreshNamedProperties = function() {
+    drainHandlerChanges();
     // Creating an initial blank context can synchronously run an iframe load
     // callback. Discover contexts first, then rebuild indices from the live
     // tree: the callback may have removed a frame or recursively refreshed us.
@@ -7336,18 +7374,203 @@
 
   // ---- Event handlers (HTML §8.1.8) ----
   //
-  // One slot per (target, type): its value is null, a callback, or an
-  // uncompiled content attribute `{ source, element }`. A non-null slot owns
-  // one listener, a stable wrapper registered when the slot activates, so the
-  // handler keeps the place its first activation took among addEventListener
-  // listeners. Setting null (by the IDL attribute or by removing the content
-  // attribute) deactivates: the listener goes, and a later value takes a new
-  // place. Content attributes reach here through the arena's change queue,
-  // drained before any listener is added, handler read or event dispatched.
+  // Event handlers (HTML 8.1.8.1). One slot per (target, type), in a private
+  // agent-wide table: its value is a callback or an uncompiled content
+  // attribute source. A slot owns one listener, registered when the slot
+  // activates, so the handler keeps that place among addEventListener
+  // listeners. Null (the IDL attribute, or a removed content attribute)
+  // deactivates: the listener goes, and a later value takes a new place.
+  // Content attributes arrive through the arena's change queue, whichever of
+  // parser, fragment or script set them. The queue drains in the realm that
+  // owns the arena, so a handler compiles there.
+  var handlerSlots = globalThis.__agentTimers.domHandlerSlots;
+  if (!handlerSlots) handlerSlots = globalThis.__agentTimers.domHandlerSlots = new WeakMap();
+  var handlerTypes = Object.create(null), windowHandlerTypes = Object.create(null);
+  var takeHandlerChanges = globalThis.__ehTake;
+  delete globalThis.__ehTake;
+  var compileHandlerFunction = globalThis.Function;
+  var windowListenerAdd = globalThis.EventTarget.prototype.addEventListener;
+  var windowListenerRemove = globalThis.EventTarget.prototype.removeEventListener;
+  var handlerPreventDefault = globalThis.Event.prototype.preventDefault;
+  // `with` builds the content attribute's scope (element, form owner,
+  // document). An engine whose `with` does not bind the object compiles
+  // against the global scope only.
+  var scopedHandlers = (function() {
+    try { return compileHandlerFunction('o', 'with(o){return a}')(Object.create({ a: 1 })) === 1; }
+    catch (ex) { return false; }
+  })();
+
+  function reflectsToWindow(ref, type) {
+    if (!windowHandlerTypes[type] || !ref || +formNodeType(ref) !== 1 || formNamespace(ref) !== XHTML_NS) return false;
+    var name = nativeBodyLoadLocalName(ref);
+    return name === 'body' || name === 'frameset';
+  }
+  function nativeOwnerDocumentOfRef(ref) {
+    var root = ref;
+    for (;;) {
+      var parent = focusParent(root);
+      if (!parent && +focusType(root) === 11) parent = focusShadowHost(root);
+      if (!parent) break;
+      root = parent;
+    }
+    if (+focusType(root) === 9) return wrapNode(root);
+    return privateGet(ownerDocuments, wrapNode(ref)) ||
+      privateGet(ownerDocuments, wrapNode(root)) || document;
+  }
+  function handlerPlatform(ref) {
+    var owner = nativeOwnerDocumentOfRef(ref);
+    return owner && privateGet(documentPlatforms, owner);
+  }
+  // 'allowed', 'blocked' (content security policy), 'disabled' (scripting
+  // off) or 'inactive' (no live browsing context).
+  function handlerState(mode, ref) {
+    var platform = handlerPlatform(ref);
+    return platform ? platform.bodyLoadState(mode, ref) : 'inactive';
+  }
+  // A body or frameset handler reflects to its document's Window, and to
+  // nothing when that document has no browsing context.
+  function handlerTarget(node, type) {
+    var ref = privateGet(formRefs, node);
+    if (!reflectsToWindow(ref, type)) return node;
+    var platform = handlerPlatform(ref);
+    return platform && platform.bodyLoadState('read', ref) !== 'inactive' ? platform.view : null;
+  }
+  function slotListener(target, type, listener, add) {
+    var ref = privateGet(formRefs, target);
+    if (ref) {
+      if (add) eventCore.add(target, ref, type, listener);
+      else eventCore.remove(target, ref, type, listener);
+    } else {
+      applyDOMBrand(add ? windowListenerAdd : windowListenerRemove, target, [type, listener]);
+    }
+  }
+  function handlerSlot(target, type) {
+    var slots = target && privateGet(handlerSlots, target);
+    return (slots && slots[type]) || null;
+  }
+  // HTML "getting the current value of the event handler".
+  function handlerValue(target, type) {
+    var slot = handlerSlot(target, type);
+    if (!slot) return null;
+    return typeof slot.value === 'string' ? slot.compile(slot, target, type) : slot.value;
+  }
+  function compileHandler(slot, target, type) {
+    var isWindow = target === bodyLoadWindow, element = slot.element, name = 'on' + type;
+    var state = isWindow ? nativeBodyLoadState(docRef, 'read') : handlerState('read', privateGet(formRefs, element));
+    if (state !== 'allowed') return null;
+    var params = isWindow && type === 'error' ? 'event, source, lineno, colno, error' : 'event';
+    try {
+      // Parse alone first: a body that closes the wrapper's braces must fail.
+      var handler = compileHandlerFunction(params, slot.value);
+      // A Window target has the global scope alone.
+      if (scopedHandlers && !isWindow) {
+        var form = element.form && element.form.nodeType === 1 ? element.form : {};
+        handler = compileHandlerFunction('__genetScope',
+          'with(__genetScope[0]){with(__genetScope[1]){with(__genetScope[2]){' +
+          'return function ' + name + '(' + params + '){\n' + slot.value + '\n};}}}')(
+          [nativeOwnerDocumentOfRef(privateGet(formRefs, element)) || {}, form, element]);
+      }
+      gcDefineProperty(handler, 'name', { value: name, configurable: true });
+      return slot.value = handler;
+    } catch (error) {
+      // A syntax error clears the value without deactivating the listener.
+      slot.value = null;
+      if (reportListenerException) reportListenerException(error, undefined, name);
+      return null;
+    }
+  }
+  // `element` is the content attribute's, absent for an IDL value.
+  function setHandler(target, type, value, element) {
+    if (!target) return;
+    var slots = privateGet(handlerSlots, target), slot = slots && slots[type];
+    if (value === null) {
+      if (slot) {
+        delete slots[type];
+        slotListener(target, type, slot.listener, false);
+      }
+      return;
+    }
+    if (!slots) privateSet(handlerSlots, target, slots = { __proto__: null });
+    if (slot) {
+      slot.value = value; slot.element = element || null; slot.compile = compileHandler;
+      return;
+    }
+    var listener = function(event) {
+      // An attribute changed by an earlier listener of this dispatch takes
+      // effect now.
+      drainHandlerChanges();
+      var handler = handlerValue(target, type);
+      if (typeof handler !== 'function') return;
+      var cancel = false;
+      if (type === 'error' && !privateGet(formRefs, target) && event && event.message !== undefined) {
+        cancel = applyDOMBrand(handler, this,
+          [event.message, event.filename, event.lineno, event.colno, event.error]) === true;
+      } else {
+        cancel = applyDOMBrand(handler, this, [event]) === false;
+      }
+      if (cancel) applyDOMBrand(handlerPreventDefault, event, []);
+    };
+    slots[type] = { value: value, element: element || null, compile: compileHandler, listener: listener };
+    slotListener(target, type, listener, true);
+  }
+
+  // HTML's attribute change steps for one queued change. A removal
+  // deactivates; a set reads the current value, and skips when a later queued
+  // removal has already taken the attribute away.
+  function applyHandlerChange(line) {
+    var f = applyDOMBrand(formSplit, line, ['\t']), type = f[1].slice(2);
+    if (!handlerTypes[type]) return;
+    var element = nodeByRawId(f[0]), ref = element && privateGet(formRefs, element);
+    if (!ref || +formNodeType(ref) !== 1) return;
+    var target = handlerTarget(element, type);
+    if (!target) return;
+    if (f[2] === '0') { setHandler(target, type, null); return; }
+    var source = nativeReadContentAttribute(ref, '', f[1]);
+    if (source === null) return;
+    // An inactive document keeps its source uncompiled; policy and disabled
+    // scripting drop it here, when the attribute changes.
+    var state = handlerState('capture', ref);
+    if (state === 'blocked' || state === 'disabled') return;
+    setHandler(target, type, source, element);
+  }
+  // The arena's queue: `<raw node id>\t<local name>\t<present>` per line.
+  var drainingHandlers = false;
+  function drainHandlerChanges() {
+    if (drainingHandlers || !takeHandlerChanges) return;
+    drainingHandlers = true;
+    try {
+      var changes = takeHandlerChanges();
+      if (!changes) return;
+      var lines = applyDOMBrand(formSplit, changes, ['\n']);
+      for (var i = 0; i < lines.length; i++) {
+        // One failing change must not drop the rest of the queue.
+        try { applyHandlerChange(lines[i]); }
+        catch (ex) { if (reportListenerException) reportListenerException(ex); }
+      }
+    } finally {
+      drainingHandlers = false;
+    }
+  }
+  eventCore.setHandlerSync(drainHandlerChanges);
+  // Script's own attribute mutations drain at once, so policy is read when the
+  // attribute changes rather than at the next event.
+  function handlerAttributeMutated(name) {
+    if (name && (name[0] === 'o' || name[0] === 'O') && (name[1] === 'n' || name[1] === 'N')) drainHandlerChanges();
+  }
+  // A borrowed accessor reads a node whose arena another realm drains.
+  function drainHandlersOf(node) {
+    drainHandlerChanges();
+    var ref = privateGet(formRefs, node), platform = ref && handlerPlatform(ref);
+    if (platform && platform.drainHandlerChanges !== drainHandlerChanges) platform.drainHandlerChanges();
+  }
+  // document.open drops the Window handlers its old body set.
+  function clearContentHandlers(doc) {
+    var platform = privateGet(documentPlatforms, doc);
+    var slots = platform && privateGet(handlerSlots, platform.view);
+    for (var type in slots) if (slots[type].element) setHandler(platform.view, type, null);
+  }
+
   (function() {
-    var ehTake = globalThis.__ehTake;
-    delete globalThis.__ehTake;
-    var ehDefine = Object.defineProperty, ehApply = Reflect.apply, ehString = String;
     var WINDOW_REFLECTING = [
       'load', 'unload', 'resize', 'scroll', 'blur', 'focus', 'error',
       'hashchange', 'popstate', 'beforeunload', 'pagehide', 'pageshow',
@@ -7382,202 +7605,21 @@
       'loadedmetadata', 'loadstart', 'pause', 'play', 'playing', 'progress', 'ratechange',
       'seeked', 'seeking', 'stalled', 'suspend', 'timeupdate', 'volumechange', 'waiting',
     ];
-    var windowReflecting = Object.create(null), handlerTypes = Object.create(null);
     for (var w = 0; w < WINDOW_REFLECTING.length; w++) {
-      windowReflecting[WINDOW_REFLECTING[w]] = true; handlerTypes[WINDOW_REFLECTING[w]] = true;
+      handlerTypes[WINDOW_REFLECTING[w]] = windowHandlerTypes[WINDOW_REFLECTING[w]] = true;
     }
-    for (var e = 0; e < ELEMENT_HANDLERS.length; e++) handlerTypes[ELEMENT_HANDLERS[e]] = true;
-    // `with` builds the content attribute's scope (element, form owner,
-    // document). An engine whose `with` does not bind the object (Vano, as of
-    // 2026-12-09) compiles against the global scope only.
-    var scopedCompile = (function() {
-      try { return new Function('o', 'with(o){return a}')(Object.create({ a: 1 })) === 1; }
-      catch (ex) { return false; }
-    })();
-    var reportCompileError = globalThis.__agentTimers && globalThis.__agentTimers.reportException;
-    // The algorithms below are internal: page script patching these methods
-    // must not change how handlers register or read their attribute.
-    var ehAdd = Node.prototype.addEventListener;
-    var ehRemove = Node.prototype.removeEventListener;
-    var winAdd = globalThis.addEventListener || ehAdd;
-    var winRemove = globalThis.removeEventListener || ehRemove;
-    var ehGetAttr = Element.prototype.getAttributeNS;
-    function protoGetter(proto, name) {
-      for (var p = proto; p; p = Object.getPrototypeOf(p)) {
-        var d = Object.getOwnPropertyDescriptor(p, name);
-        if (d) return d.get || null;
-      }
-      return null;
-    }
-    var ehOwnerDocument = protoGetter(Node.prototype, 'ownerDocument');
-    function ownerDocumentOf(node) {
-      return ehOwnerDocument ? ehApply(ehOwnerDocument, node, []) : node.ownerDocument;
-    }
-    // One Window object holds the Window's handler slots, whichever form of
-    // the global an accessor receives as its receiver.
-    function theWindow() { return globalThis.window || globalThis; }
-    function isWindow(t) { return t === globalThis || t === theWindow(); }
-    function listen(t, type, fn, add) {
-      var method = isWindow(t) ? (add ? winAdd : winRemove) : (add ? ehAdd : ehRemove);
-      ehApply(method, t, [type, fn]);
-    }
-    // Scripting is enabled only for nodes of a document with a browsing
-    // context: this realm's document. DOMParser, XHR and template documents
-    // keep their raw handlers but never compile them.
-    function scriptingEnabledFor(node) {
-      return !!node && ownerDocumentOf(node) === globalThis.document;
-    }
-
-    function reflectsToWindow(node, type) {
-      if (!windowReflecting[type] || !node || node.nodeType !== 1) return false;
-      var nm = node.localName;
-      return (nm === 'body' || nm === 'frameset') && node.namespaceURI === 'http://www.w3.org/1999/xhtml';
-    }
-    // A body or frameset handler reflects to its document's Window, and to
-    // nothing when that document has no browsing context.
-    function handlerTarget(node, type) {
-      if (!reflectsToWindow(node, type)) return node;
-      return scriptingEnabledFor(node) ? theWindow() : null;
-    }
-    // An uncompiled content attribute value; script cannot mint one.
-    function RawHandler(source, element) { this.source = source; this.element = element; }
-    function slots(t, create) {
-      var s = t.__handlers;
-      if (!s && create) {
-        s = Object.create(null);
-        ehDefine(t, '__handlers', { configurable: true, writable: true, enumerable: false, value: s });
-      }
-      return s;
-    }
-    function wrappers(t) {
-      var s = t.__handlerWrappers;
-      if (!s) {
-        s = Object.create(null);
-        ehDefine(t, '__handlerWrappers', { configurable: true, writable: true, enumerable: false, value: s });
-      }
-      return s;
-    }
-    function isWindowError(t, type) {
-      return type === 'error' && isWindow(t);
-    }
-    function compile(t, type, raw) {
-      var params = isWindowError(t, type) ? 'event, source, lineno, colno, error' : 'event';
-      var el = raw.element;
-      try {
-        // Parse alone first: a body that closes the wrapper's braces must fail.
-        var plain = new Function(params, raw.source);
-        // A Window target (body and frameset reflection) has no element
-        // scope: the global scope alone.
-        if (!scopedCompile || isWindow(t)) return plain;
-        var form = (el && el.form && el.form.nodeType === 1) ? el.form : null;
-        var factory = new Function('__genetScope',
-          'with(__genetScope[0]){with(__genetScope[1]){with(__genetScope[2]){' +
-          'return function on' + type + '(' + params + '){\n' + raw.source + '\n};}}}');
-        return factory([(el && ownerDocumentOf(el)) || {}, form || {}, el || {}]);
-      } catch (ex) {
-        if (reportCompileError) reportCompileError(ex);
-        return null;
-      }
-    }
-    // HTML "getting the current value of the event handler".
-    function currentValue(t, type) {
-      var s = slots(t, false);
-      var v = s ? s[type] : null;
-      if (v instanceof RawHandler) {
-        if (!isWindow(t) && !scriptingEnabledFor(v.element)) return null;
-        var fn = compile(t, type, v);
-        if (fn === null) { s[type] = null; return null; }
-        s[type] = fn;
-        return fn;
-      }
-      return v || null;
-    }
-    function activate(t, type) {
-      var ws = wrappers(t);
-      if (ws[type]) return;
-      var wrapper = function(event) {
-        // An attribute changed by an earlier listener of this dispatch
-        // takes effect now.
-        drain();
-        var h = currentValue(t, type);
-        if (typeof h !== 'function') return;
-        var ret;
-        if (isWindowError(t, type) && event && event.message !== undefined) {
-          ret = ehApply(h, this, [event.message, event.filename, event.lineno, event.colno, event.error]);
-          if (ret === true && event.cancelable) event.preventDefault();
-          return;
-        }
-        ret = ehApply(h, this, [event]);
-        if (ret === false && event && event.cancelable) event.preventDefault();
-      };
-      ws[type] = wrapper;
-      listen(t, type, wrapper, true);
-    }
-    function deactivate(t, type) {
-      var s = slots(t, false);
-      if (s) s[type] = null;
-      var ws = t.__handlerWrappers;
-      if (ws && ws[type]) {
-        var wrapper = ws[type];
-        ws[type] = null;
-        listen(t, type, wrapper, false);
-      }
-    }
-    function setValue(t, type, value) {
-      if (value === null) { deactivate(t, type); return; }
-      slots(t, true)[type] = value;
-      activate(t, type);
-    }
-
-    // HTML's attribute change steps for one queued change. A removal
-    // deactivates; a set reads the current value, and skips when a later
-    // queued removal has already taken the attribute away.
-    function applyChange(line) {
-      var f = line.split('\t');
-      var type = f[1].slice(2);
-      if (!handlerTypes[type]) return;
-      var el = nodeByRawId(f[0]);
-      if (!el || el.nodeType !== 1) return;
-      var t = handlerTarget(el, type);
-      if (!t) return;
-      if (f[2] === '0') { setValue(t, type, null); return; }
-      var source = ehApply(ehGetAttr, el, [null, f[1]]);
-      if (source !== null) setValue(t, type, new RawHandler(source, el));
-    }
-    // The arena's queue: `<raw node id>\t<local name>\t<present>` per line.
-    var draining = false;
-    function drain() {
-      if (draining || !ehTake) return;
-      draining = true;
-      try {
-        var blob = ehTake();
-        if (!blob) return;
-        var lines = ehString(blob).split('\n');
-        for (var i = 0; i < lines.length; i++) {
-          // One failing change (a throwing patched EventTarget, say) must not
-          // drop the rest of the queue.
-          try { applyChange(lines[i]); }
-          catch (ex) { if (reportCompileError) reportCompileError(ex); }
-        }
-      } finally {
-        draining = false;
-      }
-    }
-    eventCore.setHandlerSync(drain);
-
+    for (var h = 0; h < ELEMENT_HANDLERS.length; h++) handlerTypes[ELEMENT_HANDLERS[h]] = true;
     function defineHandler(proto, type, resolveTarget) {
-      ehDefine(proto, 'on' + type, {
+      gcDefineProperty(proto, 'on' + type, {
         configurable: true,
         get: function() {
-          drain();
-          var t = resolveTarget ? resolveTarget(this, type) : this;
-          return t ? currentValue(t, type) : null;
+          drainHandlersOf(this);
+          return handlerValue(resolveTarget ? resolveTarget(this, type) : this, type);
         },
         set: function(v) {
-          drain();
-          var t = resolveTarget ? resolveTarget(this, type) : this;
-          if (!t) return;
-          setValue(t, type, (typeof v === 'function' || (v && typeof v === 'object')) ? v : null);
+          drainHandlersOf(this);
+          setHandler(resolveTarget ? resolveTarget(this, type) : this, type,
+            typeof v === 'function' || (v && typeof v === 'object') ? v : null);
         },
       });
     }
@@ -7588,11 +7630,11 @@
       defineHandler(Node.prototype, WINDOW_REFLECTING[j], handlerTarget);
     }
     // The Window: every handler registers on the global EventTarget seam
-    // (globalThis.addEventListener delegates to it).
+    // (globalThis.addEventListener delegates to it). One object holds the
+    // slots, whichever form of the global an accessor receives.
     var all = ELEMENT_HANDLERS.concat(WINDOW_REFLECTING);
-    for (var k = 0; k < all.length; k++) {
-      defineHandler(globalThis, all[k], theWindow);
-    }
+    function ownWindow() { return bodyLoadWindow; }
+    for (var k = 0; k < all.length; k++) defineHandler(globalThis, all[k], ownWindow);
   })();
 
   // -- DOMParser / XMLSerializer ---------------------------------------------
@@ -7850,10 +7892,8 @@
       flushSlotChanges();
     }
   });
-  // Focus is not tracked per tree scope in this lane; `activeElement` on a
-  // shadow root is a named residual rather than a wrong answer dressed up.
   Object.defineProperty(ShadowRoot.prototype, 'activeElement', {
-    configurable: true, get: function() { return null; }
+    configurable: true, get: function() { return projectedFocus(privateGet(formRefs, this)); }
   });
 
   // The shadow root whose tree contains `node`, or null.
@@ -8120,6 +8160,7 @@
     try {
       for (;;) {
         var source = __docPumpStream(doc);
+        drainHandlerChanges();
         if (source === null || source === undefined) return;
         if (++guard > 10000) return;
         if (source) {
@@ -8140,7 +8181,9 @@
       throw new DOMException('document.open(url, name, features) is not supported',
                              'NotSupportedError');
     }
+    drainHandlerChanges();
     __docOpen(this.__ref);
+    clearContentHandlers(this);
     __rebindDocument();
     __refreshNamedProperties();
     return this;
@@ -8155,10 +8198,14 @@
   // element a definition may claim, the parser hands back so the upgrade and
   // that insertion's reactions run before the write goes on.
   function writeAndUpgrade(text, ref) {
+    drainHandlerChanges();
     var created = __docWrite(text, ref);
+    if (created === 'o') clearContentHandlers(wrapNode(ref));
+    drainHandlerChanges();
     while (created === 'c') {
       __ceUpgradeParsed(String(__docWriteCreated()));
       created = __docWriteContinue();
+      drainHandlerChanges();
     }
   }
   Document.prototype.write = function() {
@@ -8208,6 +8255,7 @@
     return n;
   };
   globalThis.__ceUpgradeParsed = function(ids) {
+    drainHandlerChanges();
     return ceRunScoped(ceUpgradeParsed, null, [ids]);
   };
   function ceUpgradeParsed(ids) {
@@ -8247,28 +8295,133 @@
     if (extra) for (var key in extra) gcDefineProperty(event, key, { value: extra[key], writable: true, configurable: true, enumerable: true });
     eventCore.initializeEventState(event, trusted); return event;
   }
-  function hostFocusCurrent(node) {
-    var ref = applyDOMBrand(gcWeakMapGet, formRefs, [node]);
-    if (!ref || hostFocusedRef !== ref) return false;
-    while (ref) {
-      var parent = focusParent(ref);
-      if (parent) { ref = parent; continue; }
-      if (+focusType(ref) === 11) { ref = focusShadowHost(ref); continue; }
-      break;
+  var focusEventPrototype = globalThis.FocusEvent.prototype;
+  var focusGeneration = 0, forcedFocus = false, focusedChild = null;
+  globalThis.__flushAutofocus = function(raw) {
+    if (!currentFocus()) changeFocus(nativeFormReflect(raw));
+  };
+  function currentFocus() {
+    if (hostFocusedRef && !nativeControlGet(hostFocusedRef, forcedFocus ? 'focus:available' : 'focus:current')) {
+      setFocusRef(null);
+      if (formBindings) formBindings.blur();
     }
-    return ref === docRef;
+    return hostFocusedRef;
+  }
+  function hostFocusCurrent(node) {
+    var ref = privateGet(formRefs, node);
+    return !!ref && currentFocus() === ref;
+  }
+  function fireFocus(ref, type, related, bubbles, source) {
+    // An adopted element can retain a wrapper from its former document.
+    // Never expose the other document's focus target through that wrapper.
+    if (related && nativeOwnerDocumentOfRef(ref) !== nativeOwnerDocumentOfRef(related)) related = null;
+    var e = privateEvent(type, focusEventPrototype, bubbles, false, true,
+      { __proto__:null, relatedTarget:wrapNode(related), detail:0, view:globalThis });
+    applyDOMBrand(dispatchNodeEvent, wrapNode(ref), [e,source,related]);
+  }
+  function focusPlatform(ref) {
+    var owner = nativeOwnerDocumentOfRef(ref);
+    return owner && privateGet(documentPlatforms, owner);
+  }
+  function blurElement(ref, element) {
+    if (currentFocus() === ref || projectedFocus(docRef) === element) changeFocus(null, 'script');
+  }
+  function changeFocus(next, source, force, child) {
+    // An adopted wrapper's methods still belong to the creating realm.
+    // The currently owning document must publish focus and dispatch events.
+    var platform = privateGet(documentPlatforms, document);
+    if (next) {
+      var owner = focusPlatform(next);
+      if (owner && owner !== platform) return owner.changeFocus(next, source, force, child);
+    }
+    var old = currentFocus(), oldChild = focusedChild;
+    if (old === next && oldChild === (child || null)) return true;
+    var turn = ++focusGeneration;
+    if (formBindings) formBindings.blur();
+    setFocusRef(null);
+    if (oldChild) {
+      oldChild.changeFocus(null, source);
+    } else if (old) {
+      fireFocus(old, 'blur', child ? null : next, false, source);
+      if (turn !== focusGeneration) return false;
+      fireFocus(old, 'focusout', child ? null : next, true, source);
+    }
+    if (turn !== focusGeneration) return false;
+    if (!next) return true;
+    // A container in the parent focus chain projects its child document.
+    // It is not the element receiving the child's focus/focusin events.
+    var frame = platform && platform.embeddingFrame && platform.embeddingFrame();
+    if (frame) {
+      var container = privateGet(formRefs, frame);
+      var parent = container && focusPlatform(container);
+      if (!parent || parent === platform ||
+          !parent.changeFocus(container, source, false, platform)) return false;
+    }
+    if (turn !== focusGeneration || nativeOwnerDocumentOfRef(next) !== document ||
+        !nativeControlGet(next, force ? 'focus:available' : 'focus:current')) return false;
+    forcedFocus = !!force;
+    focusedChild = child || null;
+    setFocusRef(next);
+    if (child) return true;
+    fireFocus(next, 'focus', oldChild ? null : old, false, source);
+    if (turn !== focusGeneration || currentFocus() !== next) return false;
+    fireFocus(next, 'focusin', oldChild ? null : old, true, source);
+    return currentFocus() === next;
+  }
+  function installFocus(focusPrototype, namespace) {
+    function focusRef(node) {
+      var ref = privateGet(formRefs, node);
+      if (!ref || +formNodeType(ref) !== 1 || formNamespace(ref) !== namespace) throw new formTypeError('Illegal focus receiver');
+      return ref;
+    }
+    focusPrototype.focus = function(options) {
+      var ref = focusRef(this);
+      if (options != null) { void options.preventScroll; void options.focusVisible; }
+      var next = nativeControlGet(ref, 'focus:resolve');
+      if (next) changeFocus(next, 'script');
+    };
+    focusPrototype.blur = function() {
+      var ref = focusRef(this);
+      var owner = focusPlatform(ref);
+      if (owner) owner.blurElement(ref, this);
+    };
+    gcDefineProperty(focusPrototype, 'tabIndex', {
+      configurable:true, enumerable:true,
+      get:function() { return +nativeControlGet(focusRef(this), 'tabIndex'); },
+      set:function(value) { moSetAttribute(focusRef(this), 'tabindex', userAgentString(value >> 0), true); }
+    });
+  }
+  installFocus(htmlInterfaceConstructors.HTMLElement.prototype, XHTML_NS);
+  installFocus(svgElementProto, SVG_NS);
+  var keyNumbers = { __proto__:null, Enter:13, Tab:9, Escape:27, Backspace:8, Delete:46,
+    Shift:16, Control:17, Alt:18, Meta:91, ArrowLeft:37, ArrowUp:38, ArrowRight:39, ArrowDown:40, Home:36, End:35 };
+  var keyPoint = String.prototype.codePointAt, keyUpper = String.prototype.toUpperCase;
+  function hostKey(target,d,press) {
+    var type = press ? 'keypress' : d.down === false ? 'keyup' : 'keydown';
+    var ch = d.key.length === 1;
+    var code = ch ? applyDOMBrand(keyPoint, applyDOMBrand(keyUpper,d.key,[]), [0]) : keyNumbers[d.key] || 0;
+    var character = press ? (ch ? applyDOMBrand(keyPoint,d.key,[0]) : 13) : 0;
+    var physical = d.code || (d.key === ' ' ? 'Space' : !ch ? d.key :
+      code >= 65 && code <= 90 ? 'Key' + applyDOMBrand(keyUpper,d.key,[]) :
+      code >= 48 && code <= 57 ? 'Digit' + d.key : '');
+    var ev = privateEvent(type,keyboardEventPrototype,true,true,true,{ __proto__:null,
+      key:d.key,code:physical,location:0,keyCode:press ? character : code,charCode:character,
+      which:press ? character : code,repeat:!!d.repeat,isComposing:false,
+      altKey:!!d.alt,ctrlKey:!!d.ctrl,metaKey:!!d.meta,shiftKey:!!d.shift });
+    return applyDOMBrand(dispatchNodeEvent,target,[ev]);
   }
   var formsDOM = globalThis.__formsDOM = {
     ref: formInterfaceRef, elementRef: privateElementRef,
     nodeRef: function(node) { if (!applyDOMBrand(formNodeHas, domNodes, [node])) throw new formTypeError('Illegal Node receiver'); return applyDOMBrand(gcWeakMapGet, formRefs, [node]); },
     focused: hostFocusCurrent,
-    isElement: function(node) { return applyDOMBrand(formNodeHas, domNodes, [node]) && +formNodeType(applyDOMBrand(gcWeakMapGet, formRefs, [node])) === 1; },
+    isElement: function(node) { return applyDOMBrand(formNodeHas, domNodes, [node]) && nativeControlGet(applyDOMBrand(gcWeakMapGet, formRefs, [node]), 'kind') != null; },
     wrap: wrapNode, eventPrototype: userAgentEventPrototype,
     formPrototype: elementSubclassProto.form, inputPrototype: elementSubclassProto.input,
     htmlPrototype: htmlInterfaceConstructors.HTMLElement.prototype,
     validate: function(form) { return privateValidateForm(form); },
     owner: function(node) { return wrapNode(nativeFormOwner(privateElementRef(node))); },
-    dispatch: function(target,event) { return applyDOMBrand(dispatchNodeEvent,target,[event]); },
+    dispatch: function(target,event,source) { return applyDOMBrand(dispatchNodeEvent,target,[event,source]); },
+    fire: function(target,type,bubbles,cancelable,composed,extra) { var event=privateEvent(type,userAgentEventPrototype,bubbles,cancelable,true,extra); event.composed=composed; return applyDOMBrand(dispatchNodeEvent,target,[event]); },
     trust: eventCore.initializeEventState,
     formEvent: function(form, kind, value) {
       formInterfaceRef(form, 'form');
@@ -8277,7 +8430,7 @@
       return applyDOMBrand(creator, undefined, [kind, value]);
     },
     pointer: function(trusted) { var event=privateEvent('click',pointerEventPrototype,true,true,trusted,{__proto__:null,button:0,buttons:0,clientX:0,clientY:0,screenX:0,screenY:0,detail:0,view:globalThis,ctrlKey:false,altKey:false,shiftKey:false,metaKey:false,pointerId:-1,pointerType:'',isPrimary:false,width:1,height:1,pressure:0,tangentialPressure:0,tiltX:0,tiltY:0,twist:0}); applyDOMBrand(gcWeakMapSet,mouseEvents,[event,true]); return event; },
-    key: function(target,details) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent(details.down === false ? 'keyup' : 'keydown',keyboardEventPrototype,true,true,true,{ __proto__:null,key:details.key,repeat:!!details.repeat,altKey:!!details.alt,ctrlKey:!!details.ctrl,metaKey:!!details.meta,shiftKey:!!details.shift })]); },
+    key: hostKey,
     hostEdit: function(target, details) {
       var ref = applyDOMBrand(gcWeakMapGet, formRefs, [target]);
       if (!hostFocusCurrent(target)) return 'rejected';
@@ -8297,29 +8450,29 @@
     hostChange: function(target) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent('change',userAgentEventPrototype,true,false,true,null)]); },
     hostComposition: function(target,details) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent(details.phase,userAgentEventPrototype,true,false,true,{__proto__:null,data:details.text})]); },
     task: setTimeout,
-    complete: function(operations) { if (formOperations) throw new TypeError('Form operations already installed'); nativeHostFormEdit=globalThis.__hostFormEdit; formOperations=operations; }
+    complete: function(operations) { if (formBindings) throw new TypeError('Form operations already installed'); nativeHostFormEdit=globalThis.__hostFormEdit; formBindings=operations; }
   };
   domRealmHooks = function(op, a, b, c, d) {
       switch (op) {
-        case 'formPrivate': return formOperations.private(a,b,c);
-        case 'formActivateRaw': var p=applyDOMBrand(formSplit,b,[',']); return formOperations.hostClick(wrapNode(nativeFormReflect(a)),+p[0],+p[1]);
+        case 'formPrivate': return formBindings.private(a,b,c);
+        case 'formActivateRaw': var p=applyDOMBrand(formSplit,b,[',']); return formBindings.hostClick(wrapNode(nativeFormReflect(a)),+p[0],+p[1]);
         case 'formFocusRaw': {
-          var focusRef = nativeFormReflect(a), focusTarget = wrapNode(focusRef);
-          if (b === 'true') {
-            // Focusing the focused area changes nothing and fires nothing.
-            if (hostFocusCurrent(focusTarget)) return true;
-            hostFocusedRef = focusRef;
-            applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('focus',userAgentEventPrototype,false,false,true,null)]);
-            applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('focusin',userAgentEventPrototype,true,false,true,null)]);
-            return hostFocusCurrent(focusTarget);
+          var focusRef = nativeFormReflect(a);
+          if (b === 'true') return changeFocus(focusRef, undefined, true);
+          return currentFocus() !== focusRef || changeFocus(null);
+        }
+        case 'focusPointer': return changeFocus(nativeControlGet(nativeFormReflect(a),'focus:pointer'));
+        case 'focusKey': {
+          var target = currentFocus() || focusBody(docRef) || docRef;
+          if (!formBindings.key(wrapNode(target),b)) return false;
+          var details = applyDOMBrand(formParse,undefined,[b]);
+          if (details.down && details.key === 'Tab' && !details.alt && !details.ctrl && !details.meta) {
+            changeFocus(nativeControlGet(currentFocus() || docRef,details.shift ? 'focus:previous' : 'focus:next'));
           }
-          if (hostFocusedRef === focusRef) hostFocusedRef = null;
-          applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('blur',userAgentEventPrototype,false,false,true,null)]);
-          applyDOMBrand(dispatchNodeEvent,focusTarget,[privateEvent('focusout',userAgentEventPrototype,true,false,true,null)]);
           return true;
         }
-        case 'formKeyRaw': return formOperations.key(wrapNode(nativeFormReflect(a)),b);
-        case 'hostKeyRaw': return formOperations.key(wrapNode(nativeFormReflect(a)),b);
+        case 'formKeyRaw': return formBindings.key(wrapNode(nativeFormReflect(a)),b);
+        case 'hostKeyRaw': return formBindings.key(wrapNode(nativeFormReflect(a)),b);
         case 'hostTextRaw': return formsDOM.hostEdit(wrapNode(nativeFormReflect(a)),applyDOMBrand(formParse,undefined,[b]));
         case 'hostChangeRaw': return formsDOM.hostChange(wrapNode(nativeFormReflect(a)));
         case 'hostCompositionRaw': return formsDOM.hostComposition(wrapNode(nativeFormReflect(a)),applyDOMBrand(formParse,undefined,[b]));

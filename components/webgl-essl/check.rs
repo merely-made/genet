@@ -16,34 +16,123 @@
 //! validator layer above this pass); the diagnostics this module emits
 //! are the parser-side equivalents.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::ast::*;
+use crate::shader_constants::ShaderConstants;
 use crate::span::{Span, line_column};
+use crate::validate::{ShaderStage, StageLocationLimits, UniformVectorLimits, lvalue_name};
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
+mod functions;
+mod invariant;
+pub(crate) use functions::FunctionFacts;
+mod operators;
 mod registry;
 mod typing;
+mod uses;
 
+use crate::constructors::ConstructorShape;
 pub use registry::Signature;
 use registry::{LookupOutcome, Registry};
 use typing::{binary_result, constructor_result, swizzle_result, unary_result};
+use uses::ShaderUses;
+
+pub(crate) fn is_constant_builtin(name: &str, args: &[TypeKind], version: u32) -> bool {
+    use std::sync::LazyLock;
+    static ESSL100: LazyLock<Registry> = LazyLock::new(|| Registry::with_builtins(100));
+    static ESSL300: LazyLock<Registry> = LazyLock::new(|| Registry::with_builtins(300));
+    let builtins = if version >= 300 { &ESSL300 } else { &ESSL100 };
+    !args
+        .first()
+        .is_some_and(|kind| kind.sampler_type().is_some())
+        && matches!(builtins.lookup(name, args), LookupOutcome::Match(_))
+}
 
 /// Public entry: run the first typecheck pass over a parsed
 /// translation unit. The result holds resolved types keyed by node
 /// span plus any diagnostics produced along the way.
 pub fn check(tu: &TranslationUnit) -> CheckResult {
-    let mut tc = TypeChecker::new();
+    check_with_stage(tu, None)
+}
+
+pub(crate) fn check_in_stage(tu: &TranslationUnit, stage: ShaderStage) -> CheckResult {
+    check_with_stage(tu, Some(stage))
+}
+
+fn check_with_stage(tu: &TranslationUnit, stage: Option<ShaderStage>) -> CheckResult {
+    let version = tu.effective_version();
+    check_with_constants(
+        tu,
+        stage,
+        ShaderConstants::new(
+            version,
+            StageLocationLimits::default(),
+            UniformVectorLimits::portable(version),
+        ),
+    )
+}
+
+pub(crate) fn check_with_constants(
+    tu: &TranslationUnit,
+    stage: Option<ShaderStage>,
+    constants: ShaderConstants,
+) -> CheckResult {
+    let first = run_check(tu, stage, &HashMap::new());
+    let has_array_formal = tu.decls.iter().any(|decl| match decl {
+        ExternalDecl::Function(f) => f.params.iter().any(|param| param.array_length.is_some()),
+        ExternalDecl::FunctionPrototype(p) => {
+            p.params.iter().any(|param| param.array_length.is_some())
+        },
+        _ => false,
+    });
+    if !has_array_formal {
+        return first;
+    }
+    let lengths = crate::lower::fold_call_array_lengths(tu, &first.types, constants);
+    if lengths.is_empty() {
+        first
+    } else {
+        run_check(tu, stage, &lengths)
+    }
+}
+
+fn run_check(
+    tu: &TranslationUnit,
+    stage: Option<ShaderStage>,
+    lengths: &HashMap<Span, u32>,
+) -> CheckResult {
+    let mut tc = TypeChecker::new(tu.effective_version(), stage, tu.fragment_depth_name());
+    tc.lengths = lengths.clone();
+    tc.check_invariants(tu);
+    if stage != Some(ShaderStage::Vertex) && tu.ext_shader_texture_lod_builtin {
+        tc.registry.register_texture_lod_ext();
+    }
+    if stage != Some(ShaderStage::Vertex) && tu.derivatives_available() {
+        tc.registry.register_derivatives();
+    }
     walk_translation_unit(&mut tc, tu);
+    let aggregate_refs = std::mem::take(&mut tc.uses.aggregate_refs);
+    let uses = tc.uses.reachable_globals();
+    for diagnostic in &mut tc.diagnostics {
+        diagnostic.span = tu.source_map.original(diagnostic.span);
+    }
     CheckResult {
+        aggregate_refs,
         types: tc.types,
         diagnostics: tc.diagnostics,
+        call_outputs: tc.call_outputs,
+        functions: tc.functions,
+        reachable_globals: uses.globals,
+        reachable_array_sizes: uses.array_sizes,
+        reachable_struct_fields: uses.struct_fields,
     }
 }
 
 #[derive(Debug, Default)]
 pub struct CheckResult {
+    pub(crate) aggregate_refs: HashMap<Span, Span>,
     /// Resolved type for each annotated node, keyed by the node's
     /// span. Spans are unique enough for the AST shapes this pass
     /// touches; if a collision is ever possible (e.g., the parser
@@ -51,6 +140,11 @@ pub struct CheckResult {
     /// will need to grow into a node id.
     pub types: HashMap<Span, TypeKind>,
     pub diagnostics: Vec<TypeDiagnostic>,
+    pub(crate) call_outputs: HashSet<Span>,
+    pub(crate) functions: FunctionFacts,
+    pub(crate) reachable_globals: std::collections::HashSet<Span>,
+    pub(crate) reachable_array_sizes: HashMap<Span, u32>,
+    pub(crate) reachable_struct_fields: HashMap<Span, std::collections::HashSet<Vec<u32>>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,9 +155,22 @@ pub struct TypeDiagnostic {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeDiagnosticKind {
+    InvalidInvariant {
+        name: String,
+        reason: &'static str,
+    },
     /// Identifier appears in expression position without a matching
     /// declaration in the scope stack at that point.
-    UnknownIdentifier { name: String },
+    UnknownIdentifier {
+        name: String,
+    },
+    RedeclaredLocal {
+        name: String,
+    },
+    InvalidUniformBlock {
+        name: String,
+        reason: &'static str,
+    },
     /// Binary operator does not accept the operand pair under ESSL
     /// rules (e.g., `bool + bool` or `mat3 * mat4`).
     BinaryOpMismatch {
@@ -72,19 +179,54 @@ pub enum TypeDiagnosticKind {
         rhs: TypeKind,
     },
     /// Unary operator does not accept this operand type (e.g., `!float`).
-    UnaryOpMismatch { op: UnaryOp, operand: TypeKind },
+    UnaryOpMismatch {
+        op: UnaryOp,
+        operand: TypeKind,
+    },
     /// Assignment LHS / RHS type mismatch.
-    AssignTypeMismatch { lhs: TypeKind, rhs: TypeKind },
+    AssignTypeMismatch {
+        lhs: TypeKind,
+        rhs: TypeKind,
+    },
+    InvalidArrayAssignment,
+    InvalidFunctionDeclaration {
+        name: String,
+        reason: &'static str,
+    },
+    MissingFunctionDefinition {
+        name: String,
+    },
+    InvalidOutputArgument {
+        name: String,
+        reason: &'static str,
+    },
+    InvalidOperatorOperand {
+        operator: &'static str,
+    },
     /// Ternary condition is not `bool`.
-    TernaryCondNotBool { cond: TypeKind },
+    TernaryCondNotBool {
+        cond: TypeKind,
+    },
     /// Ternary then / else_ branches resolve to different types.
-    TernaryBranchMismatch { then: TypeKind, else_: TypeKind },
+    TernaryBranchMismatch {
+        then: TypeKind,
+        else_: TypeKind,
+    },
     /// `.field` on a base that is not a vec, or a field that is not a
     /// valid swizzle for the base's component count.
-    InvalidSwizzle { base: TypeKind, field: String },
+    InvalidSwizzle {
+        base: TypeKind,
+        field: String,
+    },
+    /// A subscript must have an integer type.
+    IndexTypeMismatch {
+        index: TypeKind,
+    },
     /// `name(args)` where `name` is not a constructor, not a built-in,
     /// and not in scope as a user-defined function.
-    UnknownFunction { name: String },
+    UnknownFunction {
+        name: String,
+    },
     /// `name(args)` where overloads of `name` exist but none match the
     /// actual argument types.
     CallSignatureMismatch {
@@ -97,6 +239,10 @@ pub enum TypeDiagnosticKind {
     UnknownStructField {
         struct_name: Option<String>,
         field: String,
+    },
+    StructNestingTooDeep {
+        depth: usize,
+        limit: usize,
     },
 }
 
@@ -118,6 +264,36 @@ impl fmt::Display for DiagnosticDisplay<'_> {
             TypeDiagnosticKind::UnknownIdentifier { name } => {
                 write!(f, "{line}:{col}: unknown identifier `{name}`")
             },
+            TypeDiagnosticKind::RedeclaredLocal { name } => {
+                write!(
+                    f,
+                    "{line}:{col}: `{name}` is already declared in this scope"
+                )
+            },
+            TypeDiagnosticKind::InvalidUniformBlock { name, reason } => {
+                write!(f, "{line}:{col}: uniform block `{name}`: {reason}")
+            },
+            TypeDiagnosticKind::InvalidInvariant { name, reason } => {
+                write!(f, "{line}:{col}: invariant {name}: {reason}")
+            },
+            TypeDiagnosticKind::InvalidArrayAssignment => {
+                write!(
+                    f,
+                    "{line}:{col}: whole-array assignment requires ESSL 300 and matching arrays"
+                )
+            },
+            TypeDiagnosticKind::InvalidFunctionDeclaration { name, reason } => {
+                write!(f, "{line}:{col}: declaration of `{name}`: {reason}")
+            },
+            TypeDiagnosticKind::MissingFunctionDefinition { name } => {
+                write!(
+                    f,
+                    "{line}:{col}: called function `{name}` has no definition"
+                )
+            },
+            TypeDiagnosticKind::InvalidOutputArgument { name, reason } => {
+                write!(f, "{line}:{col}: output argument to `{name}`: {reason}")
+            },
             TypeDiagnosticKind::BinaryOpMismatch { op, lhs, rhs } => {
                 write!(
                     f,
@@ -133,20 +309,26 @@ impl fmt::Display for DiagnosticDisplay<'_> {
             TypeDiagnosticKind::AssignTypeMismatch { lhs, rhs } => {
                 write!(f, "{line}:{col}: cannot assign {rhs:?} to {lhs:?}")
             },
-            TypeDiagnosticKind::TernaryCondNotBool { cond } => {
-                write!(
-                    f,
-                    "{line}:{col}: ternary condition must be bool, got {cond:?}"
-                )
-            },
-            TypeDiagnosticKind::TernaryBranchMismatch { then, else_ } => {
-                write!(
-                    f,
-                    "{line}:{col}: ternary branches differ: then is {then:?}, else is {else_:?}"
-                )
-            },
+            TypeDiagnosticKind::InvalidOperatorOperand { operator } => write!(
+                f,
+                "{line}:{col}: invalid operand for `{operator}`: array, struct containing an array, or void"
+            ),
+            TypeDiagnosticKind::TernaryCondNotBool { cond } => write!(
+                f,
+                "{line}:{col}: ternary condition must be bool, got {cond:?}"
+            ),
+            TypeDiagnosticKind::TernaryBranchMismatch { then, else_ } => write!(
+                f,
+                "{line}:{col}: ternary branches differ: then is {then:?}, else is {else_:?}"
+            ),
             TypeDiagnosticKind::InvalidSwizzle { base, field } => {
                 write!(f, "{line}:{col}: invalid swizzle `.{field}` on {base:?}")
+            },
+            TypeDiagnosticKind::IndexTypeMismatch { index } => {
+                write!(
+                    f,
+                    "{line}:{col}: subscript must be an integer, got {index:?}"
+                )
             },
             TypeDiagnosticKind::UnknownFunction { name } => {
                 write!(f, "{line}:{col}: unknown function `{name}`")
@@ -172,6 +354,12 @@ impl fmt::Display for DiagnosticDisplay<'_> {
                 let tag = struct_name.as_deref().unwrap_or("<anonymous>");
                 write!(f, "{line}:{col}: struct `{tag}` has no field `{field}`")
             },
+            TypeDiagnosticKind::StructNestingTooDeep { depth, limit } => {
+                write!(
+                    f,
+                    "{line}:{col}: struct nesting of {depth} exceeds the WebGL limit of {limit}"
+                )
+            },
         }
     }
 }
@@ -183,6 +371,7 @@ pub enum SymbolKind {
     Var,
     Param,
     Global,
+    BlockUniform,
     Function,
     Builtin,
 }
@@ -192,6 +381,8 @@ pub struct ScopeEntry {
     pub ty: TypeKind,
     pub decl_span: Span,
     pub kind: SymbolKind,
+    array: Option<ArrayExtent>,
+    writable: bool,
     /// Function signature when `kind` is `Function` or `Builtin`; None
     /// for vars / params / globals / scalar built-ins.
     pub signature: Option<Signature>,
@@ -203,6 +394,11 @@ impl ScopeEntry {
             ty,
             decl_span,
             kind,
+            array: None,
+            writable: matches!(
+                kind,
+                SymbolKind::Var | SymbolKind::Param | SymbolKind::Global
+            ),
             signature: None,
         }
     }
@@ -215,8 +411,6 @@ struct Scope {
 
 impl Scope {
     fn define(&mut self, name: &str, entry: ScopeEntry) {
-        // First-pass policy: overwrite on redeclaration. ESSL forbids
-        // same-scope redeclaration; that's a Step 4b diagnostic.
         self.entries.insert(name.to_string(), entry);
     }
 
@@ -228,21 +422,33 @@ impl Scope {
 // ---------- the typechecker visitor -----------------------------------
 
 struct TypeChecker {
+    invariants: std::collections::BTreeMap<String, Span>,
+    fragment_depth_name: Option<&'static str>,
+    version: u32,
+    stage: Option<ShaderStage>,
     scopes: Vec<Scope>,
     types: HashMap<Span, TypeKind>,
+    arrays: HashMap<Span, ArrayExtent>,
     diagnostics: Vec<TypeDiagnostic>,
     registry: Registry,
+    uses: ShaderUses,
     /// User-defined function signatures, accumulated by the
     /// forward-reference pre-pass. Keyed by name with a `Vec` per
     /// entry so two `float helper(...)` declarations with
     /// distinct parameter types overload rather than overwriting
     /// each other.
-    user_functions: HashMap<String, Vec<crate::check::registry::Signature>>,
+    user_functions: functions::Overloads,
+    functions: FunctionFacts,
+    lengths: HashMap<Span, u32>,
+    call_outputs: HashSet<Span>,
+    for_loop_counters: HashSet<Span>,
     /// User-defined struct registry. Index matches
     /// [`TypeKind::Struct`]'s index; each entry stores the field
     /// list in source order. Built at translation-unit Pre time
     /// from `ExternalDecl::Struct` entries.
     structs: Vec<StructEntry>,
+    array_structs: HashSet<u32>,
+    uniform_blocks: Vec<StructEntry>,
     /// Struct tag name → its registry index. Populated alongside
     /// `structs`. Anonymous structs are not registered here.
     struct_name_to_idx: HashMap<String, u32>,
@@ -252,19 +458,77 @@ struct TypeChecker {
 struct StructEntry {
     /// Optional tag name; matches `StructDecl::name`.
     name: Option<String>,
-    /// (field name, field type) pairs in source order.
-    fields: Vec<(String, TypeKind)>,
+    fields: Vec<AggregateField>,
+    depth: usize,
+}
+
+#[derive(Clone)]
+struct AggregateField {
+    name: String,
+    ty: TypeKind,
+    array: Option<ArrayExtent>,
+}
+
+impl From<&StructField> for AggregateField {
+    fn from(field: &StructField) -> Self {
+        Self {
+            name: field.name.clone(),
+            ty: field.ty.kind,
+            array: ArrayExtent::from_length(field.array_length.as_ref()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ArrayExtent {
+    Fixed(u32),
+    Expression,
+}
+
+impl ArrayExtent {
+    fn from_length(length: Option<&Expr>) -> Option<Self> {
+        let length = length?;
+        Some(
+            length
+                .integer_literal()
+                .and_then(|length| u32::try_from(length).ok())
+                .map_or(Self::Expression, Self::Fixed),
+        )
+    }
+
+    fn fixed(self) -> Option<u32> {
+        match self {
+            Self::Fixed(length) => Some(length),
+            Self::Expression => None,
+        }
+    }
 }
 
 impl TypeChecker {
-    fn new() -> Self {
+    fn new(
+        version: u32,
+        stage: Option<ShaderStage>,
+        fragment_depth_name: Option<&'static str>,
+    ) -> Self {
         Self {
+            invariants: Default::default(),
+            fragment_depth_name,
+            version,
+            stage,
             scopes: Vec::new(),
             types: HashMap::new(),
+            arrays: HashMap::new(),
             diagnostics: Vec::new(),
-            registry: Registry::with_builtins(),
+            registry: Registry::with_builtins(version),
+            uses: ShaderUses::default(),
             user_functions: HashMap::new(),
+            functions: FunctionFacts::default(),
+            lengths: HashMap::new(),
+            call_outputs: HashSet::new(),
+            for_loop_counters: HashSet::new(),
             structs: Vec::new(),
+            array_structs: HashSet::new(),
+            uniform_blocks: Vec::new(),
             struct_name_to_idx: HashMap::new(),
         }
     }
@@ -279,7 +543,22 @@ impl TypeChecker {
 
     fn define_in_current(&mut self, name: &str, entry: ScopeEntry) {
         if let Some(top) = self.scopes.last_mut() {
-            top.define(name, entry);
+            if let Some(previous) = top.lookup(name)
+                && (matches!(
+                    entry.kind,
+                    SymbolKind::Var | SymbolKind::Param | SymbolKind::BlockUniform
+                ) || previous.kind == SymbolKind::BlockUniform
+                    || (entry.kind == SymbolKind::Global && previous.kind == SymbolKind::Global))
+            {
+                self.diagnostics.push(TypeDiagnostic {
+                    kind: TypeDiagnosticKind::RedeclaredLocal {
+                        name: name.to_owned(),
+                    },
+                    span: entry.decl_span,
+                });
+            } else {
+                top.define(name, entry);
+            }
         }
     }
 
@@ -287,76 +566,233 @@ impl TypeChecker {
         self.scopes.iter().rev().find_map(|s| s.lookup(name))
     }
 
-    /// Seed the global scope with the special variables every WebGL 1
-    /// shader sees. Spec-faithful staging is a Step 4b refinement;
-    /// today this just prevents spurious `UnknownIdentifier` noise.
+    fn can_compare(&self, kind: TypeKind, checked: &mut HashMap<TypeKind, bool>) -> bool {
+        if let Some(&result) = checked.get(&kind) {
+            return result;
+        }
+        let result = if let TypeKind::Struct(index) = kind {
+            self.structs.get(index as usize).is_some_and(|structure| {
+                structure.fields.iter().all(|field| {
+                    (self.version == 300 || field.array.is_none())
+                        && self.can_compare(field.ty, checked)
+                })
+            })
+        } else {
+            kind != TypeKind::Void && kind.sampler_type().is_none()
+        };
+        checked.insert(kind, result);
+        result
+    }
+
+    fn record_binary(
+        &mut self,
+        op: BinOp,
+        lhs: TypeKind,
+        rhs: TypeKind,
+        span: Span,
+    ) -> Option<TypeKind> {
+        let result =
+            if matches!(op, BinOp::Eq | BinOp::Ne) && !self.can_compare(lhs, &mut HashMap::new()) {
+                None
+            } else {
+                binary_result(op, lhs, rhs)
+            };
+        if let Some(result) = result {
+            self.types.insert(span, result);
+        } else {
+            self.diagnostics.push(TypeDiagnostic {
+                kind: TypeDiagnosticKind::BinaryOpMismatch { op, lhs, rhs },
+                span,
+            });
+        }
+        result
+    }
+
+    /// Seed the global scope with built-in variables before authored code.
     fn seed_global_builtins(&mut self) {
         let zero = Span::new(0, 0);
-        let seed = |this: &mut Self, name: &str, ty: TypeKind| {
-            this.define_in_current(name, ScopeEntry::var(ty, zero, SymbolKind::Builtin));
+        let seed = |this: &mut Self, name: &str, ty: TypeKind, writable: bool| {
+            let mut entry = ScopeEntry::var(ty, zero, SymbolKind::Builtin);
+            entry.writable = writable;
+            this.define_in_current(name, entry);
         };
-        // Vertex-only outputs (real spec gates these by stage; we don't yet).
-        seed(self, "gl_Position", TypeKind::Vec4);
-        seed(self, "gl_PointSize", TypeKind::Float);
-        // Fragment-only outputs / inputs.
-        seed(self, "gl_FragColor", TypeKind::Vec4);
-        seed(self, "gl_FragCoord", TypeKind::Vec4);
-        seed(self, "gl_PointCoord", TypeKind::Vec2);
-        seed(self, "gl_FrontFacing", TypeKind::Bool);
+        for name in crate::shader_constants::names(self.version) {
+            seed(self, name, TypeKind::Int, false);
+        }
+        let vertex = self.stage != Some(ShaderStage::Fragment);
+        let fragment = self.stage != Some(ShaderStage::Vertex);
+        seed(self, "gl_Position", TypeKind::Vec4, vertex);
+        seed(self, "gl_PointSize", TypeKind::Float, vertex);
+        seed(self, "gl_VertexID", TypeKind::Int, false);
+        seed(self, "gl_InstanceID", TypeKind::Int, false);
+        if self.version == 100 {
+            seed(self, "gl_FragColor", TypeKind::Vec4, fragment);
+            seed(self, LEGACY_FRAG_DATA_ZERO, TypeKind::Vec4, fragment);
+        }
+        if let Some(name) = self.fragment_depth_name
+            && fragment
+        {
+            seed(self, name, TypeKind::Float, true);
+        }
+        if fragment {
+            seed(self, crate::ast::FRAG_COORD, TypeKind::Vec4, false);
+            seed(self, crate::ast::FRONT_FACING, TypeKind::Bool, false);
+            seed(self, "gl_PointCoord", TypeKind::Vec2, false);
+        }
+        if let Some(&index) = self.struct_name_to_idx.get(crate::ast::DEPTH_RANGE_TYPE) {
+            let mut entry = ScopeEntry::var(
+                TypeKind::Struct(index),
+                crate::ast::DEPTH_RANGE_DECL,
+                SymbolKind::Builtin,
+            );
+            entry.writable = false;
+            self.define_in_current(crate::ast::DEPTH_RANGE, entry);
+        }
     }
 
     /// Pre-pass: build the typechecker's struct registry from
     /// `ExternalDecl::Struct` entries. The index assigned here
     /// matches the parser's `TypeKind::Struct(i)`.
     fn collect_structs(&mut self, tu: &TranslationUnit) {
+        // WebGL, Maximum Nesting of Structures in GLSL Shaders.
+        const MAX_STRUCT_DEPTH: usize = 4;
         for decl in &tu.decls {
             if let ExternalDecl::Struct(s) = decl {
-                let fields = s
+                let depth = 1 + s
                     .fields
                     .iter()
-                    .map(|f| (f.name.clone(), f.ty.kind))
-                    .collect();
+                    .filter_map(|field| match field.ty.kind {
+                        TypeKind::Struct(index) => {
+                            self.structs.get(index as usize).map(|child| child.depth)
+                        },
+                        _ => None,
+                    })
+                    .max()
+                    .unwrap_or(0);
+                if depth > MAX_STRUCT_DEPTH {
+                    self.diagnostics.push(TypeDiagnostic {
+                        span: s.span,
+                        kind: TypeDiagnosticKind::StructNestingTooDeep {
+                            depth,
+                            limit: MAX_STRUCT_DEPTH,
+                        },
+                    });
+                }
+                let fields = s.fields.iter().map(AggregateField::from).collect();
                 let idx = self.structs.len() as u32;
+                // Fields refer to earlier declarations. Cache transitive array
+                // membership once rather than walking the type tree at each use.
+                if s.fields.iter().any(|field| {
+                    field.array_length.is_some() || self.struct_has_array(field.ty.kind)
+                }) {
+                    self.array_structs.insert(idx);
+                }
                 if let Some(n) = &s.name {
                     self.struct_name_to_idx.insert(n.clone(), idx);
                 }
                 self.structs.push(StructEntry {
                     name: s.name.clone(),
                     fields,
+                    depth,
                 });
             }
         }
     }
 
-    /// Pre-pass run at translation-unit Pre to register every user
-    /// function in the global scope, so forward references resolve.
-    fn register_user_function_signatures(&mut self, tu: &TranslationUnit) {
-        for decl in &tu.decls {
-            if let ExternalDecl::Function(f) = decl {
-                let signature = Signature {
-                    params: f.params.iter().map(|p| p.ty.kind).collect(),
-                    result: f.return_ty.kind,
-                };
-                // Track every user function overload by name so
-                // Call resolution can pick the matching one. The
-                // scope-define is kept too so an Ident referring
-                // to a function name still resolves (the scope
-                // form holds only one signature; the
-                // `user_functions` map holds all overloads).
-                self.user_functions
-                    .entry(f.name.clone())
-                    .or_default()
-                    .push(signature.clone());
-                self.define_in_current(
-                    &f.name,
-                    ScopeEntry {
-                        ty: f.return_ty.kind,
-                        decl_span: f.name_span,
-                        kind: SymbolKind::Function,
-                        signature: Some(signature),
-                    },
-                );
+    fn check_output_args(&mut self, name: &str, args: &[Expr], directions: &[ParamDirection]) {
+        for (arg, direction) in args.iter().zip(directions) {
+            if !direction.writes() {
+                continue;
             }
+            let binding = lvalue_name(arg).and_then(|root| self.lookup(root));
+            let reason = match binding {
+                Some(binding) if self.for_loop_counters.contains(&binding.decl_span) => {
+                    Some("an ESSL 100 loop counter may not be an out or inout argument")
+                },
+                Some(binding) if binding.writable => None,
+                _ => Some("out and inout require a writable value location"),
+            };
+            if let Some(reason) = reason {
+                self.diagnostics.push(TypeDiagnostic {
+                    kind: TypeDiagnosticKind::InvalidOutputArgument {
+                        name: name.to_owned(),
+                        reason,
+                    },
+                    span: arg.span(),
+                });
+            } else {
+                self.call_outputs.insert(arg.span());
+            }
+        }
+    }
+
+    fn array_extent(&self, array: Option<&Expr>) -> Option<ArrayExtent> {
+        let expr = array?;
+        self.lengths
+            .get(&expr.span())
+            .copied()
+            .map(ArrayExtent::Fixed)
+            .or_else(|| ArrayExtent::from_length(array))
+    }
+
+    fn resolve_user_call(&mut self, name: &str, args: &[Expr], kinds: &[TypeKind], span: Span) {
+        let overloads = self
+            .user_functions
+            .get(name)
+            .into_iter()
+            .flatten()
+            .filter(|overload| functions::visible(overload, span));
+        let shapes: Vec<_> = args
+            .iter()
+            .map(|arg| self.arrays.get(&arg.span()).copied())
+            .collect();
+        let overloads: Vec<_> = overloads.collect();
+        let hidden = self.lookup(name).is_some();
+        let candidate = overloads
+            .iter()
+            .copied()
+            .find(|overload| {
+                !hidden
+                    && overload.arguments.len() == kinds.len()
+                    && overload.arguments.iter().zip(kinds).zip(&shapes).all(
+                        |((formal, &kind), shape)| {
+                            formal.kind == kind
+                                && match (formal.length, shape) {
+                                    (None, None) => true,
+                                    (Some(a), Some(ArrayExtent::Fixed(b))) => a == *b,
+                                    _ => false,
+                                }
+                        },
+                    )
+            })
+            .cloned();
+        if let Some(overload) = candidate {
+            self.types.insert(span, overload.signature.result);
+            if let Some(definition) = overload.definition {
+                self.functions.calls.insert(span, definition);
+                self.uses.call(definition);
+            } else {
+                self.diagnostics.push(TypeDiagnostic {
+                    kind: TypeDiagnosticKind::MissingFunctionDefinition {
+                        name: name.to_owned(),
+                    },
+                    span,
+                });
+            }
+            self.check_output_args(name, args, &overload.directions);
+        } else if name != "<computed>" {
+            let kind = if overloads.is_empty() || hidden {
+                TypeDiagnosticKind::UnknownFunction {
+                    name: name.to_owned(),
+                }
+            } else {
+                TypeDiagnosticKind::CallSignatureMismatch {
+                    name: name.to_owned(),
+                    candidates: overloads.into_iter().map(|o| o.signature.clone()).collect(),
+                    actual: kinds.to_vec(),
+                }
+            };
+            self.diagnostics.push(TypeDiagnostic { kind, span });
         }
     }
 }
@@ -366,16 +802,28 @@ impl<'tree> Visitor<'tree> for TypeChecker {
         match visit {
             Visit::Pre => {
                 self.push_scope();
-                self.seed_global_builtins();
                 // Pre-pass: build the struct registry by walking
                 // `ExternalDecl::Struct` in source order — the
                 // index matches the parser's `TypeKind::Struct(i)`
                 // assignment.
                 self.collect_structs(tu);
-                // Forward-reference pre-pass: register every user
-                // function in the global scope so a Call to a function
-                // declared later in source order still resolves.
-                self.register_user_function_signatures(tu);
+                self.seed_global_builtins();
+                if let Some(count) = tu.draw_buffers {
+                    let mut data =
+                        ScopeEntry::var(TypeKind::Vec4, Span::new(0, 0), SymbolKind::Builtin);
+                    data.array = Some(ArrayExtent::Fixed(count));
+                    data.writable = true;
+                    self.define_in_current("gl_FragData", data);
+                }
+                let (overloads, param_lengths) = functions::collect(
+                    tu,
+                    self.stage,
+                    &self.registry,
+                    &self.lengths,
+                    &mut self.diagnostics,
+                );
+                self.user_functions = overloads;
+                self.functions.param_lengths = param_lengths;
             },
             Visit::Post => self.pop_scope(),
             Visit::In => {},
@@ -384,11 +832,95 @@ impl<'tree> Visitor<'tree> for TypeChecker {
     }
 
     fn visit_global_decl(&mut self, g: &'tree GlobalDecl, visit: Visit) -> Walk {
-        if visit == Visit::Pre {
-            self.define_in_current(
-                &g.name,
-                ScopeEntry::var(g.ty.kind, g.name_span, SymbolKind::Global),
+        if visit == Visit::Post {
+            if let Some(init) = &g.init
+                && let Some(&rhs) = self.types.get(&init.span())
+                && g.ty.kind != rhs
+            {
+                self.diagnostics.push(TypeDiagnostic {
+                    kind: TypeDiagnosticKind::AssignTypeMismatch {
+                        lhs: g.ty.kind,
+                        rhs,
+                    },
+                    span: init.span(),
+                });
+            }
+            let mut entry = ScopeEntry::var(g.ty.kind, g.name_span, SymbolKind::Global);
+            entry.array = g.array_length.map(ArrayExtent::Fixed).or_else(|| {
+                g.array_length_expr
+                    .as_ref()
+                    .map(|_| ArrayExtent::Expression)
+            });
+            entry.writable = match g.storage {
+                StorageQualifier::None | StorageQualifier::Out => true,
+                StorageQualifier::Varying => self.stage != Some(ShaderStage::Fragment),
+                _ => false,
+            };
+            self.define_in_current(&g.name, entry);
+        }
+        Walk::Continue
+    }
+
+    fn visit_uniform_block(&mut self, block: &'tree UniformBlockDecl, visit: Visit) -> Walk {
+        if visit != Visit::Post {
+            return Walk::Continue;
+        }
+        let error = if self.version < 300 {
+            Some("requires ESSL 3.00")
+        } else if self
+            .uniform_blocks
+            .iter()
+            .any(|entry| entry.name.as_ref() == Some(&block.name))
+        {
+            Some("the block name is already declared")
+        } else if block.members.iter().any(|member| {
+            member.field.ty.kind == TypeKind::Void || member.field.ty.kind.sampler_type().is_some()
+        }) {
+            Some("block members cannot be void or opaque")
+        } else {
+            let mut names = std::collections::HashSet::new();
+            (!block
+                .members
+                .iter()
+                .all(|member| names.insert(&member.field.name)))
+            .then_some("a member name is duplicated")
+        };
+        if let Some(reason) = error {
+            self.diagnostics.push(TypeDiagnostic {
+                kind: TypeDiagnosticKind::InvalidUniformBlock {
+                    name: block.name.clone(),
+                    reason,
+                },
+                span: block.name_span,
+            });
+        }
+        let index = self.uniform_blocks.len() as u32;
+        let fields = block
+            .members
+            .iter()
+            .map(|member| AggregateField::from(&member.field))
+            .collect();
+        self.uniform_blocks.push(StructEntry {
+            name: Some(block.name.clone()),
+            fields,
+            depth: 0,
+        });
+        if let Some(instance) = &block.instance {
+            let mut entry = ScopeEntry::var(
+                TypeKind::UniformBlock(index),
+                instance.name_span,
+                SymbolKind::BlockUniform,
             );
+            entry.array = ArrayExtent::from_length(instance.array_length.as_ref());
+            self.define_in_current(&instance.name, entry);
+        } else {
+            for member in &block.members {
+                let field = &member.field;
+                let mut entry =
+                    ScopeEntry::var(field.ty.kind, field.name_span, SymbolKind::BlockUniform);
+                entry.array = ArrayExtent::from_length(field.array_length.as_ref());
+                self.define_in_current(&field.name, entry);
+            }
         }
         Walk::Continue
     }
@@ -396,41 +928,51 @@ impl<'tree> Visitor<'tree> for TypeChecker {
     fn visit_function_def(&mut self, fd: &'tree FunctionDef, visit: Visit) -> Walk {
         match visit {
             Visit::Pre => {
-                // Function name is already in the global scope from the
-                // pre-pass in visit_translation_unit; just push the body
-                // scope and seed params.
-                self.push_scope();
-                for p in &fd.params {
-                    self.define_in_current(
-                        &p.name,
-                        ScopeEntry::var(p.ty.kind, p.span, SymbolKind::Param),
-                    );
+                self.uses.enter(fd);
+                for p in fd.params.iter().filter(|p| !p.name.is_empty()) {
+                    let mut entry = ScopeEntry::var(p.ty.kind, p.span, SymbolKind::Param);
+                    entry.writable = !p.is_const;
+                    entry.array = self.array_extent(p.array_length.as_ref());
+                    self.define_in_current(&p.name, entry);
                 }
             },
-            Visit::Post => self.pop_scope(),
+            Visit::Post => {
+                self.uses.leave();
+            },
             Visit::In => {},
         }
         Walk::Continue
     }
 
-    fn visit_block(&mut self, _: &'tree Block, visit: Visit) -> Walk {
+    fn visit_scope(&mut self, visit: Visit) {
         match visit {
             Visit::Pre => self.push_scope(),
             Visit::Post => self.pop_scope(),
             Visit::In => {},
         }
-        Walk::Continue
     }
 
     fn visit_local_decl(&mut self, d: &'tree LocalDecl, visit: Visit) -> Walk {
-        // Define on Post so the init expression sees the enclosing
-        // value of `name`, not the new one (matches C/Java; ESSL spec
-        // is on the same page).
+        // The initializer sees the enclosing value of `name`, not
+        // the new one. Following declarators see the new definition.
         if visit == Visit::Post {
-            self.define_in_current(
-                &d.name,
-                ScopeEntry::var(d.ty.kind, d.name_span, SymbolKind::Var),
-            );
+            let mut entry = ScopeEntry::var(d.ty.kind, d.name_span, SymbolKind::Var);
+            entry.writable = !d.is_const;
+            entry.array = self.array_extent(d.array_length.as_ref());
+            self.define_in_current(&d.name, entry);
+        }
+        Walk::Continue
+    }
+
+    fn visit_stmt(&mut self, stmt: &'tree Stmt, visit: Visit) -> Walk {
+        if self.version == 100
+            && visit == Visit::Pre
+            && let Stmt::For {
+                init: ForInit::Decl(counter),
+                ..
+            } = stmt
+        {
+            self.for_loop_counters.insert(counter.name_span);
         }
         Walk::Continue
     }
@@ -441,6 +983,9 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                 Expr::IntLit { span, .. } => {
                     self.types.insert(*span, TypeKind::Int);
                 },
+                Expr::UintLit { span, .. } => {
+                    self.types.insert(*span, TypeKind::Uint);
+                },
                 Expr::FloatLit { span, .. } => {
                     self.types.insert(*span, TypeKind::Float);
                 },
@@ -448,10 +993,26 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     self.types.insert(*span, TypeKind::Bool);
                 },
                 Expr::Ident { name, span } => {
-                    let ty = self.lookup(name).map(|e| e.ty);
-                    match ty {
-                        Some(ty) => {
+                    let resolved = self
+                        .lookup(name)
+                        .map(|e| (e.ty, e.decl_span, e.kind, e.array));
+                    match resolved {
+                        Some((ty, declaration, kind, array)) => {
+                            self.check_invariant_use(name, kind, *span);
                             self.types.insert(*span, ty);
+                            if let Some(array) = array {
+                                self.arrays.insert(*span, array);
+                            }
+                            if matches!(kind, SymbolKind::Global | SymbolKind::BlockUniform)
+                                || (kind == SymbolKind::Builtin && name == crate::ast::DEPTH_RANGE)
+                            {
+                                self.uses.reference(
+                                    declaration,
+                                    *span,
+                                    array.and_then(ArrayExtent::fixed),
+                                    matches!(ty, TypeKind::Struct(_)),
+                                );
+                            }
                         },
                         None => {
                             self.diagnostics.push(TypeDiagnostic {
@@ -465,23 +1026,36 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     let lt = self.types.get(&lhs.span()).copied();
                     let rt = self.types.get(&rhs.span()).copied();
                     if let (Some(lt), Some(rt)) = (lt, rt) {
-                        match binary_result(*op, lt, rt) {
-                            Some(result) => {
-                                self.types.insert(*span, result);
-                            },
-                            None => {
-                                self.diagnostics.push(TypeDiagnostic {
-                                    kind: TypeDiagnosticKind::BinaryOpMismatch {
-                                        op: *op,
-                                        lhs: lt,
-                                        rhs: rt,
-                                    },
-                                    span: *span,
-                                });
-                            },
+                        if (self.arrays.contains_key(&lhs.span())
+                            || self.arrays.contains_key(&rhs.span()))
+                            && matches!(op, BinOp::Eq | BinOp::Ne)
+                        {
+                            // Whole array value comparison is separate from comparing
+                            // the fields inside a single structure value.
+                            self.diagnostics.push(TypeDiagnostic {
+                                kind: TypeDiagnosticKind::BinaryOpMismatch {
+                                    op: *op,
+                                    lhs: lt,
+                                    rhs: rt,
+                                },
+                                span: *span,
+                            });
+                        } else {
+                            self.record_binary(*op, lt, rt, *span);
                         }
                     }
                 },
+                Expr::ArithmeticChain { first, steps, .. } => {
+                    let mut result = self.types.get(&first.span()).copied();
+                    for step in steps {
+                        let rhs = self.types.get(&step.rhs.span()).copied();
+                        let (Some(lhs), Some(rhs)) = (result, rhs) else {
+                            break;
+                        };
+                        result = self.record_binary(step.op, lhs, rhs, step.span);
+                    }
+                },
+                Expr::Sequence { operands, span } => self.sequence(operands, *span),
                 Expr::Unary { op, expr, span } => {
                     if let Some(t) = self.types.get(&expr.span()).copied() {
                         match unary_result(*op, t) {
@@ -501,6 +1075,24 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     }
                 },
                 Expr::Assign { op, lhs, rhs, span } => {
+                    let lhs_array = self.arrays.get(&lhs.span()).copied();
+                    let rhs_array = self.arrays.get(&rhs.span()).copied();
+                    if lhs_array.is_some() || rhs_array.is_some() {
+                        match (lhs_array, rhs_array) {
+                            (Some(lhs), Some(rhs))
+                                if self.version >= 300
+                                    && *op == AssignOp::Assign
+                                    && !matches!((lhs.fixed(), rhs.fixed()),
+                                        (Some(left), Some(right)) if left != right) =>
+                            {
+                                self.arrays.insert(*span, lhs);
+                            },
+                            _ => self.diagnostics.push(TypeDiagnostic {
+                                kind: TypeDiagnosticKind::InvalidArrayAssignment,
+                                span: *span,
+                            }),
+                        }
+                    }
                     // Result of an assignment is the LHS's type.
                     // For compound assigns, the effective rhs is
                     // `binary_result(lhs, <op>, rhs)` — so
@@ -538,32 +1130,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     then,
                     else_,
                     span,
-                } => {
-                    let ct = self.types.get(&cond.span()).copied();
-                    let tt = self.types.get(&then.span()).copied();
-                    let et = self.types.get(&else_.span()).copied();
-                    if let Some(ct) = ct {
-                        if ct != TypeKind::Bool {
-                            self.diagnostics.push(TypeDiagnostic {
-                                kind: TypeDiagnosticKind::TernaryCondNotBool { cond: ct },
-                                span: *span,
-                            });
-                        }
-                    }
-                    if let (Some(tt), Some(et)) = (tt, et) {
-                        if tt == et {
-                            self.types.insert(*span, tt);
-                        } else {
-                            self.diagnostics.push(TypeDiagnostic {
-                                kind: TypeDiagnosticKind::TernaryBranchMismatch {
-                                    then: tt,
-                                    else_: et,
-                                },
-                                span: *span,
-                            });
-                        }
-                    }
-                },
+                } => self.ternary(cond, then, else_, *span),
                 Expr::Member {
                     base, field, span, ..
                 } => {
@@ -571,16 +1138,25 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                         // Dispatch on base kind: struct → field
                         // lookup; vector → swizzle. Anything else
                         // becomes InvalidSwizzle.
-                        if let TypeKind::Struct(idx) = bt {
-                            let entry = &self.structs[idx as usize];
+                        if let Some(entry) = match bt {
+                            TypeKind::Struct(idx) => self.structs.get(idx as usize),
+                            TypeKind::UniformBlock(idx) => self.uniform_blocks.get(idx as usize),
+                            _ => None,
+                        } {
                             let resolved = entry
                                 .fields
                                 .iter()
-                                .find(|(n, _)| n == field)
-                                .map(|(_, ty)| *ty);
+                                .enumerate()
+                                .find(|(_, member)| &member.name == field);
                             match resolved {
-                                Some(field_ty) => {
-                                    self.types.insert(*span, field_ty);
+                                Some((field_index, member)) => {
+                                    self.types.insert(*span, member.ty);
+                                    if let Some(array) = member.array {
+                                        self.arrays.insert(*span, array);
+                                    }
+                                    if let Some(root) = structure_reference_root(base) {
+                                        self.uses.project_structure(root, field_index as u32);
+                                    }
                                 },
                                 None => {
                                     self.diagnostics.push(TypeDiagnostic {
@@ -613,15 +1189,6 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                 Expr::Call {
                     callee, args, span, ..
                 } => {
-                    // Three-stage Call resolution:
-                    //   1. Constructor (vec_n / mat_n / scalar) by
-                    //      structural rule in `typing::constructor_result`.
-                    //   2. Built-in registry lookup against the §8 table.
-                    //   3. User-defined function in the scope stack
-                    //      (registered up-front by the forward-ref pre-pass).
-                    // If all three miss the diagnostic differentiates between
-                    // "name unknown" and "name known but no overload accepts
-                    // these args".
                     let arg_types: Option<Vec<TypeKind>> = args
                         .iter()
                         .map(|a| self.types.get(&a.span()).copied())
@@ -632,7 +1199,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     };
 
                     // 1. Constructor.
-                    if let Some(result) = constructor_result(callee, &arg_types) {
+                    if let Some(result) = constructor_result(callee, &arg_types, self.version) {
                         self.types.insert(*span, result);
                         return Walk::Continue;
                     }
@@ -643,7 +1210,7 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     if let Some(&struct_idx) = self.struct_name_to_idx.get(callee) {
                         let entry = &self.structs[struct_idx as usize];
                         let field_kinds: Vec<TypeKind> =
-                            entry.fields.iter().map(|(_, t)| *t).collect();
+                            entry.fields.iter().map(|field| field.ty).collect();
                         if arg_types == field_kinds {
                             self.types.insert(*span, TypeKind::Struct(struct_idx));
                             return Walk::Continue;
@@ -669,11 +1236,19 @@ impl<'tree> Visitor<'tree> for TypeChecker {
 
                     // 2. Built-in registry.
                     match self.registry.lookup(callee, &arg_types) {
-                        LookupOutcome::Match(sig) => {
+                        LookupOutcome::Match(sig)
+                            if self.lookup(callee).is_none()
+                                && args
+                                    .iter()
+                                    .all(|arg| !self.arrays.contains_key(&arg.span())) =>
+                        {
                             self.types.insert(*span, sig.result);
                             return Walk::Continue;
                         },
-                        LookupOutcome::Mismatch(candidates) => {
+                        LookupOutcome::Match(_) => {},
+                        LookupOutcome::Mismatch(candidates)
+                            if !self.user_functions.contains_key(callee) =>
+                        {
                             self.diagnostics.push(TypeDiagnostic {
                                 kind: TypeDiagnosticKind::CallSignatureMismatch {
                                     name: callee.clone(),
@@ -684,48 +1259,56 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                             });
                             return Walk::Continue;
                         },
-                        LookupOutcome::Unknown => {},
+                        LookupOutcome::Mismatch(_) | LookupOutcome::Unknown => {},
                     }
 
-                    // 3. User-defined function via the overload set.
-                    let overloads = self.user_functions.get(callee).cloned();
-                    match overloads {
-                        Some(sigs) => match sigs.iter().find(|s| s.matches(&arg_types)) {
-                            Some(sig) => {
-                                self.types.insert(*span, sig.result);
-                            },
-                            None => {
-                                self.diagnostics.push(TypeDiagnostic {
-                                    kind: TypeDiagnosticKind::CallSignatureMismatch {
-                                        name: callee.clone(),
-                                        candidates: sigs,
-                                        actual: arg_types,
-                                    },
-                                    span: *span,
-                                });
-                            },
-                        },
-                        None => {
-                            // Synthetic computed callee from a postfix
-                            // `(` on a non-ident base passes through
-                            // here too; don't emit a noisy diagnostic
-                            // for that case.
-                            if callee != "<computed>" {
-                                self.diagnostics.push(TypeDiagnostic {
-                                    kind: TypeDiagnosticKind::UnknownFunction {
-                                        name: callee.clone(),
-                                    },
-                                    span: *span,
-                                });
+                    self.resolve_user_call(callee, args, &arg_types, *span);
+                },
+                Expr::Index { base, index, span } => {
+                    let array = self.arrays.get(&base.span()).copied();
+                    let result = if array.is_some() {
+                        self.types.get(&base.span()).copied()
+                    } else {
+                        self.types.get(&base.span()).and_then(|&kind| {
+                            match ConstructorShape::of(kind)? {
+                                ConstructorShape::Vector { element, .. } => Some(element),
+                                _ => kind.matrix_column(),
                             }
-                        },
+                        })
+                    };
+                    if let (Some(result), Some(index_kind)) =
+                        (result, self.types.get(&index.span()).copied())
+                    {
+                        if matches!(index_kind, TypeKind::Int | TypeKind::Uint) {
+                            self.types.insert(*span, result);
+                            if let Some(size) = array.and_then(ArrayExtent::fixed)
+                                && let Some(index) = index
+                                    .integer_literal()
+                                    .and_then(|index| u32::try_from(index).ok())
+                                && index < size
+                            {
+                                self.uses.limit_array_reference(base.span(), index + 1);
+                            }
+                        } else {
+                            self.diagnostics.push(TypeDiagnostic {
+                                kind: TypeDiagnosticKind::IndexTypeMismatch { index: index_kind },
+                                span: index.span(),
+                            });
+                        }
                     }
                 },
-                // Index expressions are deferred (Step 4b second chunk):
-                // need component-type rules for vec / array / matrix.
-                Expr::Index { .. } => {},
             }
         }
         Walk::Continue
+    }
+}
+
+fn structure_reference_root(mut base: &Expr) -> Option<Span> {
+    while let Expr::Member { base: parent, .. } = base {
+        base = parent;
+    }
+    match base {
+        Expr::Ident { span, .. } => Some(*span),
+        _ => None,
     }
 }

@@ -191,7 +191,7 @@ pub(crate) fn install_websocket_surface<E: ScriptEngine>(
 
 impl<E: ScriptEngine> Runtime<E> {
     fn deliver_websocket_task(&mut self, name: &'static str, args: &[&str]) {
-        if let Err(error) = self.call_task(self.top_realm(), name, args) {
+        if let Err(error) = self.call_event_task(self.top_realm(), name, args) {
             self.report_script_exception(&format!("WebSocket delivery: {error}"), None);
         }
         self.run_microtasks();
@@ -382,7 +382,9 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     if (scheme === 'http:' || scheme === 'ws:') scheme = 'ws';
     else if (scheme === 'https:' || scheme === 'wss:') scheme = 'wss';
     else throw syntaxError('The URL\'s scheme must be either ws or wss');
-    if (u.hash !== '') throw syntaxError('The URL contains a fragment identifier');
+    // A null fragment only: `hash` is '' for an empty one too, but `href`
+    // keeps its '#' (WPT Create-invalid-urls: origin + "/#").
+    if (u.hash !== '' || u.href.indexOf('#') >= 0) throw syntaxError('The URL contains a fragment identifier');
     if (u.protocol !== scheme + ':') {
       var re = __url_with(u.href, 'protocol', scheme);
       if (!re) throw syntaxError('Invalid WebSocket URL');

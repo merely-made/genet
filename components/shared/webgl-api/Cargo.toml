@@ -1,0 +1,13 @@
+[package]
+name = "genet-webgl-api"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+publish.workspace = true
+rust-version = "1.97.1"
+repository.workspace = true
+description = "Graphics-independent command and reply types for Genet WebGL contexts."
+
+[lints]
+workspace = true

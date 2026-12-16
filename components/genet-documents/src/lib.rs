@@ -43,6 +43,7 @@ pub use browsing_context::{
 };
 #[cfg(feature = "livery")]
 pub use engines::{
+    AuthoredDispatchRefusal, AuthoredDocumentCallback, DeferredDocumentWork,
     LiveryDocumentSession, LiveryHostLayer, LiveryHostLayerFn, LiveryResourcePreparation,
     LiverySessionEngine, NestedScrollPaint, RootScrollPaint,
 };
@@ -52,7 +53,7 @@ pub use engines::{
 #[cfg(feature = "livery")]
 pub use genet_livery::phase;
 #[cfg(feature = "scripted")]
-pub use engines::{ScriptedDocumentSession, ScriptedSessionEngine};
+pub use engines::{AuthoredScriptedCallback, DeferredDomWork, ScriptedDocumentSession, ScriptedSessionEngine};
 pub use fetch::{LocalFetcher, LocalFetcherWith, ResourceFetchPolicy};
 pub use frame_policy::{CrossOriginIsolation, DocumentAccess, EmbedderPolicy, OpenerPolicy};
 pub use genet_host_api::ResourceFetcher;

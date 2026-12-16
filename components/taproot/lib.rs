@@ -807,6 +807,33 @@ mod tests {
     }
 
     #[test]
+    fn graphics_fixture_respects_role_order_and_hidden_ancestors() {
+        let mut dom = ScriptedDom::new();
+        let root = dom.document();
+        dom.set_inner_html(
+            root,
+            "<div role='graphics-document'>
+               <div role='unknown Graphics-Object group' aria-label='Harbor'>
+                 <div role='graphics-symbol img' data-source-id='first'></div>
+               </div>
+               <div role='img graphics-symbol'></div>
+               <div aria-hidden='true'><div role='graphics-symbol'></div></div>
+             </div>",
+        );
+        let matches = |role| matching_estimated_fixture(&dom, &Selector::role(role));
+        assert_eq!(matches("graphics-document").len(), 1);
+        assert_eq!(matches("graphics-object").len(), 1);
+        assert!(matches("group").is_empty());
+        assert_eq!(matches("img").len(), 1);
+        let symbols = matches("graphics-symbol");
+        assert_eq!(symbols.len(), 1);
+        assert_eq!(
+            attr(&dom, symbols[0], "data-source-id").as_deref(),
+            Some("first")
+        );
+    }
+
+    #[test]
     fn a_role_selector_skips_buttons_under_an_aria_hidden_ancestor() {
         let mut dom = decoy_dom("", None);
         let root = dom.document();

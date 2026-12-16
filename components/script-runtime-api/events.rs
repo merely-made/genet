@@ -14,13 +14,49 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use genet_events::{
-    build_path, dispatch, EventInit, EventPath, Invocation, InvokeResult, Invoker, ListenerSpec,
-    Owner, PathItem, Registry, TargetKey,
+    EventInit, EventPath, Invocation, InvokeResult, Invoker, ListenerSpec, Owner, PathItem,
+    Registry, TargetKey, build_path, dispatch_walk,
 };
-use genet_scripted_dom::NodeId;
+use genet_scripted_dom::{NodeId, ScriptedDom};
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
-use crate::dom::adoption::{current_host, resolve_owner};
+use crate::checkpoint::{EventTask, perform_from_call};
+use crate::dom::adoption::{current_host, owner_host, resolve_owner};
+use crate::{AgentState, Runtime};
+
+mod activation;
+mod rebind;
+mod listener;
+
+pub type DeferredForeignWork = Box<dyn FnOnce(&mut ScriptedDom)>;
+pub(crate) type ForeignWork = Box<dyn FnMut(u64) -> Vec<DeferredForeignWork>>;
+
+impl<E: ScriptEngine> Runtime<E> {
+    /// The agent's listener registry, shared with every realm. Host-owned
+    /// registrations interleave with page JS listeners on the same node.
+    pub fn events(&self) -> Rc<RefCell<Registry>> {
+        self.agent.borrow().events.clone()
+    }
+
+    pub fn set_foreign_invoker(&mut self, invoker: Option<Box<dyn Invoker>>) {
+        self.agent.borrow_mut().foreign_invoker = invoker.map(|i| Rc::new(RefCell::new(i)));
+    }
+
+    pub fn set_foreign_work(
+        &mut self,
+        take: impl FnMut(u64) -> Vec<DeferredForeignWork> + 'static,
+    ) {
+        self.agent.borrow_mut().foreign_work = Some(Rc::new(RefCell::new(Box::new(take))));
+    }
+
+    pub fn trace_authoring_events(&mut self) -> genet_events::DispatchTrace {
+        self.agent
+            .borrow_mut()
+            .event_trace
+            .get_or_insert_with(Default::default)
+            .clone()
+    }
+}
 
 pub(crate) fn registry<C: CallCx + ?Sized>(cx: &C) -> Option<Rc<RefCell<Registry>>> {
     let agent = current_host(cx)?.borrow().agent.upgrade()?;
@@ -78,6 +114,7 @@ impl<E: ScriptEngine> NativeFn<E> for EvAdd {
         let token = token_arg(cx, 2)?;
         let flags = string_arg(cx, 3)?;
         let owner = Owner::SCRIPT;
+        let capture = flags.contains('c');
         let added = registry(cx).is_some_and(|registry| {
             registry
                 .borrow_mut()
@@ -86,14 +123,17 @@ impl<E: ScriptEngine> NativeFn<E> for EvAdd {
                     ListenerSpec {
                         owner,
                         token,
-                        event_type,
-                        capture: flags.contains('c'),
+                        event_type: event_type.clone(),
+                        capture,
                         once: flags.contains('o'),
                         passive: flags.contains('p'),
                     },
                 )
                 .is_some()
         });
+        if added {
+            rebind::record(cx, target, &event_type, token, capture);
+        }
         cx.make_string(if added { "1" } else { "0" })
     }
 }
@@ -121,6 +161,11 @@ impl<E: ScriptEngine> NativeFn<E> for EvRemove {
                 "2"
             }
         });
+        if result == "2" {
+            if let Some(agent) = current_host(cx).and_then(|host| host.borrow().agent.upgrade()) {
+                rebind::forget(&mut agent.borrow_mut(), token);
+            }
+        }
         cx.make_string(result)
     }
 }
@@ -158,7 +203,14 @@ impl<E: ScriptEngine> NativeFn<E> for EvDropObject {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         if let (Some(registry), Ok(id)) = (registry(cx), string_arg(cx, 0)) {
             if let Ok(id) = id.parse() {
-                registry.borrow_mut().drop_target(TargetKey::Object(id));
+                let target = TargetKey::Object(id);
+                registry.borrow_mut().drop_target(target);
+                if let Some(agent) = current_host(cx).and_then(|host| host.borrow().agent.upgrade())
+                {
+                    for bindings in agent.borrow_mut().script_bindings.values_mut() {
+                        bindings.forget_script_target(target);
+                    }
+                }
             }
         }
         Ok(cx.undefined())
@@ -173,7 +225,11 @@ impl<E: ScriptEngine> NativeFn<E> for EvComposedPath {
         let keys = registry(cx)
             .map(|registry| registry.borrow().composed_path(id))
             .unwrap_or_default();
-        let text = keys.into_iter().map(key_string).collect::<Vec<_>>().join(",");
+        let text = keys
+            .into_iter()
+            .map(key_string)
+            .collect::<Vec<_>>()
+            .join(",");
         cx.make_string(&text)
     }
 }
@@ -182,18 +238,23 @@ impl<E: ScriptEngine> NativeFn<E> for EvComposedPath {
 fn path_for<C: CallCx + ?Sized>(
     cx: &mut C,
     target: TargetKey,
+    parents: &[TargetKey],
     window: Option<u64>,
     event_type: &str,
     composed: bool,
 ) -> Result<Option<EventPath>, C::Error> {
     let TargetKey::Node(id) = target else {
+        let item = |target, adjusted| PathItem {
+            target,
+            adjusted,
+            in_shadow_tree: false,
+            root_of_closed_tree: false,
+            slot_in_closed_tree: false,
+        };
+        let mut items = vec![item(target, Some(target))];
+        items.extend(parents.iter().map(|&parent| item(parent, None)));
         return Ok(Some(EventPath {
-            items: vec![PathItem {
-                target,
-                adjusted: Some(target),
-                root_of_closed_tree: false,
-                slot_in_closed_tree: false,
-            }],
+            items,
             clear_targets: false,
         }));
     };
@@ -219,7 +280,7 @@ impl<E: ScriptEngine> NativeFn<E> for EvHasNonPassive {
         };
         let event_type = string_arg(cx, 1)?;
         let window = window_arg(cx, 2)?;
-        let Some(path) = path_for(cx, target, window, &event_type, true)? else {
+        let Some(path) = path_for(cx, target, &[], window, &event_type, true)? else {
             return cx.make_string("0");
         };
         let keys: Vec<TargetKey> = path.items.iter().map(|item| item.target).collect();
@@ -230,6 +291,7 @@ impl<E: ScriptEngine> NativeFn<E> for EvHasNonPassive {
 
 /// Runs listeners and activation behaviour through the realm hooks.
 struct ScriptInvoker<'a, 'cx, E: ScriptEngine + 'cx> {
+    related: std::collections::HashMap<TargetKey, TargetKey>,
     cx: &'a mut E::CallCx<'cx>,
     /// The dispatching realm's own `__evHook`, passed in by its binding: a
     /// wrapper whose realm was discarded still runs its listeners through the
@@ -238,6 +300,13 @@ struct ScriptInvoker<'a, 'cx, E: ScriptEngine + 'cx> {
     failure: Option<E::Error>,
     /// Runs the listeners of owners other than script.
     foreign: Option<Rc<RefCell<Box<dyn Invoker>>>>,
+    agent: Rc<RefCell<AgentState>>,
+    /// The event is dispatched from a task and the engine can drain its job
+    /// queue here: HTML's "clean up after running script" performs a microtask
+    /// checkpoint as each listener returns to an otherwise empty stack.
+    from_task: bool,
+    activation: Option<genet_scripted_dom::activation::Activation>,
+    dispatch_id: Option<u64>,
 }
 
 impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
@@ -254,23 +323,45 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
     fn string(&mut self, text: &str) -> Option<E::Value> {
         self.cx.make_string(text).ok()
     }
+    /// Count a script listener in or out.
+    fn listener_depth(&self, delta: i32) {
+        let depth = &self.agent.borrow().listener_depth;
+        depth.set(depth.get().saturating_add_signed(delta));
+    }
 }
 
 impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
     fn invoke(&mut self, call: Invocation<'_>) -> InvokeResult {
+        self.dispatch_id = Some(call.dispatch);
         if call.listener.owner != Owner::SCRIPT {
             // Another owner's listener on the same node: its invoker runs it in
             // this walk. A re-entrant dispatch finds it busy and skips it.
-            return self
+            let passive = call.in_passive;
+            let mut result = self
                 .foreign
                 .as_ref()
                 .and_then(|foreign| foreign.try_borrow_mut().ok())
                 .map_or_else(InvokeResult::default, |mut foreign| foreign.invoke(call));
+            if result.canceled {
+                let op = self.string("foreignCancel");
+                let event = self.cx.arg(1);
+                result.canceled = !passive
+                    && op.is_some_and(|op| self.call(vec![op, event]).as_deref() == Some("1"));
+            }
+            return result;
+        }
+        // The listener returns to an empty stack only from the outermost
+        // invocation of a task's dispatch; then its cleanup checkpoints.
+        let checkpoint = self.from_task && self.agent.borrow().listener_depth.get() == 0;
+        if call.listener.once {
+            rebind::forget(&mut self.agent.borrow_mut(), call.listener.token);
         }
         let flags = format!(
-            "{}{}",
+            "{}{}{}{}",
             call.phase as u8,
-            if call.in_passive { "p" } else { "" }
+            if call.in_shadow_tree { "s" } else { "" },
+            if call.in_passive { "p" } else { "" },
+            if checkpoint { "k" } else { "" }
         );
         let target = call.target.map(key_string).unwrap_or_default();
         let (Some(op), Some(current), Some(token), Some(target), Some(flags), Some(id)) = (
@@ -283,11 +374,45 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
         ) else {
             return InvokeResult::default();
         };
-        let args = vec![op, current, token, self.cx.arg(1), target, flags, id, self.cx.arg(2)];
-        let bits = self
+        let mut args = vec![
+            op,
+            current,
+            token,
+            self.cx.arg(1),
+            target,
+            flags,
+            id,
+            self.cx.arg(2),
+        ];
+        if let Some(&key) = self.related.get(&call.current_target) {
+            if let Some(value) = self.string(&key_string(key)) {
+                args.push(value);
+            }
+        }
+        self.listener_depth(1);
+        let mut bits = self
             .call(args)
             .and_then(|text| text.parse::<u8>().ok())
             .unwrap_or(0);
+        self.listener_depth(-1);
+        if checkpoint {
+            if self.failure.is_none() {
+                perform_from_call::<E>(self.cx, &self.agent);
+            }
+            // The callback's cleanup is over: "report the exception" follows
+            // it, and the passive flag clears only now. Microtasks may have
+            // changed the event's flags, so read them again.
+            if let (Some(op), Some(threw)) = (
+                self.string("finish"),
+                self.string(if bits & 8 != 0 { "1" } else { "" }),
+            ) {
+                let args = vec![op, threw, self.cx.arg(1)];
+                bits = self
+                    .call(args)
+                    .and_then(|text| text.parse::<u8>().ok())
+                    .unwrap_or(bits & 7);
+            }
+        }
         InvokeResult {
             stop_propagation: bits & 1 != 0,
             stop_immediate: bits & 2 != 0,
@@ -295,26 +420,40 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
         }
     }
 
-    fn is_activation_target(&mut self, target: &TargetKey) -> bool {
-        let (Some(op), Some(key)) = (self.string("activationTarget"), self.string(&key_string(*target))) else {
-            return false;
-        };
-        self.call(vec![op, key]).as_deref() == Some("1")
+    fn listener_generation(
+        &self,
+        target: TargetKey,
+        listener: &genet_events::Listener,
+    ) -> Option<u64> {
+        if listener.owner == Owner::SCRIPT {
+            return self
+                .agent
+                .borrow()
+                .script_bindings
+                .values()
+                .find_map(|bindings| {
+                    bindings
+                        .lookup(Owner::SCRIPT, listener.token)
+                        .filter(|slot| slot.target == target)
+                        .map(|slot| slot.generation)
+                });
+        }
+        self.foreign
+            .as_ref()?
+            .try_borrow()
+            .ok()?
+            .listener_generation(target, listener)
     }
 
-    fn activate(&mut self, target: &TargetKey) {
-        let (Some(op), Some(key)) = (self.string("activate"), self.string(&key_string(*target))) else {
-            return;
-        };
-        let event = self.cx.arg(1);
-        self.call(vec![op, key, event]);
+    fn is_activation_target(&mut self, target: &TargetKey) -> bool {
+        self.begin_click(*target)
     }
 }
 
 /// `__evDispatch(target, event, targetObject, windowKey, type, flags, hook)` runs the
 /// DOM dispatch algorithm and returns `canceled` and `clearTargets` as two
-/// digits. Flags: `b` bubbles, `c` composed, `s`/`i` stop flags already set,
-/// `x` canceled already, `a` activation event.
+/// digits followed by any post-dispatch action and node key. Flags: `b` bubbles,
+/// `c` composed, `s`/`i` stop flags, `x` canceled, `a` activation, `h` host link, `j` script.
 pub(crate) struct EvDispatch;
 impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -333,48 +472,129 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             canceled: has('x'),
             activation_event: has('a'),
         };
-        let Some(registry) = registry(cx) else {
+        let Some(agent) = current_host(cx).and_then(|host| host.borrow().agent.upgrade()) else {
             return cx.make_string("00");
         };
+        let registry = agent.borrow().events.clone();
         // Nobody listens to this type and nothing can activate: no path needed.
         if !event.activation_event && !registry.borrow().has_type(&event_type) {
             return cx.make_string(if event.canceled { "10" } else { "00" });
         }
-        let Some(path) = path_for(cx, target, window, &event_type, has('c'))? else {
+        // Arg 7: the object keys a non-node target's event propagates to.
+        let parents: Vec<TargetKey> = string_arg(cx, 7)?
+            .split(',')
+            .filter_map(parse_key_string)
+            .collect();
+        let Some(mut path) = path_for(cx, target, &parents, window, &event_type, has('c'))? else {
             return cx.make_string("00");
         };
+        let mut related = std::collections::HashMap::new();
+        let other = if has('r') { target_arg(cx, 8)? } else { None };
+        if let (TargetKey::Node(id), Some(TargetKey::Node(other))) = (target, other) {
+            let owner = resolve_owner(cx, id.raw())?;
+            owner.with_dom(|dom| {
+                use layout_dom_api::LayoutDom;
+                if dom.is_live(other) {
+                    related = path.adjust_related(dom, other);
+                }
+            });
+        }
         let hook = cx.arg(6);
-        let foreign = current_host(cx)
-            .and_then(|host| host.borrow().agent.upgrade())
-            .and_then(|agent| agent.borrow().foreign_invoker.clone());
+        let foreign = agent.borrow().foreign_invoker.clone();
+        let work = agent.borrow().foreign_work.clone();
+        let target_host = work
+            .as_ref()
+            .and_then(|_| current_host(cx))
+            .and_then(|current| match target {
+                TargetKey::Node(node) => owner_host(&current, node).map(|(_, owner)| owner),
+                _ => Some(current),
+            });
+        let trace = agent.borrow().event_trace.clone();
+        let from_task = !has('j')
+            && agent.borrow().event_task_depth.get() > 0
+            && E::execution_capabilities().pump_from_call;
         let mut invoker = ScriptInvoker::<E> {
+            related,
             cx,
             hook,
             failure: None,
             foreign,
+            agent,
+            from_task,
+            activation: None,
+            dispatch_id: None,
         };
-        let outcome = dispatch(&registry, path, &event, &mut invoker);
+        let (trace_id, outcome) = if let Some(trace) = &trace {
+            let (id, outcome) = trace.walk(&registry, path, &event, &mut invoker);
+            (Some(id), outcome)
+        } else {
+            (None, dispatch_walk(&registry, path, &event, &mut invoker))
+        };
+        if let (Some(dispatch_id), Some(work), Some(host)) =
+            (invoker.dispatch_id, work, target_host)
+        {
+            let pending = work
+                .try_borrow_mut()
+                .ok()
+                .map_or_else(Vec::new, |mut work| work(dispatch_id));
+            if !pending.is_empty() {
+                let mut host = host.borrow_mut();
+                for apply in pending {
+                    apply(&mut host.dom);
+                }
+                host.document_base_url();
+            }
+        }
+        if let (false, Some(target)) = (outcome.canceled, outcome.activation) {
+            if let Some((trace, id)) = trace.as_ref().zip(trace_id) {
+                trace.record_activation(id, target);
+            }
+        }
+        let action = invoker.finish_click(target, outcome.activation, outcome.canceled, has('h'))?;
+        if let Some((trace, id)) = trace.as_ref().zip(trace_id) {
+            trace.record_completion(id, &outcome);
+        }
         if let Some(error) = invoker.failure {
             return Err(error);
         }
         cx.make_string(&format!(
-            "{}{}",
+            "{}{}{action}",
             u8::from(outcome.canceled),
             u8::from(outcome.clear_targets)
         ))
     }
 }
 
+/// `__evTask(fn, checkpoint?)` runs `fn` as a task that fires events (see [`EventTask`]):
+/// the bootstrap's own queued tasks (message delivery, history) open one.
+pub(crate) struct EvTask;
+impl<E: ScriptEngine> NativeFn<E> for EvTask {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let Some(agent) = current_host(cx).and_then(|host| host.borrow().agent.upgrade()) else {
+            return Err(cx.error("event task outside a document"));
+        };
+        let function = cx.arg(0);
+        let this = cx.undefined();
+        if E::execution_capabilities().pump_from_call && string_arg(cx, 1)? == "checkpoint" {
+            perform_from_call::<E>(cx, &agent);
+        }
+        let _task = EventTask::enter(&agent);
+        E::call_from_call(cx, &function, &this, &[])
+    }
+}
+
 pub(crate) fn install<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
+    engine.set_function::<listener::ListenerRealm>("__evListenerRealm", 1)?;
     engine.set_function::<EvAdd>("__evAdd", 4)?;
     engine.set_function::<EvRemove>("__evRemove", 4)?;
-    engine.set_function::<EvDispatch>("__evDispatch", 7)?;
+    engine.set_function::<EvDispatch>("__evDispatch", 8)?;
     engine.set_function::<EvComposedPath>("__evComposedPath", 1)?;
     engine.set_function::<EvHasNonPassive>("__evHasNonPassive", 3)?;
     engine.set_function::<EvHasListeners>("__evHasListeners", 1)?;
     engine.set_function::<EvNewId>("__evNewId", 0)?;
     engine.set_function::<EvDropObject>("__evDropObject", 1)?;
+    engine.set_function::<EvTask>("__evTask", 1)?;
     Ok(())
 }

@@ -5,11 +5,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Pointer candidates follow the same bounded stacking phases and inverse
-//! 2D geometry as paint, including flattened descendants of scroll containers.
+//! plane geometry as paint, including flattened descendants of scroll containers.
 
 use super::*;
 use crate::{
-    paint::{StackingOrder, stacking_order},
+    paint::{StackingOrder, sort_preserve_3d_runs, stacking_order},
     placement::PlacementState,
 };
 
@@ -187,21 +187,14 @@ impl<D: LayoutDom> HitTestState<'_, D>
 where
     D::NodeId: Copy + Eq + Hash,
 {
-    fn visit(
-        &mut self,
-        id: D::NodeId,
-        placement: &PlacementState,
-        roots: Option<&HashSet<D::NodeId>>,
-    ) {
-        let Some(entered) = placement.enter(
+    fn enter(&mut self, id: D::NodeId, placement: &PlacementState) -> Option<PlacementState> {
+        let entered = placement.enter(
             self.dom,
             self.styles,
             self.fragments,
             self.scroll_offsets,
             id,
-        ) else {
-            return;
-        };
+        )?;
         if self
             .styles
             .get(id)
@@ -212,8 +205,19 @@ where
         {
             (self.record)(id);
         }
+        Some(entered.children)
+    }
+    fn visit(
+        &mut self,
+        id: D::NodeId,
+        placement: &PlacementState,
+        roots: Option<&HashSet<D::NodeId>>,
+    ) {
+        let Some(children) = self.enter(id, placement) else {
+            return;
+        };
         if let Some(roots) = roots {
-            self.visit_in_flow_children(id, &entered.children, roots);
+            self.visit_in_flow_children(id, &children, roots);
             return;
         }
 
@@ -221,8 +225,11 @@ where
         // their inherited placement, but visit them in the owning context's
         // negative / normal / nonnegative phases, not at their DOM depth.
         let mut items = Vec::new();
-        self.collect_stacking(id, &entered.children, &mut items);
+        self.collect_stacking(id, &children, &mut items);
         items.sort_by_key(|item| item.order.level());
+        sort_preserve_3d_runs(self.dom, self.styles, self.fragments, &mut items, |item| {
+            (item.order.level(), item.id)
+        });
         let roots = items
             .iter()
             .filter(|item| !item.pseudo)
@@ -231,7 +238,7 @@ where
         for item in items.iter().filter(|item| item.order.level() < 0) {
             self.visit_entry(item, None);
         }
-        self.visit_in_flow_children(id, &entered.children, &roots);
+        self.visit_in_flow_children(id, &children, &roots);
         for item in items.iter().filter(|item| item.order.level() >= 0) {
             let excluded = (item.order == StackingOrder::Positioned).then_some(&roots);
             self.visit_entry(item, excluded);
@@ -256,7 +263,34 @@ where
         placement: &PlacementState,
         roots: &HashSet<D::NodeId>,
     ) {
-        for child in order_modified_children(self.dom, self.styles, parent) {
+        let children =
+            crate::paint::in_flow_children(self.dom, self.styles, self.fragments, parent);
+        // The table paint plane emits all row backgrounds before cells.
+        // Visiting each row's descendants immediately lets the next row's
+        // background steal a pointer hit from a cell spanning both rows.
+        if self.styles.get(parent).is_some_and(|s| {
+            matches!(
+                s.display,
+                CssDisplay::TableRowGroup
+                    | CssDisplay::TableHeaderGroup
+                    | CssDisplay::TableFooterGroup
+            )
+        }) {
+            let mut rows = Vec::new();
+            for child in children {
+                if roots.contains(&child) {
+                    continue;
+                }
+                if let Some(state) = self.enter(child, placement) {
+                    rows.push((child, state));
+                }
+            }
+            for (row, placement) in rows {
+                self.visit_in_flow_children(row, &placement, roots);
+            }
+            return;
+        }
+        for child in children {
             if !roots.contains(&child) {
                 self.visit(child, placement, Some(roots));
             }
@@ -321,5 +355,55 @@ where
                 pseudo: true,
             });
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn forced_breaks_do_not_intercept_hits_on_neighboring_inputs() {
+    use crate::{Device, InteractionStates, StyleSet, resolve_styles};
+    use genet_static_dom::StaticDocument;
+
+    let dom = StaticDocument::parse(
+        "<div><input id=a><br id=first><input id=b><br id=second><button>Done</button></div>",
+    );
+    let styles = resolve_styles(
+        &dom,
+        &StyleSet::cambium(&[]),
+        &Device::screen(640.0, 480.0),
+        &InteractionStates::default(),
+    );
+    let (_, layout) = layout_with_text_system(
+        &dom,
+        &styles,
+        640.0,
+        480.0,
+        ViewportSizes::uniform(640.0, 480.0),
+        &mut TextSystem::new(),
+        &HashMap::new(),
+    )
+    .expect("inline form controls");
+    let container = dom
+        .dom_children(dom.document())
+        .flat_map(|node| dom.dom_children(node))
+        .flat_map(|node| dom.dom_children(node))
+        .find(|&node| dom.element_name(node).is_some_and(|name| name.local.as_str() == "div"))
+        .expect("fixture container");
+    let find = |id: &str| {
+        dom.dom_children(container)
+            .find(|&node| {
+                dom.attribute(node, &Namespace::from(""), &LocalName::from("id")) == Some(id)
+            })
+            .expect("fixture node")
+    };
+    for (input, br) in [("a", "first"), ("b", "second")] {
+        let node = find(input);
+        let rect = layout.get(node).unwrap();
+        let x = rect.x + rect.width * 0.5;
+        let y = rect.y + rect.height * 0.5;
+        let newline = layout.get(find(br)).unwrap();
+        assert_eq!(newline.width, 0.0);
+        assert!(newline.height > 0.0 && newline.y <= y && y < newline.y + newline.height);
+        assert_eq!(hit_test(&dom, &styles, &layout, x, y), Some(node));
     }
 }

@@ -12,19 +12,67 @@
 //! Higher binding power = tighter binding. Left-associative pairs have
 //! `r_bp > l_bp`; right-associative have `r_bp < l_bp`.
 
-use crate::ast::{AssignOp, BinOp, Expr, TypeKind, UnaryOp};
+use crate::ast::{
+    ArithmeticStep, AssignOp, BinOp, Expr, MAX_EXPR_DEPTH, MAX_EXPR_NODES, TypeKind, UnaryOp,
+};
 use crate::error::{Error, ErrorKind};
 use crate::span::Span;
-use crate::token::{Keyword, Punct, TokenKind};
+use crate::token::{Keyword, Punct, Token, TokenKind};
 
-use super::Parser;
+use super::{Parser, ScopedName};
+
+mod budget;
+use budget::{ParsedExpr, Usage, expression_limit};
 
 impl Parser {
     pub(super) fn expr(&mut self) -> Result<Expr, Error> {
-        self.expr_bp(0)
+        self.sequence().map(|parsed| parsed.node)
     }
 
-    fn expr_bp(&mut self, min_bp: u8) -> Result<Expr, Error> {
+    pub(super) fn assignment_expr(&mut self) -> Result<Expr, Error> {
+        self.expr_bp(0).map(|parsed| parsed.node)
+    }
+
+    fn sequence(&mut self) -> Result<ParsedExpr, Error> {
+        let first = self.expr_bp(0)?;
+        if self.eat_punct(Punct::Comma).is_none() {
+            return Ok(first);
+        }
+        let mut span = first.span();
+        let mut usage = first.usage;
+        let mut operands = vec![first.node];
+        loop {
+            let next = self.expr_bp(0)?;
+            span = span.merge(next.span());
+            usage = usage.combine(next.usage);
+            usage.nodes += 1; // Account for the comma even in the flat tree.
+            if usage.nodes > MAX_EXPR_NODES {
+                return Err(expression_limit(span, "node count", MAX_EXPR_NODES));
+            }
+            operands.push(next.node);
+            if self.eat_punct(Punct::Comma).is_none() {
+                break;
+            }
+        }
+        usage.depth += 1;
+        ParsedExpr::checked(Expr::Sequence { operands, span }, usage)
+    }
+
+    fn expr_bp(&mut self, min_bp: u8) -> Result<ParsedExpr, Error> {
+        if self.expression_recursion == MAX_EXPR_DEPTH {
+            return Err(expression_limit(
+                self.peek_span(),
+                "syntax depth",
+                MAX_EXPR_DEPTH,
+            ));
+        }
+        self.expression_recursion += 1;
+        let result = self.expr_inner(min_bp);
+        self.expression_recursion -= 1;
+        result
+    }
+
+    fn expr_inner(&mut self, min_bp: u8) -> Result<ParsedExpr, Error> {
         // Prefix or primary.
         let mut lhs = if let Some(TokenKind::Punct(p)) = self.peek_kind() {
             if let Some(r_bp) = prefix_bp(*p) {
@@ -34,11 +82,14 @@ impl Parser {
                 let rhs = self.expr_bp(r_bp)?;
                 let op = prefix_op_from_punct(op_punct);
                 let span = op_span.merge(rhs.span());
-                Expr::Unary {
-                    op,
-                    expr: Box::new(rhs),
-                    span,
-                }
+                ParsedExpr::checked(
+                    Expr::Unary {
+                        op,
+                        expr: Box::new(rhs.node),
+                        span,
+                    },
+                    rhs.usage.parent(),
+                )?
             } else {
                 self.primary_expr()?
             }
@@ -72,16 +123,20 @@ impl Parser {
                     break;
                 }
                 self.bump();
-                let then = self.expr_bp(0)?;
+                let then = self.sequence()?;
                 self.expect_punct(Punct::Colon, "`:` (ternary)")?;
                 let else_ = self.expr_bp(0)?;
                 let span = lhs.span().merge(else_.span());
-                lhs = Expr::Ternary {
-                    cond: Box::new(lhs),
-                    then: Box::new(then),
-                    else_: Box::new(else_),
-                    span,
-                };
+                let usage = lhs.usage.combine(then.usage).combine(else_.usage).parent();
+                lhs = ParsedExpr::checked(
+                    Expr::Ternary {
+                        cond: Box::new(lhs.node),
+                        then: Box::new(then.node),
+                        else_: Box::new(else_.node),
+                        span,
+                    },
+                    usage,
+                )?;
                 continue;
             }
             if let Some((l_bp, r_bp)) = infix_bp(p) {
@@ -90,7 +145,7 @@ impl Parser {
                 }
                 self.bump();
                 let rhs = self.expr_bp(r_bp)?;
-                lhs = make_infix(p, lhs, rhs);
+                lhs = make_infix(p, lhs, rhs)?;
                 continue;
             }
             break;
@@ -98,48 +153,65 @@ impl Parser {
         Ok(lhs)
     }
 
-    fn apply_postfix(&mut self, lhs: Expr, p: Punct, op_span: Span) -> Result<Expr, Error> {
+    fn apply_postfix(
+        &mut self,
+        lhs: ParsedExpr,
+        p: Punct,
+        op_span: Span,
+    ) -> Result<ParsedExpr, Error> {
         match p {
             Punct::LParen => {
-                let args = self.call_args()?;
+                let (args, args_usage) = self.call_args()?;
                 let rparen = self.expect_punct(Punct::RParen, "`)`")?;
                 // Callable shape is `ident(args)`; non-ident bases reach
                 // here as `<computed>` so the validator rejects them.
-                let callee_name = match &lhs {
-                    Expr::Ident { name, .. } => name.clone(),
+                let callee_name = match &lhs.node {
+                    Expr::Ident { name, .. } => match self.scoped_name(name) {
+                        Some(ScopedName::Structure(index)) => {
+                            super::struct_def::local_struct_name(index, name)
+                        },
+                        Some(ScopedName::Value) => format!("$value_{name}"),
+                        None => name.clone(),
+                    },
                     _ => "<computed>".to_string(),
                 };
                 let lhs_span = lhs.span();
-                Ok(Expr::Call {
-                    callee: callee_name,
-                    callee_span: lhs_span,
-                    args,
-                    span: lhs_span.merge(rparen),
-                })
+                ParsedExpr::checked(
+                    Expr::Call {
+                        callee: callee_name,
+                        callee_span: lhs_span,
+                        args,
+                        span: lhs_span.merge(rparen),
+                    },
+                    args_usage.parent(),
+                )
             },
             Punct::Dot => {
                 let (field, field_span) = self.expect_ident("field or swizzle")?;
                 let base_span = lhs.span();
-                Ok(Expr::Member {
-                    base: Box::new(lhs),
-                    field,
-                    field_span,
-                    span: base_span.merge(field_span),
-                })
+                ParsedExpr::checked(
+                    Expr::Member {
+                        base: Box::new(lhs.node),
+                        field,
+                        field_span,
+                        span: base_span.merge(field_span),
+                    },
+                    lhs.usage.parent(),
+                )
             },
             Punct::LBracket => {
-                let index = self.expr()?;
+                let index = self.sequence()?;
                 let rbr = self.expect_punct(Punct::RBracket, "`]`")?;
                 let base_span = lhs.span();
                 if self.fragment_output_alias
-                    && matches!(&lhs, Expr::Ident { name, .. } if name == "gl_FragData")
+                    && matches!(&lhs.node, Expr::Ident { name, .. } if name == "gl_FragData")
                 {
                     let span = base_span.merge(rbr);
-                    return if matches!(index, Expr::IntLit { value: 0, .. }) {
-                        Ok(Expr::Ident {
-                            name: "gl_FragColor".into(),
+                    return if matches!(index.node, Expr::IntLit { value: 0, .. }) {
+                        Ok(ParsedExpr::leaf(Expr::Ident {
+                            name: crate::ast::LEGACY_FRAG_DATA_ZERO.into(),
                             span,
-                        })
+                        }))
                     } else {
                         Err(Error::new(
                             ErrorKind::Unsupported {
@@ -149,11 +221,14 @@ impl Parser {
                         ))
                     };
                 }
-                Ok(Expr::Index {
-                    base: Box::new(lhs),
-                    index: Box::new(index),
-                    span: base_span.merge(rbr),
-                })
+                ParsedExpr::checked(
+                    Expr::Index {
+                        base: Box::new(lhs.node),
+                        index: Box::new(index.node),
+                        span: base_span.merge(rbr),
+                    },
+                    lhs.usage.combine(index.usage).parent(),
+                )
             },
             Punct::PlusPlus | Punct::MinusMinus => {
                 let op = if p == Punct::PlusPlus {
@@ -162,17 +237,20 @@ impl Parser {
                     UnaryOp::PostDec
                 };
                 let base_span = lhs.span();
-                Ok(Expr::Unary {
-                    op,
-                    expr: Box::new(lhs),
-                    span: base_span.merge(op_span),
-                })
+                ParsedExpr::checked(
+                    Expr::Unary {
+                        op,
+                        expr: Box::new(lhs.node),
+                        span: base_span.merge(op_span),
+                    },
+                    lhs.usage.parent(),
+                )
             },
             _ => unreachable!("postfix_bp returned Some for non-postfix `{p:?}`"),
         }
     }
 
-    fn primary_expr(&mut self) -> Result<Expr, Error> {
+    fn primary_expr(&mut self) -> Result<ParsedExpr, Error> {
         match self.peek_kind() {
             Some(TokenKind::IntLit(_)) => {
                 let span = self.peek_span();
@@ -180,7 +258,17 @@ impl Parser {
                     TokenKind::IntLit(v) => v,
                     _ => unreachable!(),
                 };
-                Ok(Expr::IntLit { value, span })
+                Ok(ParsedExpr::leaf(Expr::IntLit { value, span }))
+            },
+            Some(TokenKind::UintLit(_)) => {
+                let Token {
+                    kind: TokenKind::UintLit(value),
+                    span,
+                } = self.bump().unwrap()
+                else {
+                    unreachable!()
+                };
+                Ok(ParsedExpr::leaf(Expr::UintLit { value, span }))
             },
             Some(TokenKind::FloatLit(_)) => {
                 let span = self.peek_span();
@@ -188,21 +276,21 @@ impl Parser {
                     TokenKind::FloatLit(v) => v,
                     _ => unreachable!(),
                 };
-                Ok(Expr::FloatLit { value, span })
+                Ok(ParsedExpr::leaf(Expr::FloatLit { value, span }))
             },
             Some(TokenKind::Keyword(Keyword::True)) => {
                 let span = self.peek_span();
                 self.bump();
-                Ok(Expr::BoolLit { value: true, span })
+                Ok(ParsedExpr::leaf(Expr::BoolLit { value: true, span }))
             },
             Some(TokenKind::Keyword(Keyword::False)) => {
                 let span = self.peek_span();
                 self.bump();
-                Ok(Expr::BoolLit { value: false, span })
+                Ok(ParsedExpr::leaf(Expr::BoolLit { value: false, span }))
             },
             Some(TokenKind::Punct(Punct::LParen)) => {
                 self.bump();
-                let inner = self.expr()?;
+                let inner = self.sequence()?;
                 self.expect_punct(Punct::RParen, "`)`")?;
                 Ok(inner)
             },
@@ -214,7 +302,7 @@ impl Parser {
                 };
                 // Postfix `(` / `.` / `[` / `++` / `--` are handled by
                 // [`Self::apply_postfix`] via the Pratt loop.
-                Ok(Expr::Ident { name, span })
+                Ok(ParsedExpr::leaf(Expr::Ident { name, span }))
             },
             // Constructor: `<type-keyword>(args)`. Type keywords cannot
             // stand alone as expressions, so primary eats the whole call
@@ -224,14 +312,17 @@ impl Parser {
                 let kw = *k;
                 self.bump();
                 self.expect_punct(Punct::LParen, "`(` (constructor)")?;
-                let args = self.call_args()?;
+                let (args, args_usage) = self.call_args()?;
                 let rparen = self.expect_punct(Punct::RParen, "`)`")?;
-                Ok(Expr::Call {
-                    callee: type_keyword_spelling(kw).to_string(),
-                    callee_span,
-                    args,
-                    span: callee_span.merge(rparen),
-                })
+                ParsedExpr::checked(
+                    Expr::Call {
+                        callee: type_keyword_spelling(kw).to_string(),
+                        callee_span,
+                        args,
+                        span: callee_span.merge(rparen),
+                    },
+                    args_usage.parent(),
+                )
             },
             Some(k) => Err(Error::new(
                 ErrorKind::Expected {
@@ -249,13 +340,19 @@ impl Parser {
         }
     }
 
-    fn call_args(&mut self) -> Result<Vec<Expr>, Error> {
+    fn call_args(&mut self) -> Result<(Vec<Expr>, Usage), Error> {
         let mut args = Vec::new();
+        let mut usage = Usage::default();
         if matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::RParen))) {
-            return Ok(args);
+            return Ok((args, usage));
         }
         loop {
-            args.push(self.expr()?);
+            let arg = self.expr_bp(0)?;
+            usage = usage.combine(arg.usage);
+            if usage.nodes >= MAX_EXPR_NODES {
+                return Err(expression_limit(arg.span(), "node count", MAX_EXPR_NODES));
+            }
+            args.push(arg.node);
             match self.peek_kind() {
                 Some(TokenKind::Punct(Punct::Comma)) => {
                     self.bump();
@@ -281,7 +378,7 @@ impl Parser {
                 },
             }
         }
-        Ok(args)
+        Ok((args, usage))
     }
 }
 
@@ -301,6 +398,7 @@ fn infix_bp(p: Punct) -> Option<(u8, u8)> {
     Some(match p {
         Punct::Assign | Punct::PlusEq | Punct::MinusEq | Punct::StarEq | Punct::SlashEq => (2, 1),
         Punct::OrOr => (5, 6),
+        Punct::CaretCaret => (6, 7),
         Punct::AndAnd => (7, 8),
         Punct::Pipe => (9, 10),
         Punct::Caret => (11, 12),
@@ -345,19 +443,23 @@ fn prefix_op_from_punct(p: Punct) -> UnaryOp {
     }
 }
 
-fn make_infix(p: Punct, lhs: Expr, rhs: Expr) -> Expr {
+fn make_infix(p: Punct, lhs: ParsedExpr, rhs: ParsedExpr) -> Result<ParsedExpr, Error> {
     let span = lhs.span().merge(rhs.span());
     if let Some(op) = assign_op_from_punct(p) {
-        return Expr::Assign {
-            op,
-            lhs: Box::new(lhs),
-            rhs: Box::new(rhs),
-            span,
-        };
+        return ParsedExpr::checked(
+            Expr::Assign {
+                op,
+                lhs: Box::new(lhs.node),
+                rhs: Box::new(rhs.node),
+                span,
+            },
+            lhs.usage.combine(rhs.usage).parent(),
+        );
     }
     let op = match p {
         Punct::OrOr => BinOp::LogOr,
         Punct::AndAnd => BinOp::LogAnd,
+        Punct::CaretCaret => BinOp::LogXor,
         Punct::Pipe => BinOp::BitOr,
         Punct::Caret => BinOp::BitXor,
         Punct::Amp => BinOp::BitAnd,
@@ -376,12 +478,51 @@ fn make_infix(p: Punct, lhs: Expr, rhs: Expr) -> Expr {
         Punct::Percent => BinOp::Rem,
         _ => unreachable!("infix_bp returned Some for non-binary `{p:?}`"),
     };
-    Expr::Binary {
-        op,
-        lhs: Box::new(lhs),
-        rhs: Box::new(rhs),
-        span,
-    }
+    let mut usage = lhs.usage.combine(rhs.usage).parent();
+    let node = match lhs.node {
+        Expr::ArithmeticChain {
+            first, mut steps, ..
+        } if op.eager_arithmetic() => {
+            usage.depth = lhs.usage.depth.max(rhs.usage.depth + 1);
+            steps.push(ArithmeticStep {
+                op,
+                rhs: rhs.node,
+                span,
+            });
+            Expr::ArithmeticChain { first, steps, span }
+        },
+        Expr::Binary {
+            op: previous,
+            lhs: first,
+            rhs: second,
+            span: previous_span,
+        } if op.eager_arithmetic() && previous.eager_arithmetic() => {
+            usage.depth = lhs.usage.depth.max(rhs.usage.depth + 1);
+            Expr::ArithmeticChain {
+                first,
+                steps: vec![
+                    ArithmeticStep {
+                        op: previous,
+                        rhs: *second,
+                        span: previous_span,
+                    },
+                    ArithmeticStep {
+                        op,
+                        rhs: rhs.node,
+                        span,
+                    },
+                ],
+                span,
+            }
+        },
+        left => Expr::Binary {
+            op,
+            lhs: Box::new(left),
+            rhs: Box::new(rhs.node),
+            span,
+        },
+    };
+    ParsedExpr::checked(node, usage)
 }
 
 fn assign_op_from_punct(p: Punct) -> Option<AssignOp> {
@@ -400,6 +541,7 @@ fn type_keyword_spelling(k: Keyword) -> &'static str {
         Keyword::Void => "void",
         Keyword::Bool => "bool",
         Keyword::Int => "int",
+        Keyword::Uint => "uint",
         Keyword::Float => "float",
         Keyword::Vec2 => "vec2",
         Keyword::Vec3 => "vec3",
@@ -410,11 +552,33 @@ fn type_keyword_spelling(k: Keyword) -> &'static str {
         Keyword::Ivec2 => "ivec2",
         Keyword::Ivec3 => "ivec3",
         Keyword::Ivec4 => "ivec4",
+        Keyword::Uvec2 => "uvec2",
+        Keyword::Uvec3 => "uvec3",
+        Keyword::Uvec4 => "uvec4",
         Keyword::Mat2 => "mat2",
         Keyword::Mat3 => "mat3",
         Keyword::Mat4 => "mat4",
+        Keyword::Mat2x3 => "mat2x3",
+        Keyword::Mat2x4 => "mat2x4",
+        Keyword::Mat3x2 => "mat3x2",
+        Keyword::Mat3x4 => "mat3x4",
+        Keyword::Mat4x2 => "mat4x2",
+        Keyword::Mat4x3 => "mat4x3",
         Keyword::Sampler2D => "sampler2D",
         Keyword::SamplerCube => "samplerCube",
+        Keyword::Sampler3D => "sampler3D",
+        Keyword::Sampler2DArray => "sampler2DArray",
+        Keyword::ISampler2D => "isampler2D",
+        Keyword::ISamplerCube => "isamplerCube",
+        Keyword::ISampler3D => "isampler3D",
+        Keyword::ISampler2DArray => "isampler2DArray",
+        Keyword::USampler2D => "usampler2D",
+        Keyword::USamplerCube => "usamplerCube",
+        Keyword::USampler3D => "usampler3D",
+        Keyword::USampler2DArray => "usampler2DArray",
+        Keyword::Sampler2DShadow => "sampler2DShadow",
+        Keyword::SamplerCubeShadow => "samplerCubeShadow",
+        Keyword::Sampler2DArrayShadow => "sampler2DArrayShadow",
         _ => "<non-type-keyword>",
     }
 }

@@ -268,7 +268,9 @@ impl<E: ScriptEngine> NativeFn<E> for SetHyperlinkUrlComponent {
             return cx.make_string("");
         };
         match name.as_str() {
-            "host" | "hostname" | "pathname" if url.cannot_be_a_base() => return cx.make_string(""),
+            "host" | "hostname" | "pathname" if url.cannot_be_a_base() => {
+                return cx.make_string("");
+            },
             "username" | "password" | "port"
                 if quirks::hostname(&url).is_empty() || url.scheme() == "file" =>
             {
@@ -799,8 +801,10 @@ const PLATFORM_BOOTSTRAP: &str = r#"
     stringLists.set(list, data);
     return list;
   }
+  // Exposed to windows and workers; IndexedDB makes its lists here too.
+  globalThis.DOMStringList = DOMStringList;
+  platformState.makeStringList = makeStringList;
   if (typeof window !== 'undefined') {
-    globalThis.DOMStringList = DOMStringList;
     var locationRealm = __ancestorOrigins('realm');
     locations.set(location, {realm:locationRealm, document:makeStringList(JSON.parse(__ancestorOrigins(locationRealm)) || []), empty:makeStringList([])});
     Object.defineProperty(location, 'ancestorOrigins', {
@@ -921,12 +925,13 @@ const PLATFORM_BOOTSTRAP: &str = r#"
   var HistoryString = String, HistoryNumber = Number;
   var HistoryEvent = Event, defineHistoryProperty = Object.defineProperty;
   var queueHistoryTask = setTimeout, dispatchHistoryEvent = globalThis.dispatchEvent;
+  var historyEventTask = globalThis.__agentTimers.eventTask;
   function readHistoryState(record) {
     return record === '' ? null : deserializeHistoryState(record);
   }
   defineHistoryProperty(globalThis, '__historyQueueTraversalEvents', {
     value: function(record, hashed, oldURL, newURL) {
-      queueHistoryTask(function() {
+      queueHistoryTask(function() { historyEventTask(function() {
         var event = new HistoryEvent('popstate');
         defineHistoryProperty(event, 'state', {
           value: readHistoryState(record), enumerable: true, configurable: true
@@ -942,7 +947,7 @@ const PLATFORM_BOOTSTRAP: &str = r#"
           });
           dispatchHistoryEvent.call(globalThis, hashEvent);
         }
-      }, 0);
+      }); }, 0);
     }
   });
   var history = {

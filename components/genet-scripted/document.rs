@@ -501,6 +501,12 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         if let Some(webgl) = options.webgl {
             rt.set_webgl_factory(webgl);
         }
+        if let Some(gpu) = options.canvas_gpu.clone() {
+            rt.host().borrow_mut().set_canvas_backend(
+                script_runtime_api::CanvasBackendPolicy::PreferGpu,
+                Some(gpu),
+            );
+        }
         if let Some(factory) = options.webrtc {
             rt.set_webrtc_factory(factory);
         }
@@ -769,6 +775,8 @@ impl ResourceFetcher for EmptyResourceFetcher {
     }
 }
 
+#[cfg(feature = "livery")]
+mod authoring;
 /// A live script runtime rendered entirely by its Livery CSSOM session.
 ///
 /// The mutable `ScriptedDom` remains inside `Runtime`; this type deliberately
@@ -781,7 +789,6 @@ pub struct LiveryScriptedDocument<E: ScriptEngine> {
     // them so the route does not consume the Windows main-thread stack merely
     // by carrying one live document through `ViewerApp`.
     rt: Box<Runtime<E>>,
-    host_focused_node: Option<NodeId>,
     host_edit_node: Option<NodeId>,
     host_preedit: Option<String>,
     bridge: ScriptResourceBridge,
@@ -1148,7 +1155,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let mut rt =
             Runtime::<E>::new().map_err(|error| format!("script runtime init: {error:?}"))?;
         rt.set_document_response_headers(response_headers);
-        rt.set_document_encoding(encoding);
+        rt.set_document_encoding(options.source_capture.as_ref().map_or(encoding, |capture| capture.document_encoding()));
         rt.set_html_decode_options(decode_options);
         rt.set_validation_message_catalog(options.validation_message_catalog);
         rt.host().borrow_mut().window_metrics = options.window_metrics.clone();
@@ -1175,6 +1182,12 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         if let Some(webgl) = options.webgl {
             rt.set_webgl_factory(webgl);
         }
+        if let Some(gpu) = options.canvas_gpu.clone() {
+            rt.host().borrow_mut().set_canvas_backend(
+                script_runtime_api::CanvasBackendPolicy::PreferGpu,
+                Some(gpu),
+            );
+        }
         if let Some(factory) = options.webrtc {
             rt.set_webrtc_factory(factory);
         }
@@ -1196,23 +1209,18 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
         let child_cssom_registry = child_cssoms.clone();
         let child_fetcher = fetcher.clone();
+        let top_cssom = cssom.clone();
+        let top_realm = rt.top_realm();
         let window_metrics = options.window_metrics;
         rt.set_child_host_initializer(move |realm, host| {
             host.borrow_mut().window_metrics = window_metrics.clone();
-            let (url, viewport) = {
-                let host = host.borrow();
-                (
-                    host.document_base_url()
-                        .unwrap_or_else(|| "about:blank".into()),
-                    host.viewport_size,
-                )
-            };
+            let url = host.borrow().document_base_url().unwrap_or_else(|| "about:blank".into());
+            let device = LiveryCssom::child_device(realm, host, host.borrow().viewport_size, |parent| {
+                if parent == top_realm { Some(top_cssom.clone()) }
+                else { child_cssom_registry.borrow().get(&parent).cloned() }
+            });
             let cssom = LiveryCssom::install_live_for_host(
-                host,
-                child_fetcher.clone(),
-                url,
-                ResourceLimits::default(),
-                Device::screen(viewport.0.max(1.0), viewport.1.max(1.0)),
+                host, child_fetcher.clone(), url, ResourceLimits::default(), device,
             );
             child_cssom_registry.borrow_mut().insert(realm, cssom);
         });
@@ -1221,7 +1229,13 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         // position — including the stylesheets parsed so far, through the live
         // CSSOM installed above.
         let loader: Option<(&dyn ResourceFetcher, &str)> = Some((&fetcher, base_url));
-        rt.parse_document_interleaved(html, &DocumentScriptLoader { loader });
+        let loader = DocumentScriptLoader { loader };
+        if let Some(capture) = options.source_capture {
+            rt.parse_document_with_source_capture(html, &loader, capture)
+                .ok_or_else(|| "source capture does not match the mounted HTML".to_owned())?;
+        } else {
+            rt.parse_document_interleaved(html, &loader);
+        }
         rt.run_microtasks();
 
         // The capture recorder is opened after the parse, over the built tree,
@@ -1250,7 +1264,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
 
         let mut document = Self {
             rt: Box::new(rt),
-            host_focused_node: None,
             host_edit_node: None,
             host_preedit: None,
             bridge: fetcher,
@@ -1478,6 +1491,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 .get(&realm)
                 .cloned()
                 .expect("installed child CSSOM");
+            cssom.apply_frame_slot(&slot);
             let (requested_scroll, into_view) = {
                 let mut host = host.borrow_mut();
                 host.viewport_size = (width as f32, height as f32);
@@ -1504,7 +1518,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 self.rt.run_microtasks();
             }
             self.composite_child_realms(realm, &mut child_list);
-            rendered.push((slot.owner_node, list.absorb_frame_commands(&child_list)));
+            rendered.push((slot.owner_node, list.absorb_child_frame(&slot, &child_list)));
         }
         list.splice_frame_slots(|owner| {
             rendered
@@ -1558,8 +1572,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     }
     fn host_focus_is_current(&self, node: NodeId) -> bool {
         let host = self.rt.host().borrow();
-        host.dom.is_live(node) && host.dom.tree_root(node) == Some(host.dom.document())
-            && !host.dom.form_control_is_disabled(node).unwrap_or(false)
+        genet_events::focus::FocusScope::new(&host.dom, host.dom.document()).available(node)
     }
     fn finish_host_edit(&mut self, node: NodeId) {
         if self.host_preedit.take().is_some() {
@@ -1575,7 +1588,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         }
     }
     fn clear_host_focus_step(&mut self) -> bool {
-        if let Some(node) = self.host_focused_node.take() {
+        if let Some(node) = self.rt.focused_node() {
             self.finish_host_edit(node);
             let _ = self.rt.dispatch_host_focus_step(node.raw(), false);
             true
@@ -1588,7 +1601,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     }
     pub fn focus_host_node(&mut self, node: NodeId) -> bool {
         if !self.host_focus_is_current(node) { self.clear_host_focus(); return false; }
-        if self.host_focused_node == Some(node) { return true; }
+        if self.rt.focused_node() == Some(node) { return true; }
         self.clear_host_focus_step();
         if !self.host_focus_is_current(node) { self.rt.finish_host_input(); return false; }
         if self.rt.dispatch_host_focus_step(node.raw(), true).unwrap_or(false) {
@@ -1597,18 +1610,17 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 self.rt.finish_host_input();
                 return false;
             }
-            self.host_focused_node = Some(node);
             self.rt.finish_host_input();
             true
         } else { self.rt.finish_host_input(); false }
     }
     pub fn host_editable_focus(&self) -> bool {
-        self.host_focused_node.is_some_and(|node| self.host_focus_is_current(node)
+        self.rt.focused_node().is_some_and(|node| self.host_focus_is_current(node)
             && self.with_dom(|dom| dom.can_user_edit_text_control(node)))
     }
     /// Focused native editor metadata and current retained caret geometry.
     pub fn host_text_input_state(&self) -> Option<genet_render::text_input::SessionTextInputState> {
-        let node = self.host_focused_node.filter(|node| self.host_focus_is_current(*node))?;
+        let node = self.rt.focused_node().filter(|node| self.host_focus_is_current(*node))?;
         self.with_dom(|dom| {
             let editing = dom.form_control_editing_value(node)?;
             let focus = match editing.selection_direction {
@@ -1623,18 +1635,18 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     /// Selected text for host Copy and Cut: the focused control's range, else
     /// the retained document range.
     pub fn host_selected_text(&self) -> Option<String> {
-        self.host_focused_node
+        self.rt.focused_node()
             .filter(|node| self.host_focus_is_current(*node))
             .and_then(|node| self.with_dom(|dom| genet_render::text_input::selected_text(dom, node)))
             .or_else(|| self.text_selection().map(|selection| selection.text))
     }
-    pub fn host_has_focus(&self) -> bool { self.host_focused_node.is_some_and(|node| self.host_focus_is_current(node)) }
+    pub fn host_has_focus(&self) -> bool { self.rt.focused_node().is_some_and(|node| self.host_focus_is_current(node)) }
     pub fn host_focused_is_textarea(&self) -> bool {
-        self.host_focused_node.is_some_and(|node| self.host_focus_is_current(node)
+        self.rt.focused_node().is_some_and(|node| self.host_focus_is_current(node)
             && self.with_dom(|dom| dom.element_name(node).is_some_and(|name| name.local.as_str() == "textarea")))
     }
     pub fn host_text_input(&mut self, operation: &str, text: &str, input_type: &str) -> bool {
-        let Some(node) = self.host_focused_node.filter(|node| self.host_focus_is_current(*node)) else { return false };
+        let Some(node) = self.rt.focused_node().filter(|node| self.host_focus_is_current(*node)) else { return false };
         if !self.with_dom(|dom| dom.can_user_edit_text_control(node)) { return false; }
         let result = self.rt.dispatch_host_text_edit(node.raw(), operation, text, input_type).unwrap_or_else(|_| "rejected".into());
         if result != "rejected" { self.host_edit_node = Some(node); }
@@ -1645,7 +1657,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         result != "rejected"
     }
     pub fn host_composition(&mut self, phase: &str, text: &str) -> bool {
-        let Some(node) = self.host_focused_node.filter(|node| self.host_focus_is_current(*node)) else { return false };
+        let Some(node) = self.rt.focused_node().filter(|node| self.host_focus_is_current(*node)) else { return false };
         if !self.with_dom(|dom| dom.can_user_edit_text_control(node)) { return false; }
         let _ = self.rt.dispatch_host_composition(node.raw(), phase, text);
         if !self.host_focus_is_current(node) { self.clear_host_focus(); return false; }
@@ -1656,7 +1668,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     pub fn host_has_preedit(&self) -> bool { self.host_preedit.is_some() }
     pub fn cancel_host_preedit(&mut self) -> bool {
         if self.host_preedit.is_none() { return false; }
-        if let Some(node) = self.host_focused_node {
+        if let Some(node) = self.rt.focused_node() {
             let _ = self.rt.dispatch_host_composition(node.raw(), "compositionend", "");
         }
         self.host_preedit = None;
@@ -1664,47 +1676,20 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         true
     }
     pub fn move_host_focus(&mut self, backward: bool) -> bool {
-        let nodes = self.with_dom(|dom| {
-            let mut stack = vec![dom.document()]; let mut nodes = Vec::new();
-            while let Some(node) = stack.pop() {
-                if let Some(name) = dom.element_name(node) {
-                    let attr = |key: &str| {
-                        dom.attribute(node, &Namespace::default(), &LocalName::from(key))
-                    };
-                    let tabindex = attr("tabindex").and_then(|v| v.parse::<i32>().ok());
-                    if !dom.form_control_is_disabled(node).unwrap_or(false)
-                        && tabindex.is_none_or(|i| i >= 0)
-                        && (matches!(name.local.as_ref(), "input" | "button" | "select" | "textarea")
-                            && !attr("type").is_some_and(|v| v.eq_ignore_ascii_case("hidden"))
-                            || name.local.as_str() == "a" && attr("href").is_some() || tabindex.is_some()) {
-                        nodes.push(node);
-                    }
-                }
-                stack.extend(dom.dom_children(node).collect::<Vec<_>>().into_iter().rev());
-            }
-            nodes
+        let current = self.rt.focused_node();
+        let next = self.with_dom(|dom| {
+            genet_events::focus::FocusScope::new(dom, dom.document())
+                .sequential_where(current, backward, true, |node| {
+                    self.cssom.fragment_rect(node)
+                        .is_some_and(|[_, _, w, h]| w > 0.0 && h > 0.0)
+                })
         });
-        let nodes = nodes
-            .into_iter()
-            .filter(|node| {
-                self.cssom
-                    .fragment_rect(*node)
-                    .is_some_and(|[_, _, w, h]| w > 0.0 && h > 0.0)
-            })
-            .collect::<Vec<_>>();
-        if nodes.is_empty() {
-            self.clear_host_focus();
-            return false;
-        }
-        let current = self
-            .host_focused_node
-            .and_then(|node| nodes.iter().position(|n| *n == node));
-        let next = if backward {
-            current.map_or(nodes.len() - 1, |i| (i + nodes.len() - 1) % nodes.len())
+        if let Some(node) = next {
+            self.focus_host_node(node)
         } else {
-            current.map_or(0, |i| (i + 1) % nodes.len())
-        };
-        self.focus_host_node(nodes[next])
+            self.clear_host_focus();
+            false
+        }
     }
     pub fn dispatch_host_key(
         &mut self,
@@ -1716,7 +1701,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         meta: bool,
         shift: bool,
     ) -> bool {
-        let Some(node) = self.host_focused_node else {
+        let Some(node) = self.rt.focused_node() else {
             return false;
         };
         if !self.host_focus_is_current(node) {
@@ -1747,8 +1732,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.flush_dom_capture();
         !allowed
     }
-    pub fn finish_host_key(&mut self) { self.rt.finish_host_input(); self.drain_validation_reports(); self.flush_dom_capture(); }
-
     pub fn click_at(&mut self, x: f32, y: f32) -> bool {
         !matches!(self.click_at_result(x, y), ScriptedClick::Miss)
     }
@@ -1763,7 +1746,16 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     /// Dispatch a live-DOM click and preserve its typed external-navigation
     /// default for the embedding document session.
     pub fn click_at_result(&mut self, x: f32, y: f32) -> ScriptedClick {
-        if let Some(node) = self.click_target_at(x, y) { let _ = self.focus_host_node(node); }
+        if let Some(node) = self.click_target_at(x, y) {
+            let target = self.with_dom(|dom| {
+                genet_events::focus::FocusScope::new(dom, dom.document()).pointer(node)
+            });
+            if let Some(node) = target {
+                let _ = self.focus_host_node(node);
+            } else {
+                self.clear_host_focus();
+            }
+        }
         let outcome = self.cssom.click_at_result(&mut self.rt, x, y);
         self.drain_validation_reports();
         self.flush_dom_capture();
@@ -1848,25 +1840,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             })
     }
 
-    /// Inspect top-context DOM, styles and geometry from the last rendered frame.
-    /// This read neither resolves styles nor computes a frame.
-    pub fn with_retained_styled_frame_and_dom<R>(
-        &self,
-        read: impl FnOnce(
-            &ScriptedDom,
-            &genet_livery::StylePlane<NodeId>,
-            &genet_livery::LiveryLayout<NodeId>,
-            (f32, f32),
-            (u32, u32),
-        ) -> R,
-    ) -> Option<R> {
-        let host = self.rt.host().borrow();
-        self.cssom
-            .with_retained_styled_frame(|styles, fragments, scroll, viewport| {
-                read(&host.dom, styles, fragments, scroll, viewport)
-            })
-    }
-
     pub fn pump(&mut self, now_ms: f64) -> (usize, usize) {
         if !self.lifecycle.allows_pump(now_ms) {
             return (0, 0);
@@ -1888,6 +1861,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.rt.run_microtasks();
         workers += self.rt.pump_workers();
         workers += self.rt.pump_webrtc(64);
+        workers += self.rt.pump_canvas_loss();
         self.rt.run_microtasks();
         if !self.lifecycle.hidden {
             if let Err(error) = self.rt.run_animation_frame_callbacks(now_ms) {
@@ -2364,7 +2338,7 @@ fn decode_script_bytes(bytes: &[u8], charset: Option<&str>) -> String {
 mod tests {
     use super::*;
     use script_engine_boa::BoaEngine;
-    use script_runtime_api::WebGlHandler;
+    use script_runtime_api::{webgl_api::{Command, Reply}, WebGlHandler};
 
     struct NullWebGl(Option<std::rc::Rc<std::cell::Cell<usize>>>);
 
@@ -2377,77 +2351,15 @@ mod tests {
     }
 
     impl WebGlHandler for NullWebGl {
-        fn external_texture_key(&self) -> Option<u64> {
-            Some(17)
-        }
-        fn clear_color(&mut self, _r: f32, _g: f32, _b: f32, _a: f32) {}
-        fn clear(&mut self, _mask: u32) {}
-        fn viewport(&mut self, _x: i32, _y: i32, _width: u32, _height: u32) {}
-        fn enable(&mut self, _cap: u32) {}
-        fn disable(&mut self, _cap: u32) {}
-        fn is_enabled(&mut self, _cap: u32) -> bool {
-            false
-        }
-        fn color_mask(&mut self, _r: bool, _g: bool, _b: bool, _a: bool) {}
-        fn create_buffer(&mut self) -> u64 {
-            1
-        }
-        fn bind_buffer(&mut self, _target: u32, _buffer: Option<u64>) {}
-        fn buffer_data_f32(&mut self, _target: u32, _data: &[f32], _usage: u32) {}
-        fn create_shader(&mut self, _stage: u32) -> u64 {
-            1
-        }
-        fn shader_source(&mut self, _shader: u64, _source: &str) {}
-        fn compile_shader(&mut self, _shader: u64) {}
-        fn get_shader_compile_status(&mut self, _shader: u64) -> bool {
-            true
-        }
-        fn get_shader_info_log(&mut self, _shader: u64) -> String {
-            String::new()
-        }
-        fn create_program(&mut self) -> u64 {
-            1
-        }
-        fn attach_shader(&mut self, _program: u64, _shader: u64) {}
-        fn link_program(&mut self, _program: u64) {}
-        fn get_program_link_status(&mut self, _program: u64) -> bool {
-            true
-        }
-        fn get_program_info_log(&mut self, _program: u64) -> String {
-            String::new()
-        }
-        fn use_program(&mut self, _program: Option<u64>) {}
-        fn get_attrib_location(&mut self, _program: u64, _name: &str) -> i32 {
-            0
-        }
-        fn get_uniform_location(&mut self, _program: u64, _name: &str) -> i32 {
-            -1
-        }
-        fn enable_vertex_attrib_array(&mut self, _index: u32) {}
-        fn vertex_attrib_pointer_f32(
-            &mut self,
-            _index: u32,
-            _size: u32,
-            _normalized: bool,
-            _stride: u32,
-            _offset: u32,
-        ) {
-        }
-        fn uniform4f(&mut self, _location: i32, _x: f32, _y: f32, _z: f32, _w: f32) {}
-        fn uniform_matrix4fv(&mut self, _location: i32, _transpose: bool, _value: &[f32]) {}
-        fn uniform1i(&mut self, _location: i32, _value: i32) {}
-        fn create_texture(&mut self) -> u64 {
-            1
-        }
-        fn bind_texture_2d(&mut self, _texture: Option<u64>) {}
-        fn active_texture(&mut self, _unit: u32) {}
-        fn tex_image_2d_rgba8(&mut self, _width: u32, _height: u32, _pixels: &[u8]) {}
-        fn draw_arrays(&mut self, _mode: u32, _first: i32, _count: i32) {}
-        fn get_error(&mut self) -> u32 {
-            0
-        }
-        fn read_pixels_rgba8(&mut self, _x: i32, _y: i32, _width: u32, _height: u32) -> Vec<u8> {
-            Vec::new()
+        fn dispatch(&mut self, command: Command) -> Reply {
+            match command {
+                Command::DrawingBufferInfo => Reply::DrawingBuffer {
+                    width: 300,
+                    height: 150,
+                    external_texture_key: Some(17),
+                },
+                _ => Reply::None,
+            }
         }
     }
 
@@ -2462,7 +2374,7 @@ mod tests {
         </script></body>"#;
         let _doc = ScriptedDocument::<E>::parse_with_webgl_factory(
             html,
-            Box::new(move |_width, _height| {
+            Box::new(move |_| {
                 marker.set(true);
                 Some(Box::new(NullWebGl(None)))
             }),
@@ -2494,7 +2406,7 @@ mod tests {
                 EmptyResourceFetcher,
                 "https://example.test/",
                 ScriptedDocumentOptions {
-                    webgl: Some(Box::new(move |_width, _height| {
+                    webgl: Some(Box::new(move |_| {
                         marker.set(true);
                         Some(Box::new(NullWebGl(Some(recorded_drops.clone()))))
                     })),
@@ -3709,6 +3621,8 @@ mod tests {
     mod livery_render_tests {
         use super::*;
         use script_engine_boa::BoaEngine;
+
+        mod page_defaults;
 
         fn scripted_frame_paints_groove_shading<E: ScriptEngine>() {
             let mut doc = LiveryScriptedDocument::<E>::parse(

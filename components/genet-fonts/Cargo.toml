@@ -1,0 +1,23 @@
+[package]
+rust-version = "1.97.1"
+name = "genet-fonts"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+repository = "https://github.com/merely-made/genet"
+description = "Genet's font collection, web font registration, single-run shaping, metrics and glyph outlines."
+readme = "README.md"
+keywords = ["fonts", "shaping", "canvas", "browser"]
+categories = ["text-processing"]
+publish = true
+
+[dependencies]
+kurbo.workspace = true
+parley.workspace = true
+skrifa.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+fontsan.workspace = true
+
+[lints]
+workspace = true

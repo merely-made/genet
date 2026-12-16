@@ -53,6 +53,7 @@ landing notes and the Realms status history, is archived whole as
 - [Shaping cost reduction](2026-11-01_shaping_cost_reduction_plan.md): cold-equivalence check and the long-buffer experiment open.
 - [Common-script font fallback](2026-09-04_common_script_font_fallback_plan.md): Windows accepted; other platforms, consumer pins and upstream disposition open.
 - [Contextual color](2026-07-28_livery_contextual_color_computation_plan.md): C0 to C3 and retained paint-view reuse landed; native receiving tracked in Turnstone.
+- [Page defaults](2026-12-14_page_defaults_plan.md): implemented, workspace gate open. Per-session paper and ink for unstyled top-level pages, independent `normal` resolution, and iframe colour correction for every host.
 - [CSS 3D transforms and first frame](2026-09-12_css_3d_transforms_and_first_frame_plan.md): T3 seam and Bench B accepted; general 3D, first-frame scaling and planar retention open.
 - [Capture style fixes](2026-12-01_capture_style_fixes_plan.md): `clip` and `@charset` fixed; hit testing and accessibility under `clip` (C2, S2) open.
 - [Absolute CSS conformance ledger](2026-07-28_absolute_css_conformance_ledger.md): how the WPT-only CSS ledger joins two result maps; tools in [`docs/tools/`](../docs/tools/).
@@ -60,7 +61,7 @@ landing notes and the Realms status history, is archived whole as
 ### DOM, scripting and the event model
 
 - [Scripted arena](2026-06-11_gc_arena_dom_plan.md): custom mark-sweep arena; G5 semantic contract partly implemented, broader identity and browser-hosted acceptance open.
-- [Native event dispatch](2026-10-17_native_event_dispatch_plan.md): one dispatch algorithm for native and scripted input; phases 0 to 2 landed, 3 to 5 not started.
+- [Native event dispatch](2026-10-17_native_event_dispatch_plan.md): one dispatch algorithm for native and scripted input; phases 0 to 2 landed, 3 to 5 not started; per-listener microtask checkpoint for task-dispatched events (§8).
 - [Shadow DOM](2026-09-07_shadow_dom_plan.md): landed; `:host-context()`, adopted stylesheets, focus delegation open.
 - [Component model](2026-10-20_component_model_plan.md): reactions and registry validation landed; callback lookup, upgrade order, customized built-ins open.
 - [Parser and scripts](2026-11-03_parser_script_frontier_plan.md): async timing and XML/foreign-script ordering.
@@ -71,14 +72,17 @@ landing notes and the Realms status history, is archived whole as
 - [Accessible names, roles and descriptions](2026-11-03_accessible_names_roles_plan.md): remaining name families, role hooks, dialog projection.
 - [Text boundaries](2026-09-26_text_boundaries_plan.md): Unicode 17 segmentation landed; locale dictionaries and other consumers open.
 - [Forms](2026-10-07_forms_value_validation_submission_plan.md): phases A and B published, checkpoint C accepted; enctype pacing and `submit-file.sub` choices open.
-- [Live authoring](2026-12-07_live_authoring_plan.md): source-preserving edits to a running document, authored handlers and frames; rulings D1 to D29, lanes A1 to B12 defined, none cut.
+- [Live authoring](2026-12-07_live_authoring_plan.md): source-preserving edits, handler rebinding and projected guides in Genet. Graphshell and Inker own the foreign handlers, frames and Djot adapter.
 
 ### Network, workers and platform APIs
 
 - [Fetch and request security](2026-10-20_fetch_request_security_plan.md): P0 and P1 landed; P2 iframe request policy in progress.
 - [XMLHttpRequest](2026-09-07_xhr_plan.md): upload progress and a fresh worker/navigation census open.
+- [IndexedDB](2026-12-08_indexeddb_plan.md): the `genet-idb` engine and the binding on both engines; P1 to P4 in the lane worktree, workers and persistence next.
 - [Streams](2026-11-03_streams_frontier_plan.md): byte streams and BYOB owner.
 - [WebCrypto SubtleCrypto](2026-10-20_webcrypto_subtle_plan.md): P1 and P2 on main; P3 AES ciphers and wrap/unwrap next.
+- [Canvas 2D and OffscreenCanvas](2026-12-07_canvas_2d_offscreen_plan.md): rulings R1 to R11 (CPU reference with policy-gated GPU promotion, raster in netrender sparse surfaces, optional wgpu and classic vello in netrender, `genet-fonts`); no code yet.
+- [WebGL conformance](2026-12-10_webgl_conformance_plan.md): W1 to W10 and acceptance gates D1 to D6. Includes the ranked implementation briefs and independent review gates for remaining gaps.
 - [WebAssembly in pages](2026-11-25_webassembly_pages_plan.md): P1 to P6 landed on both engines; streaming reads whole bodies.
 - [WebRTC mDNS](2026-11-04_webrtc_mdns_plan.md), with the [Firefox restart investigation](2026-11-05_webrtc_firefox_mdns_restart.md) and [resolution trace](2026-11-05_webrtc_firefox_resolution_trace.md): eight Firefox direct-acceptance failures open.
 - [Deferred web-platform lanes](2026-09-07_deferred_web_platform_lanes_scoping.md): research inventory of unplanned lanes and the carry-forward owner table, including the [2026-12-07 carry](2026-09-07_deferred_web_platform_lanes_scoping.md#archive-carry-2026-12-07).
@@ -93,6 +97,7 @@ landing notes and the Realms status history, is archived whole as
 ### Conformance records
 
 - [Web platform WPT census](2026-09-06_web_platform_wpt_census.md): census method and the September baselines.
+- [WebGL conformance census](2026-12-10_webgl_conformance_census.md): matched Linux hardware results, clean regressions and case routing, plus the historical disk survey.
 - [Standards-to-features ledger](2026-09-07_standards_to_features_ledger.md): standards mapped to Genet features.
 
 ## Outside this tree

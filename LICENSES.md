@@ -35,6 +35,7 @@ relicensed, and nothing here receives a Merely copyright line.
 | Path | License | Upstream | Notice files |
 |---|---|---|---|
 | `support/patches/taffy` | MIT | [DioxusLabs/taffy](https://github.com/DioxusLabs/taffy) | `LICENSE.md` in-tree |
+| `support/patches/html5ever` | MIT OR Apache-2.0 | [servo/html5ever 0.40.1](https://github.com/servo/html5ever/tree/d7232d746d3112f08926d169591576bd12fe2fdf/html5ever) | `LICENSE-MIT`, `LICENSE-APACHE` in-tree |
 | `support/patches/parley` | Apache-2.0 OR MIT | [linebender/parley](https://github.com/linebender/parley) | in-tree |
 | `support/patches/gpu-allocator` | MIT OR Apache-2.0 | [Traverse-Research/gpu-allocator](https://github.com/Traverse-Research/gpu-allocator) | in-tree |
 | `support/patches/sonic-rs-0.5.8` | Apache-2.0 | [cloudwego/sonic-rs](https://github.com/cloudwego/sonic-rs) | in-tree |

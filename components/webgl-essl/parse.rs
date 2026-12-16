@@ -16,42 +16,97 @@
 //! [`Parser::eat_keyword`]) live here; submodules read them through
 //! private-but-child-visible Rust scoping rules.
 
-use crate::ast::TranslationUnit;
+use crate::ast::{
+    DEPTH_RANGE, DEPTH_RANGE_DECL, DEPTH_RANGE_FIELDS, DEPTH_RANGE_TYPE, ExternalDecl, MatrixOrder,
+    PrecisionQualifier, StructDecl, StructField, TranslationUnit, TypeKind, TypeSpec,
+};
 use crate::error::{Error, ErrorKind};
 use crate::span::Span;
 use crate::token::{Keyword, Punct, Token, TokenKind};
 
 mod decl;
 mod expr;
+mod invariant;
 mod stmt;
+mod struct_def;
+mod uniform_block;
+
+#[derive(Clone, Copy)]
+enum ScopedName {
+    Structure(u32),
+    Value,
+}
 
 pub fn parse(tokens: Vec<Token>, src_len: usize) -> Result<TranslationUnit, Error> {
-    parse_with_fragment_output_alias(tokens, src_len, false)
+    parse_unit(tokens, src_len, false, None)
 }
 
-/// Parse a fragment shader with WebGL 1's primary draw-buffer alias enabled.
-/// The alias is recognized as an indexed expression, after lexing comments
-/// and whitespace, so the original source and spans remain available.
-pub(crate) fn parse_fragment(tokens: Vec<Token>, src_len: usize) -> Result<TranslationUnit, Error> {
-    parse_with_fragment_output_alias(tokens, src_len, true)
-}
-
-fn parse_with_fragment_output_alias(
+/// A legacy fragment exposes either the single indexed alias or the real
+/// output array. Both forms allow invariant declarations of the built-ins.
+pub(crate) fn parse_fragment(
     tokens: Vec<Token>,
     src_len: usize,
-    fragment_output_alias: bool,
+    draw_buffers: Option<u32>,
+) -> Result<TranslationUnit, Error> {
+    parse_unit(tokens, src_len, true, draw_buffers)
+}
+
+fn parse_unit(
+    tokens: Vec<Token>,
+    src_len: usize,
+    legacy_fragment: bool,
+    draw_buffers: Option<u32>,
 ) -> Result<TranslationUnit, Error> {
     let mut p = Parser {
         tokens,
         idx: 0,
         src_len,
-        fragment_output_alias,
+        fragment_output_alias: legacy_fragment && draw_buffers.is_none(),
+        expression_recursion: 0,
         struct_indices: std::collections::HashMap::new(),
+        struct_scopes: Vec::new(),
+        local_structs: Vec::new(),
+        next_struct_index: 0,
+        uniform_matrix_order: MatrixOrder::default(),
     };
     let start = p.peek_span().start;
     let mut decls = Vec::new();
+    if p.tokens.iter().any(|token| {
+        matches!(&token.kind, TokenKind::Ident(name) if name == DEPTH_RANGE || name == DEPTH_RANGE_TYPE)
+    }) {
+        // Intern the implicit type before authored structures. It participates
+        // in ordinary member access and aggregate copies, not user reflection.
+        let span = DEPTH_RANGE_DECL;
+        p.struct_indices.insert(DEPTH_RANGE_TYPE.into(), 0);
+        p.next_struct_index = 1;
+        decls.push(ExternalDecl::Struct(StructDecl {
+            name: Some(DEPTH_RANGE_TYPE.into()),
+            name_span: None,
+            fields: DEPTH_RANGE_FIELDS
+                .map(|name| StructField {
+                    ty: TypeSpec { kind: TypeKind::Float, span },
+                    precision: Some(PrecisionQualifier::High),
+                    name: name.into(),
+                    name_span: span,
+                    array_length: None,
+                    span,
+                })
+                .into(),
+            span,
+        }));
+    }
+    let mut invariants = Default::default();
     while !p.at_end() {
-        decls.push(p.external_decl()?);
+        if p.eat_keyword(Keyword::Invariant).is_some() {
+            p.invariant_decl(&mut decls, &mut invariants)?;
+            continue;
+        }
+        if !p.file_scope_struct(&mut decls)? {
+            p.external_decl(&mut decls)?;
+        }
+        // Only the declarations' nominal shapes are hoisted. Their names
+        // were resolved under lexical scope while parsing the function.
+        decls.append(&mut p.local_structs);
     }
     Ok(TranslationUnit {
         decls,
@@ -60,6 +115,15 @@ fn parse_with_fragment_output_alias(
         // raw text carried a `#version` directive; the byte-level
         // parser itself does not see that directive.
         version: None,
+        source_map: Default::default(),
+        ext_frag_depth_builtin: false,
+        draw_buffers,
+        broadcast_color: false,
+        invariants,
+        invariant_all: false,
+        ext_shader_texture_lod_builtin: false,
+        oes_standard_derivatives_builtin: false,
+        preprocessor_info: String::new(),
     })
 }
 
@@ -68,11 +132,16 @@ struct Parser {
     idx: usize,
     src_len: usize,
     fragment_output_alias: bool,
+    expression_recursion: usize,
+    uniform_matrix_order: MatrixOrder,
     /// User-defined struct names seen so far at file scope,
     /// mapped to their index in the translation unit's struct
     /// registry (assigned in source order). `type_spec` accepts
     /// any identifier in this map as a user-named struct type.
     struct_indices: std::collections::HashMap<String, u32>,
+    struct_scopes: Vec<std::collections::HashMap<String, ScopedName>>,
+    local_structs: Vec<ExternalDecl>,
+    next_struct_index: u32,
 }
 
 impl Parser {

@@ -187,15 +187,15 @@ void main() {
 }
 
 #[test]
-fn vec2_plus_scalar_add_still_unsupported() {
-    // Component-wise addition between a vec and a scalar requires the
-    // OpFAdd dispatch to handle the broadcast case; the Mul / Div
-    // path has the broadcast (via OpVectorTimesScalar), Add / Sub
-    // still want both sides to be same-shape.
+fn low_level_lowering_does_not_broadcast_a_boolean_into_a_float_vector() {
+    // This entry point does not surface type checker diagnostics.
+    // It must still refuse a scalar outside the vector's element
+    // family rather than trying to form a mixed SPIR-V composite.
+    // The compiler pipeline's positive broadcasts live in float_broadcast.
     let src = r#"
 attribute vec2 a_position;
 void main() {
-    gl_Position = vec4(a_position + 1.0, 0.0, 1.0);
+    gl_Position = vec4(a_position + true, 0.0, 1.0);
 }
 "#;
     let tu = parse_source(src).expect("parse");

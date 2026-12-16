@@ -10,6 +10,34 @@
 use crate::span::Span;
 use crate::token::Keyword;
 
+/// The supported legacy draw-buffer element after parsing its subscript.
+/// Its distinct name preserves which built-in the source actually wrote.
+pub(crate) const LEGACY_FRAG_DATA_ZERO: &str = "gl_FragData[0]";
+pub(crate) const FRAG_DEPTH_EXT: &str = "gl_FragDepthEXT";
+pub(crate) const FRAG_COORD: &str = "gl_FragCoord";
+pub(crate) const FRONT_FACING: &str = "gl_FrontFacing";
+pub(crate) const DEPTH_RANGE: &str = "gl_DepthRange";
+pub(crate) const DEPTH_RANGE_TYPE: &str = "gl_DepthRangeParameters";
+pub(crate) const DEPTH_RANGE_FIELDS: [&str; 3] = ["near", "far", "diff"];
+// No authored identifier can have an empty extent at offset zero.
+pub(crate) const DEPTH_RANGE_DECL: Span = Span { start: 0, end: 0 };
+pub(crate) const DERIVATIVES: [&str; 3] = ["dFdx", "dFdy", "fwidth"];
+
+pub(crate) fn is_derivative(name: &str) -> bool {
+    DERIVATIVES.contains(&name)
+}
+
+mod expressions;
+mod sampler;
+mod structures;
+pub use expressions::{ArithmeticStep, AssignOp, BinOp, Expr, UnaryOp};
+pub(crate) use expressions::{MAX_EXPR_DEPTH, MAX_EXPR_NODES};
+pub use sampler::{SamplerClass, SamplerDimension, SamplerType};
+pub use structures::{
+    MatrixOrder, StructDecl, StructField, UniformBlockDecl, UniformBlockInstance,
+    UniformBlockMember,
+};
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TranslationUnit {
     pub decls: Vec<ExternalDecl>,
@@ -20,9 +48,35 @@ pub struct TranslationUnit {
     /// when no directive is present (caller's stage / spec default
     /// applies).
     pub version: Option<u32>,
+    pub(crate) source_map: crate::preprocess::SourceMap,
+    pub(crate) ext_frag_depth_builtin: bool,
+    pub(crate) draw_buffers: Option<u32>,
+    pub(crate) broadcast_color: bool,
+    pub(crate) ext_shader_texture_lod_builtin: bool,
+    pub(crate) oes_standard_derivatives_builtin: bool,
+    /// Declaration spans, not writes or references to the qualified objects.
+    pub(crate) invariants: std::collections::BTreeMap<String, Span>,
+    pub(crate) invariant_all: bool,
+    pub(crate) preprocessor_info: String,
 }
 
 impl TranslationUnit {
+    pub(crate) fn effective_version(&self) -> u32 {
+        self.version.unwrap_or(100)
+    }
+
+    pub(crate) fn fragment_depth_name(&self) -> Option<&'static str> {
+        match self.effective_version() {
+            300 => Some("gl_FragDepth"),
+            100 if self.ext_frag_depth_builtin => Some(FRAG_DEPTH_EXT),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn derivatives_available(&self) -> bool {
+        self.effective_version() == 300 || self.oes_standard_derivatives_builtin
+    }
+
     /// Last parsed default float precision, matching ESSL declaration order.
     /// Comments and local/inline qualifiers cannot affect this metadata.
     pub fn fragment_float_precision(&self) -> Option<PrecisionQualifier> {
@@ -44,27 +98,14 @@ pub enum ExternalDecl {
     Global(GlobalDecl),
     /// `<return-type> <name>(<params>) { <body> }`
     Function(FunctionDef),
+    /// `<return-type> <name>(<params>);` at file scope.
+    FunctionPrototype(FunctionPrototype),
     /// `struct <name>? { <fields> };` at file scope.
     Struct(StructDecl),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct StructDecl {
-    /// Tag name. `None` is allowed by ESSL when the struct is used
-    /// inline as a type specifier, though the spike's parser always
-    /// expects one here.
-    pub name: Option<String>,
-    pub name_span: Option<Span>,
-    pub fields: Vec<StructField>,
-    pub span: Span,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct StructField {
-    pub ty: TypeSpec,
-    pub name: String,
-    pub name_span: Span,
-    pub span: Span,
+    /// `uniform <block> { <members> } <instance>?;`
+    UniformBlock(UniformBlockDecl),
+    /// `layout(...) uniform;` updates defaults for subsequent blocks.
+    UniformBlockDefaults(Span),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -77,16 +118,25 @@ pub struct PrecisionDecl {
 #[derive(Debug, Clone, PartialEq)]
 pub struct GlobalDecl {
     pub storage: StorageQualifier,
+    /// The ESSL 3.00 explicit input or output location, if declared.
+    pub location: Option<u32>,
+    /// The interpolation modifier on an `in` or `out` declaration.
+    pub interpolation: Option<StorageQualifier>,
     pub precision: Option<PrecisionQualifier>,
     pub ty: TypeSpec,
     pub name: String,
     pub name_span: Span,
+    pub array_length: Option<u32>,
+    /// A nonliteral declaration bound, resolved before linking or storage layout.
+    pub array_length_expr: Option<Expr>,
+    pub init: Option<Expr>,
     pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionDef {
     pub return_ty: TypeSpec,
+    pub precision: Option<PrecisionQualifier>,
     pub name: String,
     pub name_span: Span,
     pub params: Vec<Param>,
@@ -95,10 +145,39 @@ pub struct FunctionDef {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct FunctionPrototype {
+    pub return_ty: TypeSpec,
+    pub precision: Option<PrecisionQualifier>,
+    pub name: String,
+    pub name_span: Span,
+    pub params: Vec<Param>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Param {
     pub ty: TypeSpec,
+    /// The empty string represents an unnamed parameter.
     pub name: String,
+    pub precision: Option<PrecisionQualifier>,
+    pub array_length: Option<Expr>,
+    pub direction: ParamDirection,
+    /// A const input has no writable local copy.
+    pub is_const: bool,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum ParamDirection {
+    In,
+    Out,
+    InOut,
+}
+
+impl ParamDirection {
+    pub(crate) fn writes(self) -> bool {
+        self != Self::In
+    }
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -158,6 +237,7 @@ pub enum TypeKind {
     Void,
     Bool,
     Int,
+    Uint,
     Float,
     Vec2,
     Vec3,
@@ -168,25 +248,99 @@ pub enum TypeKind {
     Ivec2,
     Ivec3,
     Ivec4,
+    Uvec2,
+    Uvec3,
+    Uvec4,
     Mat2,
     Mat3,
     Mat4,
+    Mat2x3,
+    Mat2x4,
+    Mat3x2,
+    Mat3x4,
+    Mat4x2,
+    Mat4x3,
     Sampler2D,
     SamplerCube,
+    Sampler3D,
+    Sampler2DArray,
+    ISampler2D,
+    ISamplerCube,
+    ISampler3D,
+    ISampler2DArray,
+    USampler2D,
+    USamplerCube,
+    USampler3D,
+    USampler2DArray,
+    Sampler2DShadow,
+    SamplerCubeShadow,
+    Sampler2DArrayShadow,
     /// A user-declared struct, identified by its index in the
     /// translation unit's struct registry (the order in which
     /// `struct Foo {...};` external decls appear in the source).
     /// The field list is on the corresponding
     /// [`StructDecl`] in `tu.decls`.
     Struct(u32),
+    /// A named interface block instance, only usable to access its members.
+    UniformBlock(u32),
 }
 
 impl TypeKind {
+    pub(crate) fn is_unsigned(self) -> bool {
+        matches!(self, Self::Uint | Self::Uvec2 | Self::Uvec3 | Self::Uvec4)
+    }
+
+    /// The column and row count of a matrix, in ESSL's column-major order.
+    pub fn matrix_dimensions(self) -> Option<(u32, u32)> {
+        Some(match self {
+            Self::Mat2 => (2, 2),
+            Self::Mat3 => (3, 3),
+            Self::Mat4 => (4, 4),
+            Self::Mat2x3 => (2, 3),
+            Self::Mat2x4 => (2, 4),
+            Self::Mat3x2 => (3, 2),
+            Self::Mat3x4 => (3, 4),
+            Self::Mat4x2 => (4, 2),
+            Self::Mat4x3 => (4, 3),
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn matrix_kind(columns: u32, rows: u32) -> Option<Self> {
+        Some(match (columns, rows) {
+            (2, 2) => Self::Mat2,
+            (3, 3) => Self::Mat3,
+            (4, 4) => Self::Mat4,
+            (2, 3) => Self::Mat2x3,
+            (2, 4) => Self::Mat2x4,
+            (3, 2) => Self::Mat3x2,
+            (3, 4) => Self::Mat3x4,
+            (4, 2) => Self::Mat4x2,
+            (4, 3) => Self::Mat4x3,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn float_vector(width: u32) -> Option<Self> {
+        Some(match width {
+            2 => Self::Vec2,
+            3 => Self::Vec3,
+            4 => Self::Vec4,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn matrix_column(self) -> Option<Self> {
+        let (_, rows) = self.matrix_dimensions()?;
+        Self::float_vector(rows)
+    }
+
     pub fn from_keyword(k: Keyword) -> Option<Self> {
         Some(match k {
             Keyword::Void => Self::Void,
             Keyword::Bool => Self::Bool,
             Keyword::Int => Self::Int,
+            Keyword::Uint => Self::Uint,
             Keyword::Float => Self::Float,
             Keyword::Vec2 => Self::Vec2,
             Keyword::Vec3 => Self::Vec3,
@@ -197,12 +351,19 @@ impl TypeKind {
             Keyword::Ivec2 => Self::Ivec2,
             Keyword::Ivec3 => Self::Ivec3,
             Keyword::Ivec4 => Self::Ivec4,
+            Keyword::Uvec2 => Self::Uvec2,
+            Keyword::Uvec3 => Self::Uvec3,
+            Keyword::Uvec4 => Self::Uvec4,
             Keyword::Mat2 => Self::Mat2,
             Keyword::Mat3 => Self::Mat3,
             Keyword::Mat4 => Self::Mat4,
-            Keyword::Sampler2D => Self::Sampler2D,
-            Keyword::SamplerCube => Self::SamplerCube,
-            _ => return None,
+            Keyword::Mat2x3 => Self::Mat2x3,
+            Keyword::Mat2x4 => Self::Mat2x4,
+            Keyword::Mat3x2 => Self::Mat3x2,
+            Keyword::Mat3x4 => Self::Mat3x4,
+            Keyword::Mat4x2 => Self::Mat4x2,
+            Keyword::Mat4x3 => Self::Mat4x3,
+            _ => return Self::from_sampler_keyword(k),
         })
     }
 }
@@ -223,6 +384,11 @@ pub enum Stmt {
     },
     /// `<type> <name>[ = <init>];` at block scope.
     Decl(LocalDecl),
+    /// Multiple names declared by one type, in the enclosing scope.
+    DeclList {
+        declarations: Vec<LocalDecl>,
+        span: Span,
+    },
     /// `{ <stmts> }` as a statement (compound).
     Block(Block),
     /// `if (<cond>) <then> [else <else_>]`
@@ -300,7 +466,8 @@ impl Stmt {
             | Stmt::Discard { span }
             | Stmt::Switch { span, .. }
             | Stmt::Case { span, .. }
-            | Stmt::Default { span } => *span,
+            | Stmt::Default { span }
+            | Stmt::DeclList { span, .. } => *span,
             Stmt::Decl(d) => d.span,
             Stmt::Block(b) => b.span,
         }
@@ -314,6 +481,7 @@ impl Stmt {
 pub enum ForInit {
     Empty,
     Decl(LocalDecl),
+    DeclList(Vec<LocalDecl>),
     Expr(Expr),
 }
 
@@ -324,154 +492,7 @@ pub struct LocalDecl {
     pub ty: TypeSpec,
     pub name: String,
     pub name_span: Span,
+    pub array_length: Option<Expr>,
     pub init: Option<Expr>,
     pub span: Span,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Expr {
-    IntLit {
-        value: i64,
-        span: Span,
-    },
-    FloatLit {
-        value: f64,
-        span: Span,
-    },
-    BoolLit {
-        value: bool,
-        span: Span,
-    },
-    Ident {
-        name: String,
-        span: Span,
-    },
-    /// `callee(arg, arg, ...)`. ESSL constructors (`vec4(...)`) and function
-    /// calls share this shape; the validator distinguishes them later via
-    /// the type/symbol table.
-    Call {
-        callee: String,
-        callee_span: Span,
-        args: Vec<Expr>,
-        span: Span,
-    },
-    /// `<lhs> = <rhs>`, `<lhs> += <rhs>`, etc.
-    Assign {
-        op: AssignOp,
-        lhs: Box<Expr>,
-        rhs: Box<Expr>,
-        span: Span,
-    },
-    /// `<lhs> <op> <rhs>`. Arithmetic, comparison, logical.
-    Binary {
-        op: BinOp,
-        lhs: Box<Expr>,
-        rhs: Box<Expr>,
-        span: Span,
-    },
-    /// `<op> <expr>` for prefix ops, or `<expr> <op>` for postfix
-    /// `++` / `--`. The validator enforces the prefix-vs-postfix
-    /// difference on the same `UnaryOp` enum.
-    Unary {
-        op: UnaryOp,
-        expr: Box<Expr>,
-        span: Span,
-    },
-    /// `<base>.<field>`. ESSL swizzles (`.xyz`) and struct field access
-    /// both lower to this; the validator picks an interpretation by
-    /// inspecting `base`'s type.
-    Member {
-        base: Box<Expr>,
-        field: String,
-        field_span: Span,
-        span: Span,
-    },
-    /// `<base>[<index>]` — array or vector subscript.
-    Index {
-        base: Box<Expr>,
-        index: Box<Expr>,
-        span: Span,
-    },
-    /// `<cond> ? <then> : <else_>`. Right-associative; precedence sits
-    /// between assignment (looser) and logical-or (tighter).
-    Ternary {
-        cond: Box<Expr>,
-        then: Box<Expr>,
-        else_: Box<Expr>,
-        span: Span,
-    },
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum AssignOp {
-    Assign,
-    AddAssign,
-    SubAssign,
-    MulAssign,
-    DivAssign,
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum UnaryOp {
-    /// `-x`
-    Neg,
-    /// `+x` (rare but ESSL allows it)
-    Pos,
-    /// `!x`
-    Not,
-    /// `~x` — bitwise complement. ESSL 3.00 only on integer operands.
-    BitNot,
-    /// `++x`
-    PreInc,
-    /// `--x`
-    PreDec,
-    /// `x++`
-    PostInc,
-    /// `x--`
-    PostDec,
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum BinOp {
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Rem,
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    LogAnd,
-    LogOr,
-    /// `<<` — left shift. ESSL 3.00 only.
-    Shl,
-    /// `>>` — right shift. ESSL 3.00 only.
-    Shr,
-    /// `&` — bitwise AND. ESSL 3.00 only.
-    BitAnd,
-    /// `|` — bitwise OR. ESSL 3.00 only.
-    BitOr,
-    /// `^` — bitwise XOR. ESSL 3.00 only.
-    BitXor,
-}
-
-impl Expr {
-    pub fn span(&self) -> Span {
-        match self {
-            Expr::IntLit { span, .. }
-            | Expr::FloatLit { span, .. }
-            | Expr::BoolLit { span, .. }
-            | Expr::Ident { span, .. }
-            | Expr::Call { span, .. }
-            | Expr::Assign { span, .. }
-            | Expr::Binary { span, .. }
-            | Expr::Unary { span, .. }
-            | Expr::Member { span, .. }
-            | Expr::Index { span, .. }
-            | Expr::Ternary { span, .. } => *span,
-        }
-    }
 }

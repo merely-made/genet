@@ -13,6 +13,9 @@
 
 use super::*;
 
+mod columns;
+mod spanners;
+
 /// The leaf measure callback, type-erased.
 ///
 /// Erased on purpose (2026-09-02). Taken by value as a type parameter, every
@@ -43,6 +46,7 @@ pub(in crate::taffy_adapter) struct AlgorithmRun<'a> {
     pub(in crate::taffy_adapter) fixed_leaf_intrinsics_enabled: bool,
     pub(in crate::taffy_adapter) record_column_lines: bool,
     pub(in crate::taffy_adapter) column_block_limit: Option<f32>,
+    pub(in crate::taffy_adapter) column_block_start: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -339,9 +343,11 @@ impl AlgorithmRun<'_> {
         line_constraints: Option<FloatLineConstraints>,
         nested_float_state: Option<FloatContextState>,
     ) -> LayoutOutput {
-        if line_constraints.is_some() || nested_float_state.is_some() {
-            // Float geometry is not represented in Taffy's cache key. Force
-            // the nested subtree through the caller on the final pass.
+        if line_constraints.is_some() || nested_float_state.is_some()
+            || self.tree.nodes[child.index()].span_slice.previous.is_some()
+        {
+            // Earlier ancestor slices and float geometry are not represented
+            // in the cache key. Recompute with this pass's preceding sizes.
             self.tree.nodes[child.index()].cache.clear();
         }
         let previous_line_constraints =
@@ -1259,7 +1265,11 @@ impl AlgorithmRun<'_> {
         // contents. The regular Livery block style records only properties
         // authored on the item itself, so retain that parent-derived fact for
         // the narrow Buckram route above.
-        style.establishes_bfc |= measured_content_flex_item;
+        let current = &self.tree.nodes[node_index];
+        let spanner = current.spans_columns && current.parent.is_some_and(|parent| {
+            self.tree.nodes[parent.index()].columns.is_some()
+        });
+        style.establishes_bfc |= measured_content_flex_item || spanner;
         let is_layout_root = self.tree.nodes[node_index].parent.is_none();
         let mut orthogonal_shrink_to_fit_root = None;
         if let Some(deferral) = style.deferral() {
@@ -1354,6 +1364,17 @@ impl AlgorithmRun<'_> {
             )
         });
         let mut outer_logical = logical_optional_size(style.flow, outer);
+        // Only the final slice resolves the original preferred block size.
+        // Earlier slices consumed unbalanced content, excluding the spanners
+        // themselves and their margins.
+        let split = self.tree.nodes[node_index].span_slice;
+        let consumed = split.previous.map_or(0.0, |previous| {
+            self.tree.nodes[previous.index()].span_slice.consumed
+        });
+        if consumed > 0.0 && let Some(block) = &mut outer_logical.block {
+            let edges = style.flow.logical_sides(padding_border);
+            *block = (*block - consumed).max(edges.block_start + edges.block_end);
+        }
         // A table wrapper box that nobody else sized (a layout root or an
         // out-of-flow root) takes its grid's border-edge inline size rather
         // than filling the available space.
@@ -1410,9 +1431,8 @@ impl AlgorithmRun<'_> {
                     .max(0.0)
             })
             .ok_or(BlockDeferral::IndefiniteInlineSize)?;
-        let columns = self.tree.nodes[node_index].columns.filter(|input| {
-            input.direct_inline.is_none() && self.supports_column_children(node, style.flow)
-        });
+        let columns = self.tree.nodes[node_index].columns
+            .filter(|input| input.direct_inline.is_none());
         let tracks = columns.and_then(|input| {
             crate::ColumnTracks::resolve(
                 container_inline,
@@ -1420,7 +1440,7 @@ impl AlgorithmRun<'_> {
                 input.count,
                 input.width,
             )
-        });
+        }).filter(|tracks| self.supports_column_children(node, style.flow, tracks.inline_size));
         style.establishes_bfc |= tracks.is_some();
         let content_inline = tracks.map_or(container_inline, |tracks| tracks.inline_size);
         let content_block = outer_logical.block.map(|size| {
@@ -1438,6 +1458,7 @@ impl AlgorithmRun<'_> {
             return Err(deferral);
         }
         let outer_column_limit = self.column_block_limit;
+        let outer_column_start = self.column_block_start;
         if let Some(block) = tracks.and(content_block) {
             self.column_block_limit =
                 Some(outer_column_limit.map_or(block, |outer| outer.min(block)));
@@ -1465,8 +1486,17 @@ impl AlgorithmRun<'_> {
         );
         let children = self.tree.nodes[node_index].children.clone();
         let mut placed_children = Vec::with_capacity(children.len());
+        let mut boundaries = Vec::new();
+        let mut spanning = false;
         for (order, child) in children.into_iter().enumerate() {
-            let child_style = self.tree.nodes[child.index()].block_style;
+            let spans = tracks.is_some() && self.tree.nodes[child.index()].spans_columns;
+            if spans != spanning {
+                boundaries.push((order, formatting_context.finish_column_section()));
+                spanning = spans;
+            }
+            let content_inline = if spans { container_inline } else { content_inline };
+            let mut child_style = self.tree.nodes[child.index()].block_style;
+            child_style.establishes_bfc |= spans;
             let child_containing_block_size =
                 logical_optional_size(child_style.flow, content_physical).block;
             let inline = if self.tree.nodes[child.index()].intrinsic_shrink_to_fit_enabled {
@@ -1526,6 +1556,20 @@ impl AlgorithmRun<'_> {
                 ),
                 false,
             );
+            if self.column_block_limit.is_some() {
+                // A nested column owner may begin partway down an outer
+                // track, after siblings or intervening padding and margins.
+                let parent_start = if tracks.is_some() {
+                    0.0
+                } else {
+                    outer_column_start + content_padding_border.block_start
+                };
+                self.column_block_start = parent_start + formatting_context
+                    .hypothetical_in_flow_block_start(child_style, provisional_margin_state);
+                if self.tree.nodes[child.index()].columns.is_some() {
+                    self.tree.nodes[child.index()].cache.clear();
+                }
+            }
             let avoids_floats = child_style.float == FloatSide::None
                 && self.tree.nodes[child.index()].float_avoidance_enabled
                 && formatting_context.float_exclusion_count() != 0;
@@ -1813,8 +1857,25 @@ impl AlgorithmRun<'_> {
             let mut runs = Vec::new();
             let nested = std::iter::successors(self.tree.nodes[node_index].parent, |id| {
                 self.tree.nodes[id.index()].parent
-            })
-            .any(|id| self.tree.nodes[id.index()].columns.is_some());
+            }).any(|id| self.tree.nodes[id.index()].columns.is_some());
+            if !boundaries.is_empty() {
+                let mut layout = crate::BlockColumnLayout::new(
+                    tracks, runs, content_block, columns.fill,
+                    style.flow.physical_size(LogicalSize {
+                        inline: content_inline,
+                        block: used_content_block,
+                    }),
+                    crate::PhysicalOffset { x: padding_border.left, y: padding_border.top },
+                    container_inline,
+                    content_padding_border,
+                );
+                boundaries.push((placed_children.len(), used_content_block));
+                self.format_column_sections(
+                    &mut layout, &mut placed_children, style.flow, content_block,
+                    outer_column_limit.map(|limit| (limit, outer_column_start)), boundaries,
+                );
+                return layout;
+            }
             self.collect_column_siblings(
                 placed_children
                     .iter()
@@ -1824,27 +1885,19 @@ impl AlgorithmRun<'_> {
                 nested,
                 &mut runs,
             );
-            use crate::multicol::{ColumnRun, ColumnRunKind};
-            runs.sort_by(|a, b| a.start.total_cmp(&b.start));
-            let mut merged: Vec<ColumnRun> = Vec::with_capacity(runs.len());
-            for run in runs {
-                if let Some(last) = merged.last_mut()
-                    && run.start < last.end
-                {
-                    last.end = last.end.max(run.end);
-                    last.kind = ColumnRunKind::Atomic;
-                } else {
-                    merged.push(run);
-                }
-            }
+            let merged = spanners::merge_runs(runs);
             let natural = merged
                 .last()
                 .map_or(used_content_block, |last| last.end.max(used_content_block));
+            let max = if style.flow.is_horizontal() {style.max_size.height} else {style.max_size.width};
+            let limit = content_block.or_else(|| {
+                let decoration = content_padding_border.block_start + content_padding_border.block_end;
+                let max = clamp_outer_dimension(natural + decoration, BlockSizeValue::Auto, max,
+                    own_parent.block, decoration, style.box_sizing);
+                (max < natural + decoration).then_some((max - decoration).max(0.0))
+            });
             crate::BlockColumnLayout::new(
-                tracks,
-                merged,
-                content_block,
-                columns.fill,
+                tracks, merged, limit, columns.fill,
                 style.flow.physical_size(LogicalSize {
                     inline: content_inline,
                     block: natural,
@@ -1885,19 +1938,24 @@ impl AlgorithmRun<'_> {
         } else {
             (style.min_size.width, style.max_size.width)
         };
-        let final_block = outer_logical
-            .block
-            .map(|size| direct_extent.unwrap_or(size))
-            .unwrap_or_else(|| {
-                clamp_outer_dimension(
-                    direct_extent.unwrap_or(auto_outer_block),
-                    minimum_block,
-                    maximum_block,
-                    own_parent.block,
-                    content_padding_border.block_start + content_padding_border.block_end,
-                    style.box_sizing,
-                )
-            });
+        let final_block = outer_logical.block.map(|size| direct_extent.unwrap_or(size)).unwrap_or_else(|| {
+            clamp_outer_dimension(
+                direct_extent.unwrap_or(auto_outer_block),
+                minimum_block,
+                maximum_block,
+                own_parent.block,
+                content_padding_border.block_start + content_padding_border.block_end,
+                style.box_sizing,
+            )
+        });
+        if split.following {
+            let decoration = content_padding_border.block_start + content_padding_border.block_end;
+            let used = match style.box_sizing {
+                BlockBoxSizing::ContentBox => (final_block - decoration).max(0.0),
+                BlockBoxSizing::BorderBox => final_block,
+            };
+            self.tree.nodes[node_index].span_slice.consumed = consumed + used;
+        }
         let final_size = style.flow.physical_size(LogicalSize {
             inline: outer_logical
                 .inline
@@ -1917,9 +1975,16 @@ impl AlgorithmRun<'_> {
             |columns| columns.source_size,
         );
         for child in placed_children {
-            let rect = style
-                .flow
-                .physical_rect(child.logical_rect, final_content_box);
+            let containing = if tracks.is_some() && self.tree.nodes[child.child.index()].spans_columns {
+                style.flow.physical_size(LogicalSize {
+                    inline: container_inline,
+                    block: (final_block - content_padding_border.block_start
+                        - content_padding_border.block_end).max(0.0),
+                })
+            } else {
+                final_content_box
+            };
+            let rect = style.flow.physical_rect(child.logical_rect, containing);
             let mut child_layout = Layout::with_order(child.order);
             child_layout.location = taffy::Point {
                 x: padding_border.left + rect.x,
@@ -1955,182 +2020,6 @@ impl AlgorithmRun<'_> {
         Ok(LayoutOutput::from_outer_size(final_size))
     }
 
-    fn supports_column_children(&self, node: AlgorithmNodeId, flow: FlowAxes) -> bool {
-        let mut pending = self.tree.nodes[node.index()].children.clone();
-        while let Some(id) = pending.pop() {
-            let child = &self.tree.nodes[id.index()];
-            if child.kind == AlgorithmKind::Hidden {
-                continue;
-            }
-            if child.block_style.is_out_of_flow()
-                || child.block_style.float != FloatSide::None
-                || child.block_style.flow.is_horizontal() != flow.is_horizontal()
-                || !matches!(child.kind, AlgorithmKind::Block | AlgorithmKind::Leaf)
-            {
-                return false;
-            }
-            pending.extend(child.children.iter().copied());
-        }
-        true
-    }
-
-    fn collect_column_siblings(
-        &self,
-        siblings: impl IntoIterator<Item = (AlgorithmNodeId, LogicalRect)>,
-        flow: FlowAxes,
-        keep_avoided_breaks: bool,
-        nested: bool,
-        out: &mut Vec<crate::multicol::ColumnRun>,
-    ) {
-        let mut avoid_next = false;
-        let first = out.len();
-        for (id, rect) in siblings {
-            let current = out.len();
-            self.collect_column_runs(id, rect, flow, keep_avoided_breaks, nested, out);
-            if out.len() == current || !keep_avoided_breaks {
-                continue;
-            }
-            let avoidance = self.tree.nodes[id.index()].column_break_avoidance;
-            if current > first && (avoid_next || avoidance.before) {
-                let next = out.remove(current);
-                let previous = &mut out[current - 1];
-                previous.start = previous.start.min(next.start);
-                previous.end = previous.end.max(next.end);
-                previous.kind = crate::multicol::ColumnRunKind::Atomic;
-            }
-            avoid_next = avoidance.after;
-        }
-    }
-
-    fn collect_column_runs(
-        &self,
-        id: AlgorithmNodeId,
-        rect: LogicalRect,
-        flow: FlowAxes,
-        keep_avoided_breaks: bool,
-        nested: bool,
-        out: &mut Vec<crate::multicol::ColumnRun>,
-    ) {
-        crate::box_tree::with_box_tree_stack(|| {
-            self.collect_column_runs_on_this_stack(
-                id,
-                rect,
-                flow,
-                keep_avoided_breaks,
-                nested,
-                out,
-            );
-        });
-    }
-
-    fn collect_column_runs_on_this_stack(
-        &self,
-        id: AlgorithmNodeId,
-        rect: LogicalRect,
-        flow: FlowAxes,
-        keep_avoided_breaks: bool,
-        nested: bool,
-        out: &mut Vec<crate::multicol::ColumnRun>,
-    ) {
-        use crate::multicol::{ColumnRun, ColumnRunKind};
-        let node = &self.tree.nodes[id.index()];
-        if node.kind == AlgorithmKind::Hidden || rect.block_size <= 0.0 {
-            return;
-        }
-        let run = |kind| ColumnRun {
-            start: rect.block_start,
-            end: rect.block_start + rect.block_size,
-            kind,
-        };
-        if node.column_break_avoidance.inside {
-            out.push(run(ColumnRunKind::Atomic));
-            return;
-        }
-        if let Some(layout) = node.column_layout.as_ref()
-            && let Some((_, breaks)) = layout.direct_outer_breaks().split_last()
-        {
-            let mut start = rect.block_start;
-            let rect_end = rect.block_start + rect.block_size;
-            for &offset in breaks {
-                let end = rect.block_start + offset;
-                if end >= rect_end {
-                    break;
-                }
-                out.push(ColumnRun {
-                    start,
-                    end,
-                    kind: ColumnRunKind::Atomic,
-                });
-                start = end;
-            }
-            out.push(ColumnRun {
-                start,
-                end: rect_end,
-                kind: ColumnRunKind::Atomic,
-            });
-            return;
-        }
-        if !node.column_lines.lines.is_empty() {
-            out.extend(
-                node.column_lines
-                    .lines
-                    .iter()
-                    .map(|(start, end)| ColumnRun {
-                        start: rect.block_start + start,
-                        end: rect.block_start + end,
-                        kind: ColumnRunKind::Atomic,
-                    }),
-            );
-            return;
-        }
-        if node.columns.is_some() || node.children.is_empty() || node.block_style.establishes_bfc {
-            let kind = if node
-                .column_layout
-                .as_ref()
-                .is_some_and(|layout| !layout.plan.columns.is_empty())
-            {
-                ColumnRunKind::Nested
-            } else if nested
-                && node.columns.is_none()
-                && !node.has_context
-                && !node.block_style.establishes_bfc
-            {
-                ColumnRunKind::Divisible
-            } else {
-                ColumnRunKind::Atomic
-            };
-            out.push(run(kind));
-            return;
-        }
-        let parent = flow.physical_size(LogicalSize {
-            inline: rect.inline_size,
-            block: rect.block_size,
-        });
-        let first = out.len();
-        let children = node.children.iter().map(|&child| {
-            let child_layout = self.tree.nodes[child.index()].unrounded_layout;
-            let mut child_rect = flow.logical_rect(
-                PhysicalRect {
-                    x: child_layout.location.x,
-                    y: child_layout.location.y,
-                    width: child_layout.size.width,
-                    height: child_layout.size.height,
-                },
-                parent,
-            );
-            child_rect.block_start += rect.block_start;
-            (child, child_rect)
-        });
-        self.collect_column_siblings(children, flow, keep_avoided_breaks, nested, out);
-        if first == out.len() {
-            out.push(run(ColumnRunKind::Atomic));
-        } else {
-            out[first].start = out[first].start.min(rect.block_start);
-            let last = out.last_mut().expect("a descendant supplied a column run");
-            last.end = last.end.max(rect.block_start + rect.block_size);
-        }
-    }
-
     /// The one entry every level of the layout computation passes through: the
     /// backend recurses into children by calling back here
     /// (`compute_child_layout` / `compute_block_child_layout` /
@@ -2146,6 +2035,7 @@ impl AlgorithmRun<'_> {
         crate::box_tree::with_box_tree_stack(move || {
             let previous = self.record_column_lines;
             let column_block_limit = self.column_block_limit;
+            let column_block_start = self.column_block_start;
             self.record_column_lines |= self.tree.nodes
                 [AlgorithmNodeId::from_taffy(node_id).index()]
             .columns
@@ -2153,6 +2043,7 @@ impl AlgorithmRun<'_> {
             let output = self.compute_node_on_this_stack(node_id, inputs, block_context);
             self.record_column_lines = previous;
             self.column_block_limit = column_block_limit;
+            self.column_block_start = column_block_start;
             output
         })
     }
@@ -2210,7 +2101,11 @@ impl AlgorithmRun<'_> {
                 // children: recursing would overwrite the table algorithm's
                 // own result with a backend guess.
                 AlgorithmKind::Table => {
-                    let size = tree.tree.nodes[node_index].final_layout.size;
+                    let grid = &mut tree.tree.nodes[node_index];
+                    let mut size = grid.final_layout.size;
+                    if let Some(rows) = grid.table_rows.as_deref_mut() {
+                        size.height = rows.layout(tree.column_block_limit, tree.column_block_start);
+                    }
                     LayoutOutput::from_outer_size(size)
                 },
                 AlgorithmKind::Leaf => {

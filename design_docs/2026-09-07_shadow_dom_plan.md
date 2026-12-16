@@ -555,7 +555,7 @@ Named, not silently deferred:
     behavior stays open.
 11. **The accessibility projection does not enter shadow trees** (added
     2026-10-14; Mere app composition brief, ruling AC8, at
-    `mere/design_docs/cambium_docs/research/2026-10-06_app_composition_brief.md`
+    `cambium/design_docs/cambium_docs/research/2026-10-06_app_composition_brief.md`
     §12). `projection_walk` in `components/genet-render/src/a11y.rs` (line 774
     at `b6bfbeb5`) recurses through `dom_children`. A shadow root is not a DOM
     child of its host. So shadow-tree content never reaches the AccessKit

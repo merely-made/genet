@@ -452,7 +452,7 @@ fn first_by_local_tag(dom: &ScriptedDom, root: NodeId, tag: &str) -> Option<Node
     None
 }
 
-/// `__documentBody(scope)` → the first `<body>` under `scope`, or `undefined`.
+/// `__documentBody(scope)` → the HTML root's first body or frameset child.
 pub(crate) struct DocumentBody;
 impl<E: ScriptEngine> NativeFn<E> for DocumentBody {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -460,11 +460,7 @@ impl<E: ScriptEngine> NativeFn<E> for DocumentBody {
         let Some(root) = cx.owned_node(&scope)? else {
             return Ok(cx.undefined());
         };
-        match with_dom::<E, _>(cx, |dom| {
-            first_by_local_tag(dom, root.id(), "body")
-        })
-        .flatten()
-        {
+        match root.with_dom(|dom| super::body_load::document_body(dom, root.id())) {
             Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),
             None => Ok(cx.undefined()),
         }

@@ -1,0 +1,309 @@
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
+
+//! Focus decisions on a live tree. The caller owns the current pointer and
+//! runs listeners between decisions; no DOM borrow crosses a callback.
+use genet_scripted_dom::{NodeId, ScriptedDom};
+use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
+use std::collections::{HashMap, HashSet};
+
+pub struct FocusScope<'a> {
+    dom: &'a ScriptedDom,
+    root: NodeId,
+}
+
+impl<'a> FocusScope<'a> {
+    pub fn new(dom: &'a ScriptedDom, root: NodeId) -> Self {
+        Self { dom, root }
+    }
+    fn tag(&self, id: NodeId) -> &str {
+        self.dom
+            .element_name(id)
+            .map(|name| name.local.as_str())
+            .unwrap_or("")
+    }
+    fn attr(&self, id: NodeId, name: &str) -> Option<&str> {
+        self.dom
+            .attribute(id, &Namespace::default(), &LocalName::from(name))
+    }
+    fn explicit(&self, id: NodeId) -> Option<i32> {
+        let s = self
+            .attr(id, "tabindex")?
+            .trim_start_matches(|c: char| c.is_ascii_whitespace());
+        let digits = s.strip_prefix(['-', '+']).unwrap_or(s);
+        let n = digits.bytes().take_while(u8::is_ascii_digit).count();
+        if n == 0 {
+            return None;
+        }
+        Some(s[..s.len() - digits.len() + n].parse().unwrap_or(0))
+    }
+    fn editable(&self, node: NodeId) -> bool {
+        self.attr(node, "contenteditable").is_some_and(|v| {
+            v.is_empty()
+                || v.eq_ignore_ascii_case("true")
+                || v.eq_ignore_ascii_case("plaintext-only")
+        })
+    }
+    fn first_summary(&self, details: NodeId) -> Option<NodeId> {
+        self.dom
+            .dom_children(details)
+            .find(|&child| self.tag(child) == "summary")
+    }
+    fn intrinsic(&self, id: NodeId) -> bool {
+        self.editable(id)
+            || match self.tag(id) {
+                "input" => !self
+                    .attr(id, "type")
+                    .is_some_and(|s| s.eq_ignore_ascii_case("hidden")),
+                "button" | "textarea" | "select" | "iframe" | "object" | "embed" => true,
+                "a" | "area" => self.attr(id, "href").is_some(),
+                "audio" | "video" => self.attr(id, "controls").is_some(),
+                "summary" => self
+                    .dom
+                    .parent(id)
+                    .is_some_and(|p| self.tag(p) == "details" && self.first_summary(p) == Some(id)),
+                _ => false,
+            }
+    }
+    pub fn tab_index(&self, id: NodeId) -> i32 {
+        // IDL defaults are not the focusability test: an anchor without a
+        // link and a hidden input report zero, an editing host reports -1.
+        self.explicit(id).unwrap_or_else(|| match self.tag(id) {
+            "a" | "area" | "button" | "frame" | "iframe" | "input" | "object" | "select"
+            | "textarea" => 0,
+            "summary" if self.intrinsic(id) => 0,
+            _ => -1,
+        })
+    }
+    fn parent(&self, id: NodeId) -> Option<NodeId> {
+        self.dom
+            .assigned_slot_of(id)
+            .or_else(|| self.dom.parent(id))
+            .or_else(|| self.dom.shadow_host_of(id))
+    }
+    fn hidden(&self, id: NodeId) -> bool {
+        self.attr(id, "hidden").is_some()
+            || self.attr(id, "inert").is_some()
+            || (self.tag(id) == "dialog" && self.attr(id, "open").is_none())
+            || self.attr(id, "style").is_some_and(|style| {
+                style.split(';').any(|part| {
+                    let Some((prop, value)) = part.split_once(':') else {
+                        return false;
+                    };
+                    let v = value.split('!').next().unwrap_or("").trim();
+                    (prop.trim().eq_ignore_ascii_case("display") && v.eq_ignore_ascii_case("none"))
+                        || (prop.trim().eq_ignore_ascii_case("visibility")
+                            && (v.eq_ignore_ascii_case("hidden")
+                                || v.eq_ignore_ascii_case("collapse")))
+                        || (prop.trim().eq_ignore_ascii_case("content-visibility")
+                            && v.eq_ignore_ascii_case("hidden"))
+                })
+            })
+    }
+    pub fn available(&self, mut id: NodeId) -> bool {
+        if !self.dom.is_live(id)
+            || self.dom.kind(id) != NodeKind::Element
+            || self.dom.form_control_is_disabled(id) == Some(true)
+            || self.tag(id) == "input"
+                && self
+                    .attr(id, "type")
+                    .is_some_and(|s| s.eq_ignore_ascii_case("hidden"))
+        {
+            return false;
+        }
+        loop {
+            if self.dom.kind(id) == NodeKind::Element && self.hidden(id) {
+                return false;
+            }
+            if id == self.root {
+                return true;
+            }
+            let Some(p) = self.parent(id) else {
+                return false;
+            };
+            if self.dom.parent(id) == Some(p) && self.dom.shadow_root_of(p).is_some() {
+                return false;
+            }
+            if self.tag(p) == "details"
+                && self.attr(p, "open").is_none()
+                && self.first_summary(p) != Some(id)
+            {
+                return false;
+            }
+            id = p;
+        }
+    }
+    pub fn focusable(&self, id: NodeId) -> bool {
+        self.available(id) && (self.intrinsic(id) || self.explicit(id).is_some())
+    }
+    fn delegates(&self, id: NodeId) -> bool {
+        self.dom
+            .shadow_root_of(id)
+            .and_then(|root| self.dom.shadow_init(root))
+            .is_some_and(|init| init.delegates_focus)
+    }
+    pub fn resolve(&self, id: NodeId) -> Option<NodeId> {
+        // Even a non-rendered label can nominate a rendered control. An
+        // explicit tabindex only takes precedence if the label can focus.
+        if self.dom.is_live(id) && self.tag(id) == "label" && !self.focusable(id) {
+            return self.dom.label_control(id).filter(|&c| self.focusable(c));
+        }
+        if !self.available(id) {
+            return None;
+        }
+        if self.delegates(id) {
+            return self
+                .descendants(id)
+                .find(|&child| self.focusable(child) && !self.delegates(child));
+        }
+        (self.intrinsic(id) || self.explicit(id).is_some()).then_some(id)
+    }
+    pub fn pointer(&self, mut id: NodeId) -> Option<NodeId> {
+        loop {
+            if let Some(found) = self.resolve(id) {
+                return Some(found);
+            }
+            if id == self.root {
+                return None;
+            }
+            id = self.parent(id)?;
+        }
+    }
+    fn descendants(&self, root: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        let mut stack: Vec<_> = self.dom.flat_children(root).collect();
+        stack.reverse();
+        std::iter::from_fn(move || {
+            let node = stack.pop()?;
+            let end = stack.len();
+            stack.extend(self.dom.flat_children(node));
+            stack[end..].reverse();
+            Some(node)
+        })
+    }
+    pub fn autofocus(&self) -> Option<NodeId> {
+        self.dom
+            .autofocus_candidates()
+            .iter()
+            .copied()
+            .find_map(|id| {
+                if !self.dom.is_live(id) || self.attr(id, "autofocus").is_none() {
+                    return None;
+                }
+                // Dialog and popover descendants belong to their own autofocus
+                // scopes, even when their containers are currently open.
+                let mut ancestor = id;
+                while ancestor != self.root {
+                    ancestor = self
+                        .dom
+                        .parent(ancestor)
+                        .or_else(|| self.dom.shadow_host_of(ancestor))?;
+                    if self.tag(ancestor) == "dialog" || self.attr(ancestor, "popover").is_some() {
+                        return None;
+                    }
+                }
+                self.resolve(id)
+            })
+    }
+    /// Positive tabindex first, preserving tree order within each priority.
+    /// Shadow hosts and slots insert their own ordered scope at their position.
+    fn scope(&self, root: NodeId, stack: &mut Vec<(i32, NodeId, bool)>) {
+        let mut items = Vec::new();
+        let mut pending: Vec<_> = self.dom.flat_children(root).collect();
+        pending.reverse();
+        while let Some(node) = pending.pop() {
+            if self.dom.kind(node) != NodeKind::Element {
+                continue;
+            }
+            let owner = self.dom.shadow_root_of(node).is_some() || self.tag(node) == "slot";
+            if !owner {
+                let end = pending.len();
+                pending.extend(self.dom.flat_children(node));
+                pending[end..].reverse();
+            }
+            let tab = self.explicit(node).unwrap_or(0);
+            if tab >= 0 && (owner || self.focusable(node)) {
+                items.push((tab, node, owner))
+            }
+        }
+        items.sort_by_key(|&(i, ..)| (i == 0, i));
+        stack.extend(items.into_iter().rev());
+    }
+
+    fn radio(&self, id: NodeId) -> Option<(NodeId, Option<NodeId>, &str)> {
+        if self.tag(id) != "input" || !self.attr(id, "type")?.eq_ignore_ascii_case("radio") {
+            return None;
+        }
+        let name = self.attr(id, "name").filter(|s| !s.is_empty())?;
+        Some((
+            self.dom.tree_root(id)?,
+            self.dom.form_control_form_owner(id),
+            name,
+        ))
+    }
+
+    pub fn sequential(&self, current: Option<NodeId>, reverse: bool, wrap: bool) -> Option<NodeId> {
+        self.sequential_where(current, reverse, wrap, |_| true)
+    }
+    pub fn sequential_where(
+        &self,
+        current: Option<NodeId>,
+        reverse: bool,
+        wrap: bool,
+        mut visible: impl FnMut(NodeId) -> bool,
+    ) -> Option<NodeId> {
+        let mut order = Vec::new();
+        let mut stack = Vec::new();
+        self.scope(self.root, &mut stack);
+        while let Some((_, node, owner)) = stack.pop() {
+            if (!owner || self.focusable(node)) && !self.delegates(node) && visible(node) {
+                order.push(node);
+            }
+            if owner {
+                self.scope(node, &mut stack);
+            }
+        }
+        if reverse {
+            order.reverse()
+        }
+        // A named radio group contributes one stop. Without a selection,
+        // enter it from the direction of travel and leave from the current radio.
+        let mut groups = HashMap::new();
+        for &node in &order {
+            if let Some(group) = self.radio(node) {
+                let choice = groups.entry(group).or_insert(node);
+                if Some(node) == current
+                    || self
+                        .dom
+                        .form_control_state(node)
+                        .is_some_and(|state| state.checked)
+                {
+                    *choice = node;
+                }
+            }
+        }
+        order.retain(|&id| self.radio(id).is_none_or(|group| groups[&group] == id));
+        let Some(current) = current else {
+            return order.first().copied();
+        };
+        if let Some(index) = order.iter().position(|&id| id == current) {
+            if let Some(&next) = order.get(index + 1) {
+                return Some(next);
+            }
+        } else {
+            let eligible: HashSet<_> = order.iter().copied().collect();
+            let mut flat: Vec<_> = self.descendants(self.root).collect();
+            if reverse {
+                flat.reverse()
+            }
+            if let Some(&next) = flat
+                .iter()
+                .skip_while(|&&id| id != current)
+                .skip(1)
+                .find(|id| eligible.contains(*id))
+            {
+                return Some(next);
+            }
+        }
+        if wrap { order.first().copied() } else { None }
+    }
+}

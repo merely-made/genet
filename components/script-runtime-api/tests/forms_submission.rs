@@ -519,9 +519,11 @@ fn native_click_order<E: ScriptEngineLive>() {
     );
     let id = node_id(&mut rt, "s");
     assert!(host_click_adapter(&mut rt, id, None));
+    // A native click is dispatched from a task: its listener's microtask runs
+    // as the listener returns, before activation fires submit.
     assert_eq!(
         read(&mut rt, "events.join(',')"),
-        "click,submit,formdata,microtask"
+        "click,microtask,submit,formdata"
     );
     request(&mut rt, &rec);
 }

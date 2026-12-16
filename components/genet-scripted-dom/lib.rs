@@ -30,10 +30,10 @@ use layout_dom_api::{
 
 mod adoption;
 mod attributes;
+mod autofocus;
 mod character_data;
 pub mod fragment_strings;
-pub use adoption::SubtreeTransferError;
-pub use character_data::CharacterData;
+pub use {adoption::SubtreeTransferError, character_data::CharacterData};
 use fragment_strings::{
     fragment_key, key_projection, map_name, name_projection, scalar_key, scalar_name_key,
 };
@@ -43,8 +43,8 @@ mod event_handler_attributes;
 pub use event_handler_attributes::HandlerAttributeChange;
 
 mod forms;
-pub use forms::FormControlValueError;
 mod forms_validation;
+pub use forms::{FormControlValueError, activation};
 pub use forms_validation::{ValidationMessageCatalog, ValidationMessageKind};
 mod forms_editing;
 pub use forms_editing::{
@@ -52,7 +52,10 @@ pub use forms_editing::{
     form_edit_utf16_offset_from_byte,
 };
 pub mod form_encoding;
+pub mod html_authoring;
+pub mod source_reconcile;
 pub mod html_encoding;
+pub mod html_source;
 mod forms_submission;
 pub use forms_submission::{
     FormEntry, FormEntryError, FormEntryValue, FormFile, FormFileBindingIdentity,
@@ -64,7 +67,6 @@ mod forms_directionality_data;
 pub mod parser;
 mod serialize;
 mod shadow;
-
 pub use shadow::{
     AttachShadowError, ShadowRootInit, ShadowRootMode, SlotAssignmentMode, may_host_shadow_tree,
 };
@@ -224,11 +226,10 @@ struct Node {
     parent: Option<NodeId>,
     attribute_owner: Option<NodeId>,
     children: Vec<NodeId>,
-    /// Script-visible current state for HTML input and textarea controls.
+    /// Only form_control is in the control-state capture record.
     form_control: Option<FormControlState>,
-    /// User-originated state kept separate to preserve FormControlState's capture wire shape.
+    indeterminate: bool,
     form_interaction: Option<FormControlInteractionState>,
-    /// Immutable selected files belong to the node, outside the capture wire record.
     selected_files: Vec<FormFile>,
     option_state: Option<SelectOptionState>,
     custom_validity_message: Option<String>,
@@ -256,6 +257,7 @@ impl Node {
             children: Vec::new(),
             form_control: None,
             form_interaction: None,
+            indeterminate: false,
             selected_files: Vec::new(),
             option_state: None,
             custom_validity_message: None,
@@ -327,7 +329,13 @@ pub struct ScriptedDom {
     /// detached subtrees) survives only via reachability from here or the host's
     /// pins, so a dropped secondary document collects like any other orphan.
     root: NodeId,
+    /// HTML `img` elements made since the script layer last looked, however
+    /// they were made (parser, clone, markup insertion), so each gets its
+    /// image request.
+    image_births: Vec<NodeId>,
+    autofocus: autofocus::Candidates,
     mutations: Vec<DomMutation<NodeId>>,
+    reconcile_observation: Option<source_reconcile::ReconcileObservation>,
     /// Absolute sequence number of the first pending mutation. A second
     /// observer can pair this base with [`Self::pending_mutations`] to read new
     /// facts without stealing them from layout and detect a range it missed.
@@ -534,7 +542,10 @@ impl ScriptedDom {
             // Placeholder; overwritten by the `push` below so the root id
             // carries this document's tag like every other node.
             root: NodeId(0),
+            image_births: Vec::new(),
+            autofocus: autofocus::Candidates::default(),
             mutations: Vec::new(),
+            reconcile_observation: None,
             mutation_base: 0,
             observed: Vec::new(),
             observing: false,
@@ -741,6 +752,16 @@ impl ScriptedDom {
         }
         node.set_name_key(name);
         self.try_push(node)
+    }
+
+    /// Whether `img` elements were made since the last [`Self::take_image_births`].
+    pub fn has_image_births(&self) -> bool {
+        !self.image_births.is_empty()
+    }
+
+    /// The `img` elements made since the last call.
+    pub fn take_image_births(&mut self) -> Vec<NodeId> {
+        std::mem::take(&mut self.image_births)
     }
 
     pub fn try_create_text(&mut self, data: &str) -> Result<NodeId, NodeIdentityError> {
@@ -984,11 +1005,14 @@ impl ScriptedDom {
         let next = self.sibling(child, 1);
         let was_connected = self.reaction_recording && self.is_connected(child);
         self.detach(child);
+        if former_parent.is_some() {
+            self.prune_autofocus();
+        }
         if was_connected {
             self.record_disconnected(child);
         }
         if let Some(former_parent) = former_parent {
-            self.mutations.push(DomMutation::Removed {
+            self.record_source_sensitive_mutation(DomMutation::Removed {
                 node: child,
                 former_parent,
             });
@@ -1026,8 +1050,7 @@ impl ScriptedDom {
         let old = self.observing.then(|| value.clone());
         value.push_str(text);
         self.node_mut(node).text = Some(value);
-        self.mutations
-            .push(DomMutation::CharacterDataChanged { node });
+        self.record_source_sensitive_mutation(DomMutation::CharacterDataChanged { node });
         self.record_character_data(node, old);
         self.form_control_children_changed(node);
     }
@@ -1055,8 +1078,7 @@ impl ScriptedDom {
                 | NodeKind::ProcessingInstruction
         ) {
             let old = self.node_mut(node).text.replace(data);
-            self.mutations
-                .push(DomMutation::CharacterDataChanged { node });
+            self.record_source_sensitive_mutation(DomMutation::CharacterDataChanged { node });
             self.record_character_data(node, old);
             self.form_control_children_changed(node);
             return;
@@ -1079,6 +1101,7 @@ impl ScriptedDom {
                 self.record_disconnected(child);
             }
         }
+        self.prune_autofocus();
         self.node_mut(node).text = None;
         let mut added = Vec::new();
         if !data.scalar_text().is_empty() {
@@ -1086,7 +1109,7 @@ impl ScriptedDom {
             self.attach_silent(node, text);
             added.push(text);
         }
-        self.mutations.push(DomMutation::SubtreeReplaced { node });
+        self.record_source_sensitive_mutation(DomMutation::SubtreeReplaced { node });
         self.record_child_list(node, added, removed.clone(), None, None);
         self.reassign_for(node);
         self.form_control_children_changed(node);
@@ -1281,6 +1304,7 @@ impl ScriptedDom {
         for child in children {
             let copied = dom.copy_fragment_node(&src, child);
             dom.attach_silent(dom.root, copied);
+            dom.connect_autofocus(copied);
         }
         let root = dom.root;
         dom.set_quirks_mode(root, LayoutDom::quirks_mode(&src));
@@ -1392,10 +1416,12 @@ impl ScriptedDom {
                 self.record_disconnected(child);
             }
         }
+        self.prune_autofocus();
         for &child in &added {
             self.attach_silent(node, child);
+            self.connect_autofocus(child);
         }
-        self.mutations.push(DomMutation::SubtreeReplaced { node });
+        self.record_source_sensitive_mutation(DomMutation::SubtreeReplaced { node });
         self.record_child_list(node, added.clone(), removed.clone(), None, None);
         self.reassign_for(node);
         self.form_control_children_changed(node);
@@ -1529,10 +1555,18 @@ impl ScriptedDom {
         }
         let id = self.pack(self.next_id);
         self.next_id += 1;
+        // Every allocation path (create, clone, import) passes here.
+        let image = node
+            .name
+            .as_ref()
+            .is_some_and(|name| name.ns == markup5ever::ns!(html) && &*name.local == "img");
         assert!(
             self.nodes.insert(id.raw(), node).is_none(),
             "node identity reuse"
         );
+        if image {
+            self.image_births.push(id);
+        }
         Ok(id)
     }
 
@@ -2246,7 +2280,7 @@ impl LayoutDomMut for ScriptedDom {
         if let Some(former_parent) = former_parent {
             let previous = self.sibling(child, -1);
             let next = self.sibling(child, 1);
-            self.mutations.push(DomMutation::Removed {
+            self.record_source_sensitive_mutation(DomMutation::Removed {
                 node: child,
                 former_parent,
             });
@@ -2254,6 +2288,9 @@ impl LayoutDomMut for ScriptedDom {
         }
         let was_connected = self.reaction_recording && self.is_connected(child);
         self.detach(child);
+        if former_parent.is_some() {
+            self.prune_autofocus();
+        }
         if was_connected {
             self.record_disconnected(child);
         }
@@ -2268,7 +2305,8 @@ impl LayoutDomMut for ScriptedDom {
         if self.reaction_recording && self.is_connected(child) {
             self.record_connected(child);
         }
-        self.mutations.push(DomMutation::Inserted {
+        self.connect_autofocus(child);
+        self.record_source_sensitive_mutation(DomMutation::Inserted {
             node: child,
             parent,
         });
@@ -2296,7 +2334,7 @@ impl LayoutDomMut for ScriptedDom {
         if let Some(former_parent) = former_parent {
             let previous = self.sibling(child, -1);
             let next = self.sibling(child, 1);
-            self.mutations.push(DomMutation::Removed {
+            self.record_source_sensitive_mutation(DomMutation::Removed {
                 node: child,
                 former_parent,
             });
@@ -2304,6 +2342,9 @@ impl LayoutDomMut for ScriptedDom {
         }
         let was_connected = self.reaction_recording && self.is_connected(child);
         self.detach(child);
+        if former_parent.is_some() {
+            self.prune_autofocus();
+        }
         if was_connected {
             self.record_disconnected(child);
         }
@@ -2311,7 +2352,8 @@ impl LayoutDomMut for ScriptedDom {
         if self.reaction_recording && self.is_connected(child) {
             self.record_connected(child);
         }
-        self.mutations.push(DomMutation::Inserted {
+        self.connect_autofocus(child);
+        self.record_source_sensitive_mutation(DomMutation::Inserted {
             node: child,
             parent,
         });
@@ -2377,7 +2419,7 @@ impl LayoutDomMut for ScriptedDom {
         self.form_control_option_subtree_inserted(child, former_select);
         self.form_control_children_changed(parent);
         match from_parent {
-            Some(from_parent) => self.mutations.push(DomMutation::Moved {
+            Some(from_parent) => self.record_source_sensitive_mutation(DomMutation::Moved {
                 node: child,
                 from_parent,
                 to_parent: parent,
@@ -2385,7 +2427,7 @@ impl LayoutDomMut for ScriptedDom {
             // A disconnected node has no subtree state to preserve; record the
             // plain insert this actually is. (The DOM-level `moveBefore` throws
             // there; this layout-side contract stays total.)
-            None => self.mutations.push(DomMutation::Inserted {
+            None => self.record_source_sensitive_mutation(DomMutation::Inserted {
                 node: child,
                 parent,
             }),
@@ -2409,7 +2451,7 @@ impl LayoutDomMut for ScriptedDom {
             self.record_disconnected(node);
         }
         if let Some(former_parent) = former_parent {
-            self.mutations.push(DomMutation::Removed {
+            self.record_source_sensitive_mutation(DomMutation::Removed {
                 node,
                 former_parent,
             });
@@ -2431,8 +2473,7 @@ impl LayoutDomMut for ScriptedDom {
 
     fn set_text(&mut self, node: NodeId, data: &str) {
         let old = self.node_mut(node).text.replace(data.into());
-        self.mutations
-            .push(DomMutation::CharacterDataChanged { node });
+        self.record_source_sensitive_mutation(DomMutation::CharacterDataChanged { node });
         self.record_character_data(node, old);
         self.form_control_children_changed(node);
     }

@@ -562,8 +562,7 @@ pub(crate) fn commit_table_block<Context, Source>(
             }
         }
     }
-    // The table's own position stays the parent's decision; the backend
-    // overwrites it when it places this node.
+    tree.set_table_column_rows(table_node, layout);
     let position = tree.unrounded_layout(table_node);
     tree.set_layout(
         table_node,
@@ -574,9 +573,7 @@ pub(crate) fn commit_table_block<Context, Source>(
             height: layout.sizing.used_table_block_size,
         },
     );
-    // K4d5 is the one authority for a table's first and last baselines. Keep
-    // that output on the algorithm node so an inline-table atom can consume
-    // the first baseline instead of substituting its block-end edge.
+    // K4d5 owns the baselines, including the last baseline for inline tables.
     tree.set_baselines(table_node, layout.alignment.baselines);
     tree.set_kind(table_node, AlgorithmKind::Table);
 }

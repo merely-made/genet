@@ -61,7 +61,6 @@ use markup5ever::Prefix;
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::HostState;
-pub(crate) mod canvas_2d;
 mod form_controls;
 
 /// The XHTML namespace — HTML elements live here; `tagName` upper-cases only in it.
@@ -77,7 +76,7 @@ trait DomKeyCx: CallCx {
 }
 impl<T: CallCx> DomKeyCx for T {}
 
-const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
+pub(crate) const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
 
 /// A node's qualified name (`prefix:local`, or just `local`), case preserved.
 fn qualified_of(name: &QualName) -> String {
@@ -190,7 +189,9 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<MakeHtmlDdaProxy>("__domMakeHtmlDdaProxy", 2)?;
     engine.set_function::<MakeNodeListLengthGetter>("__domMakeNodeListLengthGetter", 2)?;
     engine.set_function::<DocumentRoot>("__documentRoot", 0)?;
+    engine.set_function::<body_load::BodyLoadState>("__bodyLoadState", 3)?;
     engine.set_function::<form_controls::FormControlOwner>("__formControlOwner", 1)?;
+    engine.set_function::<form_controls::PublishFocus>("__publishFocus", 1)?;
     engine.set_function::<form_controls::FormControlGet>("__formControlGet", 2)?;
     engine.set_function::<form_controls::FormControlSet>("__formControlSet", 3)?;
     engine.set_function::<form_controls::FormControlSelect>("__formControlSelect", 4)?;
@@ -250,7 +251,6 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<RemoveAttributeNS>("__removeAttributeNS", 3)?;
     engine.set_function::<NodeType>("__nodeType", 1)?;
     engine.set_function::<NodeRawId>("__nodeRawId", 1)?;
-    engine.set_function::<canvas_2d::Canvas2dOperation>("__canvas2d", 6)?;
     engine.set_function::<adoption::NoteCanvasContext>("__noteCanvasContext", 1)?;
     engine.set_function::<RemoveAttribute>("__removeAttribute", 2)?;
     engine.set_function::<Matches>("__matches", 3)?;
@@ -1273,9 +1273,13 @@ pub(crate) fn root_connected_subtree<E: ScriptEngine>(cx: &mut E::CallCx<'_>, no
     let Some(start) = adoption::current_host(cx) else {
         return;
     };
-    let Some((_, owner)) = adoption::owner_host(&start, node) else {
+    let Some((owner_realm, owner)) = adoption::owner_host(&start, node) else {
         return;
     };
+    // A retired document is not host-rooted (see `retained`).
+    if retained::is_retired(&start, owner_realm) {
+        return;
+    }
     let ids: Vec<u64> = {
         let mut host = owner.borrow_mut();
         if !host.is_connected_node(node) {
@@ -1310,17 +1314,26 @@ pub(crate) fn reflect_pinned<E: ScriptEngine>(cx: &mut E::CallCx<'_>, raw: u64) 
     let Some(start) = adoption::current_host(cx) else {
         return cx.reflector_for(raw);
     };
-    let Some((_, owner)) = adoption::owner_host(&start, id) else {
+    let Some((owner_realm, owner)) = adoption::owner_host(&start, id) else {
         return Ok(cx.make_null());
     };
     let realm = adoption::reflector_realm(&start, id).unwrap_or_else(|| cx.current_realm());
-    let connected = owner.borrow_mut().is_connected_node(id);
+    // A retired document is not host-rooted; its nodes group, never root.
+    let connected = owner.borrow_mut().is_connected_node(id)
+        && !retained::is_retired(&start, owner_realm);
     let value = cx
         .reflector_for_in_realm(realm, raw)
         .map_err(|e| cx.error(&format!("{e:?}")))?;
     if connected {
         cx.root_reflector_in_realm(realm, raw)
             .map_err(|e| cx.error(&format!("{e:?}")))?;
+    }
+    // A reflector minted for a retired document lives in its custody realm;
+    // record that, so later moves and adoption find this one and no other.
+    if retained::is_retired(&start, owner_realm) {
+        if let Some(agent) = start.borrow().agent.upgrade() {
+            agent.borrow_mut().dom_adoption.note_custody(raw, realm);
+        }
     }
     // Commit storage retention only after both fallible engine operations succeed.
     owner.borrow_mut().pins.pin(id);
@@ -1346,6 +1359,8 @@ fn find_by_id(dom: &ScriptedDom, root: NodeId, target: &str) -> Option<NodeId> {
 }
 
 pub(crate) mod adoption;
+pub(crate) mod body_load;
+pub(crate) mod retained;
 mod attributes;
 mod custom_elements;
 mod geometry;

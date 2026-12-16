@@ -2,77 +2,39 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use super::pipeline::{
-    build_group_zero_bind_group, build_render_pipeline, effective_vertex_stride, vertex_stride,
-};
+use super::pipeline::{GroupZeroResources, build_render_pipeline};
 use super::*;
 
-/// Per-attribute resolution. Holds the buffer ID rather than
-/// the buffer reference so the borrow checker lets the call
-/// site interleave it with `programs` mutation.
-#[derive(Clone, Copy)]
-struct AttributeResolution {
-    buffer_id: WebGlBufferId,
-}
+mod commands;
+mod colors;
+mod points;
+pub(super) use points::PointRaster;
 
 impl WebGlContext {
-    fn resolve_attribute_pipeline_inputs(
-        &self,
-        reflection: &ProgramReflection,
-        max_vertex_index: u64,
-    ) -> Result<(Vec<AttributeBufferLayout>, Vec<AttributeResolution>), WebGlError> {
-        let mut layouts = Vec::with_capacity(reflection.attributes.len());
-        let mut resolutions = Vec::with_capacity(reflection.attributes.len());
-        for attribute in &reflection.attributes {
-            let attrib = *self
-                .attribs
-                .get(attribute.location as usize)
-                .ok_or(WebGlError::InvalidOperation)?;
-            if !attrib.enabled || !matches!(attrib.size, 1 | 2 | 3 | 4) {
-                return Err(WebGlError::InvalidOperation);
-            }
-            // WebGL fills missing components when the vertex array format
-            // has fewer components than the shader input (and ignores extra
-            // components in the opposite direction). Keep the configured
-            // array width for the GPU vertex format instead of requiring an
-            // exact match with the reflected shader type.
-            let format = match attrib.size {
-                1 => VertexAttributeKind::Float32,
-                2 => VertexAttributeKind::Float32x2,
-                3 => VertexAttributeKind::Float32x3,
-                4 => VertexAttributeKind::Float32x4,
-                _ => unreachable!(),
-            };
-            let kind_bytes = vertex_stride(format);
-            let stride = effective_vertex_stride(attrib, format);
-            if stride < kind_bytes {
-                return Err(WebGlError::InvalidOperation);
-            }
-            let buffer_id = attrib.buffer.ok_or(WebGlError::InvalidOperation)?;
-            let buffer = self
-                .buffers
-                .get(&buffer_id)
-                .ok_or(WebGlError::InvalidOperation)?;
-            let required_bytes = attrib.offset + max_vertex_index * stride + kind_bytes;
-            if required_bytes > buffer.byte_len {
-                return Err(WebGlError::InvalidOperation);
-            }
-            layouts.push(AttributeBufferLayout {
-                format,
-                stride,
-                offset: attrib.offset,
-            });
-            resolutions.push(AttributeResolution { buffer_id });
-        }
-        Ok((layouts, resolutions))
+    pub fn draw_arrays(&mut self, mode: PrimitiveMode, first: u32, count: u32) {
+        self.draw_array_instances(mode, first, count, 1);
     }
 
-    pub fn draw_arrays(&mut self, mode: PrimitiveMode, first: u32, count: u32) {
+    fn draw_array_instances(
+        &mut self,
+        mode: PrimitiveMode,
+        first: u32,
+        count: u32,
+        instances: u32,
+    ) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        if count == 0 {
+        self.invalidate_draw_images();
+        let depth_stencil = match self.draw_depth_stencil(mode) {
+            Ok(state) => state,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
+        if count == 0 || instances == 0 {
             return;
         }
         let Some(program_id) = self.current_program else {
@@ -83,84 +45,145 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let Some(reflection) = program.reflection.clone() else {
+        let Some(reflection) = program.reflection.as_ref().map(Arc::clone) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let Some(translated) = program.translated.clone() else {
+        let Some(translated) = program.translated.as_ref().map(Arc::clone) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let uniform_block_bytes = program.uniform_block_bytes.clone();
         let sampler_texture_units = program.sampler_texture_units.clone();
-
-        let max_vertex_index = (first as u64 + count as u64).saturating_sub(1);
-        let (attribute_layouts, resolutions) =
-            match self.resolve_attribute_pipeline_inputs(&reflection, max_vertex_index) {
-                Ok(v) => v,
+        let uniform_blocks =
+            match self.resolve_uniform_blocks(&reflection, &program.uniform_block_bindings) {
+                Ok(blocks) => blocks,
                 Err(error) => {
                     self.record_error(error);
                     return;
                 },
             };
-        let depth_state = if self.depth_test_enabled && self.canvas.has_depth() {
-            Some(self.depth_func)
-        } else {
-            None
-        };
-        let pipeline_key = VertexPipelineKey {
-            attribute_layouts: attribute_layouts.clone(),
-            depth_state,
-            color_write_mask: color_mask_bits(self.color_mask),
-        };
 
-        let topology = match mode {
-            PrimitiveMode::Triangles => wgpu::PrimitiveTopology::TriangleList,
+        let Some(end) = first.checked_add(count) else {
+            self.record_error(WebGlError::InvalidValue);
+            return;
         };
-        if topology != wgpu::PrimitiveTopology::TriangleList {
-            self.record_error(WebGlError::InvalidEnum);
+        let point_raster = self.point_raster(mode, &translated, instances == 1);
+        let repeat = point_raster.is_some_and(|point| !point.direct);
+        if repeat && !self.feedback.discard && end.checked_mul(webgl_essl::lower::points::CORNERS).is_none() {
+            self.record_error(WebGlError::OutOfMemory);
             return;
         }
+        let max_vertex_index = u64::from(end - 1);
+        let (attribute_layouts, resolutions) = match self.resolve_attribute_pipeline_inputs(
+            &reflection,
+            &program.attribute_locations,
+            max_vertex_index,
+            instances,
+            repeat,
+        ) {
+            Ok(v) => v,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
         if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        let Some((view, target_format, _)) = self.current_color_target_view() else {
-            self.record_error(WebGlError::InvalidFramebufferOperation);
-            return;
+        let colors = match self.prepare_draw_colors(&reflection, depth_stencil.is_some()) {
+            Ok(colors) => colors,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
+        let sampler_views = match self.resolve_sampler_views(&reflection, &sampler_texture_units) {
+            Ok(views) => views,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
+        let mut pipeline_key = VertexPipelineKey {
+            point_raster,
+            color_targets: colors.states.clone(),
+            multisample: colors.multisample,
+            image_rows: self.bound_framebuffer.is_some(),
+            fragment_window_height: (translated.fragment_window.y_bias
+                && self.bound_framebuffer.is_none())
+            .then_some(self.canvas.descriptor.size.1),
+            depth_range: self
+                .depth
+                .override_key(translated.depth_range.vertex || translated.depth_range.fragment),
+            filterable_samplers: sampler_views.iter().map(|view| view.uses_filtering()).collect(),
+            topology: mode.topology(),
+            strip_index_format: None,
+            attribute_layouts,
+            depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
+            fragment_depth_attached: depth_stencil.as_ref().is_some_and(|target| target.depth),
+            unclipped_depth: self.depth.clamp,
+            polygon_mode: if self.depth.line {
+                wgpu::PolygonMode::Line
+            } else {
+                wgpu::PolygonMode::Fill
+            },
+            front_face: self.raster_front_face(),
+            cull_face: if self.cull_enabled {
+                self.cull_face
+            } else {
+                None
+            },
         };
 
-        // Resolve sampler texture views before borrowing the
-        // pipeline-cache slot mutably. Each sampler that has a
-        // bound texture-unit + texture contributes one
-        // (image_binding, sampler_binding, &view) row.
-        let sampler_texture_ids =
-            match self.resolve_sampler_texture_ids(&reflection, &sampler_texture_units) {
-                Ok(v) => v,
+        let resources = GroupZeroResources {
+            samplers: &sampler_views,
+            uniform_blocks: &uniform_blocks,
+        };
+        if let Some(active) = self.feedback.capturing()
+            && let Err(error) =
+                self.capture_draw_arrays(active, mode, first..end, instances, resources)
+        {
+            self.record_error(error);
+            return;
+        }
+        if self.feedback.discard {
+            return;
+        }
+        let expanded = if mode.needs_index_expansion() {
+            match self.expand_indices(mode, count, (first..end).map(Some)) {
+                Ok(Some(input)) => Some(input),
+                Ok(None) => return,
+                Err(error) => {
+                    self.record_error(error);
+                    return;
+                },
+            }
+        } else {
+            None
+        };
+
+        self.configure_points(mode, &mut pipeline_key);
+        let needs_pipeline = self.programs.get(&program_id).map_or(true, |program| {
+            !program.pipelines.contains_key(&pipeline_key)
+        });
+        if needs_pipeline {
+            let pipeline = match allocation::checked(&self.canvas.device, || {
+                build_render_pipeline(&self.canvas.device, &translated, &reflection, &pipeline_key)
+            }) {
+                Ok(pipeline) => pipeline,
                 Err(error) => {
                     self.record_error(error);
                     return;
                 },
             };
-
-        let needs_pipeline = self.programs.get(&program_id).map_or(true, |program| {
-            !program.pipelines.contains_key(&pipeline_key)
-        });
-        if needs_pipeline {
-            let pipeline = build_render_pipeline(
-                &self.canvas.device,
-                target_format,
-                &translated,
-                &reflection,
-                &pipeline_key,
-            );
             let Some(program) = self.programs.get_mut(&program_id) else {
                 self.record_error(WebGlError::InvalidOperation);
                 return;
             };
-            program.pipelines.insert(pipeline_key.clone(), pipeline);
+            program.cache_render_pipeline(&pipeline_key, pipeline);
         }
-        let Some(program) = self.programs.get(&program_id) else {
+        let Some(program) = self.programs.get_mut(&program_id) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
@@ -169,41 +192,31 @@ impl WebGlContext {
             return;
         };
 
-        let sampler_views: Vec<(u32, u32, &wgpu::TextureView)> = sampler_texture_ids
-            .iter()
-            .filter_map(|(image, sampler, id)| {
-                self.textures
-                    .get(id)
-                    .map(|texture| (*image, *sampler, &texture.view))
+        let group_zero = match pipeline
+            .group_zero_layout
+            .as_ref()
+            .map(|layout| {
+                program.bindings.group(
+                    &self.canvas,
+                    layout,
+                    &program.uniform_block_bytes,
+                    resources,
+                    false,
+                )
             })
-            .collect();
-        let group_zero = pipeline.group_zero_layout.as_ref().map(|layout| {
-            build_group_zero_bind_group(
-                &self.canvas.device,
-                layout,
-                if uniform_block_bytes.is_empty() {
-                    None
-                } else {
-                    Some(uniform_block_bytes.as_slice())
-                },
-                &sampler_views,
-            )
-        });
-
-        let depth_stencil_attachment = if depth_state.is_some() {
-            self.canvas
-                .depth_view()
-                .map(|view| wgpu::RenderPassDepthStencilAttachment {
-                    view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                })
-        } else {
-            None
+            .transpose()
+        {
+            Ok(group) => group,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
         };
+
+        let depth_stencil_attachment = depth_stencil
+            .as_ref()
+            .map(stencil::DepthStencilDraw::attachment);
+        let query = self.queries.for_draw();
         let mut encoder =
             self.canvas
                 .device
@@ -213,38 +226,51 @@ impl WebGlContext {
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("webgl-wgpu draw pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
+                color_attachments: &colors.attachments(),
                 depth_stencil_attachment,
                 timestamp_writes: None,
-                occlusion_query_set: None,
+                occlusion_query_set: query.as_ref().map(queries::OcclusionDraw::query_set),
                 multiview_mask: None,
             });
             pass.set_pipeline(&pipeline.pipeline);
+            if let Some(constant) = colors.blend_constant {
+                pass.set_blend_constant(constant);
+            }
+            if let Some(target) = depth_stencil.as_ref() {
+                pass.set_stencil_reference(target.reference);
+            }
             if let Some(group) = group_zero.as_ref() {
-                pass.set_bind_group(0, &group.bind_group, &[]);
+                pass.set_bind_group(0, group, &[]);
             }
-            self.apply_draw_state(&mut pass);
+            if (mode != PrimitiveMode::Points && self.cull_enabled && self.cull_face.is_none())
+                || !self.apply_draw_state(&mut pass, colors.extent)
+            {
+                return;
+            }
             for (slot, resolution) in resolutions.iter().enumerate() {
-                let Some(buffer) = self.buffers.get(&resolution.buffer_id) else {
-                    continue;
-                };
-                pass.set_vertex_buffer(slot as u32, buffer.buffer.slice(..));
+                resolution.bind(slot, &mut pass);
             }
-            pass.draw(first..first + count, 0..1);
+            if query.is_some() {
+                pass.begin_occlusion_query(0);
+            }
+            if let Some(input) = &expanded {
+                input.draw(&mut pass, instances);
+            } else if let Some(points) = point_raster {
+                points.draw(&mut pass, first, end, instances);
+            } else {
+                pass.draw(first..end, 0..instances);
+            }
+            if query.is_some() {
+                pass.end_occlusion_query();
+            }
         }
-        self.canvas.queue.submit([encoder.finish()]);
-        if self.bound_framebuffer.is_none() {
-            self.canvas.output.damage =
-                Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
+        if let Some(query) = query {
+            query.resolve(&mut encoder);
         }
+        self.canvas
+            .queue
+            .raster(encoder.finish(), resolutions, expanded, colors.scratch);
+        self.mark_canvas_drawn();
     }
 
     pub fn draw_elements(
@@ -254,15 +280,34 @@ impl WebGlContext {
         index_type: IndexType,
         offset: u64,
     ) {
+        self.draw_element_instances(mode, count, index_type, offset, 1);
+    }
+
+    fn draw_element_instances(
+        &mut self,
+        mode: PrimitiveMode,
+        count: u32,
+        index_type: IndexType,
+        offset: u64,
+        instances: u32,
+    ) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        if count == 0 {
+        if self.feedback.capturing().is_some() {
+            self.record_error(WebGlError::InvalidOperation);
             return;
         }
-        if index_type != IndexType::UnsignedShort || offset % 2 != 0 {
-            self.record_error(WebGlError::InvalidValue);
+        self.invalidate_draw_images();
+        let depth_stencil = match self.draw_depth_stencil(mode) {
+            Ok(state) => state,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
+        if count == 0 || instances == 0 {
             return;
         }
         let Some(program_id) = self.current_program else {
@@ -273,103 +318,125 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let Some(reflection) = program.reflection.clone() else {
+        let Some(reflection) = program.reflection.as_ref().map(Arc::clone) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let Some(translated) = program.translated.clone() else {
+        let Some(translated) = program.translated.as_ref().map(Arc::clone) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let uniform_block_bytes = program.uniform_block_bytes.clone();
         let sampler_texture_units = program.sampler_texture_units.clone();
-        let Some(index_buffer_id) = self.bound_element_array_buffer else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let Some(index_buffer) = self.buffers.get(&index_buffer_id) else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let required_index_bytes = offset + count as u64 * 2;
-        if required_index_bytes > index_buffer.byte_len {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        }
-        let Some(indices) = index_buffer.index_u16.as_ref() else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let first_index = (offset / 2) as usize;
-        let last_index_exclusive = first_index + count as usize;
-        let Some(index_slice) = indices.get(first_index..last_index_exclusive) else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let max_vertex_index = index_slice.iter().copied().max().unwrap_or(0) as u64;
-
-        let (attribute_layouts, resolutions) =
-            match self.resolve_attribute_pipeline_inputs(&reflection, max_vertex_index) {
-                Ok(v) => v,
+        let uniform_blocks =
+            match self.resolve_uniform_blocks(&reflection, &program.uniform_block_bindings) {
+                Ok(blocks) => blocks,
                 Err(error) => {
                     self.record_error(error);
                     return;
                 },
             };
-        let depth_state = if self.depth_test_enabled && self.canvas.has_depth() {
-            Some(self.depth_func)
-        } else {
-            None
+        let point_raster = self.point_raster(mode, &translated, false);
+        let repeat = point_raster.is_some() && !self.feedback.discard;
+        let index_input = match self.resolve_indexed_input(mode, index_type, count, offset, repeat) {
+            Ok(Some(input)) => input,
+            Ok(None) => return,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
         };
-        let pipeline_key = VertexPipelineKey {
-            attribute_layouts: attribute_layouts.clone(),
-            depth_state,
-            color_write_mask: color_mask_bits(self.color_mask),
+        let (attribute_layouts, resolutions) = match self.resolve_attribute_pipeline_inputs(
+            &reflection,
+            &program.attribute_locations,
+            index_input.max_vertex,
+            instances,
+            repeat,
+        ) {
+            Ok(inputs) => inputs,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
         };
-
-        let topology = match mode {
-            PrimitiveMode::Triangles => wgpu::PrimitiveTopology::TriangleList,
-        };
-        if topology != wgpu::PrimitiveTopology::TriangleList {
-            self.record_error(WebGlError::InvalidEnum);
-            return;
-        }
+        let topology = mode.topology();
         if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
             self.record_error(WebGlError::InvalidFramebufferOperation);
             return;
         }
-        let Some((view, target_format, _)) = self.current_color_target_view() else {
-            self.record_error(WebGlError::InvalidFramebufferOperation);
-            return;
+        let colors = match self.prepare_draw_colors(&reflection, depth_stencil.is_some()) {
+            Ok(colors) => colors,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
+        let sampler_views = match self.resolve_sampler_views(&reflection, &sampler_texture_units) {
+            Ok(views) => views,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
+        };
+        let mut pipeline_key = VertexPipelineKey {
+            point_raster,
+            color_targets: colors.states.clone(),
+            multisample: colors.multisample,
+            image_rows: self.bound_framebuffer.is_some(),
+            fragment_window_height: (translated.fragment_window.y_bias
+                && self.bound_framebuffer.is_none())
+            .then_some(self.canvas.descriptor.size.1),
+            depth_range: self
+                .depth
+                .override_key(translated.depth_range.vertex || translated.depth_range.fragment),
+            filterable_samplers: sampler_views.iter().map(|view| view.uses_filtering()).collect(),
+            topology,
+            strip_index_format: matches!(
+                mode,
+                PrimitiveMode::LineStrip | PrimitiveMode::TriangleStrip
+            )
+            .then_some(index_input.format),
+            attribute_layouts,
+            depth_stencil: depth_stencil.as_ref().map(|target| target.state.clone()),
+            fragment_depth_attached: depth_stencil.as_ref().is_some_and(|target| target.depth),
+            unclipped_depth: self.depth.clamp,
+            polygon_mode: if self.depth.line {
+                wgpu::PolygonMode::Line
+            } else {
+                wgpu::PolygonMode::Fill
+            },
+            front_face: self.raster_front_face(),
+            cull_face: if self.cull_enabled {
+                self.cull_face
+            } else {
+                None
+            },
         };
 
-        let sampler_texture_ids =
-            match self.resolve_sampler_texture_ids(&reflection, &sampler_texture_units) {
-                Ok(v) => v,
+        if self.feedback.discard {
+            return;
+        }
+
+        self.configure_points(mode, &mut pipeline_key);
+        let needs_pipeline = self.programs.get(&program_id).map_or(true, |program| {
+            !program.pipelines.contains_key(&pipeline_key)
+        });
+        if needs_pipeline {
+            let pipeline = match allocation::checked(&self.canvas.device, || {
+                build_render_pipeline(&self.canvas.device, &translated, &reflection, &pipeline_key)
+            }) {
+                Ok(pipeline) => pipeline,
                 Err(error) => {
                     self.record_error(error);
                     return;
                 },
             };
-
-        let needs_pipeline = self.programs.get(&program_id).map_or(true, |program| {
-            !program.pipelines.contains_key(&pipeline_key)
-        });
-        if needs_pipeline {
-            let pipeline = build_render_pipeline(
-                &self.canvas.device,
-                target_format,
-                &translated,
-                &reflection,
-                &pipeline_key,
-            );
             let Some(program) = self.programs.get_mut(&program_id) else {
                 self.record_error(WebGlError::InvalidOperation);
                 return;
             };
-            program.pipelines.insert(pipeline_key.clone(), pipeline);
+            program.cache_render_pipeline(&pipeline_key, pipeline);
         }
-        let Some(program) = self.programs.get(&program_id) else {
+        let Some(program) = self.programs.get_mut(&program_id) else {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
@@ -378,41 +445,34 @@ impl WebGlContext {
             return;
         };
 
-        let sampler_views: Vec<(u32, u32, &wgpu::TextureView)> = sampler_texture_ids
-            .iter()
-            .filter_map(|(image, sampler, id)| {
-                self.textures
-                    .get(id)
-                    .map(|texture| (*image, *sampler, &texture.view))
+        let group_zero = match pipeline
+            .group_zero_layout
+            .as_ref()
+            .map(|layout| {
+                program.bindings.group(
+                    &self.canvas,
+                    layout,
+                    &program.uniform_block_bytes,
+                    GroupZeroResources {
+                        samplers: &sampler_views,
+                        uniform_blocks: &uniform_blocks,
+                    },
+                    false,
+                )
             })
-            .collect();
-        let group_zero = pipeline.group_zero_layout.as_ref().map(|layout| {
-            build_group_zero_bind_group(
-                &self.canvas.device,
-                layout,
-                if uniform_block_bytes.is_empty() {
-                    None
-                } else {
-                    Some(uniform_block_bytes.as_slice())
-                },
-                &sampler_views,
-            )
-        });
-
-        let depth_stencil_attachment = if depth_state.is_some() {
-            self.canvas
-                .depth_view()
-                .map(|view| wgpu::RenderPassDepthStencilAttachment {
-                    view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                })
-        } else {
-            None
+            .transpose()
+        {
+            Ok(group) => group,
+            Err(error) => {
+                self.record_error(error);
+                return;
+            },
         };
+
+        let depth_stencil_attachment = depth_stencil
+            .as_ref()
+            .map(stencil::DepthStencilDraw::attachment);
+        let query = self.queries.for_draw();
         let mut encoder =
             self.canvas
                 .device
@@ -422,91 +482,59 @@ impl WebGlContext {
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("webgl-wgpu indexed draw pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
+                color_attachments: &colors.attachments(),
                 depth_stencil_attachment,
                 timestamp_writes: None,
-                occlusion_query_set: None,
+                occlusion_query_set: query.as_ref().map(queries::OcclusionDraw::query_set),
                 multiview_mask: None,
             });
             pass.set_pipeline(&pipeline.pipeline);
+            if let Some(constant) = colors.blend_constant {
+                pass.set_blend_constant(constant);
+            }
+            if let Some(target) = depth_stencil.as_ref() {
+                pass.set_stencil_reference(target.reference);
+            }
             if let Some(group) = group_zero.as_ref() {
-                pass.set_bind_group(0, &group.bind_group, &[]);
+                pass.set_bind_group(0, group, &[]);
             }
-            self.apply_draw_state(&mut pass);
+            if (mode != PrimitiveMode::Points && self.cull_enabled && self.cull_face.is_none())
+                || !self.apply_draw_state(&mut pass, colors.extent)
+            {
+                return;
+            }
             for (slot, resolution) in resolutions.iter().enumerate() {
-                let Some(buffer) = self.buffers.get(&resolution.buffer_id) else {
-                    continue;
-                };
-                pass.set_vertex_buffer(slot as u32, buffer.buffer.slice(..));
+                resolution.bind(slot, &mut pass);
             }
-            if let Some(index_buffer) = self.buffers.get(&index_buffer_id) {
-                pass.set_index_buffer(index_buffer.buffer.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(first_index as u32..first_index as u32 + count, 0, 0..1);
+            if query.is_some() {
+                pass.begin_occlusion_query(0);
+            }
+            index_input.draw(&mut pass, instances);
+            if query.is_some() {
+                pass.end_occlusion_query();
             }
         }
-        self.canvas.queue.submit([encoder.finish()]);
-        if self.bound_framebuffer.is_none() {
-            self.canvas.output.damage =
-                Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
+        if let Some(query) = query {
+            query.resolve(&mut encoder);
         }
+        self.canvas.queue.raster(
+            encoder.finish(),
+            resolutions,
+            Some(index_input),
+            colors.scratch,
+        );
+        self.mark_canvas_drawn();
     }
+}
 
-    /// Resolve each sampler's bound texture by *unit*, not by
-    /// view reference. Holding raw `WebGlTextureId`s here lets
-    /// the caller continue mutating `self.programs` (e.g. to
-    /// insert a new pipeline-cache entry) before turning them
-    /// into `&wgpu::TextureView`s at bind-group-build time.
-    /// Dispatches on `sampler.kind`: a `sampler2D` reads from
-    /// `bound_texture_2d_units`, a `samplerCube` from
-    /// `bound_texture_cube_units`.
-    fn resolve_sampler_texture_ids(
-        &self,
-        reflection: &ProgramReflection,
-        sampler_texture_units: &[Option<u32>],
-    ) -> Result<Vec<(u32, u32, WebGlTextureId)>, WebGlError> {
-        let mut ids = Vec::with_capacity(reflection.samplers.len());
-        for (index, sampler) in reflection.samplers.iter().enumerate() {
-            let unit = sampler_texture_units
-                .get(index)
-                .copied()
-                .flatten()
-                .ok_or(WebGlError::InvalidOperation)?;
-            let unit_slot = match sampler.kind {
-                crate::shader::UniformKind::Sampler2D => self
-                    .bound_texture_2d_units
-                    .get(unit as usize)
-                    .ok_or(WebGlError::InvalidOperation)?,
-                crate::shader::UniformKind::SamplerCube => self
-                    .bound_texture_cube_units
-                    .get(unit as usize)
-                    .ok_or(WebGlError::InvalidOperation)?,
-                _ => return Err(WebGlError::InvalidOperation),
-            };
-            let texture_id = unit_slot.ok_or(WebGlError::InvalidOperation)?;
-            // Verify the bound texture's kind agrees with the
-            // sampler's declared kind — catches the case where
-            // a 2D texture got bound to the CUBE slot or vice
-            // versa.
-            if let Some(texture) = self.textures.get(&texture_id) {
-                let expected = match sampler.kind {
-                    crate::shader::UniformKind::Sampler2D => TextureKind::Texture2D,
-                    crate::shader::UniformKind::SamplerCube => TextureKind::TextureCube,
-                    _ => return Err(WebGlError::InvalidOperation),
-                };
-                if texture.kind != expected {
-                    return Err(WebGlError::InvalidOperation);
-                }
-            }
-            ids.push((sampler.image_binding, sampler.sampler_binding, texture_id));
+impl PrimitiveMode {
+    fn topology(self) -> wgpu::PrimitiveTopology {
+        match self {
+            Self::Points => wgpu::PrimitiveTopology::PointList,
+            Self::Lines | Self::LineLoop => wgpu::PrimitiveTopology::LineList,
+            Self::LineStrip => wgpu::PrimitiveTopology::LineStrip,
+            Self::Triangles | Self::TriangleFan => wgpu::PrimitiveTopology::TriangleList,
+            Self::TriangleStrip => wgpu::PrimitiveTopology::TriangleStrip,
         }
-        Ok(ids)
     }
 }

@@ -5,6 +5,23 @@
 use super::*;
 
 pub(super) fn make_device() -> (wgpu::Device, wgpu::Queue) {
+    // Match the shared render host. Creating and dropping a Vulkan device
+    // per test races the Windows driver under the default parallel harness.
+    // Contexts remain independent; non-default feature/limit tests opt out.
+    static DEVICE: std::sync::OnceLock<(wgpu::Device, wgpu::Queue)> = std::sync::OnceLock::new();
+    DEVICE
+        .get_or_init(|| make_device_with_features(wgpu::Features::empty()))
+        .clone()
+}
+
+pub(super) fn make_device_with_features(requested: wgpu::Features) -> (wgpu::Device, wgpu::Queue) {
+    make_device_with_limits(requested, wgpu::Limits::downlevel_defaults())
+}
+
+pub(super) fn make_device_with_limits(
+    requested: wgpu::Features,
+    limits: wgpu::Limits,
+) -> (wgpu::Device, wgpu::Queue) {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::LowPower,
@@ -22,8 +39,8 @@ pub(super) fn make_device() -> (wgpu::Device, wgpu::Queue) {
     );
     pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("webgl-wgpu test device"),
-        required_features: wgpu::Features::empty(),
-        required_limits: wgpu::Limits::downlevel_defaults(),
+        required_features: adapter.features() & requested,
+        required_limits: limits,
         memory_hints: wgpu::MemoryHints::MemoryUsage,
         trace: wgpu::Trace::Off,
         experimental_features: wgpu::ExperimentalFeatures::disabled(),

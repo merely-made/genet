@@ -209,7 +209,11 @@ impl RetainedTextPaint {
             && list.frame_slots.is_empty()
             && list.host_leaf_slots.is_empty()
             && list.transform_gaps.is_empty()
-            && !list.commands.iter().any(is_backdrop_blur);
+            && !list.commands.iter().any(|command| {
+                is_backdrop_blur(command) || matches!(command, PaintCmd::PushTransform(spec)
+                    if spec.transform.m14 != 0.0 || spec.transform.m24 != 0.0
+                        || spec.transform.m34 != 0.0 || spec.transform.m44 != 1.0)
+            });
         list.splice_host_leaf_slots(commands, fragment);
         list = list.scrolled(-viewport_scroll.0, -viewport_scroll.1);
         self.work = RetainedPaintWork {

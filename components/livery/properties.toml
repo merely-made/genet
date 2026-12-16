@@ -2268,12 +2268,16 @@ seed_values = ["auto", "2"]
 animation = "by-computed-value"
 source = "css_multicol_1"
 
-[[unimplemented]]
+[[property]]
 name = "column-span"
+value_type = "column-span"
 group = "column"
 inherited = false
+initial = "none"
+grammar = "none | all"
+seed_values = ["none", "all"]
 animation = "discrete"
-spec = "https://drafts.csswg.org/css-multicol/#propdef-column-span"
+source = "css_multicol_1"
 
 [[property]]
 name = "column-width"

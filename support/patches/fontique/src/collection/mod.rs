@@ -305,15 +305,17 @@ impl Inner {
     /// Returns the family identifier for the given family name.
     pub fn family_id(&mut self, name: &str) -> Option<FamilyId> {
         self.sync_shared();
-        self.data
-            .family_names
-            .get(name)
-            .or_else(|| {
-                self.system
-                    .as_ref()
-                    .and_then(|sys| sys.family_names.get(name))
-            })
-            .map(|n| n.id())
+        if let Some(registered) = self.data.family_names.get(name) {
+            return Some(registered.id());
+        }
+        let system = self.system.as_ref()?;
+        if let Some(installed) = system.family_names.get(name) {
+            return Some(installed.id());
+        }
+        #[cfg(all(feature = "system", any(target_os = "linux", target_os = "freebsd")))]
+        return system.fonts.lock().unwrap().alias(name);
+        #[cfg(not(all(feature = "system", any(target_os = "linux", target_os = "freebsd"))))]
+        None
     }
 
     /// Returns the family name for the given family identifier.

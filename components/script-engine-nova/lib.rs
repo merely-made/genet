@@ -72,8 +72,9 @@ mod native {
         /// root realm, which is nobody's document once the top document has a
         /// realm of its own. So the entry's realm is pinned here for the call.
         /// `None` means "whatever is current", which is what the realm-less
-        /// `eval_module` wants.
-        module_realm: Cell<Option<Realm<'static>>>,
+        /// `eval_module` wants. Held as the registry entry, not a `Realm`: a
+        /// collection during the load can compact the heap's realm indices.
+        module_realm: RefCell<Option<(Rc<RealmRegistry>, RealmId)>>,
         /// The engine's WebAssembly state, once `install_webassembly` runs.
         #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
         wasm: wasm::WasmSlot,
@@ -89,7 +90,7 @@ mod native {
     impl Drop for ResolverScope<'_> {
         fn drop(&mut self) {
             self.hooks.module_resolver.set(None);
-            self.hooks.module_realm.set(None);
+            self.hooks.module_realm.borrow_mut().take();
             // Module Globals are taken using Agent inside run_in_realm before
             // this scope ends; dropping a Global alone leaks its root slot.
             self.hooks.resolver_panic.borrow_mut().take();
@@ -123,7 +124,7 @@ mod native {
         /// every module parsed during `f` belongs to. See `module_realm`.
         fn with_resolver_in_realm<R>(
             &self,
-            realm: Option<Realm<'static>>,
+            realm: Option<(Rc<RealmRegistry>, RealmId)>,
             resolver: &mut ModuleResolver<'_>,
             f: impl FnOnce() -> R,
         ) -> R {
@@ -137,7 +138,7 @@ mod native {
             // scope guard clears it before `resolver` can be dropped on all exits.
             let erased: *mut ModuleResolver<'static> = unsafe { std::mem::transmute(raw) };
             self.module_resolver.set(Some(erased));
-            self.module_realm.set(realm);
+            *self.module_realm.borrow_mut() = realm;
             let scope = ResolverScope { hooks: self };
             let result = f();
             let panic = self.resolver_panic.borrow_mut().take();
@@ -247,9 +248,10 @@ mod native {
                     } else {
                         // The graph's pinned realm, or the running one when
                         // nothing pinned it.
-                        let realm = self
-                            .module_realm
-                            .get()
+                        let pinned = self.module_realm.borrow().as_ref().and_then(|(registry, id)| {
+                            registry.realms.borrow().get(id).map(|global| global.get(agent, gc).unbind())
+                        });
+                        let realm = pinned
                             .map(|realm| realm.bind(gc))
                             .unwrap_or_else(|| referrer.realm(agent, gc));
                         let src = JsString::from_string(agent, source, gc);
@@ -292,7 +294,7 @@ mod native {
             owned_module_resolver: RefCell::new(None),
             resolver_panic: RefCell::new(None),
             module_cache: RefCell::new(HashMap::new()),
-            module_realm: Cell::new(None),
+            module_realm: RefCell::new(None),
             #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
             wasm: RefCell::new(None),
         })
@@ -408,6 +410,8 @@ mod native {
     struct RealmRegistry {
         realms: RefCell<HashMap<RealmId, Global<Realm<'static>>>>,
         next_realm: Cell<RealmId>,
+        /// The engine's job queue, for a native call that drains it.
+        jobs: Rc<RefCell<VecDeque<Job>>>,
     }
 
     #[derive(Default)]
@@ -544,6 +548,27 @@ mod native {
         }
     }
 
+    /// The byte range a typed array views, checked against its buffer.
+    fn typed_view_range(
+        agent: &Agent,
+        typed: TypedArray<'_>,
+        element: usize,
+        name: &str,
+    ) -> Result<std::ops::Range<usize>, String> {
+        let buffer = typed.get_viewed_array_buffer(agent);
+        if buffer.is_detached(agent) {
+            return Err(format!("detached {name}"));
+        }
+        let offset = typed.byte_offset(agent);
+        let total = buffer.as_slice(agent).len();
+        let length = typed.array_length(agent)
+            .unwrap_or_else(|| total.saturating_sub(offset) / element);
+        let end = offset.checked_add(length.saturating_mul(element))
+            .filter(|end| *end <= total)
+            .ok_or_else(|| format!("out-of-bounds {name}"))?;
+        Ok(offset..end)
+    }
+
     impl CallCx for NovaCallCx<'_> {
         type Value = NovaValue;
         type Error = String;
@@ -617,6 +642,16 @@ mod native {
         fn this_value(&mut self) -> Self::Value {
             let value = self.this.get(self.agent, self.gc.nogc()).unbind();
             NovaValue::new(Global::new(self.agent, value), &self.release)
+        }
+
+        fn function_realm(&mut self, value: &Self::Value) -> Option<RealmId> {
+            let agent: &Agent = self.agent;
+            let realm = match value.get(agent, self.gc.nogc()) {
+                Value::ECMAScriptFunction(function) => function.realm(agent),
+                Value::BuiltinFunction(function) => function.realm(agent),
+                _ => return None,
+            };
+            realm.host_defined(agent)?.downcast_ref::<NovaHostSlot>().map(|slot| slot.id)
         }
 
         fn caller_realm(&mut self) -> RealmId {
@@ -708,6 +743,44 @@ mod native {
                 .filter(|end| *end <= bytes.len())
                 .ok_or_else(|| "out-of-bounds Uint8Array".to_string())?;
             Ok(bytes[offset..end].to_vec())
+        }
+
+        fn copy_float64_array(&mut self, value: &Self::Value) -> Result<Vec<f64>, Self::Error> {
+            let Value::Float64Array(array) = value.get(self.agent, self.gc.nogc()) else {
+                return Err("Float64Array required".to_string());
+            };
+            let typed = TypedArray::from(array);
+            let range = typed_view_range(self.agent, typed, 8, "Float64Array")?;
+            let bytes = typed.get_viewed_array_buffer(self.agent).as_slice(self.agent);
+            Ok(bytes[range].chunks_exact(8)
+                .map(|chunk| f64::from_ne_bytes(chunk.try_into().unwrap()))
+                .collect())
+        }
+
+        fn copy_byte_array(&mut self, value: &Self::Value) -> Result<Vec<u8>, Self::Error> {
+            let typed = match value.get(self.agent, self.gc.nogc()) {
+                Value::Uint8Array(array) => TypedArray::from(array),
+                Value::Uint8ClampedArray(array) => TypedArray::from(array),
+                _ => return Err("Uint8Array or Uint8ClampedArray required".to_string()),
+            };
+            let range = typed_view_range(self.agent, typed, 1, "byte array")?;
+            Ok(typed.get_viewed_array_buffer(self.agent).as_slice(self.agent)[range].to_vec())
+        }
+
+        fn write_byte_array(&mut self, target: &Self::Value, bytes: &[u8]) -> Result<(), Self::Error> {
+            let typed = match target.get(self.agent, self.gc.nogc()) {
+                Value::Uint8Array(array) => TypedArray::from(array),
+                Value::Uint8ClampedArray(array) => TypedArray::from(array),
+                _ => return Err("Uint8Array or Uint8ClampedArray required".to_string()),
+            };
+            let range = typed_view_range(self.agent, typed, 1, "byte array")?;
+            if bytes.len() > range.len() {
+                return Err("byte array too short".to_string());
+            }
+            let buffer = typed.get_viewed_array_buffer(self.agent);
+            buffer.as_mut_slice(self.agent)[range.start..range.start + bytes.len()]
+                .copy_from_slice(bytes);
+            Ok(())
         }
 
         fn reflector_data(&mut self, value: &Self::Value) -> Option<ReflectorData> {
@@ -1332,6 +1405,7 @@ mod native {
                 // not rewind: a clone that minted id 1 again would collide with
                 // the realm it just inherited under that id.
                 next_realm: Cell::new(self.registry.next_realm.get()),
+                jobs: jobs.clone(),
             });
             let promises = Rc::new(AgentPromises::default());
             agent.run_in_realm(&self.realm, |a, gc| {
@@ -1451,7 +1525,11 @@ mod native {
             self.set_wasm_fuel(fuel).map_err(script_engine_api::WasmInstallError::Engine)
         }
         fn execution_capabilities() -> ExecutionCapabilities {
-            ExecutionCapabilities { bounded_pump_jobs: true, ..ExecutionCapabilities::default() }
+            ExecutionCapabilities {
+                bounded_pump_jobs: true,
+                pump_from_call: true,
+                ..ExecutionCapabilities::default()
+            }
         }
         // Nova's `Global` has no `Drop`, so the held value type is a `NovaValue`
         // wrapper that parks its `Global` on the release queue when dropped.
@@ -1473,6 +1551,7 @@ mod native {
             let registry = Rc::new(RealmRegistry {
                 realms: RefCell::new(HashMap::new()),
                 next_realm: Cell::new(MAIN_REALM + 1),
+                jobs: jobs.clone(),
             });
             agent.run_in_realm(&realm, |a, gc| {
                 let main = a.current_realm(gc.nogc()).unbind();
@@ -1701,11 +1780,7 @@ mod native {
             let src = source.to_string();
             let base = base_url.to_string();
             let mut out = ModuleObservation::Final(ExecutionObservation::Unsupported.into());
-            let mut pinned = None;
-            self.agent.run_in_realm(&self.realm, |agent, gc| {
-                pinned = registry.realms.borrow().get(&realm)
-                    .map(|root| root.get(agent, gc.nogc()).unbind());
-            });
+            let pinned = Some((registry.clone(), realm));
             hooks.with_resolver_in_realm(pinned, resolve, || {
                 self.agent.run_in_realm(&self.realm, |agent, mut gc| {
                     let evaluation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1818,17 +1893,7 @@ mod native {
             ));
             // Pin the realm before the load starts: a dependency is parsed from
             // the host hook, which runs while the root realm is still current.
-            let pinned = {
-                let mut pinned = None;
-                self.agent.run_in_realm(&self.realm, |agent, gc| {
-                    pinned = registry
-                        .realms
-                        .borrow()
-                        .get(&realm)
-                        .map(|global| global.get(agent, gc.nogc()).unbind());
-                });
-                pinned
-            };
+            let pinned = Some((registry.clone(), realm));
             hooks.with_resolver_in_realm(pinned, resolve, || {
                 self.agent.run_in_realm(&self.realm, |agent, mut gc| {
                     let evaluation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -2604,6 +2669,32 @@ mod native {
             }
         }
 
+        fn pump_microtasks_from_call(
+            cx: &mut Self::CallCx<'_>,
+        ) -> Result<Option<String>, RealmError> {
+            let jobs = {
+                let hd = cx
+                    .agent
+                    .current_realm(cx.gc.nogc())
+                    .host_defined(cx.agent)
+                    .ok_or(RealmError::Refused("realm carries no host slot"))?;
+                let slot = hd
+                    .downcast_ref::<NovaHostSlot>()
+                    .ok_or(RealmError::Refused("realm carries no host slot"))?;
+                slot.registry.jobs.clone()
+            };
+            // As `pump`: a job may queue more, and a throwing job costs only itself.
+            loop {
+                let Some(job) = jobs.borrow_mut().pop_front() else {
+                    break;
+                };
+                let _ = job.run(cx.agent, cx.gc.reborrow());
+            }
+            // ClearKeptObjects (ECMA-262 9.10) ends the checkpoint, as in `pump`.
+            clear_weak_ref_kept_objects(cx.agent);
+            Ok(None)
+        }
+
         fn realm_global_from_call(
             cx: &mut Self::CallCx<'_>,
             realm: RealmId,
@@ -3056,7 +3147,7 @@ mod native {
             assert_eq!(caught.downcast_ref::<ResolverPanic>(), Some(&ResolverPanic));
             assert_eq!(calls, 1, "do not invoke the resolver again after its panic");
             assert!(engine.hooks.module_resolver.get().is_none());
-            assert!(engine.hooks.module_realm.get().is_none());
+            assert!(engine.hooks.module_realm.borrow().is_none());
             assert!(engine.hooks.module_cache.borrow().is_empty());
             assert!(engine.hooks.resolver_panic.borrow().is_none());
 

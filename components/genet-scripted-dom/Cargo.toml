@@ -24,6 +24,7 @@ regress = { version = ">=0.12.0,<0.13.0", features = ["utf16"] }
 # logic) lives in html5ever; markup5ever only carries the `Serialize`/`Serializer`
 # traits. Already a genet workspace dep (genet-static-dom uses it for parsing).
 html5ever = { workspace = true }
+source-splice = { path = "../shared/source-splice" }
 # Reused for `set_inner_html` fragment parsing: parse via StaticDocument (a LayoutDom),
 # then walk it into the mutable arena. Avoids a second TreeSink impl.
 genet-static-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-static-dom" }

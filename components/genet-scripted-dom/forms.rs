@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! HTML input and textarea current-value state.
-
+pub mod activation;
 use layout_dom_api::{
     FormControlState, LayoutDom, LayoutDomMut, LocalName, QualName, SelectOptionState,
     SelectionDirection,
@@ -686,9 +686,7 @@ impl ScriptedDom {
         None
     }
 
-    /// Record whether `id` is currently a checked radio input. Every write to
-    /// checkedness or input type calls this, which keeps `checked_radios` a
-    /// superset of the live checked radios.
+    /// Every checkedness or input type change refreshes the live radio index.
     pub(super) fn sync_checked_radio(&mut self, id: NodeId) {
         let checked = self.is_html_input(id)
             && self.input_type(id) == "radio"

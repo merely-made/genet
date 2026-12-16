@@ -53,6 +53,8 @@ ortet --webdriver <port> --engine bole|vano [options]
   --size <WxH>         Window size in physical pixels (default 960x640).
   --frames <N>         Present N frames, then exit once any receipt condition matches.
   --artifact <path>    Write the captured frame as a PNG and print its digest.
+  --authoring-guide <x>,<y>
+                      Draw box-model guides and the text caret at a viewport point.
   --expect-heading <text>
                        Require an exact heading in the captured session report.
   --timeout-ms <N>     Receipt completion deadline (default 10000ms).
@@ -102,6 +104,14 @@ Steps are separated by `;`, each `<name>:<a>,<b>`:
 The list runs **once**, after the first frame has laid the document out, so a
 click has real geometry to hit. Whatever the actions changed is what the next
 frame — and therefore the captured receipt — shows.
+
+### `--authoring-guide`
+
+Pass viewport coordinates in CSS pixels to inspect the element under the point.
+The frame shows its margin in orange, border in yellow, padding in green and
+content in blue. Over rendered text, the magenta mark is the caret mapped
+back to a byte in the live DOM. The guides follow the document's transforms
+and scroll offsets. Pair the flag with `--artifact` to capture the same view.
 
 ### `--retain-root-paint`
 

@@ -17,6 +17,8 @@ pub struct PathItem {
     /// The target listeners at this item see as `event.target`; `None` for items
     /// that share the previous item's target (same tree level, and the window).
     pub adjusted: Option<TargetKey>,
+    /// Frozen at dispatch, even if a listener moves the target out of its shadow tree.
+    pub in_shadow_tree: bool,
     pub root_of_closed_tree: bool,
     pub slot_in_closed_tree: bool,
 }
@@ -102,6 +104,7 @@ pub fn build_path(
                 items: vec![PathItem {
                     target,
                     adjusted: Some(target),
+                    in_shadow_tree: false,
                     root_of_closed_tree: false,
                     slot_in_closed_tree: false,
                 }],
@@ -109,12 +112,15 @@ pub fn build_path(
             };
         },
     };
+    let mut in_shadow_tree = dom.kind(node_root(dom, first_node)) == NodeKind::ShadowRoot;
     let mut items = vec![PathItem {
         target,
         adjusted: Some(target),
+        in_shadow_tree,
         root_of_closed_tree: is_closed_shadow_root(dom, first_node),
         slot_in_closed_tree: false,
     }];
+    let mut leaving_shadow = dom.kind(first_node) == NodeKind::ShadowRoot;
     let mut slottable = dom.assigned_slot_of(first_node).is_some();
     let mut current_target = first_node;
     let mut last_adjusted = first_node;
@@ -125,11 +131,16 @@ pub fn build_path(
             items.push(PathItem {
                 target: p,
                 adjusted: None,
+                in_shadow_tree: false,
                 root_of_closed_tree: false,
                 slot_in_closed_tree: false,
             });
             break;
         };
+        if leaving_shadow || slottable {
+            in_shadow_tree = dom.kind(node_root(dom, node)) == NodeKind::ShadowRoot;
+        }
+        leaving_shadow = dom.kind(node) == NodeKind::ShadowRoot;
         if slottable {
             slottable = false;
             slot_in_closed = is_closed_shadow_root(dom, node_root(dom, node));
@@ -142,6 +153,7 @@ pub fn build_path(
             items.push(PathItem {
                 target: p,
                 adjusted: None,
+                in_shadow_tree,
                 root_of_closed_tree: root_closed,
                 slot_in_closed_tree: slot_in_closed,
             });
@@ -151,6 +163,7 @@ pub fn build_path(
             items.push(PathItem {
                 target: p,
                 adjusted: Some(p),
+                in_shadow_tree,
                 root_of_closed_tree: root_closed,
                 slot_in_closed_tree: slot_in_closed,
             });
@@ -161,6 +174,43 @@ pub fn build_path(
     EventPath {
         items,
         clear_targets,
+    }
+}
+
+impl EventPath {
+    /// Freeze relatedTarget alongside the dispatch path. Two focus targets
+    /// inside one shadow tree are the same target outside it. Ancestors there
+    /// must not observe even capture or once-listener consumption.
+    pub fn adjust_related(
+        &mut self,
+        dom: &ScriptedDom,
+        related: NodeId,
+    ) -> std::collections::HashMap<TargetKey, TargetKey> {
+        let mut adjusted = std::collections::HashMap::new();
+        let mut target = None;
+        for (index, item) in self.items.iter().enumerate() {
+            target = item.adjusted.or(target);
+            let mut node = related;
+            loop {
+                let root = node_root(dom, node);
+                if dom.kind(root) != NodeKind::ShadowRoot
+                    || matches!(item.target, TargetKey::Node(at) if is_shadow_including_inclusive_ancestor(dom, root, at))
+                {
+                    break;
+                }
+                let Some(host) = dom.shadow_host_of(root) else { break };
+                node = host;
+            }
+            if target == Some(TargetKey::Node(node)) && index > 0 {
+                self.items.truncate(index);
+                break;
+            }
+            adjusted.insert(item.target, TargetKey::Node(node));
+        }
+        self.clear_targets = self.items.iter().rev().find_map(|i| i.adjusted).into_iter()
+            .chain(self.items.last().and_then(|i| adjusted.get(&i.target).copied()))
+            .any(|t| matches!(t, TargetKey::Node(id) if dom.kind(node_root(dom, id)) == NodeKind::ShadowRoot));
+        adjusted
     }
 }
 

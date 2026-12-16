@@ -1,9 +1,9 @@
 # Native event dispatch, focus and activation (plan, 2026-10-17)
 
-**Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md). Checked the same day: `formOperations` is still wired in `script-runtime-api/dom/bootstrap.js` and no Rust activation behaviour exists, so Phases 3 to 5 remain not started.
+**Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md).
 
 Status: **approved 2026-10-17 as proposed (rulings in §6); Phases 0, 1 and 2 landed (Phase 2 on
-2026-10-28); Phases 3 to 5 not started.** Supersedes the
+2026-10-28); Phase 3 in progress (2026-12-14), Phases 4 and 5 open.** Supersedes the
 two-dispatcher "shared scenario table" approach of the
 [2026-06-01 convergence plan](./archive_docs/2026-12-07/2026-06-01_event_model_convergence_plan.md): that
 plan kept two algorithms and tested them for agreement. This one removes the
@@ -17,7 +17,7 @@ through Genet. Today events, focus and activation exist twice, so WPT progress o
 focus/activation behaviour is not under WPT at all.
 
 Cambium's ownership rule says otherwise
-([architecture, "Ownership"](../../mere/design_docs/cambium_docs/technical_architecture/2026-09-03_cambium_architecture.md)):
+([architecture, "Ownership"](../../cambium/design_docs/cambium_docs/technical_architecture/2026-09-03_cambium_architecture.md)):
 "Genet owns DOM, style, layout, paint, input, accessibility, and browser
 behavior." Two precedents already follow it: accessible names (Genet computes,
 Cambium's AccessKit tree and Mesquite selectors consume) and forms field
@@ -25,7 +25,7 @@ ownership (moved to Genet 2026-10-07).
 
 ## Verified current state (2026-10-16)
 
-Cambium (`mere/crates/cambium/cambium/src/`):
+Cambium (`cambium/crates/cambium/cambium/src/`):
 
 - `context.rs` keeps eight listener registries on `GenetCtx`:
   `register_click` (:339), `register_key` (:378), `register_focusable` (:422),
@@ -390,6 +390,199 @@ Where it differs from the sketch in §4:
 - Cambium now depends on `genet-events` (git, 0.0.0, `publish = false`), so
   Cambium cannot be published until this crate is.
 
-Left for Phases 3 to 5: activation and keyboard activation (3); the focus model,
-traversal and exits (4); pointer, hover, wheel, value and file registries and
-dispatch, and the host entry point that drives both owners in one walk (5).
+### Phase 3 (2026-12-14, Genet)
+
+The existing Rust dispatch walk selects the first activation target before
+capture. The script invoker keeps one pre-activation token on that walk,
+including checkbox indeterminacy or the previously checked radio. Cancellation
+restores that state, checking group membership again. After listeners and
+deferred foreign work, the DOM resolves the current control type, disabled
+state, owner and target. A link wrapping a label must not navigate as a
+second default. Livery receives only the selected link's current href.
+
+The realm binding fires the resulting input/change, reset, submit, forwarded
+click or queued disclosure toggle after clearing the original event path.
+Keyboard activation uses the host focus and key phases: Space arms on
+keydown and clicks on release, Enter uses the control's activation or the
+existing implicit form submission decision. A script KeyboardEvent cannot
+request those defaults. The label's control and each control's live labels
+share the same native association rules, including hidden inputs and duplicate
+IDs. Inline cancellation and IDL return-false use the same listener slot.
+
+O-PC release check, 2026-12-14. Both Bole and Vano passed 250 of 303
+reported subtests across 55 files (35 all-pass, 9 with failures, 8 errors,
+3 skipped per engine). The 54 files with recorded expectations went from
+144/299 to 250/301 per engine with no drop in any file's pass count.
+These are disk testharness results for the button, label, summary and
+keyboard directories, six checkbox/radio files and request-submit-activation.
+They are not a full interactive-elements run. In particular:
+
+- A first replay interrupted 36 checks by navigating a cloned link despite
+  its inline cancellation. After fixing the handler slot those checks pass,
+  as do the 51 noninteractive forwarding checks and 26 labelable-element
+  checks. Forwarding now preserves the initiating click's trust.
+- The keyboard directory reported only one subtest, which failed. Missing
+  testdriver operations, focus, cross-frame access, legacy key fields and
+  the two request-submit-activation checks remain gaps. Runtime tests drive
+  host keys directly; they do not establish physical keyboard behavior.
+- Release tests passed for native activation (16), form submission (124),
+  native dispatch (10), listener checkpoints (24), retained tasks (2),
+  body load handlers (8), DOM node model (38) and runtime library (320).
+  The namespace fixture now uses a lexical function instead of assigning a
+  function to the string-valued Window.name. Cambium's 502 library tests
+  passed on its existing Genet pin, not against a consumer pin update.
+
+Phase 4 progress is recorded below. Phase 5 still needs pointer, hover,
+wheel, value and file registries and dispatch, and the host entry point
+that drives both owners in one walk.
+
+## 8. Listener-boundary microtask checkpoint (2026-12-09)
+
+HTML's "clean up after running script" runs a microtask checkpoint when a
+callback returns to an empty JavaScript stack. For an event dispatched from a
+task that happens after each listener; for `dispatchEvent` from script it does
+not. The runtime used to checkpoint once after the whole dispatch.
+
+- `script-runtime-api/checkpoint.rs` holds the checkpoint's steps once
+  (custom element pump, MutationObserver pump, job queue, error report) for two
+  callers: the runtime between tasks, and the dispatch walk inside
+  `__evDispatch`. The engine drains its queue from a native call through
+  `ScriptEngine::pump_microtasks_from_call`, advertised by
+  `ExecutionCapabilities::pump_from_call` (Vano, Bole; Piccolo keeps the single
+  checkpoint).
+- A dispatch is "from a task" while an `EventTask` is open and no script
+  listener is running (`AgentState::listener_depth`). The runtime opens one
+  around the hooks that fire events (host input and form host ops, transitions,
+  animations, touch, wheel, fetch delivery, WebSocket, WebRTC, WebGL loss,
+  worker message pumps). A task the bootstrap queues itself opens one with
+  `__agentTimers.eventTask(fn)` (postMessage, MessagePort, BroadcastChannel,
+  history traversal events); IndexedDB delivery should use the same.
+- When Rust will checkpoint after a listener it passes a `k` flag. `evHook`
+  then keeps what the listener threw (bit 8) and leaves the passive flag set;
+  a `finish` op after the checkpoint reports the exception, clears the passive
+  flag and returns the event's flags again, since the listener's microtasks
+  may have cancelled or stopped it. This is DOM "inner invoke" order: the
+  callback's cleanup, then the report, then the passive flag.
+- Limit: author code that UA code calls at depth 0 inside an open task (a
+  custom element reaction during host input, an author override of a target's
+  `dispatchEvent` a bootstrap site calls) is not counted as a listener, so its
+  own dispatches would checkpoint per listener.
+- 2026-12-14: thrown timer and animation-frame callbacks now checkpoint
+  before reporting. The resulting trusted error event and parser-reported
+  errors run inside an event task, so each outer error listener gets its
+  cleanup before the next. Explicit script node dispatch and `.click()`
+  are marked as such even inside an open host task.
+
+## 9. Keyboard input and focus on O-PC (2026-12-14)
+
+`genet-events::focus::FocusScope` resolves focus against the live tree.
+IDL defaults differ from eligibility: a hidden input reports tabIndex zero
+but cannot receive focus. Positive priorities sort within each scope;
+shadow hosts and slots insert their own ordered scopes. The embedding
+document filters out missing boxes. The scope accepts a wrap decision;
+the scripted document keeps its previous wrapping behavior.
+
+Host and script transitions publish the focused node before listeners
+run. Blur/focusout and focus/focusin use the event registry. The path
+retargets relatedTarget and stops before an outer listener would see two
+identical targets. A nested focus change supersedes the outer transition.
+Author-dispatched keyboard events cannot request activation or traversal.
+
+WPT key actions and send_keys now deliver trusted input. Each key step
+resolves its target anew. An uncanceled Tab can therefore send keyup to
+a different element. A completed driver transaction gets another poll
+before the virtual clock skips to a future timeout. The served clock and
+the test deadlines are unchanged.
+
+O-PC release, disk testharness, unchanged WPT files. Per engine (Bole and
+Vano agreed), 234 files moved from 34 to 99 all-pass, 28 to 11 errors,
+seven skipped on both runs. No previously passing named check was lost.
+These compare the earlier runner (Netrender `47aacf5`) with the build on
+`b453e591c6b`'s resolution (`3dc3961`); not a one-variable comparison.
+
+| Files | Earlier passes/reported | Current passes/reported |
+|---|---:|---:|
+| html/interaction/focus | 116/651 | 324/652 |
+| uievents/keyboard | 0/1 | 14/15 |
+| uievents/order-of-events/focus-events | 0/5 | 3/5 |
+| Label, button, summary and radio double activation | 225/275 | 255/275 |
+
+All seven sequential-navigation files pass (134 checks). The remaining
+keypress failure crosses tests: a listener installed during keyup of
+Control+v observes the subsequent Control release. The next plain-key
+check then resolves on the preceding Meta+v. Keep modifier releases and
+listener checkpoints intact. Two keyboard files require manual input.
+Evidence: `Code/testing/genet/shaders-focus-1214/{baseline,verified}`.
+
+Remaining boundaries: rendering-time fixup (including ResizeObserver),
+computed visibility, cross-document focus chains, focus scrolling and
+directional focusgroup behavior. The shared native/Cambium traversal and
+focus-exit gates are still open. These are automated scripted-host checks,
+not physical keyboard evidence.
+
+### Connection order and pointer focus (2026-12-14)
+
+ScriptedDom queues autofocus candidates when a subtree connects. Normal
+removal prunes them; a state-preserving move retains the original place.
+The runtime checks the live document, origin, sandbox, scope and current
+focus before animation callbacks, rather than scanning tree order at
+DOMContentLoaded. Dialog and popover descendants do not compete for
+document autofocus.
+
+Two separate bugs blocked the automated input clicks in the focus-order
+fixture. Livery used the whole inline group as the hit box of each
+unplaced BR. It now places a zero-width non-text fragment at the line
+end. Once the inputs actually got the clicks, the listener's legacy
+`event` lookup failed. Window now exposes the current event during
+listener invocation and its checkpoint, restoring the prior value after
+nested dispatch. The path records shadow membership before listeners can
+move nodes. Workers do not acquire this Window property.
+
+Both engines pass the unmodified `focus.html`, all eight checks in
+`event-global.html`, the handleEvent lookup check and the worker control.
+Only 1/6 checks in `event-global-extra.window.html` pass. Foreign globals
+and adoption still need work; the different-document focus-order check
+also fails. These are automated WPT results on O-PC.
+
+Compared with the previous O-PC release, the 14 final result maps
+(seven suites per engine) show the same changes on Bole and Vano:
+HTML focus 324 to 328 of 652 named assertions (59 to 63 of 180 files);
+focus order 3 to 4 of 5 assertions. Keyboard and all four activation
+sets were unchanged. Each engine gained five pages and lost zero named
+passes. The M4 reproduced the previous release's 14 maps, not the new
+build. Local comparisons: `Code/testing/genet/opc-review-1214/{final,window}`.
+
+### Cross-document listener globals and focus (2026-12-15)
+
+The target, its current document, the realm of the registration method
+and the callback's global can differ. Bole and Vano identify ordinary
+functions from engine data. Capture the callback's Window event slot at
+registration and handler replacement. Do not read a callback's prototype
+or look up `handleEvent` early. The agent's index holds weak references;
+registered listeners retain their slot through adoption. Unidentified
+callables and listener objects keep the registration slot.
+
+A wrapper created in one document can be focused after adoption into a
+second. Route focus and blur through the current owner. The parent
+projects the embedding iframe as active, and the child projects its
+focused element. Crossing documents clears the old focus before blur,
+does not expose the other document's element as a related target and
+keeps the generation check for reentrant handlers. This covers the
+same-origin frame path, not physical keyboard or Cambium traversal.
+
+The 17 named O-PC checks went from 11 to 17 passes per engine. Both
+engines kept all 11 controls and gained the five failures Chrome and
+Firefox agree on (four foreign-target/adoption cases and the c-to-d
+focus transition). Count `Listener from a different global` separately:
+both engines now match WPT and Chrome by exposing the nested event in
+the callback window and preserving the parent load event. Firefox
+exposed it in the parent instead. Browser comparisons use the M4 runs
+in `Code/testing/genet/fleet-review-1215/m4`.
+
+Across the 14 broader O-PC maps there were zero named pass losses.
+Focus order rose from 4 to 5 of 5 assertions per engine. HTML focus rose
+from 328 to 330 of 652: the iframe autofocus checks for empty and
+nonexistent fragments passed, though both pages still have other
+failures (63/180 files pass). Keyboard and all four activation sets
+were unchanged. Local comparisons:
+`Code/testing/genet/opc-conformance-1215/{event,window,wide}`.

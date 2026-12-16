@@ -1,467 +1,600 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! WebGL native command sinks (one unit struct + `NativeFn` impl each).
+// Copyright 2026 Mark Alan Boykin
+// SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+use webgl_api::{
+    ContextAttributes, ObjectId, ObjectKind, PowerPreference, Profile, QueryCommand, UniformList,
+};
 
-// Native sinks. Each is a unit struct + a NativeFn<E> impl; the JS
-// bootstrap calls them as `__webgl_<name>`. Every sink takes the
-// context registry index as arg 0; the remaining args follow.
-// =====================================================================
+mod blend;
+mod color_buffers;
+mod compressed;
+mod feedback;
+mod queries;
+mod renderbuffers;
+mod reply;
+mod stencil;
+mod sync;
+mod textures;
+mod uniform_blocks;
+mod vertex_attributes;
 
-pub(crate) struct CreateContext;
+pub(super) struct CreateContext;
 impl<E: ScriptEngine> NativeFn<E> for CreateContext {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let width = parse_u32::<E>(cx, 0)?;
-        let height = parse_u32::<E>(cx, 1)?;
-        let id = create_webgl_context::<E>(cx, width, height, None);
-        // -1 is only an internal failure signal. The JS creation helper
-        // returns null and never exposes a context object for it.
-        cx.make_string(
-            &id.map(|i| i.to_string())
-                .unwrap_or_else(|| "-1".to_string()),
-        )
+        let request = context_request::<E>(cx, 0)?;
+        match create_webgl_context::<E>(cx, request, None) {
+            Some(id) => cx.make_string(&id.to_string()),
+            None => Ok(cx.make_null()),
+        }
     }
 }
 
-pub(crate) struct RestoreContext;
+pub(super) struct RestoreContext;
 impl<E: ScriptEngine> NativeFn<E> for RestoreContext {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let id = parse_ctx::<E>(cx)?;
-        let width = parse_u32::<E>(cx, 1)?;
-        let height = parse_u32::<E>(cx, 2)?;
-        let restored = usize::try_from(id)
-            .ok()
-            .and_then(|index| create_webgl_context::<E>(cx, width, height, Some(index)))
-            .is_some();
-        cx.make_string(if restored { "1" } else { "0" })
+        let index = string::<E>(cx, 0)?.parse().ok();
+        let request = context_request::<E>(cx, 1)?;
+        let restored = index.and_then(|index| create_webgl_context::<E>(cx, request, Some(index)));
+        cx.make_string(if restored.is_some() { "1" } else { "0" })
     }
 }
 
-pub(crate) struct ExternalTextureKey;
-impl<E: ScriptEngine> NativeFn<E> for ExternalTextureKey {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let key = with_webgl_ctx::<E, _, _>(cx, ctx, None, |h| h.external_texture_key());
-        cx.make_string(&key.map(|k| k.to_string()).unwrap_or_default())
-    }
+fn context_request<E: ScriptEngine>(
+    cx: &mut E::CallCx<'_>,
+    i: usize,
+) -> Result<ContextRequest, E::Error> {
+    let flags = number::<E>(cx, i + 3)? as u32;
+    let bit = |index: u32| flags & (1u32 << index) != 0;
+    Ok(ContextRequest {
+        width: number::<E>(cx, i)? as u32,
+        height: number::<E>(cx, i + 1)? as u32,
+        profile: if number::<E>(cx, i + 2)? == 2.0 {
+            Profile::WebGl2
+        } else {
+            Profile::WebGl1
+        },
+        attributes: ContextAttributes {
+            alpha: bit(0),
+            depth: bit(1),
+            stencil: bit(2),
+            antialias: bit(3),
+            premultiplied_alpha: bit(4),
+            preserve_drawing_buffer: bit(5),
+            fail_if_major_performance_caveat: bit(6),
+            desynchronized: bit(7),
+            power_preference: match string::<E>(cx, i + 4)?.as_str() {
+                "low-power" => PowerPreference::LowPower,
+                "high-performance" => PowerPreference::HighPerformance,
+                _ => PowerPreference::Default,
+            },
+        },
+    })
 }
 
-pub(crate) struct ResizeContext;
-impl<E: ScriptEngine> NativeFn<E> for ResizeContext {
+pub(super) struct Dispatch;
+impl<E: ScriptEngine> NativeFn<E> for Dispatch {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let width = parse_u32::<E>(cx, 1)?;
-        let height = parse_u32::<E>(cx, 2)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |handler| handler.resize(width, height));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct ClearColor;
-impl<E: ScriptEngine> NativeFn<E> for ClearColor {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let r = parse_f32::<E>(cx, 1)?;
-        let g = parse_f32::<E>(cx, 2)?;
-        let b = parse_f32::<E>(cx, 3)?;
-        let a = parse_f32::<E>(cx, 4)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.clear_color(r, g, b, a));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct Clear;
-impl<E: ScriptEngine> NativeFn<E> for Clear {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let mask = parse_u32::<E>(cx, 1)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.clear(mask));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct Enable;
-impl<E: ScriptEngine> NativeFn<E> for Enable {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let cap = parse_u32::<E>(cx, 1)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.enable(cap));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct Disable;
-impl<E: ScriptEngine> NativeFn<E> for Disable {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let cap = parse_u32::<E>(cx, 1)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.disable(cap));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct IsEnabled;
-impl<E: ScriptEngine> NativeFn<E> for IsEnabled {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let cap = parse_u32::<E>(cx, 1)?;
-        let on = with_webgl_ctx::<E, _, _>(cx, ctx, false, |h| h.is_enabled(cap));
-        cx.make_string(if on { "1" } else { "0" })
-    }
-}
-
-pub(crate) struct ColorMask;
-impl<E: ScriptEngine> NativeFn<E> for ColorMask {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let r = parse_bool::<E>(cx, 1)?;
-        let g = parse_bool::<E>(cx, 2)?;
-        let b = parse_bool::<E>(cx, 3)?;
-        let a = parse_bool::<E>(cx, 4)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.color_mask(r, g, b, a));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct Viewport;
-impl<E: ScriptEngine> NativeFn<E> for Viewport {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let x = parse_i32::<E>(cx, 1)?;
-        let y = parse_i32::<E>(cx, 2)?;
-        let w = parse_u32::<E>(cx, 3)?;
-        let h = parse_u32::<E>(cx, 4)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |handler| handler.viewport(x, y, w, h));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct CreateBuffer;
-impl<E: ScriptEngine> NativeFn<E> for CreateBuffer {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let id = with_webgl_ctx::<E, _, _>(cx, ctx, 0, |h| h.create_buffer());
-        cx.make_string(&id.to_string())
-    }
-}
-
-pub(crate) struct BindBuffer;
-impl<E: ScriptEngine> NativeFn<E> for BindBuffer {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let target = parse_u32::<E>(cx, 1)?;
-        let buffer = parse_optional_u64::<E>(cx, 2)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.bind_buffer(target, buffer));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct BufferDataF32;
-impl<E: ScriptEngine> NativeFn<E> for BufferDataF32 {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let target = parse_u32::<E>(cx, 1)?;
-        let input = cx.arg(2);
-        let data = cx.copy_float32_array(&input)?;
-        let usage = parse_u32::<E>(cx, 3)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.buffer_data_f32(target, &data, usage));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct CreateShader;
-impl<E: ScriptEngine> NativeFn<E> for CreateShader {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let stage = parse_u32::<E>(cx, 1)?;
-        let id = with_webgl_ctx::<E, _, _>(cx, ctx, 0, |h| h.create_shader(stage));
-        cx.make_string(&id.to_string())
-    }
-}
-
-pub(crate) struct ShaderSource;
-impl<E: ScriptEngine> NativeFn<E> for ShaderSource {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let shader = parse_u64::<E>(cx, 1)?;
-        let source = parse_string::<E>(cx, 2)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.shader_source(shader, &source));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct CompileShader;
-impl<E: ScriptEngine> NativeFn<E> for CompileShader {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let shader = parse_u64::<E>(cx, 1)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.compile_shader(shader));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct GetShaderCompileStatus;
-impl<E: ScriptEngine> NativeFn<E> for GetShaderCompileStatus {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let shader = parse_u64::<E>(cx, 1)?;
-        let ok = with_webgl_ctx::<E, _, _>(cx, ctx, false, |h| h.get_shader_compile_status(shader));
-        cx.make_string(if ok { "1" } else { "0" })
-    }
-}
-
-pub(crate) struct GetShaderInfoLog;
-impl<E: ScriptEngine> NativeFn<E> for GetShaderInfoLog {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let shader = parse_u64::<E>(cx, 1)?;
-        let log =
-            with_webgl_ctx::<E, _, _>(cx, ctx, String::new(), |h| h.get_shader_info_log(shader));
-        cx.make_string(&log)
-    }
-}
-
-pub(crate) struct CreateProgram;
-impl<E: ScriptEngine> NativeFn<E> for CreateProgram {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let id = with_webgl_ctx::<E, _, _>(cx, ctx, 0, |h| h.create_program());
-        cx.make_string(&id.to_string())
-    }
-}
-
-pub(crate) struct AttachShader;
-impl<E: ScriptEngine> NativeFn<E> for AttachShader {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let program = parse_u64::<E>(cx, 1)?;
-        let shader = parse_u64::<E>(cx, 2)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.attach_shader(program, shader));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct LinkProgram;
-impl<E: ScriptEngine> NativeFn<E> for LinkProgram {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let program = parse_u64::<E>(cx, 1)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.link_program(program));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct GetProgramLinkStatus;
-impl<E: ScriptEngine> NativeFn<E> for GetProgramLinkStatus {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let program = parse_u64::<E>(cx, 1)?;
-        let ok = with_webgl_ctx::<E, _, _>(cx, ctx, false, |h| h.get_program_link_status(program));
-        cx.make_string(if ok { "1" } else { "0" })
-    }
-}
-
-pub(crate) struct GetProgramInfoLog;
-impl<E: ScriptEngine> NativeFn<E> for GetProgramInfoLog {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let program = parse_u64::<E>(cx, 1)?;
-        let log =
-            with_webgl_ctx::<E, _, _>(cx, ctx, String::new(), |h| h.get_program_info_log(program));
-        cx.make_string(&log)
-    }
-}
-
-pub(crate) struct UseProgram;
-impl<E: ScriptEngine> NativeFn<E> for UseProgram {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let program = parse_optional_u64::<E>(cx, 1)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.use_program(program));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct GetAttribLocation;
-impl<E: ScriptEngine> NativeFn<E> for GetAttribLocation {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let program = parse_u64::<E>(cx, 1)?;
-        let name = parse_string::<E>(cx, 2)?;
-        let loc = with_webgl_ctx::<E, _, _>(cx, ctx, -1, |h| h.get_attrib_location(program, &name));
-        cx.make_string(&loc.to_string())
-    }
-}
-
-pub(crate) struct GetUniformLocation;
-impl<E: ScriptEngine> NativeFn<E> for GetUniformLocation {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let program = parse_u64::<E>(cx, 1)?;
-        let name = parse_string::<E>(cx, 2)?;
-        let loc =
-            with_webgl_ctx::<E, _, _>(cx, ctx, -1, |h| h.get_uniform_location(program, &name));
-        cx.make_string(&loc.to_string())
-    }
-}
-
-pub(crate) struct EnableVertexAttribArray;
-impl<E: ScriptEngine> NativeFn<E> for EnableVertexAttribArray {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let index = parse_u32::<E>(cx, 1)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.enable_vertex_attrib_array(index));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct VertexAttribPointer;
-impl<E: ScriptEngine> NativeFn<E> for VertexAttribPointer {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let index = parse_u32::<E>(cx, 1)?;
-        let size = parse_u32::<E>(cx, 2)?;
-        let normalized = parse_bool::<E>(cx, 3)?;
-        let stride = parse_u32::<E>(cx, 4)?;
-        let offset = parse_u32::<E>(cx, 5)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |handler| {
-            handler.vertex_attrib_pointer_f32(index, size, normalized, stride, offset)
-        });
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct Uniform4f;
-impl<E: ScriptEngine> NativeFn<E> for Uniform4f {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let loc = parse_i32::<E>(cx, 1)?;
-        let x = parse_f32::<E>(cx, 2)?;
-        let y = parse_f32::<E>(cx, 3)?;
-        let z = parse_f32::<E>(cx, 4)?;
-        let w = parse_f32::<E>(cx, 5)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.uniform4f(loc, x, y, z, w));
-        Ok(cx.undefined())
-    }
-}
-
-pub(crate) struct UniformMatrix4fv;
-impl<E: ScriptEngine> NativeFn<E> for UniformMatrix4fv {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let loc = parse_i32::<E>(cx, 1)?;
-        let transpose = parse_bool::<E>(cx, 2)?;
-        let input = cx.arg(3);
-        let values = cx.copy_float32_array(&input)?;
-        if values.len() < 16 {
-            return Err(cx.error("at least 16 WebGL matrix values required"));
+        let index = string::<E>(cx, 0)?.parse().ok();
+        let command = decode::<E>(cx)?;
+        let canvas_snapshot = matches!(command, Command::SnapshotCanvas);
+        let parameter = matches!(
+            command,
+            Command::GetParameter(_)
+                | Command::GetVertexAttrib { .. }
+                | Command::GetTexParameter { .. }
+                | Command::TransformFeedback(
+                    webgl_api::TransformFeedbackCommand::IndexedParameter { .. }
+                )
+                | Command::Query(QueryCommand::Parameter { .. })
+                | Command::Renderbuffer(webgl_api::RenderbufferCommand::InternalformatParameter { .. })
+                | Command::UniformBlock(
+                    webgl_api::UniformBlockCommand::Indices { .. }
+                        | webgl_api::UniformBlockCommand::Parameter { .. }
+                )
+        );
+        let reply = with_webgl_ctx::<E>(cx, index, command);
+        if parameter {
+            return reply::encode_parameter::<E>(cx, reply);
         }
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |handler| {
-            handler.uniform_matrix4fv(loc, transpose, &values)
-        });
-        Ok(cx.undefined())
+        reply::encode::<E>(cx, reply, canvas_snapshot)
     }
 }
 
-pub(crate) struct Uniform1i;
-impl<E: ScriptEngine> NativeFn<E> for Uniform1i {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let loc = parse_i32::<E>(cx, 1)?;
-        let value = parse_i32::<E>(cx, 2)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.uniform1i(loc, value));
-        Ok(cx.undefined())
-    }
+fn string<E: ScriptEngine>(cx: &mut E::CallCx<'_>, i: usize) -> Result<String, E::Error> {
+    let value = cx.arg(i);
+    cx.value_to_string(&value)
 }
 
-pub(crate) struct CreateTexture;
-impl<E: ScriptEngine> NativeFn<E> for CreateTexture {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let id = with_webgl_ctx::<E, _, _>(cx, ctx, 0, |h| h.create_texture());
-        cx.make_string(&id.to_string())
-    }
+fn number<E: ScriptEngine>(cx: &mut E::CallCx<'_>, i: usize) -> Result<f64, E::Error> {
+    let value = cx.arg(i);
+    cx.value_to_number(&value)
 }
 
-pub(crate) struct BindTexture2d;
-impl<E: ScriptEngine> NativeFn<E> for BindTexture2d {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let texture = parse_optional_u64::<E>(cx, 1)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.bind_texture_2d(texture));
-        Ok(cx.undefined())
-    }
+fn object<E: ScriptEngine>(cx: &mut E::CallCx<'_>, i: usize) -> Result<ObjectId, E::Error> {
+    string::<E>(cx, i)?
+        .parse()
+        .map(ObjectId)
+        .map_err(|_| cx.error("invalid WebGL handle"))
 }
 
-pub(crate) struct ActiveTexture;
-impl<E: ScriptEngine> NativeFn<E> for ActiveTexture {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let unit = parse_u32::<E>(cx, 1)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.active_texture(unit));
-        Ok(cx.undefined())
-    }
+fn uniform_words<E: ScriptEngine, T>(
+    cx: &mut E::CallCx<'_>,
+    from_word: fn([u8; 4]) -> T,
+) -> Result<UniformList<T>, E::Error> {
+    let values = typed_words::<E, T>(cx, 3, from_word)?;
+    uniform_list::<E, T>(cx, values, 4)
 }
 
-pub(crate) struct TexImage2dRgba8;
-impl<E: ScriptEngine> NativeFn<E> for TexImage2dRgba8 {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let width = parse_u32::<E>(cx, 1)?;
-        let height = parse_u32::<E>(cx, 2)?;
-        let input = cx.arg(3);
-        let pixels = cx.copy_uint8_array(&input)?;
-        let expected = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|pixels| pixels.checked_mul(4))
-            .ok_or_else(|| cx.error("WebGL texture dimensions overflow"))?;
-        if !pixels.is_empty() && pixels.len() != expected {
-            return Err(cx.error("WebGL texture byte length mismatch"));
-        }
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| {
-            h.tex_image_2d_rgba8(width, height, &pixels)
-        });
-        Ok(cx.undefined())
+fn typed_words<E: ScriptEngine, T>(
+    cx: &mut E::CallCx<'_>,
+    index: usize,
+    from_word: fn([u8; 4]) -> T,
+) -> Result<Vec<T>, E::Error> {
+    let view = cx.arg(index);
+    let bytes = cx.copy_uint8_array(&view)?;
+    let (words, remainder) = bytes.as_chunks::<4>();
+    if !remainder.is_empty() {
+        return Err(cx.error("invalid WebGL integer list storage"));
     }
+    Ok(words.iter().copied().map(from_word).collect())
 }
 
-pub(crate) struct DrawArrays;
-impl<E: ScriptEngine> NativeFn<E> for DrawArrays {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let mode = parse_u32::<E>(cx, 1)?;
-        let first = parse_i32::<E>(cx, 2)?;
-        let count = parse_i32::<E>(cx, 3)?;
-        with_webgl_ctx::<E, _, _>(cx, ctx, (), |h| h.draw_arrays(mode, first, count));
-        Ok(cx.undefined())
-    }
+fn uniform_list<E: ScriptEngine, T>(
+    cx: &mut E::CallCx<'_>,
+    values: Vec<T>,
+    range_at: usize,
+) -> Result<UniformList<T>, E::Error> {
+    Ok(UniformList {
+        values,
+        src_offset: number::<E>(cx, range_at)?
+            .trunc()
+            .rem_euclid(2.0f64.powi(64)) as u64,
+        src_length: number::<E>(cx, range_at + 1)? as u32,
+    })
 }
 
-pub(crate) struct GetError;
-impl<E: ScriptEngine> NativeFn<E> for GetError {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let err = with_webgl_ctx::<E, _, _>(cx, ctx, 0, |h| h.get_error());
-        cx.make_string(&err.to_string())
+fn decode<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Command, E::Error> {
+    use Command::*;
+    macro_rules! n {
+        ($i:literal, $type:ty) => {
+            number::<E>(cx, $i)? as $type
+        };
     }
-}
-
-pub(crate) struct ReadPixelsRgba8;
-impl<E: ScriptEngine> NativeFn<E> for ReadPixelsRgba8 {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let ctx = parse_ctx::<E>(cx)?;
-        let x = parse_i32::<E>(cx, 1)?;
-        let y = parse_i32::<E>(cx, 2)?;
-        let w = parse_u32::<E>(cx, 3)?;
-        let h = parse_u32::<E>(cx, 4)?;
-        let pixels = with_webgl_ctx::<E, _, _>(cx, ctx, Vec::new(), |handler| {
-            handler.read_pixels_rgba8(x, y, w, h)
-        });
-        // Cross as a binary string: one JS char code per byte (0-255). The
-        // JS wrapper unpacks into the caller's Uint8Array.
-        cx.make_string(&binary_string(&pixels))
+    macro_rules! id {
+        ($i:literal) => {
+            object::<E>(cx, $i)?
+        };
     }
+    let name = string::<E>(cx, 1)?;
+    Ok(match name.as_str() {
+        "drawingBuffer" => DrawingBufferInfo,
+        "snapshotCanvas" => SnapshotCanvas,
+        "resize" => Resize { width: n!(2, u32), height: n!(3, u32) },
+        "getContextAttributes" => GetContextAttributes,
+        "getParameter" => GetParameter(n!(2, u32)),
+        "hint" => Hint([n!(2, u32), n!(3, u32)]),
+        "sampleCoverage" => SampleCoverage { value: n!(2, f32), invert: n!(3, u32) != 0 },
+        "getSupportedExtensions" => GetSupportedExtensions,
+        "getExtension" => GetExtension(string::<E>(cx, 2)?),
+        "generateMipmap" => GenerateMipmap(n!(2, u32)),
+        "compressedTextureImage" | "compressedTextureSubImage" | "bufferSubData" => {
+            return compressed::decode::<E>(cx, &name);
+        },
+        "getError" => GetError,
+        "isContextLost" => IsContextLost,
+        "loseContext" => LoseContext,
+        "flush" => Flush,
+        "finish" => Finish,
+        "fenceSync" | "clientWaitSync" | "waitSync" | "getSyncParameter" => {
+            return sync::decode::<E>(cx, &name);
+        },
+        "createTransformFeedback"
+        | "bindTransformFeedback"
+        | "transformFeedbackVaryings"
+        | "getTransformFeedbackVarying"
+        | "bindBufferBase"
+        | "bindBufferRange"
+        | "getIndexedParameter"
+        | "beginTransformFeedback"
+        | "endTransformFeedback"
+        | "pauseTransformFeedback"
+        | "resumeTransformFeedback"
+        | "getBufferSubData"
+        | "copyBufferSubData"
+        | "drawArraysInstanced" => {
+            return feedback::decode::<E>(cx, &name);
+        },
+        "createQuery" | "beginQuery" | "endQuery" | "getQuery" | "getQueryParameter" => {
+            return queries::decode::<E>(cx, &name);
+        },
+        "getUniformIndices"
+        | "getActiveUniforms"
+        | "getUniformBlockIndex"
+        | "getActiveUniformBlockParameter"
+        | "getActiveUniformBlockName"
+        | "uniformBlockBinding" => {
+            return uniform_blocks::decode::<E>(cx, &name);
+        },
+        "clearColor" => ClearColor([n!(2, f32), n!(3, f32), n!(4, f32), n!(5, f32)]),
+        "clearDepth" => ClearDepth(n!(2, f32)),
+        "depthFunc" => DepthFunc(n!(2, u32)),
+        "depthMask" => DepthMask(n!(2, u32) != 0),
+        "depthRange" => DepthRange([n!(2, f32), n!(3, f32)]),
+        "polygonOffsetClamp" => PolygonOffsetClamp([n!(2, f32), n!(3, f32), n!(4, f32)]),
+        "polygonMode" => PolygonMode([n!(2, u32), n!(3, u32)]),
+        "getTranslatedShaderSource" => GetTranslatedShaderSource(id!(2)),
+        "polygonOffset" => PolygonOffset([n!(2, f32), n!(3, f32)]),
+        "clear" => Clear(n!(2, u32)),
+        "enable" => Enable(n!(2, u32)),
+        "disable" => Disable(n!(2, u32)),
+        "isEnabled" => IsEnabled(n!(2, u32)),
+        "blendFunc" | "blendFuncSeparate" | "blendEquation" | "blendEquationSeparate" | "blendColor" => {
+            return blend::decode::<E>(cx, &name);
+        },
+        "cullFace" => CullFace(n!(2, u32)),
+        "frontFace" => FrontFace(n!(2, u32)),
+        "lineWidth" => LineWidth(n!(2, f32)),
+        "colorMask" => ColorMask([
+            n!(2, u32) != 0,
+            n!(3, u32) != 0,
+            n!(4, u32) != 0,
+            n!(5, u32) != 0,
+        ]),
+        "viewport" => Viewport {
+            x: n!(2, i32),
+            y: n!(3, i32),
+            width: n!(4, i32),
+            height: n!(5, i32),
+        },
+        "scissor" => Scissor {
+            x: n!(2, i32),
+            y: n!(3, i32),
+            width: n!(4, i32),
+            height: n!(5, i32),
+        },
+        "createBuffer" => CreateBuffer,
+        "createFramebuffer" => CreateFramebuffer,
+        "checkFramebufferStatus" => CheckFramebufferStatus(n!(2, u32)),
+        "bindFramebuffer" => BindFramebuffer {
+            target: n!(2, u32),
+            framebuffer: id!(3),
+        },
+        "framebufferTexture2D" => FramebufferTexture2D {
+            target: n!(2, u32),
+            attachment: n!(3, u32),
+            texture_target: n!(4, u32),
+            texture: id!(5),
+            level: n!(6, i32),
+        },
+        "framebufferTextureLayer" => FramebufferTextureLayer {
+            target: n!(2, u32),
+            attachment: n!(3, u32),
+            texture: id!(4),
+            level: n!(5, i32),
+            layer: n!(6, i32),
+        },
+        "bindBuffer" => BindBuffer {
+            target: n!(2, u32),
+            buffer: id!(3),
+        },
+        "createShader" => CreateShader(n!(2, u32)),
+        "shaderSource" => ShaderSource {
+            shader: id!(2),
+            source: string::<E>(cx, 3)?,
+        },
+        "compileShader" => CompileShader(id!(2)),
+        "getShaderParameter" => GetShaderParameter {
+            shader: id!(2),
+            pname: n!(3, u32),
+        },
+        "getShaderInfoLog" => GetShaderInfoLog(id!(2)),
+        "getShaderSource" => GetShaderSource(id!(2)),
+        "getShaderPrecisionFormat" => GetShaderPrecisionFormat([n!(2, u32), n!(3, u32)]),
+        "createProgram" => CreateProgram,
+        "attachShader" => AttachShader {
+            program: id!(2),
+            shader: id!(3),
+        },
+        "detachShader" => DetachShader {
+            program: id!(2),
+            shader: id!(3),
+        },
+        "getAttachedShaders" => GetAttachedShaders(id!(2)),
+        "linkProgram" => LinkProgram(id!(2)),
+        "validateProgram" => ValidateProgram(id!(2)),
+        "getProgramParameter" => GetProgramParameter {
+            program: id!(2),
+            pname: n!(3, u32),
+        },
+        "getProgramInfoLog" => GetProgramInfoLog(id!(2)),
+        "getActiveAttrib" => GetActiveAttrib {
+            program: id!(2),
+            index: n!(3, u32),
+        },
+        "getActiveUniform" => GetActiveUniform {
+            program: id!(2),
+            index: n!(3, u32),
+        },
+        "getFragDataLocation" => GetFragDataLocation {
+            program: id!(2),
+            name: string::<E>(cx, 3)?,
+        },
+        "bindAttribLocation" => BindAttribLocation {
+            program: id!(2),
+            index: n!(3, u32),
+            name: string::<E>(cx, 4)?,
+        },
+        "useProgram" => UseProgram(id!(2)),
+        "getAttribLocation" => GetAttribLocation {
+            program: id!(2),
+            name: string::<E>(cx, 3)?,
+        },
+        "getUniformLocation" => GetUniformLocation {
+            program: id!(2),
+            name: string::<E>(cx, 3)?,
+        },
+        "getUniform" => GetUniform {
+            program: id!(2),
+            location: id!(3),
+        },
+        "enableVertexAttribArray" => EnableVertexAttribArray(n!(2, u32)),
+        "vertexAttribIPointer" | "vertexAttribIValue" => vertex_attributes::decode::<E>(cx, &name)?,
+        "disableVertexAttribArray" => DisableVertexAttribArray(n!(2, u32)),
+        "vertexAttrib" => VertexAttrib {
+            index: n!(2, u32),
+            values: [n!(3, f32), n!(4, f32), n!(5, f32), n!(6, f32)],
+        },
+        "vertexAttribList" => {
+            let view = cx.arg(4);
+            VertexAttribList {
+                index: n!(2, u32),
+                width: n!(3, u32),
+                values: cx.copy_float32_array(&view)?,
+            }
+        },
+        "getVertexAttrib" => GetVertexAttrib {
+            index: n!(2, u32),
+            pname: n!(3, u32),
+        },
+        "getVertexAttribOffset" => GetVertexAttribOffset {
+            index: n!(2, u32),
+            pname: n!(3, u32),
+        },
+        "vertexAttribDivisor" => VertexAttribDivisor {
+            index: n!(2, u32),
+            divisor: n!(3, u32),
+        },
+        "createVertexArray" => CreateVertexArray,
+        "bindVertexArray" => BindVertexArray(id!(2)),
+        "vertexAttribPointer" => VertexAttribPointer {
+            index: n!(2, u32),
+            size: n!(3, i32),
+            ty: n!(4, u32),
+            normalized: n!(5, u32) != 0,
+            stride: n!(6, i32),
+            offset: n!(7, i64),
+        },
+        "uniform1f" => Uniform1f {
+            location: id!(2),
+            value: n!(3, f32),
+        },
+        "uniform2f" => Uniform2f {
+            location: id!(2),
+            values: [n!(3, f32), n!(4, f32)],
+        },
+        "uniform3f" => Uniform3f {
+            location: id!(2),
+            values: [n!(3, f32), n!(4, f32), n!(5, f32)],
+        },
+        "uniform4f" => Uniform4f {
+            location: id!(2),
+            values: [n!(3, f32), n!(4, f32), n!(5, f32), n!(6, f32)],
+        },
+        "uniform1i" => Uniform1i {
+            location: id!(2),
+            value: n!(3, i32),
+        },
+        "uniform2i" => Uniform2i {
+            location: id!(2),
+            values: [n!(3, i32), n!(4, i32)],
+        },
+        "uniform3i" => Uniform3i {
+            location: id!(2),
+            values: [n!(3, i32), n!(4, i32), n!(5, i32)],
+        },
+        "uniform4i" => Uniform4i {
+            location: id!(2),
+            values: [n!(3, i32), n!(4, i32), n!(5, i32), n!(6, i32)],
+        },
+        "uniform1iv" | "uniform2iv" | "uniform3iv" | "uniform4iv" => {
+            let location = id!(2);
+            let data = uniform_words::<E, _>(cx, i32::from_ne_bytes)?;
+            match name.as_str() {
+                "uniform1iv" => Uniform1iv { location, data },
+                "uniform2iv" => Uniform2iv { location, data },
+                "uniform3iv" => Uniform3iv { location, data },
+                _ => Uniform4iv { location, data },
+            }
+        },
+        "uniform1ui" => Uniform1ui {
+            location: id!(2),
+            value: n!(3, u32),
+        },
+        "uniform2ui" => Uniform2ui {
+            location: id!(2),
+            values: [n!(3, u32), n!(4, u32)],
+        },
+        "uniform3ui" => Uniform3ui {
+            location: id!(2),
+            values: [n!(3, u32), n!(4, u32), n!(5, u32)],
+        },
+        "uniform4ui" => Uniform4ui {
+            location: id!(2),
+            values: [n!(3, u32), n!(4, u32), n!(5, u32), n!(6, u32)],
+        },
+        "uniform1uiv" | "uniform2uiv" | "uniform3uiv" | "uniform4uiv" => {
+            let location = id!(2);
+            let data = uniform_words::<E, _>(cx, u32::from_ne_bytes)?;
+            match name.as_str() {
+                "uniform1uiv" => Uniform1uiv { location, data },
+                "uniform2uiv" => Uniform2uiv { location, data },
+                "uniform3uiv" => Uniform3uiv { location, data },
+                _ => Uniform4uiv { location, data },
+            }
+        },
+        "pixelStorei" => PixelStorei {
+            pname: n!(2, u32),
+            value: n!(3, i32),
+        },
+        "drawArrays" => DrawArrays {
+            mode: n!(2, u32),
+            first: n!(3, i32),
+            count: n!(4, i32),
+        },
+        "drawElements" => DrawElements {
+            mode: n!(2, u32),
+            count: n!(3, i32),
+            ty: n!(4, u32),
+            offset: n!(5, i64),
+        },
+        "drawElementsInstanced" => DrawElementsInstanced {
+            mode: n!(2, u32),
+            count: n!(3, i32),
+            ty: n!(4, u32),
+            offset: n!(5, i64),
+            instances: n!(6, i32),
+        },
+        "readPixels" | "drawBuffers" | "readBuffer" | "blitFramebuffer"
+        | "invalidateFramebuffer" | "invalidateSubFramebuffer"
+        | "clearBufferfv" | "clearBufferiv" | "clearBufferuiv" | "clearBufferfi" => {
+            return color_buffers::decode::<E>(cx, &name);
+        },
+        "delete" | "isObject" => {
+            let kind = match string::<E>(cx, 2)?.as_str() {
+                "buffer" => ObjectKind::Buffer,
+                "framebuffer" => ObjectKind::Framebuffer,
+                "renderbuffer" => ObjectKind::Renderbuffer,
+                "shader" => ObjectKind::Shader,
+                "program" => ObjectKind::Program,
+                "texture" => ObjectKind::Texture,
+                "sampler" => ObjectKind::Sampler,
+                "vertexArray" => ObjectKind::VertexArray,
+                "sync" => ObjectKind::Sync,
+                "transformFeedback" => ObjectKind::TransformFeedback,
+                "query" => ObjectKind::Query,
+                _ => return Err(cx.error("invalid WebGL object kind")),
+            };
+            let object = id!(3);
+            if name == "delete" {
+                Delete { kind, object }
+            } else {
+                IsObject { kind, object }
+            }
+        },
+        "bufferData" => {
+            let data = match n!(5, u32) {
+                0 => {
+                    let size = n!(3, f64);
+                    webgl_api::BufferData::Size(if size.is_finite() { size as i64 } else { 0 })
+                },
+                1 => {
+                    let view = cx.arg(3);
+                    webgl_api::BufferData::Bytes(cx.copy_uint8_array(&view)?)
+                },
+                3 => webgl_api::BufferData::InvalidRange,
+                _ => webgl_api::BufferData::Null,
+            };
+            BufferData {
+                target: n!(2, u32),
+                data,
+                usage: n!(4, u32),
+            }
+        },
+        "getBufferParameter" => GetBufferParameter {
+            target: n!(2, u32),
+            pname: n!(3, u32),
+        },
+        "uniform1fv" | "uniform2fv" | "uniform3fv" | "uniform4fv" => {
+            let input = cx.arg(3);
+            let location = id!(2);
+            let values = cx.copy_float32_array(&input)?;
+            let data = uniform_list::<E, _>(cx, values, 4)?;
+            match name.as_str() {
+                "uniform1fv" => Uniform1fv { location, data },
+                "uniform2fv" => Uniform2fv { location, data },
+                "uniform3fv" => Uniform3fv { location, data },
+                _ => Uniform4fv { location, data },
+            }
+        },
+        "uniformMatrix2fv" | "uniformMatrix3fv" | "uniformMatrix4fv" | "uniformMatrix2x3fv"
+        | "uniformMatrix2x4fv" | "uniformMatrix3x2fv" | "uniformMatrix3x4fv"
+        | "uniformMatrix4x2fv" | "uniformMatrix4x3fv" => {
+            let input = cx.arg(4);
+            let location = id!(2);
+            let transpose = n!(3, u32) != 0;
+            let values = cx.copy_float32_array(&input)?;
+            let data = uniform_list::<E, _>(cx, values, 5)?;
+            match name.as_str() {
+                "uniformMatrix2fv" => UniformMatrix2fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix3fv" => UniformMatrix3fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix4fv" => UniformMatrix4fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix2x3fv" => UniformMatrix2x3fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix2x4fv" => UniformMatrix2x4fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix3x2fv" => UniformMatrix3x2fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix3x4fv" => UniformMatrix3x4fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                "uniformMatrix4x2fv" => UniformMatrix4x2fv {
+                    location,
+                    transpose,
+                    data,
+                },
+                _ => UniformMatrix4x3fv {
+                    location,
+                    transpose,
+                    data,
+                },
+            }
+        },
+        "createTexture" | "bindTexture" | "activeTexture"
+        | "createSampler" | "bindSampler" | "getSamplerParameter" | "setSamplerParameter"
+        | "texImage2D" | "texSubImage2D" | "texStorage2D" | "copyTexImage2D"
+        | "copyTexSubImage2D" | "getTexParameter" | "setTexParameter" | "texImage3D"
+        | "texSubImage3D" | "texStorage3D" | "copyTexSubImage3D" => {
+            return textures::decode::<E>(cx, &name);
+        },
+        "createRenderbuffer" | "bindRenderbuffer" | "renderbufferStorage" | "renderbufferStorageMultisample"
+        | "getInternalformatParameter"
+        | "getRenderbufferParameter" | "framebufferRenderbuffer" | "getFramebufferAttachmentParameter" => {
+            return renderbuffers::decode::<E>(cx, &name);
+        },
+        _ => return stencil::decode::<E>(cx, &name),
+    })
 }

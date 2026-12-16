@@ -611,7 +611,7 @@ retirement hooks, staging before its ordinary raster pass, and a read-only
 resolved-style query for application hooks. Its existing custom-leaf
 constructor and Sprigging scene buffers alone do not establish the producer's
 native acceptance. The implementation belongs under
-`mere/crates/cambium/cambium-rootstock`, not in Genet or a second compositor.
+`cambium/crates/cambium/cambium-rootstock`, not in Genet or a second compositor.
 
 The host converts an admitted input point through Genet's inverse mapping
 into content-local coordinates. The application then maps it to its render
@@ -1327,7 +1327,10 @@ T3's ordinary image-composition receipt.
 ## Deliberate exclusions
 
 - A perspective-correct rasterization path. Vello is affine; a perspective
-  divide that cannot be expressed affinely is reported as a gap.
+  divide that cannot be expressed affinely is reported as a gap in this
+  plan. The separate [authoring lane](2026-12-07_live_authoring_plan.md)
+  takes that gap with Netrender under live-authoring D47 so paint and guides
+  agree, including at CSS flat boundaries.
 - Extending the browsing-context tree, child-document loading, or anything else
   the iframes plan owns. T3 reuses the existing custom-leaf slot, not a new
   browsing context.
@@ -1343,6 +1346,14 @@ T3's ordinary image-composition receipt.
 ---
 
 ## Findings
+
+**2026-12-15, axis-aligned picking.** The retained-motion test exposed a rounded
+reciprocal in the shared plane inverse. At scale 1.25 and translation (50, 30),
+the displayed point (60, 40) must map to (8, 8), not (8.000001, 8). Genet's
+`placement::unproject` subtracts the translation before dividing in double
+precision for axis-aligned affine planes. It rejects invalid scales and keeps
+the shared homography inverse for rotation, skew and perspective. Content,
+border, clip and authoring queries use the same conversion.
 
 - **2026-09-12** — `css/css-transforms` stands at 143 / 2,296 subtests, 13 of
   924 files passing, in the 2026-09-07 disk-mode Boa run (its first
@@ -1519,7 +1530,7 @@ T3's ordinary image-composition receipt.
   `splice_host_leaf_slots` / `push_host_fragment_at`, and those are called only
   from tests. Ortet and `genet-wpt` never place a retained fragment, so neither
   the native canvas receipt nor WPT exercises T4. Cambium's Rootstock does:
-  `sync_leaf_fragments` in `mere/crates/cambium/cambium-rootstock/src/frame.rs`
+  `sync_leaf_fragments` in `cambium/crates/cambium/cambium-rootstock/src/frame.rs`
   runs every redraw and registers each custom leaf whose splice holds no
   `DrawExternalTexture` or `DrawShadow` as a retained fragment through
   `paint_list_render::translate_paint_cmds_to_fragment`. **Corrected

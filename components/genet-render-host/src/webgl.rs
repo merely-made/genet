@@ -12,32 +12,18 @@
 //! contexts.  A handler has a stable key for its lifetime; resize replaces the
 //! backing texture in-place and drop removes the key.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use script_runtime_api::WebGlHandler;
-use webgl_wgpu::{WebGlCanvasDescriptor, WebGlContext};
+use webgl_api::ContextRequest;
+use webgl_wgpu::WebGlContext;
 
 mod handler;
 use handler::NativeWebGl;
 #[cfg(test)]
 mod tests;
-
-const GL_ARRAY_BUFFER: u32 = 0x8892;
-const GL_COLOR_BUFFER_BIT: u32 = 0x4000;
-const GL_DITHER: u32 = 0x0BD0;
-const GL_ELEMENT_ARRAY_BUFFER: u32 = 0x8893;
-const GL_FRAGMENT_SHADER: u32 = 0x8B30;
-const GL_INVALID_ENUM: u32 = 0x0500;
-const GL_INVALID_FRAMEBUFFER_OPERATION: u32 = 0x0506;
-const GL_INVALID_OPERATION: u32 = 0x0502;
-const GL_INVALID_VALUE: u32 = 0x0501;
-const GL_NO_ERROR: u32 = 0;
-const GL_SCISSOR_TEST: u32 = 0x0C11;
-const GL_TRIANGLES: u32 = 0x0004;
-const GL_VERTEX_SHADER: u32 = 0x8B31;
-const GL_CONTEXT_LOST_WEBGL: u32 = 0x9242;
 
 type Context = Arc<Mutex<WebGlContext>>;
 
@@ -47,14 +33,55 @@ struct RegisteredContext {
     content_generation: Arc<AtomicU64>,
 }
 
-type Registry = Arc<Mutex<HashMap<u64, RegisteredContext>>>;
+type Registry = Arc<Mutex<ContextRegistry>>;
+
+struct ContextRegistry {
+    live: HashMap<u64, RegisteredContext>,
+    // Oldest first. Only script work changes this order; compositing and
+    // polling for eviction must not keep an idle page alive indefinitely.
+    order: VecDeque<u64>,
+    limit: usize,
+}
+
+impl ContextRegistry {
+    fn touch(&mut self, key: u64) {
+        if self.order.back() != Some(&key) && self.live.contains_key(&key) {
+            self.order.retain(|&candidate| candidate != key);
+            self.order.push_back(key);
+        }
+    }
+
+    fn remove(&mut self, key: u64) {
+        if self.live.remove(&key).is_some() {
+            self.order.retain(|&candidate| candidate != key);
+        }
+    }
+
+    fn evict_oldest(&mut self) {
+        let key = self.order.pop_front().expect("nonempty context registry");
+        let entry = self.live.remove(&key).expect("registered context");
+        entry
+            .context
+            .lock()
+            .expect("WebGL context lock")
+            .lose_context();
+    }
+
+    fn trim(&mut self) {
+        while self.live.len() > self.limit {
+            self.evict_oldest();
+        }
+    }
+}
 
 /// Same-device WebGL factory and live default-framebuffer registry.
 #[derive(Clone)]
 pub struct WebGlHost {
-    device: wgpu::Device,
+    device: webgl_wgpu::WebGlDevice,
     queue: wgpu::Queue,
     contexts: Registry,
+    downlevel: wgpu::DownlevelFlags,
+    unmasked_renderer: Option<(String, String)>,
 }
 
 impl WebGlHost {
@@ -62,61 +89,114 @@ impl WebGlHost {
     /// spawned.  This must not create a second wgpu device.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
         Self {
-            device,
+            device: device.into(),
+            downlevel: wgpu::DownlevelFlags::empty(),
             queue,
-            contexts: Arc::new(Mutex::new(HashMap::new())),
+            contexts: Arc::new(Mutex::new(ContextRegistry {
+                live: HashMap::new(),
+                order: VecDeque::new(),
+                limit: 16,
+            })),
+            unmasked_renderer: None,
         }
     }
 
+    /// Use the adapter that actually owns the device, including on recovery.
+    pub fn from_core(core: &crate::RenderCore) -> Self {
+        let mut host = Self::new(core.device().clone(), core.queue().clone());
+        host.downlevel = core
+            .renderer()
+            .wgpu_device
+            .core
+            .adapter
+            .get_downlevel_capabilities()
+            .flags;
+        host
+    }
+
+    /// Aggregate live WebGL buffer and texture limit across this host's contexts.
+    pub fn set_webgl_memory_limit(&self, bytes: u64) {
+        self.device.set_limit(bytes);
+    }
+
+    /// Shared by clones. Lowering the cap immediately loses least-recently
+    /// used contexts; zero disables admission until the cap is raised.
+    pub fn set_webgl_context_limit(&self, limit: usize) {
+        let mut registry = self.contexts.lock().expect("WebGL registry lock");
+        registry.limit = limit;
+        registry.trim();
+    }
+
+    /// Opt into revealing the given renderer identity to page scripts.
+    pub fn with_unmasked_renderer(mut self, vendor: String, renderer: String) -> Self {
+        self.unmasked_renderer = Some((vendor, renderer));
+        self
+    }
+
     /// Create a script handler and register its default framebuffer.
-    pub fn create_handler(&self, width: u32, height: u32) -> Option<Box<dyn WebGlHandler>> {
-        self.make_handler(width, height)
+    pub fn create_handler(&self, request: ContextRequest) -> Option<Box<dyn WebGlHandler>> {
+        self.make_handler(request)
             .map(|handler| Box::new(handler) as Box<dyn WebGlHandler>)
     }
 
     /// Whether these handles belong to the device that owns the contexts.
     pub fn matches_device(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
-        &self.device == device && &self.queue == queue
+        &*self.device == device && &self.queue == queue
     }
 
-    fn make_handler(&self, width: u32, height: u32) -> Option<NativeWebGl> {
-        let width = width.max(1);
-        let height = height.max(1);
-        let max_dimension = self.device.limits().max_texture_dimension_2d;
-        if width > max_dimension || height > max_dimension {
+    fn make_handler(&self, request: ContextRequest) -> Option<NativeWebGl> {
+        let mut registry = self.contexts.lock().expect("WebGL registry lock");
+        if registry.limit == 0 {
             return None;
         }
-        let context = Arc::new(Mutex::new(
-            WebGlContext::from_wgpu_handles(
-                self.device.clone(),
-                self.queue.clone(),
-                WebGlCanvasDescriptor::new(width, height),
-            )
-            .ok()?,
-        ));
+        // Prefer creating before eviction: a refused request should not lose
+        // a working context. If the budget holds exactly N, release the LRU
+        // first only when its reclaimable bytes make this request fit.
+        if registry.live.len() == registry.limit {
+            let oldest = registry.order[0];
+            let mut context = registry.live[&oldest]
+                .context
+                .lock()
+                .expect("WebGL context lock");
+            if context.replacement_needs_eviction(request) {
+                context.lose_context();
+                drop(context);
+                registry.remove(oldest);
+            }
+        }
+        let mut context = WebGlContext::create(self.device.clone(), self.queue.clone(), request)
+            .ok()?
+            .with_adapter_flags(self.downlevel);
+        if let Some((vendor, renderer)) = &self.unmasked_renderer {
+            context = context.with_unmasked_renderer(vendor.clone(), renderer.clone());
+        }
+        let context = Arc::new(Mutex::new(context));
         // Scene keys can survive device replacement in retained documents.
         // Never allocate a previous device's key to a new drawing buffer.
-        static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
-        let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
-        let content_generation = Arc::new(AtomicU64::new(1));
-        self.contexts.lock().expect("WebGL registry lock").insert(
+        let key = crate::next_texture_key();
+        registry.live.insert(
             key,
             RegisteredContext {
                 context: context.clone(),
-                content_generation: content_generation.clone(),
+                content_generation: Arc::new(AtomicU64::new(0)),
             },
         );
-        Some(NativeWebGl::new(
+        registry.order.push_back(key);
+        registry.trim();
+        Some(NativeWebGl {
             context,
-            key,
-            self.contexts.clone(),
-            content_generation,
-        ))
+            external_key: key,
+            registry: self.contexts.clone(),
+        })
     }
 
     /// Context handlers retaining the host device.
     pub fn live_contexts(&self) -> usize {
-        self.contexts.lock().expect("WebGL registry lock").len()
+        self.contexts
+            .lock()
+            .expect("WebGL registry lock")
+            .live
+            .len()
     }
 }
 
@@ -124,7 +204,7 @@ impl WebGlHost {
 /// set so two placements of a document cannot retire each other's images.
 #[derive(Default)]
 pub struct WebGlImages {
-    staged: HashSet<netrender::ImageKey>,
+    staged: HashMap<netrender::ImageKey, webgl_wgpu::StagedCanvasView>,
 }
 
 impl WebGlImages {
@@ -135,7 +215,7 @@ impl WebGlImages {
 
     /// Retire the texture views registered with this renderer before detaching it.
     pub fn clear(&mut self, renderer: &netrender::Renderer) {
-        for key in self.staged.drain() {
+        for (key, _view) in self.staged.drain() {
             renderer.unregister_external_image(key);
         }
     }
@@ -161,25 +241,39 @@ impl WebGlImages {
             keys.into_iter()
                 .filter_map(|key| {
                     registry
+                        .live
                         .get(&key)
                         .cloned()
                         .map(|context| (netrender::external_image_key(key), context))
                 })
                 .collect()
         };
-        let desired: HashSet<_> = live.iter().map(|(key, _)| *key).collect();
-        for (image_key, registered) in &live {
-            let context = registered.context.lock().expect("WebGL context lock");
-            let drawing_buffer = context.texture();
+        let mut desired = HashMap::new();
+        for (image_key, registered) in live {
+            let mut context = registered.context.lock().expect("WebGL context lock");
+            let Some((drawing_buffer, updated)) = context.present_drawing_buffer() else {
+                continue;
+            };
+            if updated {
+                registered
+                    .content_generation
+                    .fetch_add(1, Ordering::Relaxed);
+            }
+            let alpha = match drawing_buffer.alpha_mode {
+                webgl_wgpu::CanvasAlphaMode::Straight => netrender::SourceAlpha::Straight,
+                _ => netrender::SourceAlpha::Premultiplied,
+            };
+            let view = drawing_buffer.staged_view();
             renderer.stage_external_image(
-                *image_key,
-                &drawing_buffer.create_view(),
+                image_key,
+                view.view(),
                 [drawing_buffer.size.0, drawing_buffer.size.1],
-                netrender::SourceAlpha::Premultiplied,
+                alpha,
                 registered.content_generation.load(Ordering::Relaxed),
             );
+            desired.insert(image_key, view);
         }
-        for stale in self.staged.difference(&desired) {
+        for stale in self.staged.keys().filter(|key| !desired.contains_key(*key)) {
             renderer.unregister_external_image(*stale);
         }
         self.staged = desired;

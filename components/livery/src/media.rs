@@ -10,7 +10,7 @@ use std::{error::Error, fmt, str::FromStr};
 
 use crate::values::{Color, SystemColor};
 
-pub use crate::values::ColorScheme;
+pub use crate::values::{ColorScheme, NormalScheme};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum MediaType {
@@ -264,6 +264,7 @@ pub struct Device {
     /// Host preference for media queries. Element `color-scheme` chooses its
     /// own used scheme from this preference and never mutates it.
     pub color_scheme: ColorScheme,
+    pub normal_scheme: NormalScheme,
     pub system_palette: SystemPalette,
     pub reduced_motion: ReducedMotion,
     pub contrast: ContrastPreference,
@@ -286,6 +287,7 @@ impl Device {
             viewport_height,
             viewport_sizes: ViewportSizes::uniform(viewport_width, viewport_height),
             color_scheme: ColorScheme::Light,
+            normal_scheme: NormalScheme::HostPreference,
             system_palette: SystemPalette::default(),
             reduced_motion: ReducedMotion::NoPreference,
             contrast: ContrastPreference::NoPreference,
@@ -316,13 +318,10 @@ impl Device {
         self.viewport_sizes = sizes;
     }
 
-    pub fn preferred_color_scheme(&self) -> ColorScheme {
-        self.color_scheme
-    }
-
-    pub fn set_preferred_color_scheme(&mut self, scheme: ColorScheme) {
-        self.color_scheme = scheme;
-    }
+    pub fn preferred_color_scheme(&self) -> ColorScheme { self.color_scheme }
+    pub fn normal_scheme(&self) -> NormalScheme { self.normal_scheme }
+    pub fn set_normal_scheme(&mut self, scheme: NormalScheme) { self.normal_scheme = scheme; }
+    pub fn set_preferred_color_scheme(&mut self, scheme: ColorScheme) { self.color_scheme = scheme; }
 
     pub fn set_system_palette(&mut self, palette: SystemPalette) {
         self.system_palette = palette;

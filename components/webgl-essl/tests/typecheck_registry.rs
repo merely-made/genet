@@ -280,10 +280,9 @@ void main() {
 }
 
 #[test]
-fn forward_reference_to_function_resolves() {
-    // helper is defined AFTER main, but the forward-ref pre-pass
-    // registers it before the body walk.
+fn visible_prototype_resolves_to_a_later_definition() {
     let src = r#"
+float helper(float);
 void main() {
     float y = helper(0.5);
     gl_FragColor = vec4(y, y, y, 1.0);

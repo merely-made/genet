@@ -319,7 +319,7 @@ fn webgl_context_rejects_invalid_texture_unit_state() {
 }
 
 #[test]
-fn webgl_context_rejects_texture_sampler_draw_without_texture() {
+fn webgl_context_samples_opaque_black_without_a_texture() {
     let vertex = r#"
             attribute vec2 a_position;
             attribute vec2 a_uv;
@@ -368,5 +368,6 @@ fn webgl_context_rejects_texture_sampler_draw_without_texture() {
     context.vertex_attrib_pointer_f32(1, 2, false, 0, 0);
 
     context.draw_arrays(PrimitiveMode::Triangles, 0, 3);
-    assert_eq!(context.get_error(), WebGlError::InvalidOperation);
+    assert_eq!(context.get_error(), WebGlError::NoError);
+    assert_eq!(context.read_pixels(4, 4, 1, 1).unwrap(), vec![0, 0, 0, 255]);
 }

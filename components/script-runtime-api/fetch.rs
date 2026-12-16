@@ -192,6 +192,13 @@ fn read_request<E: ScriptEngine>(
     })
 }
 
+/// A `blob:` request answered from this host's blob URL store.
+fn blob_url<C: CallCx + ?Sized>(cx: &C, request: &FetchRequest) -> Option<FetchOutcome> {
+    let host = cx.host_data()?.downcast::<RefCell<HostState>>().ok()?;
+    let store = host.borrow().blob_urls.clone();
+    store.resolve(request)
+}
+
 impl<E: ScriptEngine> NativeFn<E> for FetchStart {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let a0 = cx.arg(0);
@@ -199,9 +206,10 @@ impl<E: ScriptEngine> NativeFn<E> for FetchStart {
         let request = read_request::<E>(cx, 1)?;
 
         // Clone the handler before calling it (no borrow held across `start`).
-        let outcome = match host_handler::<E>(cx) {
-            Some(handler) => handler.start(id, request),
-            None => Some(FetchOutcome::network_error()),
+        let outcome = match (blob_url(cx, &request), host_handler::<E>(cx)) {
+            (Some(outcome), _) => Some(outcome),
+            (None, Some(handler)) => handler.start(id, request),
+            (None, None) => Some(FetchOutcome::network_error()),
         };
         if outcome.is_none() {
             if let Some(data) = cx.host_data() {
@@ -231,9 +239,10 @@ pub(crate) struct FetchSync;
 impl<E: ScriptEngine> NativeFn<E> for FetchSync {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let request = read_request::<E>(cx, 0)?;
-        let outcome = match host_handler::<E>(cx) {
-            Some(handler) => handler.fetch_blocking(request),
-            None => FetchOutcome::network_error(),
+        let outcome = match (blob_url(cx, &request), host_handler::<E>(cx)) {
+            (Some(outcome), _) => outcome,
+            (None, Some(handler)) => handler.fetch_blocking(request),
+            (None, None) => FetchOutcome::network_error(),
         };
         cx.make_string(&encode_outcome(&outcome))
     }
@@ -581,7 +590,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   // This bridge exists only during synchronous host installation. Shared weak
   // brands preserve body identity across realms; author code never sees slots.
   var streamsBridge = globalThis.__streamsFetch;
-  delete globalThis.__streamsFetch;
   var parseResponseDocument = globalThis.__domParseDocumentForFetch;
   delete globalThis.__domParseDocumentForFetch;
   var Core = streamsBridge.core, ReadableOps = streamsBridge.readable;
@@ -598,7 +606,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var addEventListener = NativeEventTarget.prototype.addEventListener;
   var removeEventListener = NativeEventTarget.prototype.removeEventListener;
   var eventTrust = globalThis.__agentTimers.domEventTrust;
-  delete globalThis.__eventCore;
   var nativeArrayBufferIsView = ArrayBuffer.isView;
   var nativeU8Set = Uint8Array.prototype.set;
   var nativeJsonParse = JSON.parse;
@@ -1819,12 +1826,16 @@ const FETCH_BOOTSTRAP: &str = concat!(
   // A null-body status (WHATWG): the response's body is null regardless of any
   // bytes on the wire, so Response.body reads as null.
   function isNullBodyStatus(s) { return s === 204 || s === 205 || s === 304; }
+  function isOpaque(o) { return o.type === 'opaque' || o.type === 'opaqueredirect'; }
   function responseFromOutcome(o) {
     var r = makeFilteredShell(o);
     // Network headers are set with the guard bypassed (a real response keeps
     // set-cookie, readable via getSetCookie); the guard only blocks later writes.
-    r.headers = new Headers(o.headers); r.headers._guard = 'response';
-    setBody(r, 'response', isNullBodyStatus(r.status) ? null : binaryStringToBytes(o.body != null ? o.body : ""), null);
+    // An opaque filtered response exposes no headers and a null body; a
+    // host may still carry the internal body for user-agent consumers.
+    var hidden = isOpaque(o);
+    r.headers = new Headers(hidden ? [] : o.headers); r.headers._guard = 'response';
+    setBody(r, 'response', isNullBodyStatus(r.status) || hidden ? null : binaryStringToBytes(o.body != null ? o.body : ""), null);
     r.type = o.type || "default"; r.url = o.url || ""; r.redirected = !!o.redirected; return r;
   }
   function headersFlat(h) {
@@ -1841,6 +1852,11 @@ const FETCH_BOOTSTRAP: &str = concat!(
   // Single authority, delete-once: every terminal removes the entry exactly once.
   var __pending = Object.create(null);
   globalThis.__pending = __pending;          // Object.keys count drives the host's quiescence probe
+  // User-agent fetches (image requests) live only here: their outcomes are
+  // unfiltered, so nothing a page can reach may hold or redirect them.
+  var rawPending = Object.create(null);
+  function entryAt(id) { var r = rawPending[id]; return r ? r.entry : __pending[id]; }
+  function rawDone(id, e) { var r = rawPending[id]; return r && r.entry === e ? r.done : null; }
   var fetchTypeError = TypeError;
   globalThis.__fetchPendingCount = function() {
     var count = 0;
@@ -1848,6 +1864,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
       var entry = __pending[id];
       if (entry && (!entry.settled || entry.awaiting)) count++;
     }
+    for (var rid in rawPending) count++;
     return count;
   };
   globalThis.__fetchFailAll = function(message) {
@@ -1863,6 +1880,11 @@ const FETCH_BOOTSTRAP: &str = concat!(
         entry.reject(new fetchTypeError(message));
       }
     }
+    for (var rid in rawPending) {
+      var raw = rawPending[rid];
+      removeEntry(rid, raw.entry);
+      raw.done(null);
+    }
   };
   var fetchIds = globalThis.__agentTimers;
   if (!fetchIds.nextFetchId) fetchIds.nextFetchId = 1;
@@ -1874,10 +1896,15 @@ const FETCH_BOOTSTRAP: &str = concat!(
     entry.awaiting = false;
   }
   function removeEntry(id, entry) {
-    delete __pending[id];
+    var raw = rawPending[id];
+    if (raw && raw.entry === entry) { delete rawPending[id]; fetchIds.rawInFlight--; }
+    else if (__pending[id] === entry) delete __pending[id];
     removeAbortAlgorithm(entry.signal, entry.abortToken);
   }
-  function settleEntry(e, o) {
+  function settleEntry(id, e, o) {
+    var done = rawDone(id, e);
+    if (done) { removeEntry(id, e); done(o.networkError ? null : o); return; }
+    removeEntry(id, e);
     if (o.networkError) e.reject(new TypeError('Failed to fetch'));
     else {
       var response = responseFromOutcome(o);
@@ -1897,7 +1924,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
 
   function startNativeFetch(req, body, id, entry, bytes) {
     entry.uploadReader = undefined;
-    if (__pending[id] !== entry) return;
+    if (entryAt(id) !== entry) return;
     try {
       var docHref = (typeof location !== 'undefined' && location && location.href) ? location.href : '';
       var referrer = req.referrer;
@@ -1910,12 +1937,12 @@ const FETCH_BOOTSTRAP: &str = concat!(
         bytesToBinaryString(bytes), req.cache || 'default', req.redirect || 'follow',
         req.mode || 'cors', referrer, req.referrerPolicy || '',
         req.credentials || 'same-origin', req.integrity || '', body.stream !== null ? '1' : '0']);
-      if (inline && __pending[id] === entry && !entry.settled) {
-        entry.settled = true; removeEntry(id, entry);
-        settleEntry(entry, Core.call(nativeJsonParse, undefined, [inline]));
+      if (inline && entryAt(id) === entry && !entry.settled) {
+        entry.settled = true;
+        settleEntry(id, entry, Core.call(nativeJsonParse, undefined, [inline]));
       }
     } catch (e) {
-      if (__pending[id] === entry) { removeEntry(id, entry); entry.settled = true; entry.reject(e); }
+      if (entryAt(id) === entry) { removeEntry(id, entry); entry.settled = true; entry.reject(e); }
     }
   }
 
@@ -1965,26 +1992,55 @@ const FETCH_BOOTSTRAP: &str = concat!(
     return result.promise;
   };
 
+  // A user-agent fetch (an image request): `done` gets the unfiltered outcome
+  // record, body included even when the response is opaque, or null for a
+  // network error. Streamed bodies are pulled to the end first.
+  Object.defineProperty(globalThis, '__fetchRaw', { configurable: true, value: function(url, init, done) {
+    var req;
+    try { req = new Request(url, init); } catch (_) { done(null); return; }
+    var body = bodyRecord(req);
+    var id = fetchIds.nextFetchId++, entry = Core.record();
+    entry.resolve = function () {};
+    entry.reject = function () { done(null); };
+    entry.signal = body.signal; entry.stream = null;
+    entry.pull = undefined; entry.uploadReader = undefined;
+    entry.settled = false; entry.started = false; entry.awaiting = false; entry.method = req.method;
+    var raw = Core.record(); raw.entry = entry; raw.done = done; raw.body = '';
+    rawPending[id] = raw;
+    fetchIds.rawInFlight = (fetchIds.rawInFlight | 0) + 1;
+    startNativeFetch(req, body, id, entry, new Core.Uint8Array(0));
+  } });
+
   // Rust invokes these existing hooks. Response delivery remains headers-first
   // and demand-driven; Streams changes the private controller implementation.
   globalThis.__fetchSettle = function(id, ojson) {
-    var e = __pending[id]; if (!e || e.settled) return;
-    e.settled = true; removeEntry(id, e);
-    settleEntry(e, Core.call(nativeJsonParse, undefined, [ojson]));
+    var e = entryAt(id); if (!e || e.settled) return;
+    e.settled = true;
+    settleEntry(id, e, Core.call(nativeJsonParse, undefined, [ojson]));
   };
   globalThis.__fetchFail = function(id, msg) {
-    var e = __pending[id]; if (!e || e.settled) return;
+    var e = entryAt(id); if (!e || e.settled) return;
     e.settled = true; removeEntry(id, e); e.reject(new TypeError(msg || 'Failed to fetch'));
   };
   globalThis.__fetchStartStream = function(id, ojson) {
-    var e = __pending[id]; if (!e || e.settled) return; e.settled = true;
+    var e = entryAt(id); if (!e || e.settled) return; e.settled = true;
     var o = Core.call(nativeJsonParse, undefined, [ojson]);
+    var done = rawDone(id, e);
+    if (done) {
+      if (o.networkError) { removeEntry(id, e); done(null); return; }
+      rawPending[id].meta = o;
+      try { Core.call(nativeFetchPull, undefined, [id]); } catch (_) { removeEntry(id, e); done(null); }
+      return;
+    }
     if (o.networkError) { removeEntry(id, e); e.reject(new TypeError('Failed to fetch')); return; }
     var r = makeFilteredShell(o);
-    r.headers = new Headers(o.headers); r.headers._guard = 'response';
+    r.headers = new Headers(isOpaque(o) ? [] : o.headers); r.headers._guard = 'response';
     r.type = o.type || 'default'; r.url = o.url || ''; r.redirected = !!o.redirected;
-    if (isNullBodyStatus(r.status) || e.method === 'HEAD') {
+    if (isNullBodyStatus(r.status) || e.method === 'HEAD' || isOpaque(o)) {
+      // Nothing will read the host's stream: release it and the entry.
       setBody(r, 'response', null, null);
+      removeEntry(id, e);
+      try { Core.call(nativeFetchAbort, undefined, [id]); } catch (_) {}
     } else {
       var algorithms = Core.record();
       algorithms.pull = function () {
@@ -2013,21 +2069,31 @@ const FETCH_BOOTSTRAP: &str = concat!(
     e.resolve(r);
   };
   globalThis.__fetchPushChunk = function(id, arr) {
-    var e = __pending[id]; if (!e || e.stream === null) return;
+    var e = entryAt(id), done = rawDone(id, e);
+    if (done) {
+      rawPending[id].body += arr;
+      try { Core.call(nativeFetchPull, undefined, [id]); } catch (_) { removeEntry(id, e); done(null); }
+      return;
+    }
+    if (!e || e.stream === null) return;
     var u8 = new Uint8Array(arr.length);
     for (var i = 0; i < arr.length; i++) u8[i] = arr.charCodeAt(i) & 0xFF;
     try { if (arr.length !== 0) ReadableOps.enqueue(e.stream, u8); }
     finally { finishPull(e); }
   };
   globalThis.__fetchClose = function(id) {
-    var e = __pending[id]; if (!e) return;
+    var e = entryAt(id); if (!e) return;
+    var raw = rawPending[id], done = rawDone(id, e);
     removeEntry(id, e);
+    if (done) { raw.meta.body = raw.body; done(raw.meta); return; }
     if (e.stream !== null) ReadableOps.close(e.stream);
     finishPull(e);
   };
   globalThis.__fetchError = function(id) {
-    var e = __pending[id]; if (!e) return;
+    var e = entryAt(id); if (!e) return;
+    var done = rawDone(id, e);
     removeEntry(id, e);
+    if (done) { done(null); return; }
     if (e.stream !== null) ReadableOps.error(e.stream, new TypeError('Failed to read response body'));
     finishPull(e);
   };
@@ -2140,45 +2206,9 @@ const FETCH_BOOTSTRAP: &str = concat!(
     var doc = xhrDocHref();
     return (doc && doc !== 'about:blank') ? null : href;
   }
-  // MIME Sniffing keeps the first valid charset parameter. A quoted empty
-  // value is present; an unquoted empty value is skipped.
-  function mimeCharset(s, semi) {
-    while (semi >= 0) {
-      var start = semi + 1, i = start;
-      while (i < s.length && s[i] !== ';' && s[i] !== '=') i++;
-      if (s[i] !== '=') {
-        semi = i < s.length ? i : -1;
-        continue;
-      }
-      var name = s.slice(start, i).replace(/^[\t\n\r ]+/, '').toLowerCase();
-      i++;
-      var value;
-      if (s[i] === '"') {
-        value = '';
-        i++;
-        while (i < s.length) {
-          var ch = s[i++];
-          if (ch === '"') break;
-          if (ch === '\\' && i < s.length) ch = s[i++];
-          value += ch;
-        }
-        semi = s.indexOf(';', i);
-      } else {
-        semi = s.indexOf(';', i);
-        value = s.slice(i, semi < 0 ? s.length : semi).replace(/[\t\n\r ]+$/, '');
-        if (!value) continue;
-      }
-      if (name === 'charset' && !/[^\t\x20-\x7e\x80-\xff]/.test(value)) return value.toLowerCase();
-    }
-    return null;
-  }
-  function parseMime(s) {
-    s = String(s).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
-    var semi = s.indexOf(';');
-    var essence = (semi < 0 ? s : s.slice(0, semi)).replace(/[\t\n\r ]+$/, "");
-    if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+\/[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(essence)) return null;
-    return { essence: essence.toLowerCase(), charset: mimeCharset(s, semi) };
-  }
+"#,
+    include_str!("fetch/mime.js"),
+    r#"
   var hasAnyListener = globalThis.__agentTimers.eventHasListeners;
   function xhrFire(target, type) { target.dispatchEvent(new Event(type)); }
   function xhrProgress(target, type, loaded, total, computable) {

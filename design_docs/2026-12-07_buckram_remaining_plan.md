@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-07
 
-**Status (2026-12-07):** plan. Successor cut from the
+**Status (2026-12-14):** in progress. Successor cut from the
 [Buckram master](archive_docs/2026-12-07/2026-07-26_buckram_css_layout_engine_plan.md),
 the [lane program](archive_docs/2026-12-07/2026-08-21_buckram_livery_lane_program_plan.md),
 the [K6 execution plan](archive_docs/2026-12-07/2026-08-15_buckram_k6_fragmentation_execution_plan.md),
@@ -23,7 +23,8 @@ compatibility bridge. Wave 1 lanes 8, 1+2+7, 3, 4, 5+6, 11, 14, 15, 16 and
 genet-layout cone are gone (2026-08-21). K6 is partly live: typed inputs,
 the retained fragmentation model, sequential and balanced multicol with block
 and direct inline continuations, nested column sets, vertical tracks, column
-rules and `box-decoration-break`, under the
+rules, forced column breaks, retained table pieces and
+`box-decoration-break`, under the
 [multicolumn continuation plan](2026-12-02_multicolumn_continuation_plan.md).
 
 ## Rulings kept
@@ -47,14 +48,14 @@ rules and `box-decoration-break`, under the
 
 Open items, in order:
 
-1. Spanners (`column-span: all`), forced breaks, floats, orthogonal children
-   and positioned descendants inside fragmented flow. `column-span` has no
-   implementation in Buckram or Livery today.
+1. Extend the column run model to mixed inline and parallel flows,
+   orthogonal children and the remaining positioned descendants. Keep
+   forced breaks scoped to their set, including across spanners.
 2. Cloned decoration sizing for the other fragmented flows; join sliced
    background images, radii and shadows across pieces.
-3. Table fragmentation: repeated headers and footers, split rowspans
-   (`BlockDeferral::FragmentationDependentRowspan` is still a live route).
-   Two table contracts remain ignored.
+3. Extend table fragmentation beyond measured grids. Resolve percentage
+   widths against the actual column and keep row, rowspan, paint and hit
+   geometry aligned wherever the grid is deferred.
 4. Pagination and the print-media host, including fixed-position
    replication.
 5. Flex and grid fragmentation as separate sub-gates.
@@ -140,8 +141,99 @@ the archived lane program.
 - 2026-12-07. Code read for this cut: `column-span` and `shape-margin` have
   no layout implementation; 15 `BlockDeferral` variants are live; the
   fragment planes are still referenced from five Livery layout files.
+- 2026-12-12. `taffy_adapter/run/spanners.rs` uses two block coordinates.
+  A set's measured child offsets index shaped lines and block runs, while
+  the balanced height advances the next set. A spanner uses the multicol
+  content inline size. Its margins can collapse with another spanner's,
+  but not through a set boundary. A zero-height spanner still ends a set.
+- 2026-12-12. The CSSOM client-rect query read all pieces. Pointer placement
+  and accessibility used only the first. `LiveryLayout::outer_box_fragments`
+  now distinguishes continuations from other boxes with the same DOM owner.
+  Hit testing checks the individual pieces, so a gap stays with the container.
+  Accessibility reports the enclosing bounds with ancestor scroll applied once.
+- 2026-12-12. `layout/transaction.rs` has two entries. The retained document
+  and scripted browser use `layout_with_text_system`, which measures and
+  emits columns. The stateless `layout` entry for estimated text still uses
+  the older block-only path. Its output is not evidence of fragmentation;
+  the accessibility check projects the actual retained document layout.
+- 2026-12-12. A promoted spanner has the same CSS parent but a different
+  containing fragment. After the existing block-in-inline split,
+  `taffy_adapter/promotion.rs` splits only the ancestor's formatting work.
+  Its pieces retain one source box, share the original size budget, and
+  carry a `ColumnSpanner` break between sets. The spanner belongs to the
+  multicol container, not to the last piece of its interrupted parent.
+  Another multicol, a spanner, an independent formatting context or a
+  fixed-position containing block prevents promotion through that box.
+- 2026-12-12. `multicol/rows.rs` gives each occupied outer piece a bounded
+  range of measured runs. The next set can start at a different measured
+  block offset than the space consumed by the preceding columns; a line
+  that does not fit is still intact at the next cursor. A specified block
+  size with a short final line has breakable space after that line in both
+  ordinary and spanner-separated sets.
+- 2026-12-12. The nested row planner uses an already definite outer track
+  size, the child's normal-flow position and the existing split budget. It
+  cannot predict a later forced break or an outer size known only after
+  balancing. Separate gates remain for those inputs, parallel overflow
+  from fixed-size ancestors, and cloned edges on nested interrupted sets.
+  The existing block kernel also declines floats, out-of-flow descendants,
+  orthogonal children and non-block algorithms. Promotion leaves the
+  scratch topology alone on that fallback route.
+- 2026-12-14. Buckram's `multicol/table.rs` projects retained grid tracks
+  into fragmentainers. Repeated groups consume space in each piece, but
+  the source grid keeps one set of tracks. Body cells resume at the
+  consumed offset. The repeated-header fixture is a K6 contract: Firefox
+  kept the table tall and Chromium sliced it without repeating the groups.
+  Count those assertions separately from browser agreement.
 
 ## Progress
 
 - 2026-12-07. Cut from the master, lane program, K6 plan, K7 note and Row 12
   reconciliations, which moved to `archive_docs/2026-12-07/`.
+- 2026-12-12. B1: Livery parses `column-span: none | all`. Buckram formats
+  in-flow block children in independently balanced column sets and full-width
+  spanners. The retained fragment tree gives each set its own rule extents,
+  including the remaining block size for the final set. Sets preceding a
+  spanner balance even under `column-fill: auto`. The K6 spanner contracts
+  cover retained identity, line placement, vertical writing, margins, hits
+  and rasterized rules. For a nested container, each outer piece retains
+  only its own completed sets. A spanner can continue in the outer flow.
+  The accessibility traversal test checks the bounds of a continued box
+  adjacent to a spanner.
+- 2026-12-12. Local matches recovered in `css/css-multicol` include
+  `always-balancing-before-column-span`, `multicol-fill-auto-block-children`
+  001 and 002, `multicol-span-all` 012 and 020, the children-height 003,
+  margin 001 and margin-bottom 001 cases, `multicol-list-item` 003 through
+  005, `column-balancing-paged-001-print`, and `spanner-fragmentation` 000
+  through 003. A screen-renderer match of a print fixture does not qualify
+  pagination. On the M4 the 923-file walk moved from 141 to 157 local
+  matches with zero losses (245 mismatches and 521 skips). Independently
+  serving the 15 screen gains and their references to headless Firefox
+  at 800 by 600 produced 13 byte-identical PNG pairs. The two margin
+  pairs differed, so keep those and the print fixture unqualified.
+  The 20 enabled K6 contracts, 110 enabled accessibility tests, 44 Livery
+  value tests and 302 Buckram library tests passed. All 485 enabled
+  genet-livery library tests passed in the test profile. In release,
+  `transactional_candidates_require_key_group_and_pass` intermittently
+  failed its positive wall-time assertion both before and after the
+  layout change. B1 remains open.
+- 2026-12-12. B1: nested spanners now interrupt intervening normal-flow
+  blocks. Tall sets in a spanned multicol resume in successive outer
+  columns, including when a sibling uses the top of the first column.
+  The retained K6 contracts check shared box identity, edge slicing,
+  collapsing margins, barriers, both vertical directions, resumed shaped
+  text, hit targets and raster coverage. The comparison against the
+  preceding pinned walk recovered `multicol-span-all` 013, 018 and 019,
+  block-sibling 003, children-height 001, 002, 004a, 005 and 007 through
+  010, margin 003, margin-nested 001 and 002, `non-adjacent-spanners`
+  000 and 001, and `spanner-in-opacity`. These are renderer-local matches.
+  Against `a98aa310938`, the M4 walk moved from 157 to 175 matches,
+  227 differences, 521 skips and zero losses across the same 923 files.
+  Headless Firefox at 800 by 600 independently produced identical
+  test/reference PNGs on 12 of the 18 gains. Keep 018, children-height
+  009 and 010, margin-nested 001 and 002 and the opacity case unqualified.
+  All 30 enabled K6 contracts, 110 enabled accessibility tests and the
+  test-profile library suites (302 Buckram, 485 genet-livery) passed.
+  Netrender stayed at 0.3.1 (`d1ef7b4c`).
+- 2026-12-14. Column runs carry forced boundaries and map parallel and
+  positioned content into column visits. Both retained table contracts in
+  `k6_fragmentation_contracts.rs` now run, including paint and hit controls.

@@ -44,7 +44,13 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::worker_process::{ProcessExit, WorkerProcessHandle};
 
+use crate::attachments::{Attachments, envelope_token};
+use crate::canvas::FrameSlots;
 use crate::{FetchHandler, FetchOutcome, FetchRequest, HostState, Runtime, SharedHost, js_str};
+
+mod webgl;
+
+pub(crate) use webgl::device_transition as webgl_device_transition;
 
 /// A host must explicitly accept cooperative shutdown for trusted scripts.
 /// The default requires an explicitly configured native helper process so
@@ -139,17 +145,23 @@ pub trait ScriptResourceLoader {
 /// Page -> worker.
 #[derive(Serialize, Deserialize)]
 pub(crate) enum ToWorker {
-    Message(String),
-    PortMessage(String, String),
+    Message(String, Attachments),
+    PortMessage(String, String, Attachments),
     Resource(u64, Box<FetchOutcome>),
+    /// The reply to a worker's IndexedDB command.
+    Idb(u64, Vec<u16>),
+    /// IndexedDB events wait for the worker; it polls for them.
+    IdbEvents,
+    WebGl(u64, Attachments),
+    WebGlDevice(webgl::DeviceTransition),
     Terminate,
 }
 
 /// Worker -> page.
 #[derive(Serialize, Deserialize)]
 pub(crate) enum FromWorker {
-    Message(String),
-    PortMessage(String, String),
+    Message(String, Attachments),
+    PortMessage(String, String, Attachments),
     Error(String),
     /// An unhandled exception the worker's own `error` listeners left
     /// uncanceled: the owner fires `error` at the `Worker` object.
@@ -160,6 +172,9 @@ pub(crate) enum FromWorker {
         colno: u32,
     },
     Resource(u64, Box<FetchRequest>),
+    /// An IndexedDB command, run by the owner (`indexeddb::serve_worker`).
+    Idb(u64, Vec<u16>),
+    WebGl(u64, Attachments),
     /// "I have consumed n messages and have nothing left to do." The count is
     /// what makes it safe: the page only believes it if `n` matches everything
     /// it has sent, so a report that crossed a later message in flight is
@@ -238,12 +253,20 @@ pub(crate) struct WorkerBoot {
     pub(crate) secure_context: bool,
     /// The page's shared clock: the worker's time origin is a reading of it.
     pub(crate) clock: crate::SharedClock,
+    /// Where the worker's placeholder-bound canvases commit frames.
+    pub(crate) frames: FrameSlots,
+    /// The owner's blob URL store, for a thread worker; a helper process
+    /// starts its own.
+    pub(crate) blob_urls: Option<crate::blob_url::BlobUrlStore>,
 }
 
 /// The page's handle on one live worker.
 pub(crate) struct WorkerHandle {
     tx: WorkerSender<ToWorker>,
     rx: Receiver<FromWorker>,
+    webgl: webgl::OwnedContexts,
+    /// Frames the worker committed to placeholders, latest per placeholder.
+    frames: FrameSlots,
     join: Option<std::thread::JoinHandle<()>>,
     #[cfg(not(target_arch = "wasm32"))]
     process: Option<WorkerProcessHandle>,
@@ -266,10 +289,12 @@ static NEXT_PORT_ID: AtomicU64 = AtomicU64::new(1);
 /// The worker thread's end of the link, shared by its fetch handler and its loop.
 pub(crate) struct WorkerLink {
     tx: WorkerSender<FromWorker>,
+    frames: FrameSlots,
     rx: Receiver<ToWorker>,
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// Envelopes waiting for `__ws_take`.
-    inbox: VecDeque<String>,
+    /// Envelopes waiting for `__ws_take`, still open for the attachment
+    /// token `__ws_take` adds.
+    inbox: VecDeque<(String, Attachments)>,
     next_req: u64,
     /// Messages taken off the channel, echoed back in `Idle`.
     consumed: u64,
@@ -280,6 +305,10 @@ pub(crate) struct WorkerLink {
     resource_timeout: Duration,
     /// The worker's script URL: the filename of an error with no better one.
     script_url: String,
+    /// The owner said IndexedDB events wait (`ToWorker::IdbEvents`).
+    idb_wanted: bool,
+    webgl_transitions: VecDeque<webgl::DeviceTransition>,
+    webgl_generation: u64,
 }
 
 impl WorkerLink {
@@ -289,13 +318,68 @@ impl WorkerLink {
         }
     }
 
-    fn envelope(msg: ToWorker) -> Option<String> {
+    /// Take one non-reply message off the channel: events for script go to
+    /// the inbox.
+    fn receive(&mut self, msg: ToWorker) {
+        if matches!(msg, ToWorker::IdbEvents) {
+            self.idb_wanted = true;
+        } else if let ToWorker::WebGlDevice(transition) = msg {
+            self.webgl_transitions.push_back(transition);
+        } else if let Some(e) = Self::envelope(msg) {
+            self.inbox.push_back(e);
+        }
+    }
+
+    pub(crate) fn closed(&self) -> bool {
+        self.closed || self.terminated
+    }
+
+    pub(crate) fn take_idb_wanted(&mut self) -> bool {
+        std::mem::take(&mut self.idb_wanted)
+    }
+
+    /// Send an IndexedDB command to the owner and block for its reply, like a
+    /// resource request. `None` when the link is gone.
+    pub(crate) fn idb_call(&mut self, command: Vec<u16>) -> Option<Vec<u16>> {
+        let id = self.next_req;
+        self.next_req += 1;
+        if self.tx.send(FromWorker::Idb(id, command)).is_err() {
+            self.terminated = true;
+            return None;
+        }
+        self.notify();
+        // The page may already have run the command, so a slow page is waited
+        // out rather than answered with a failure the database never saw;
+        // termination still ends the wait.
+        loop {
+            match self.rx.recv() {
+                Ok(ToWorker::Idb(rid, reply)) if rid == id => {
+                    self.consumed += 1;
+                    return Some(reply);
+                },
+                Ok(ToWorker::Terminate) => {
+                    self.consumed += 1;
+                    self.terminated = true;
+                    return None;
+                },
+                Err(_) => {
+                    self.terminated = true;
+                    return None;
+                },
+                Ok(other) => {
+                    self.consumed += 1;
+                    self.receive(other);
+                },
+            }
+        }
+    }
+
+    fn envelope(msg: ToWorker) -> Option<(String, Attachments)> {
         match msg {
-            ToWorker::Message(p) => Some(format!("{{\"k\":\"m\",\"d\":{}}}", js_str(&p))),
-            ToWorker::PortMessage(id, p) => Some(format!(
-                "{{\"k\":\"p\",\"i\":{},\"d\":{}}}",
-                js_str(&id),
-                js_str(&p)
+            ToWorker::Message(p, a) => Some((format!("{{\"k\":\"m\",\"d\":{}", js_str(&p)), a)),
+            ToWorker::PortMessage(id, p, a) => Some((
+                format!("{{\"k\":\"p\",\"i\":{},\"d\":{}", js_str(&id), js_str(&p)),
+                a,
             )),
             _ => None,
         }
@@ -314,9 +398,7 @@ impl WorkerLink {
                 },
                 Ok(m) => {
                     self.consumed += 1;
-                    if let Some(e) = Self::envelope(m) {
-                        self.inbox.push_back(e);
-                    }
+                    self.receive(m);
                     got = true;
                 },
                 Err(RecvTimeoutError::Disconnected) => {
@@ -335,9 +417,7 @@ impl WorkerLink {
                 },
                 Ok(m) => {
                     self.consumed += 1;
-                    if let Some(e) = Self::envelope(m) {
-                        self.inbox.push_back(e);
-                    }
+                    self.receive(m);
                     got = true;
                 },
                 Err(TryRecvError::Empty) => break,
@@ -386,9 +466,7 @@ impl WorkerLink {
                 },
                 Ok(other) => {
                     self.consumed += 1;
-                    if let Some(e) = Self::envelope(other) {
-                        self.inbox.push_back(e);
-                    }
+                    self.receive(other);
                 },
                 Err(_) => {
                     self.terminated = true;
@@ -576,9 +654,12 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         policy,
         secure_context,
         clock,
+        frames,
+        blob_urls,
     } = boot;
     let link = Rc::new(RefCell::new(WorkerLink {
         tx: tx.clone(),
+        frames,
         rx,
         wake: wake.clone(),
         inbox: VecDeque::new(),
@@ -587,6 +668,9 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         closed: false,
         terminated: false,
         script_url: url.clone(),
+        idb_wanted: false,
+        webgl_transitions: VecDeque::new(),
+        webgl_generation: 0,
         resource_timeout: match policy {
             WorkerPolicy::TrustedCooperative {
                 resource_timeout, ..
@@ -605,7 +689,11 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         },
     };
     rt.set_worker_policy(policy);
+    rt.set_webgl_factory(webgl::proxy_factory(link.clone()));
     rt.host().borrow_mut().worker_link = Some(link.clone());
+    if let Some(store) = blob_urls {
+        rt.host().borrow_mut().blob_urls = store;
+    }
     rt.set_fetch_handler(Box::new(WorkerFetch(link.clone())));
     let _ = rt.set_base_url(&url);
     // The owner decides, not the worker script's URL.
@@ -673,9 +761,16 @@ fn run_worker_loop<E: ScriptEngine>(
             break;
         }
         let mut work = 0usize;
+        work += webgl::apply_device_transitions(rt, link);
         if !link.borrow().inbox.is_empty() {
             idle_sent = false;
-            let _ = rt.eval("__wsPump()");
+            let _ = {
+                let _task = crate::checkpoint::EventTask::enter(&rt.agent);
+                rt.eval("__wsPump()")
+            };
+            if link.borrow().inbox.is_empty() {
+                rt.host().borrow_mut().attachments.release_all();
+            }
             work += 1;
         }
         rt.run_microtasks();
@@ -688,6 +783,7 @@ fn run_worker_loop<E: ScriptEngine>(
             },
         }
         work += pump(rt);
+        commit_canvas_frames(rt.host(), link);
         let next_delay = match rt.next_timer_delay() {
             Ok(delay) => delay,
             Err(error) => {
@@ -726,10 +822,28 @@ fn run_worker_loop<E: ScriptEngine>(
     }
 }
 
+/// Send this worker's placeholder-bound canvases that changed this turn.
+fn commit_canvas_frames(host: &SharedHost, link: &Rc<RefCell<WorkerLink>>) {
+    let frames = {
+        let mut host = host.borrow_mut();
+        let mut frames = host.canvas.commit_frames();
+        frames.extend(host.take_webgl_frames());
+        frames
+    };
+    if frames.is_empty() {
+        return;
+    }
+    let l = link.borrow();
+    for (placeholder, frame) in frames {
+        l.frames.put(placeholder, frame);
+    }
+    l.notify();
+}
+
 /// Install the `DedicatedWorkerGlobalScope` conversion and its sinks.
 fn install_worker_scope<E: ScriptEngine>(engine: &mut E) -> Result<(), E::Error> {
     engine.set_function::<WsEmit>("__ws_emit", 2)?;
-    engine.set_function::<WsPortForward>("__ws_port_forward", 3)?;
+    engine.set_function::<WsPortForward>("__ws_port_forward", 4)?;
     engine.set_function::<WsTake>("__ws_take", 0)?;
     engine.set_function::<WsClose>("__ws_close", 0)?;
     engine.set_function::<WsImport>("__ws_import", 1)?;
@@ -751,7 +865,7 @@ pub(crate) fn install_worker_surface<E: ScriptEngine>(
     engine.set_function::<WorkerTake>("__worker_take", 0)?;
     engine.set_function::<WorkerBindPort>("__worker_bind_port", 2)?;
     engine.set_function::<PortAllocId>("__portAllocId", 0)?;
-    engine.set_function::<PortForward>("__port_forward_page", 3)?;
+    engine.set_function::<PortForward>("__port_forward_page", 4)?;
     engine.eval(WORKER_HOST_BOOTSTRAP)?;
     Ok(())
 }
@@ -879,6 +993,7 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
         };
         let sent = Arc::new(AtomicU64::new(0));
         let resolved_url = url.clone();
+        let frames = FrameSlots::default();
         let boot = WorkerBoot {
             url,
             name,
@@ -888,6 +1003,8 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
             policy,
             secure_context,
             clock,
+            frames: frames.clone(),
+            blob_urls: Some(with_host::<E, _>(cx, |h| h.blob_urls.clone()).unwrap_or_default()),
         };
         #[cfg(not(target_arch = "wasm32"))]
         let pump_limit = launcher
@@ -927,6 +1044,8 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
             h.workers.push(WorkerHandle {
                 tx: tx_to,
                 rx: rx_from,
+                webgl: webgl::OwnedContexts::default(),
+                frames,
                 join,
                 #[cfg(not(target_arch = "wasm32"))]
                 process,
@@ -956,9 +1075,10 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerPost {
         let id: usize = arg_string::<E>(cx, 0)?.parse().unwrap_or(usize::MAX);
         let payload = arg_string::<E>(cx, 1)?;
         let accepted = with_host::<E, _>(cx, |h| {
+            let attachments = h.attachments.take_staged();
             if let Some(w) = h.workers.get_mut(id) {
                 w.sent.fetch_add(1, Ordering::Release);
-                if w.tx.send(ToWorker::Message(payload)).is_ok() {
+                if w.tx.send(ToWorker::Message(payload, attachments)).is_ok() {
                     w.idle = false;
                     return true;
                 }
@@ -985,6 +1105,7 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerTerminate {
         let id: usize = arg_string::<E>(cx, 0)?.parse().unwrap_or(usize::MAX);
         with_host::<E, _>(cx, |h| {
             if let Some(w) = h.workers.get_mut(id) {
+                w.webgl.clear();
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(process) = w.process.as_mut() {
                     // Process termination bypasses a full data queue.
@@ -1044,13 +1165,15 @@ impl<E: ScriptEngine> NativeFn<E> for PortForward {
         let port = arg_string::<E>(cx, 0)?;
         let payload = arg_string::<E>(cx, 1)?;
         let minted = arg_string::<E>(cx, 2)?;
+        let token = arg_string::<E>(cx, 3)?.parse::<u32>().ok();
         let accepted = with_host::<E, _>(cx, |h| {
+            let attachments = h.attachments.outgoing(token);
             let Some(worker) = h.port_route(&port) else {
                 return false;
             };
             if let Some(w) = h.workers.get_mut(worker) {
                 w.sent.fetch_add(1, Ordering::Release);
-                if w.tx.send(ToWorker::PortMessage(port, payload)).is_ok() {
+                if w.tx.send(ToWorker::PortMessage(port, payload, attachments)).is_ok() {
                     w.idle = false;
                     for id in minted.split(',').filter(|s| !s.is_empty()) {
                         h.port_routes.push((id.to_owned(), worker));
@@ -1091,8 +1214,9 @@ struct WsEmit;
 impl<E: ScriptEngine> NativeFn<E> for WsEmit {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let payload = arg_string::<E>(cx, 0)?;
+        let attachments = with_host::<E, _>(cx, |h| h.attachments.take_staged()).unwrap_or_default();
         let accepted = with_link::<E, _>(cx, |l| {
-            let accepted = l.tx.send(FromWorker::Message(payload)).is_ok();
+            let accepted = l.tx.send(FromWorker::Message(payload, attachments)).is_ok();
             if accepted {
                 l.notify();
             }
@@ -1109,6 +1233,8 @@ impl<E: ScriptEngine> NativeFn<E> for WsPortForward {
         let port = arg_string::<E>(cx, 0)?;
         let payload = arg_string::<E>(cx, 1)?;
         let minted = arg_string::<E>(cx, 2)?;
+        let token = arg_string::<E>(cx, 3)?.parse::<u32>().ok();
+        let attachments = with_host::<E, _>(cx, |h| h.attachments.outgoing(token)).unwrap_or_default();
         // A nested worker owns this port; otherwise it belongs to the page.
         let route = with_host::<E, _>(cx, |h| {
             let Some(worker) = h.port_route(&port) else {
@@ -1117,7 +1243,7 @@ impl<E: ScriptEngine> NativeFn<E> for WsPortForward {
             if let Some(w) = h.workers.get_mut(worker) {
                 w.sent.fetch_add(1, Ordering::Release);
                 if w.tx
-                    .send(ToWorker::PortMessage(port.clone(), payload.clone()))
+                    .send(ToWorker::PortMessage(port.clone(), payload.clone(), attachments.clone()))
                     .is_ok()
                 {
                     w.idle = false;
@@ -1133,7 +1259,7 @@ impl<E: ScriptEngine> NativeFn<E> for WsPortForward {
         .unwrap_or(2);
         let accepted = if route == 0 {
             with_link::<E, _>(cx, |l| {
-                let accepted = l.tx.send(FromWorker::PortMessage(port, payload)).is_ok();
+                let accepted = l.tx.send(FromWorker::PortMessage(port, payload, attachments)).is_ok();
                 if accepted {
                     l.notify();
                 }
@@ -1150,7 +1276,20 @@ impl<E: ScriptEngine> NativeFn<E> for WsPortForward {
 struct WsTake;
 impl<E: ScriptEngine> NativeFn<E> for WsTake {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let next = with_link::<E, _>(cx, |l| l.inbox.pop_front()).flatten();
+        // A closing worker discards its queued tasks (HTML "closing" flag).
+        let next = with_link::<E, _>(cx, |l| {
+            if l.closed {
+                l.inbox.clear();
+            }
+            l.inbox.pop_front()
+        })
+        .flatten();
+        let next = next.map(|(mut envelope, attachments)| {
+            let token = with_host::<E, _>(cx, |h| h.attachments.hold(attachments)).flatten();
+            envelope.push_str(&envelope_token(token));
+            envelope.push('}');
+            envelope
+        });
         cx.make_string(next.as_deref().unwrap_or(""))
     }
 }
@@ -1246,6 +1385,8 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
     let host = rt.host_in_realm(realm).expect("registered worker realm");
     let mut work = 0usize;
     let mut requests: Vec<(usize, u64, Box<FetchRequest>)> = Vec::new();
+    let mut idb_requests: Vec<(usize, u64, Vec<u16>)> = Vec::new();
+    let mut webgl_requests = Vec::new();
     {
         let mut h = host.borrow_mut();
         for i in 0..h.workers.len() {
@@ -1258,10 +1399,28 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                 let w = &mut h.workers[i];
                 w.alive = false;
                 w.idle = true;
+                w.webgl.clear();
                 if let Some(process) = w.process.as_mut() {
                     let _ = process.shutdown(true);
                 }
                 h.worker_events.push_back(format!("{{\"k\":\"e\",\"w\":{i},\"d\":\"Worker process transport failed or exceeded its configured bound.\"}}"));
+            }
+            // Committed canvas frames: this host's placeholders keep them; a
+            // worker forwards the rest toward the page that owns them.
+            let frames = h.workers[i].frames.take();
+            if !frames.is_empty() {
+                work += 1;
+                let link = h.worker_link.clone();
+                for (placeholder, frame) in frames {
+                    if let Err(frame) = h.canvas.receive_frame(placeholder, frame) {
+                        if let Some(link) = link.as_ref() {
+                            link.borrow().frames.put(placeholder, frame);
+                        }
+                    }
+                }
+                if let Some(link) = link.as_ref() {
+                    link.borrow().notify();
+                }
             }
             let mut drained = 0;
             while drained < h.workers[i].pump_limit {
@@ -1271,6 +1430,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                     Err(TryRecvError::Disconnected) => {
                         h.workers[i].alive = false;
                         h.workers[i].idle = true;
+                        h.workers[i].webgl.clear();
                         #[cfg(not(target_arch = "wasm32"))]
                         if let Some(process) = h.workers[i].process.as_mut() {
                             let _ = process.shutdown(true);
@@ -1287,20 +1447,26 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                     FromWorker::Closed => {
                         h.workers[i].alive = false;
                         h.workers[i].idle = true;
+                        h.workers[i].webgl.clear();
                         #[cfg(not(target_arch = "wasm32"))]
                         if let Some(process) = h.workers[i].process.as_mut() {
                             let _ = process.shutdown(false);
                         }
                     },
-                    FromWorker::Message(p) => {
+                    FromWorker::Message(p, a) => {
                         h.workers[i].idle = false;
-                        let e = format!("{{\"k\":\"m\",\"w\":{i},\"d\":{}}}", js_str(&p));
+                        let token = envelope_token(h.attachments.hold(a));
+                        let e = format!("{{\"k\":\"m\",\"w\":{i},\"d\":{}{token}}}", js_str(&p));
                         h.worker_events.push_back(e);
                     },
-                    FromWorker::PortMessage(id, p) => {
+                    FromWorker::PortMessage(id, p, a) => {
                         h.workers[i].idle = false;
-                        let e =
-                            format!("{{\"k\":\"p\",\"i\":{},\"d\":{}}}", js_str(&id), js_str(&p));
+                        let token = envelope_token(h.attachments.hold(a));
+                        let e = format!(
+                            "{{\"k\":\"p\",\"i\":{},\"d\":{}{token}}}",
+                            js_str(&id),
+                            js_str(&p)
+                        );
                         h.worker_events.push_back(e);
                     },
                     FromWorker::Error(m) => {
@@ -1326,11 +1492,30 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                         h.workers[i].idle = false;
                         requests.push((i, id, req));
                     },
+                    FromWorker::Idb(id, command) => {
+                        h.workers[i].idle = false;
+                        idb_requests.push((i, id, command));
+                    },
+                    FromWorker::WebGl(id, packet) => {
+                        h.workers[i].idle = false;
+                        webgl_requests.push((i, id, packet));
+                    },
                 }
             }
         }
     }
     for (i, id, req) in requests {
+        let blob = host.borrow().blob_urls.resolve(&req);
+        if let Some(out) = blob {
+            let h = host.borrow();
+            let Some(w) = h.workers.get(i) else { continue };
+            w.sent.fetch_add(1, Ordering::Release);
+            if w.tx.send(ToWorker::Resource(id, Box::new(out))).is_err() {
+                w.sent.fetch_sub(1, Ordering::Release);
+            }
+            work += 1;
+            continue;
+        }
         let (loader, fetch, tx, sent, wake, resource_wake) = {
             let h = host.borrow();
             let Some(w) = h.workers.get(i) else { continue };
@@ -1378,16 +1563,49 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
         }
         work += 1;
     }
+    work += serve_indexeddb(&host, idb_requests);
+    work += webgl::serve(&host, webgl_requests);
     let queued = host.borrow().worker_events.len();
     if queued > 0 {
+        let task = crate::checkpoint::EventTask::enter(&rt.agent);
         if realm == rt.top_realm() {
             let _ = rt.eval("__workerPump()");
         } else {
             let _ = rt.eval_in_realm(realm, "__workerPump()");
         }
+        drop(task);
+        let mut h = host.borrow_mut();
+        if h.worker_events.is_empty() {
+            h.attachments.release_all();
+        }
         work += queued;
     }
     work
+}
+
+/// Answer the workers' IndexedDB commands, and tell the workers that events
+/// wait for them. Returns the messages sent.
+fn serve_indexeddb(host: &SharedHost, commands: Vec<(usize, u64, Vec<u16>)>) -> usize {
+    let send = |i: usize, message: ToWorker| {
+        let h = host.borrow();
+        let Some(w) = h.workers.get(i) else { return };
+        w.sent.fetch_add(1, Ordering::Release);
+        if w.tx.send(message).is_err() {
+            w.sent.fetch_sub(1, Ordering::Release);
+        }
+    };
+    let mut sent = commands.len();
+    for (i, id, command) in commands {
+        let reply = crate::indexeddb::serve_worker(host, i, &command);
+        send(i, ToWorker::Idb(id, reply));
+    }
+    let alive: Vec<bool> = host.borrow().workers.iter().map(|w| w.alive).collect();
+    let notify = crate::indexeddb::workers_to_notify(host, |i| alive.get(i) == Some(&true));
+    sent += notify.len();
+    for i in notify {
+        send(i, ToWorker::IdbEvents);
+    }
+    sent
 }
 
 /// Answer a worker resource request from the page's own route.
@@ -1438,6 +1656,7 @@ pub(crate) fn shutdown(host: &SharedHost) -> WorkerShutdownReport {
                     w.sent.fetch_sub(1, Ordering::Release);
                 }
                 w.alive = false;
+                w.webgl.clear();
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     (
@@ -1548,7 +1767,7 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
   Worker.prototype.postMessage = function(message, transferOrOptions) {
     if (this._terminated) return;
     var transfer = globalThis.__normalizeTransfer(transferOrOptions);
-    var payload = globalThis.__scSerialize(message, transfer);
+    var payload = globalThis.__scSerialize(message, transfer, true);
     var minted = globalThis.__portTakePending();
     if (__worker_post(String(this._id), payload) === '0') {
       throw new DOMException('Worker message queue is full or closed.', 'QuotaExceededError');
@@ -1570,8 +1789,8 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
 
   // Routed by the host, so `MessagePort` needs no knowledge of the link. The
   // worker scope reassigns this to its own sink.
-  globalThis.__portForward = function(id, payload, minted) {
-    return __port_forward_page(id, payload, minted);
+  globalThis.__portForward = function(id, payload, minted, token) {
+    return __port_forward_page(id, payload, minted, token);
   };
 
   // Dispatch everything the host drained off the worker links. One task per
@@ -1581,7 +1800,7 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
     while ((s = __worker_take()) !== '') {
       n++;
       var e = JSON.parse(s);
-      if (e.k === 'p') { globalThis.__portDeliver(e.i, e.d); continue; }
+      if (e.k === 'p') { globalThis.__portDeliver(e.i, e.d, e.a); continue; }
       var w = workers[e.w];
       // "Terminate a worker" empties the port message queue: nothing already
       // in flight is delivered after `terminate()`.
@@ -1589,7 +1808,7 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
       if (e.k === 'm') {
         var event;
         try {
-          event = globalThis.__internalMessageEvent(globalThis.__scDeserialize(e.d), { origin: '' });
+          event = globalThis.__internalMessageEvent(globalThis.__scDeserialize(e.d, e.a), { origin: '' });
         } catch (ex) {
           event = new MessageEvent('messageerror', { origin: '' });
         }
@@ -1679,14 +1898,14 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
 
   globalThis.postMessage = function(message, transferOrOptions) {
     var transfer = globalThis.__normalizeTransfer(transferOrOptions);
-    var payload = globalThis.__scSerialize(message, transfer);
+    var payload = globalThis.__scSerialize(message, transfer, true);
     var minted = globalThis.__portTakePending();
     if (__ws_emit(payload, minted.join(',')) === '0') {
       throw new DOMException('Worker message queue is full or closed.', 'QuotaExceededError');
     }
   };
-  globalThis.__portForward = function(id, payload, minted) {
-    return __ws_port_forward(id, payload, minted);
+  globalThis.__portForward = function(id, payload, minted, token) {
+    return __ws_port_forward(id, payload, minted, token);
   };
   globalThis.close = function() { __ws_close(); };
 
@@ -1701,11 +1920,11 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
     while ((s = __ws_take()) !== '') {
       n++;
       var e = JSON.parse(s);
-      if (e.k === 'p') { globalThis.__portDeliver(e.i, e.d); continue; }
+      if (e.k === 'p') { globalThis.__portDeliver(e.i, e.d, e.a); continue; }
       if (e.k === 'm') {
         var event;
         try {
-          event = globalThis.__internalMessageEvent(globalThis.__scDeserialize(e.d), { origin: '' });
+          event = globalThis.__internalMessageEvent(globalThis.__scDeserialize(e.d, e.a), { origin: '' });
         } catch (ex) {
           event = new MessageEvent('messageerror', { origin: '' });
         }
@@ -1773,6 +1992,7 @@ mod shutdown_tests {
         host.borrow_mut().workers.push(WorkerHandle {
             tx: WorkerSender::Thread(tx),
             rx: reply_rx,
+            webgl: Default::default(),
             join: Some(join),
             #[cfg(not(target_arch = "wasm32"))]
             process: None,
@@ -1781,6 +2001,7 @@ mod shutdown_tests {
             idle: false,
             alive: true,
             sent: Arc::new(AtomicU64::new(0)),
+            frames: FrameSlots::default(),
             shutdown_grace: Duration::ZERO,
             pump_limit: usize::MAX,
         });
@@ -1825,6 +2046,7 @@ mod shutdown_tests {
             nested.borrow_mut().workers.push(WorkerHandle {
                 tx: WorkerSender::Thread(nested_tx),
                 rx: reply_rx,
+                webgl: Default::default(),
                 join: Some(inner),
                 #[cfg(not(target_arch = "wasm32"))]
                 process: None,
@@ -1833,6 +2055,7 @@ mod shutdown_tests {
                 idle: false,
                 alive: true,
                 sent: Arc::new(AtomicU64::new(0)),
+                frames: FrameSlots::default(),
                 shutdown_grace: Duration::ZERO,
                 pump_limit: usize::MAX,
             });
@@ -1846,6 +2069,7 @@ mod shutdown_tests {
         parent.borrow_mut().workers.push(WorkerHandle {
             tx: WorkerSender::Thread(outer_tx),
             rx: reply_rx,
+            webgl: Default::default(),
             join: Some(outer),
             #[cfg(not(target_arch = "wasm32"))]
             process: None,
@@ -1854,6 +2078,7 @@ mod shutdown_tests {
             idle: false,
             alive: true,
             sent: Arc::new(AtomicU64::new(0)),
+            frames: FrameSlots::default(),
             shutdown_grace: Duration::from_secs(2),
             pump_limit: usize::MAX,
         });

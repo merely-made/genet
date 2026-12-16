@@ -111,7 +111,7 @@ impl Driver {
                     app.config.engine,
                     self.fetcher.clone(),
                     wake.clone(),
-                    Some(app.presenter.webgl()),
+                    Some(app.presenter.graphics(app.config.canvas_gpu)),
                     app.config.rtc_bind,
                     app.window_metrics.clone(),
                 )

@@ -7,10 +7,12 @@ use crate::shader::{
     canonical_essl_cache_key, compile_canonical_source, translate_compiled_essl_pair,
 };
 use crate::{WebGlCanvas, WebGlCanvasDescriptor, WebGlCanvasError};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+use webgl_api::{ContextAttributes, ObjectId, ObjectKind, Profile};
 
 const MAX_VERTEX_ATTRIBS: usize = 16;
-const MAX_TEXTURE_IMAGE_UNITS: usize = 8;
+const MAX_TEXTURE_IMAGE_UNITS: usize = 32;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub struct WebGlBufferId(u64);
@@ -36,33 +38,36 @@ pub struct WebGlUniformLocation {
     slot: UniformSlot,
 }
 
-/// What the WebGL `getUniformLocation` call resolved to: an
-/// index into either the program's Block-uniform list (for
-/// `vec_n` / `mat_n` / scalars) or its sampler list (for
-/// `sampler2D` / `samplerCube`). Setters dispatch on this tag
-/// to write into the right CPU mirror.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 enum UniformSlot {
     /// `program.reflection.uniforms[index]`.
-    BlockMember { index: u32 },
+    BlockMember { index: u32, element: u32 },
     /// `program.reflection.samplers[index]`.
-    Sampler { index: u32 },
+    Sampler { index: u32, remaining: Option<u32> },
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[repr(u32)]
 pub enum WebGlError {
-    NoError,
-    InvalidEnum,
-    InvalidValue,
-    InvalidOperation,
-    InvalidFramebufferOperation,
-    ContextLostWebgl,
+    NoError = 0,
+    InvalidEnum = 0x0500,
+    InvalidValue = 0x0501,
+    InvalidOperation = 0x0502,
+    OutOfMemory = 0x0505,
+    InvalidFramebufferOperation = 0x0506,
+    ContextLostWebgl = 0x9242,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum BufferTarget {
     ArrayBuffer,
     ElementArrayBuffer,
+    PixelUnpackBuffer,
+    PixelPackBuffer,
+    TransformFeedbackBuffer,
+    UniformBuffer,
+    CopyReadBuffer,
+    CopyWriteBuffer,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -72,12 +77,20 @@ pub enum BufferUsage {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum PrimitiveMode {
+    Points,
+    Lines,
+    LineLoop,
+    LineStrip,
     Triangles,
+    TriangleStrip,
+    TriangleFan,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum IndexType {
+    UnsignedByte,
     UnsignedShort,
+    UnsignedInt,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -91,6 +104,9 @@ pub enum WebGlFramebufferStatus {
     Complete,
     IncompleteMissingAttachment,
     IncompleteAttachment,
+    IncompleteDimensions,
+    IncompleteMultisample,
+    Unsupported,
 }
 
 /// One face of a cube-map texture. Matches the WebGL
@@ -124,8 +140,9 @@ impl CubeFace {
 /// fragments survive the depth test against the existing depth
 /// buffer value.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+#[repr(u32)]
 pub enum DepthFunc {
-    Never,
+    Never = 0x0200,
     Less,
     Equal,
     LessOrEqual,
@@ -173,57 +190,40 @@ impl Default for WebGlContextAttributes {
     }
 }
 
-#[derive(Clone, Copy)]
-struct VertexAttribState {
-    enabled: bool,
-    buffer: Option<WebGlBufferId>,
-    size: u32,
-    stride: u64,
-    offset: u64,
-}
-
-impl Default for VertexAttribState {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            buffer: None,
-            size: 4,
-            stride: 0,
-            offset: 0,
-        }
-    }
-}
-
 struct BufferObject {
-    buffer: wgpu::Buffer,
+    buffer: allocation::Buffer,
     byte_len: u64,
-    index_u16: Option<Vec<u16>>,
+    usage: u32,
+    /// Coherent client contents until a GPU writer takes ownership. A size-only allocation reads as zero without a CPU copy.
+    bytes: Option<Vec<u8>>,
+    gpu_written: bool,
 }
 
 struct TextureObject {
-    _texture: wgpu::Texture,
-    view: wgpu::TextureView,
+    gpu: Option<TextureGpu>,
+    row: formats::FormatRow,
     kind: TextureKind,
     size: (u32, u32),
+    depth_or_layers: u32,
+    renderable: bool,
+    immutable_levels: u32,
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+struct TextureGpu {
+    texture: allocation::Texture,
+    view: wgpu::TextureView,
+}
+
+#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
 enum TextureKind {
     Texture2D,
     TextureCube,
+    Texture3D,
+    Texture2DArray,
 }
 
-struct RenderbufferObject {
-    texture: wgpu::Texture,
-    size: (u32, u32),
-    format: wgpu::TextureFormat,
-}
-
-#[derive(Default)]
-struct FramebufferObject {
-    color_texture: Option<WebGlTextureId>,
-    color_renderbuffer: Option<WebGlRenderbufferId>,
-}
+use framebuffers::FramebufferObject;
+use renderbuffers::RenderbufferObject;
 
 struct ShaderObject {
     stage: ShaderStage,
@@ -231,107 +231,152 @@ struct ShaderObject {
     source_revision: u64,
     compiled: Option<webgl_essl::CompiledShader>,
     compiled_revision: Option<u64>,
+    previous_translation: String,
     compile_status: bool,
     info_log: String,
 }
 
 struct PipelineObject {
     pipeline: wgpu::RenderPipeline,
-    /// Single bind-group layout for `@group(0)` — covers the
-    /// uniform Block buffer (if any) plus every sampler. `None`
-    /// when the shader pair declares no uniforms and no
-    /// samplers.
+    /// Group zero covers default uniforms, samplers and uniform blocks.
     group_zero_layout: Option<wgpu::BindGroupLayout>,
 }
 
-#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq)]
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
 struct AttributeBufferLayout {
-    format: VertexAttributeKind,
+    attributes: Vec<wgpu::VertexAttribute>,
     stride: u64,
-    offset: u64,
+    per_instance: bool,
 }
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 struct VertexPipelineKey {
-    /// One entry per declared vertex attribute, in declaration
-    /// order. Each carries the stride / offset the WebGL caller
-    /// configured via `vertexAttribPointer` — the pipeline is
-    /// cached keyed on this tuple so stride changes (e.g.
-    /// interleaved vs. tightly-packed) re-bake the pipeline.
+    point_raster: Option<draw::PointRaster>,
+    color_targets: Vec<Option<wgpu::ColorTargetState>>,
+    multisample: wgpu::MultisampleState,
+    image_rows: bool,
+    fragment_window_height: Option<u32>,
+    depth_range: Option<[u32; 2]>,
+    filterable_samplers: Vec<bool>,
+    unclipped_depth: bool,
+    polygon_mode: wgpu::PolygonMode,
+    topology: wgpu::PrimitiveTopology,
+    strip_index_format: Option<wgpu::IndexFormat>,
+    /// Physical slots, including the location and byte offset of every
+    /// column. Buffer identities and current attribute values are draw data.
     attribute_layouts: Vec<AttributeBufferLayout>,
-    /// Depth-test state at draw time. `None` when depth test
-    /// is disabled (no DepthStencilState attached); `Some` when
-    /// enabled, carrying the comparison function. The cache key
-    /// includes this so toggling depth state rebakes the
-    /// pipeline.
-    depth_state: Option<DepthFunc>,
-    /// `gl.colorMask` packed into 4 bits at draw time (see
-    /// [`color_mask_bits`]). Part of the cache key so changing
-    /// the mask rebakes the pipeline with a new `write_mask`.
-    color_write_mask: u8,
+    depth_stencil: Option<wgpu::DepthStencilState>,
+    fragment_depth_attached: bool,
+    front_face: wgpu::FrontFace,
+    cull_face: Option<wgpu::Face>,
 }
 
 struct ProgramObject {
+    locations: HashMap<UniformSlot, ObjectId>,
     attached_vertex_shader: Option<WebGlShaderId>,
     attached_fragment_shader: Option<WebGlShaderId>,
-    translated: Option<TranslatedProgram>,
-    reflection: Option<ProgramReflection>,
+    requested_attribute_locations: HashMap<String, u32>,
+    /// API locations in the same order as the translated shader inputs.
+    attribute_locations: Vec<Option<u32>>,
+    translated: Option<Arc<TranslatedProgram>>,
+    reflection: Option<Arc<ProgramReflection>>,
     pipelines: HashMap<VertexPipelineKey, PipelineObject>,
-    /// CPU mirror of the uniform Block buffer. Sized to the
-    /// program's `uniform_block_size`. Mutated by `uniformXXX`
-    /// setters at the offsets the reflection records; uploaded
-    /// to the GPU on each draw.
+    feedback: feedback::ProgramFeedback,
+    bindings: pipeline::Bindings,
     uniform_block_bytes: Vec<u8>,
+    uniform_block_bindings: Vec<u32>,
     /// Per-sampler texture-unit assignments set via
     /// `uniform1i` on the sampler's location. Indexed by
     /// sampler member index.
     sampler_texture_units: Vec<Option<u32>>,
     link_status: bool,
+    validate_status: bool,
     info_log: String,
 }
 
 pub struct WebGlContext {
     canvas: WebGlCanvas,
-    attributes: WebGlContextAttributes,
+    profile: Profile,
+    context_options: ContextAttributes,
+    clears: clear::Pipelines,
+    clear_color: [f32; 4],
+    dither_enabled: bool,
+    line_width: f32,
+    blend: blend::BlendState,
+    cull_enabled: bool,
+    cull_face: Option<wgpu::Face>,
+    front_face: wgpu::FrontFace,
     buffers: HashMap<WebGlBufferId, BufferObject>,
+    buffer_types: HashMap<WebGlBufferId, BufferTarget>,
+    sampling_views: samplers::SamplingViews,
     textures: HashMap<WebGlTextureId, TextureObject>,
+    texture_targets: HashMap<WebGlTextureId, TextureKind>,
+    texture_sampling: HashMap<WebGlTextureId, samplers::TextureSampling>,
+    /// Additional mutable 2D levels and all mutable cube faces are independent GL images.
+    texture_levels: HashMap<WebGlTextureId, HashMap<texture_images::ImageAddress, TextureObject>>,
+    incomplete_textures: HashMap<webgl_essl::ast::SamplerType, allocation::View>,
     framebuffers: HashMap<WebGlFramebufferId, FramebufferObject>,
+    default_framebuffer_buffers: framebuffers::BufferSelection,
     renderbuffers: HashMap<WebGlRenderbufferId, RenderbufferObject>,
     shaders: HashMap<WebGlShaderId, ShaderObject>,
     programs: HashMap<WebGlProgramId, ProgramObject>,
-    translated_programs: HashMap<ProgramCacheKey, TranslatedProgram>,
-    attribs: [VertexAttribState; MAX_VERTEX_ATTRIBS],
+    translated_programs: HashMap<ProgramCacheKey, Arc<TranslatedProgram>>,
+    default_vertex_array: vertex_arrays::VertexArrayState,
+    vertex_arrays: HashMap<ObjectId, vertex_arrays::VertexArrayState>,
+    // Handle IDs follow submission order. An existing sync missing from
+    // this map has already published completion.
+    pending_syncs: BTreeMap<u64, wgpu::SubmissionIndex>,
+    pending_uploads: bool,
+    finished: bool,
+    readback: Option<readback::DrawingBufferRead>,
+    gather: std::cell::RefCell<vertex_inputs::Gather>,
+    feedback: feedback::FeedbackState,
+    uniform_buffers: uniform_buffers::UniformBuffers,
+    queries: queries::QueryState,
+    extensions: extensions::ExtensionState,
+    hints: hints::Hints,
+    bound_vertex_array: Option<ObjectId>,
+    generic_attribs: [vertex_arrays::GenericVertexAttrib; MAX_VERTEX_ATTRIBS],
     bound_array_buffer: Option<WebGlBufferId>,
-    bound_element_array_buffer: Option<WebGlBufferId>,
+    bound_pixel_unpack_buffer: Option<WebGlBufferId>,
+    bound_pixel_pack_buffer: Option<WebGlBufferId>,
     bound_texture_2d_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
     bound_texture_cube_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
+    bound_texture_3d_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
+    bound_texture_array_units: [Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS],
     active_texture_unit: u32,
+    sampler_objects: HashMap<ObjectId, samplers::TextureSampling>,
+    bound_samplers: [Option<ObjectId>; MAX_TEXTURE_IMAGE_UNITS],
+    unpack_alignment: u32,
+    unpack_row_length: u32,
+    unpack_skip_pixels: u32,
+    unpack_skip_rows: u32,
+    unpack_image_height: u32,
+    unpack_skip_images: u32,
+    pack_alignment: u32,
+    pack_layout: readback::PackLayout,
+    unpack_flip_y: bool,
+    unpack_premultiply_alpha: bool,
+    unpack_color_conversion: i32,
     bound_framebuffer: Option<WebGlFramebufferId>,
+    read_framebuffer: Option<WebGlFramebufferId>,
     bound_renderbuffer: Option<WebGlRenderbufferId>,
     current_program: Option<WebGlProgramId>,
-    next_buffer_id: u64,
-    next_texture_id: u64,
-    next_framebuffer_id: u64,
-    next_renderbuffer_id: u64,
-    next_shader_id: u64,
-    next_program_id: u64,
-    viewport: [u32; 4],
-    scissor_box: [u32; 4],
+    next_object_id: u64,
+    objects: HashMap<ObjectId, ObjectKind>,
+    retired_objects: Vec<(ObjectId, ObjectKind)>,
+    uniform_locations: HashMap<ObjectId, WebGlUniformLocation>,
+    viewport: [i32; 4],
+    scissor_box: [i32; 4],
     scissor_test_enabled: bool,
-    depth_test_enabled: bool,
-    depth_func: DepthFunc,
-    depth_clear_value: f32,
-    /// `gl.colorMask` per-channel write enable (R, G, B, A). Default all
-    /// true. Affects both `drawArrays`/`drawElements` (via the pipeline's
-    /// color `write_mask`) and `clear` (a fully-masked clear short-circuits;
-    /// a partial mask is emulated with a full-viewport quad so unmasked
-    /// channels are preserved, since wgpu's `LoadOp::Clear` ignores masks).
+    depth: depth::DepthState,
+    stencil: stencil::Stencil,
+    sample_coverage: multisample::SampleCoverage,
+    /// Masked clears use a pipeline because native load-clear ignores the mask.
     color_mask: [bool; 4],
     pending_error: WebGlError,
     lost: bool,
 }
-
-pub(super) const DEPTH_ATTACHMENT_FORMAT: wgpu::TextureFormat = crate::CANVAS_DEPTH_FORMAT;
 
 /// Translate a `gl.colorMask` (R, G, B, A) into wgpu's per-channel
 /// `ColorWrites` for a pipeline's color target.
@@ -352,32 +397,57 @@ pub(super) fn color_writes_from_mask(mask: [bool; 4]) -> wgpu::ColorWrites {
     writes
 }
 
-/// Pack a `gl.colorMask` into 4 bits (R=1, G=2, B=4, A=8) for use as a
-/// pipeline-cache key component.
-pub(super) fn color_mask_bits(mask: [bool; 4]) -> u8 {
-    (mask[0] as u8) | (mask[1] as u8) << 1 | (mask[2] as u8) << 2 | (mask[3] as u8) << 3
-}
-
-/// Inverse of [`color_mask_bits`]: unpack 4 mask bits into (R, G, B, A).
-pub(super) fn unpack_color_mask(bits: u8) -> [bool; 4] {
-    [bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0]
-}
-
+pub(crate) mod allocation;
+mod buffer_read;
+mod clear;
+mod blend;
+mod depth;
+mod dispatch;
 mod draw;
+pub(super) mod extensions;
+mod feedback;
+mod feedback_draw;
+mod feedback_gpu;
+mod formats;
+mod framebuffers;
+mod hints;
+mod lifetime;
+mod multisample;
 mod objects;
+mod parameters;
 mod pipeline;
 mod programs;
+mod presentation;
+mod queries;
+pub(crate) mod queue;
 mod readback;
+mod renderbuffers;
+mod samplers;
+mod shader_limits;
 mod state;
+mod stencil;
+mod sync;
+mod texture_images;
+mod uniform_buffers;
+mod uniforms;
+mod vertex_arrays;
+use vertex_arrays::VertexAttribState;
+mod vertex_inputs;
 
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests_core;
 #[cfg(test)]
+mod tests_review;
+#[cfg(test)]
 mod tests_framebuffer;
 #[cfg(test)]
 mod tests_index_texture;
+#[cfg(test)]
+mod tests_queries;
+#[cfg(test)]
+mod tests_renderbuffers;
 #[cfg(test)]
 mod tests_variants;
 #[cfg(test)]
@@ -392,41 +462,94 @@ impl WebGlContext {
         canvas: WebGlCanvas,
         attributes: WebGlContextAttributes,
     ) -> Self {
-        let (width, height) = canvas.texture().size;
+        let (width, height) = canvas.descriptor.size;
+        let lost = canvas.output.is_none();
         Self {
             canvas,
-            attributes,
+            profile: Profile::WebGl1,
+            context_options: ContextAttributes {
+                alpha: attributes.alpha,
+                depth: attributes.depth,
+                stencil: attributes.stencil,
+                antialias: attributes.antialias,
+                premultiplied_alpha: attributes.premultiplied_alpha,
+                preserve_drawing_buffer: attributes.preserve_drawing_buffer,
+                ..ContextAttributes::default()
+            },
+            clears: Default::default(),
+            clear_color: [0.0; 4],
+            dither_enabled: true,
+            line_width: 1.0,
+            blend: blend::BlendState::default(),
+            cull_enabled: false,
+            cull_face: Some(wgpu::Face::Back),
+            front_face: wgpu::FrontFace::Ccw,
             buffers: HashMap::new(),
+            buffer_types: HashMap::new(),
+            sampling_views: Default::default(),
             textures: HashMap::new(),
+            texture_targets: HashMap::new(),
+            texture_sampling: HashMap::new(),
+            texture_levels: HashMap::new(),
+            incomplete_textures: HashMap::new(),
             framebuffers: HashMap::new(),
+            default_framebuffer_buffers: framebuffers::BufferSelection::default(),
             renderbuffers: HashMap::new(),
             shaders: HashMap::new(),
             programs: HashMap::new(),
             translated_programs: HashMap::new(),
-            attribs: [VertexAttribState::default(); MAX_VERTEX_ATTRIBS],
+            default_vertex_array: vertex_arrays::VertexArrayState::default(),
+            vertex_arrays: HashMap::new(),
+            pending_syncs: BTreeMap::new(),
+            pending_uploads: false,
+            finished: false,
+            readback: None,
+            gather: Default::default(),
+            feedback: feedback::FeedbackState::default(),
+            queries: queries::QueryState::default(),
+            extensions: extensions::ExtensionState::default(),
+            hints: hints::Hints::default(),
+            bound_vertex_array: None,
+            generic_attribs: [vertex_arrays::GenericVertexAttrib::default(); MAX_VERTEX_ATTRIBS],
             bound_array_buffer: None,
-            bound_element_array_buffer: None,
+            bound_pixel_unpack_buffer: None,
+            bound_pixel_pack_buffer: None,
+            uniform_buffers: uniform_buffers::UniformBuffers::default(),
             bound_texture_2d_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             bound_texture_cube_units: [None; MAX_TEXTURE_IMAGE_UNITS],
+            bound_texture_3d_units: [None; MAX_TEXTURE_IMAGE_UNITS],
+            bound_texture_array_units: [None; MAX_TEXTURE_IMAGE_UNITS],
             active_texture_unit: 0,
+            sampler_objects: HashMap::new(),
+            bound_samplers: [None; MAX_TEXTURE_IMAGE_UNITS],
+            unpack_alignment: 4,
+            unpack_row_length: 0,
+            unpack_skip_pixels: 0,
+            unpack_skip_rows: 0,
+            unpack_image_height: 0,
+            unpack_skip_images: 0,
+            pack_alignment: 4,
+            pack_layout: readback::PackLayout::default(),
+            unpack_flip_y: false,
+            unpack_premultiply_alpha: false,
+            unpack_color_conversion: 0x9244,
             bound_framebuffer: None,
+            read_framebuffer: None,
             bound_renderbuffer: None,
             current_program: None,
-            next_buffer_id: 1,
-            next_texture_id: 1,
-            next_framebuffer_id: 1,
-            next_renderbuffer_id: 1,
-            next_shader_id: 1,
-            next_program_id: 1,
-            viewport: [0, 0, width, height],
-            scissor_box: [0, 0, width, height],
+            next_object_id: 1,
+            objects: HashMap::new(),
+            retired_objects: Vec::new(),
+            uniform_locations: HashMap::new(),
+            viewport: [0, 0, width as i32, height as i32],
+            scissor_box: [0, 0, width as i32, height as i32],
             scissor_test_enabled: false,
-            depth_test_enabled: false,
-            depth_func: DepthFunc::Less,
-            depth_clear_value: 1.0,
+            depth: depth::DepthState::default(),
+            stencil: stencil::Stencil::default(),
+            sample_coverage: multisample::SampleCoverage::default(),
             color_mask: [true; 4],
             pending_error: WebGlError::NoError,
-            lost: false,
+            lost,
         }
     }
 
@@ -445,222 +568,23 @@ impl WebGlContext {
     }
 
     pub fn context_attributes(&self) -> WebGlContextAttributes {
-        self.attributes
+        let options = self.context_options;
+        WebGlContextAttributes {
+            alpha: options.alpha,
+            depth: options.depth,
+            stencil: options.stencil,
+            antialias: options.antialias,
+            premultiplied_alpha: options.premultiplied_alpha,
+            preserve_drawing_buffer: options.preserve_drawing_buffer,
+        }
     }
 
+    /// For known-live contexts. Use `live_texture` if loss is possible.
     pub fn texture(&self) -> &crate::WebGlCanvasTexture {
         self.canvas.texture()
     }
 
-    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), WebGlCanvasError> {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return Ok(());
-        }
-        self.canvas.resize(width, height)?;
-        // Drawing-buffer storage changes, but viewport and scissor are GL
-        // state and keep their caller-established values.
-        Ok(())
-    }
-
-    pub fn clear(&mut self, color: wgpu::Color) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        if self.current_framebuffer_status() != WebGlFramebufferStatus::Complete {
-            self.record_error(WebGlError::InvalidFramebufferOperation);
-            return;
-        }
-        let Some((view, format, _)) = self.current_color_target_view() else {
-            self.record_error(WebGlError::InvalidFramebufferOperation);
-            return;
-        };
-        // A partial color mask can't go through `LoadOp::Clear` (wgpu clears
-        // all channels regardless of mask). Emulate it with a full-viewport
-        // quad that writes the clear color through the masked channels only,
-        // preserving the rest.
-        if self.color_mask != [true; 4] {
-            self.masked_clear(&view, format, color);
-            if self.bound_framebuffer.is_none() {
-                self.canvas.output.damage =
-                    Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
-            }
-            return;
-        }
-        let mut encoder =
-            self.canvas
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("webgl-wgpu context clear encoder"),
-                });
-        {
-            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("webgl-wgpu context clear"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(color),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-        }
-        self.canvas.queue.submit([encoder.finish()]);
-        if self.bound_framebuffer.is_none() {
-            self.canvas.output.damage =
-                Some([0, 0, self.canvas.output.size.0, self.canvas.output.size.1]);
-        }
-    }
-
-    /// Emulate a color-masked `clear` by drawing a full-viewport solid-color
-    /// quad with the pipeline `write_mask` set to the enabled channels and
-    /// `LoadOp::Load` (preserve). The clear color rides in a uniform buffer.
-    /// Used only when `color_mask` is partial; an all-true mask takes the
-    /// faster `LoadOp::Clear` path.
-    fn masked_clear(
-        &mut self,
-        view: &wgpu::TextureView,
-        format: wgpu::TextureFormat,
-        color: wgpu::Color,
-    ) {
-        let device = &self.canvas.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("webgl-wgpu masked-clear shader"),
-            source: wgpu::ShaderSource::Wgsl(MASKED_CLEAR_WGSL.into()),
-        });
-        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("webgl-wgpu masked-clear bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("webgl-wgpu masked-clear layout"),
-            bind_group_layouts: &[Some(&bgl)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("webgl-wgpu masked-clear pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::REPLACE),
-                    write_mask: color_writes_from_mask(self.color_mask),
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let color_bytes: [f32; 4] = [
-            color.r as f32,
-            color.g as f32,
-            color.b as f32,
-            color.a as f32,
-        ];
-        let mut raw = Vec::with_capacity(16);
-        for c in color_bytes {
-            raw.extend_from_slice(&c.to_ne_bytes());
-        }
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("webgl-wgpu masked-clear color"),
-            size: raw.len() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: true,
-        });
-        buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("map range")
-            .copy_from_slice(&raw);
-        buffer.unmap();
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("webgl-wgpu masked-clear bind group"),
-            layout: &bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buffer.as_entire_binding(),
-            }],
-        });
-        let mut encoder =
-            self.canvas
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("webgl-wgpu masked-clear encoder"),
-                });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("webgl-wgpu masked-clear pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &bind_group, &[]);
-            pass.draw(0..3, 0..1);
-        }
-        self.canvas.queue.submit([encoder.finish()]);
+    pub fn live_texture(&self) -> Option<&crate::WebGlCanvasTexture> {
+        self.canvas.live_texture()
     }
 }
-
-/// Full-viewport solid-color shader for masked clears. The vertex stage emits
-/// a single oversized triangle covering the viewport; the fragment stage
-/// outputs the uniform clear color (the pipeline's `write_mask` restricts it
-/// to the enabled channels).
-const MASKED_CLEAR_WGSL: &str = r#"
-@group(0) @binding(0) var<uniform> clear_color: vec4<f32>;
-
-@vertex
-fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
-    var p = array<vec2<f32>, 3>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>( 3.0, -1.0),
-        vec2<f32>(-1.0,  3.0),
-    );
-    return vec4<f32>(p[vi], 0.0, 1.0);
-}
-
-@fragment
-fn fs_main() -> @location(0) vec4<f32> {
-    return clear_color;
-}
-"#;

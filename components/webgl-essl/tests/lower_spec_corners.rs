@@ -89,8 +89,9 @@ fn two_varyings_of_different_widths_lower_with_two_locations() {
 /// body. A caller defined before its callee resolves via the
 /// pre-allocated id.
 #[test]
-fn forward_user_function_reference_lowers() {
+fn forward_user_function_with_a_prototype_lowers() {
     let src = "precision mediump float;\n\
+               float callee(float);\n\
                float caller(float x) { return callee(x); }\n\
                float callee(float x) { return x * 2.0; }\n\
                void main() {\n\

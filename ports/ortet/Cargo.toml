@@ -15,7 +15,7 @@ default = []
 # O5a is opt-in so the default Ortet target keeps the script-free dependency
 # cone. These only select existing genet-documents lanes; O5b scheduling and
 # host integration remain separate work.
-scripted = ["dep:webdriver", "dep:serde_json", "dep:uuid", "dep:base64", "genet-documents/scripted", "genet-presenter/native-webgl", "dep:genet-scripted", "dep:genet-bole", "genet-bole/wasm", "dep:genet-runtime", "dep:genet-webrtc"]
+scripted = ["dep:webdriver", "dep:serde_json", "dep:uuid", "dep:base64", "genet-documents/scripted", "genet-presenter/native-webgl", "genet-presenter/native-canvas2d", "dep:genet-scripted", "dep:genet-bole", "genet-bole/wasm", "dep:genet-runtime", "dep:genet-webrtc"]
 scripted-nova = ["scripted", "dep:genet-vano", "genet-vano/wasm"]
 # Browser-only real-device lease probe; never exposed in ordinary artifacts.
 browser-frame-fixture = []
@@ -43,7 +43,7 @@ bench = false
 [dependencies]
 # The session contracts ortet drives: SessionEngine, DocumentSession, the
 # neutral input vocabulary.
-document-session-api = { workspace = true }
+document-session-api = { workspace = true, features = ["accesskit"] }
 # ResourceFetcher / ResourceResponse and host-owned href resolution.
 genet-host-api = { workspace = true }
 # The Livery lane as a session engine. Ortet needs the engine half only; no
@@ -56,6 +56,8 @@ genet-presenter = { workspace = true }
 netrender = { workspace = true, features = ["classic-vello"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+source-splice = { path = "../../components/shared/source-splice" }
+tempfile = "3.27"
 webdriver = { workspace = true, features = ["server"], optional = true }
 serde_json = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }

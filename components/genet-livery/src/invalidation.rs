@@ -154,28 +154,12 @@ where
         let generation = style_set.generation();
         let stylesheet_invalidated = self.initialized && generation != self.stylesheet_generation;
         let device_invalidated = self.initialized && self.device != Some(*device);
-        if !self.initialized || self.force_full || stylesheet_invalidated || device_invalidated {
-            self.restyled = None;
-            self.plane = resolve_styles(dom, style_set, device, states);
-            self.initialized = true;
-            self.force_full = false;
-            self.stylesheet_generation = generation;
-            self.interaction_generation = states.generation();
-            self.device = Some(*device);
-            let total = self.plane.len();
-            self.last_stats = RestyleStats {
-                snapshots: self.snapshots.len(),
-                hints: usize::from(total > 0),
-                restyled_elements: total,
-                selector_elements: total,
-                total_elements: total,
-                full_document: total > 0,
-                stylesheet_invalidated,
-                device_invalidated,
-            };
-            return self.last_stats;
+        if !self.initialized || self.force_full || stylesheet_invalidated || device_invalidated
+            || (!mutations.is_empty() && self.plane.page_nodes_changed(dom)) {
+            return self.full_update(dom, style_set, device, states, stylesheet_invalidated, device_invalidated);
         }
 
+        let was_unstyled = self.plane.page_is_unstyled();
         let sibling_dependencies = style_set.has_sibling_dependencies();
         let structural_dependencies = style_set.has_structural_dependencies();
         let text_dependencies = style_set.depends_on_text_content();
@@ -317,6 +301,9 @@ where
             );
         }
 
+        if was_unstyled != self.plane.page_is_unstyled() {
+            return self.full_update(dom, style_set, device, states, false, false);
+        }
         crate::style::resolve_counters(dom, &mut self.plane);
         self.stylesheet_generation = generation;
         self.interaction_generation = states.generation();
@@ -937,3 +924,5 @@ fn remove_subtree<D>(
     plane.remove(root);
     removed.insert(root);
 }
+
+mod full_update;

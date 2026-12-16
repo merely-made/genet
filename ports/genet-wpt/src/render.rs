@@ -187,9 +187,7 @@ fn build_child_documents(
         .collect()
 }
 
-/// Render each child at its used content size and splice it into the parent's
-/// replaced box, recursing so a grandchild is composited into its own parent
-/// before that parent is composited into this one.
+/// Recursively splice children at their used size and embedding scheme.
 fn composite_children(list: &mut genet_livery::LiveryPaintList, children: &mut [ChildRender]) {
     if children.is_empty() || list.frame_slots().is_empty() {
         return;
@@ -211,11 +209,12 @@ fn composite_children(list: &mut genet_livery::LiveryPaintList, children: &mut [
         let Some(document) = child.document.as_mut() else {
             continue;
         };
+        document.apply_frame_slot(slot);
         let Ok(mut child_list) = document.frame(width, height) else {
             continue;
         };
         composite_children(&mut child_list, &mut child.children);
-        rendered.push((slot.owner_node, list.absorb_frame_commands(&child_list)));
+        rendered.push((slot.owner_node, list.absorb_child_frame(slot, &child_list)));
     }
     list.splice_frame_slots(|owner| {
         rendered
@@ -412,7 +411,7 @@ impl Renderer {
         composite_children(&mut list, &mut children);
         let table_ledger = session.table_shadow_ledger().cloned().unwrap_or_default();
         let envelope = isolate_image_keys(
-            with_reftest_backdrop(PaintEnvelope::from_list(&list), css_width, css_height),
+            with_reftest_backdrop(PaintEnvelope::from_list(&list), css_width, css_height, list.root_canvas_color()),
             pipeline_id,
         );
         let envelope = scale_envelope_for_device(envelope, viewport);
@@ -466,11 +465,9 @@ fn isolate_image_keys(mut envelope: PaintEnvelope, pipeline_id: PipelineId) -> P
     envelope
 }
 
-/// WPT screenshots composite the document canvas over an opaque white
-/// browser backdrop. The CSS canvas background remains engine-owned and paints
-/// over this command; a transparent canvas exposes white instead of NetRender's
-/// implementation clear color.
-fn with_reftest_backdrop(mut envelope: PaintEnvelope, width: u32, height: u32) -> PaintEnvelope {
+/// Standalone references need the same root Canvas as an embedded document
+/// with a mismatching scheme, including below translucent author backgrounds.
+fn with_reftest_backdrop(mut envelope: PaintEnvelope, width: u32, height: u32, canvas: Option<ColorF>) -> PaintEnvelope {
     envelope.commands.insert(
         0,
         PaintCmd::DrawRect(RectItem {
@@ -478,7 +475,7 @@ fn with_reftest_backdrop(mut envelope: PaintEnvelope, width: u32, height: u32) -
                 LayoutPoint::new(0.0, 0.0),
                 LayoutPoint::new(width as f32, height as f32),
             )),
-            color: ColorF::WHITE,
+            color: canvas.unwrap_or(ColorF::WHITE),
         }),
     );
     envelope
@@ -623,8 +620,7 @@ mod tests {
                 fonts: Vec::new(),
                 images: Vec::new(),
             },
-            20,
-            10,
+            20, 10, None,
         );
         let PaintCmd::DrawRect(rect) = &envelope.commands[0] else {
             panic!("backdrop is a rectangle");
@@ -689,6 +685,7 @@ mod tests {
 /// composite never ran*.
 #[cfg(test)]
 mod frame_composite_tests {
+    mod page_defaults;
     use super::*;
     use paint_list_api::{ClipKind, PaintCmd, PaintList};
 

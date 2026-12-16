@@ -50,11 +50,17 @@ use buckram::{
 };
 
 mod backdrop;
+mod table_pieces;
+use table_pieces::{emit_table_backgrounds, emit_collapsed_table_borders};
 mod legacy_clip;
 mod nested_scroll;
+mod canvas_slots;
+mod embedded;
+use embedded::record_frame_slot;
 mod retained_text;
 use backdrop::{BackdropPaint, is_backdrop_blur};
 pub use nested_scroll::NestedScrollSlot;
+use canvas_slots::{CanvasContent, CanvasSlot};
 use retained_text::CommandStorage;
 pub use retained_text::{RetainedPaintWork, RetainedTextPaint, RetainedTextPaintEdit};
 
@@ -74,6 +80,8 @@ pub struct LiveryPaintList {
     #[serde(skip)]
     has_canvas_color: bool,
     #[serde(skip)]
+    root_canvas: Option<(crate::ColorScheme, ColorF)>,
+    #[serde(skip)]
     pub(crate) nested_scroll_slot: Option<NestedScrollSlot>,
     fonts: std::sync::Arc<Vec<FontResource>>,
     images: Vec<ImageResource>,
@@ -84,9 +92,10 @@ pub struct LiveryPaintList {
     #[serde(skip)]
     text_paint_slots: Vec<TextPaintSlot>,
     #[serde(skip)]
+    canvas_slots: Vec<CanvasSlot>,
+    #[serde(skip)]
     next_slot_order: u64,
-    /// T1's named lowering gaps. The renderer is affine, so a perspective
-    /// divide is reported here and approximated, never silently dropped.
+    /// Deliberate losses of meaning in the current lowering.
     #[serde(skip)]
     transform_gaps: Vec<TransformGap>,
 }
@@ -103,8 +112,8 @@ pub struct TransformGap {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TransformGapKind {
-    /// The accumulated matrix has a perspective divide. Vello reads the planar
-    /// six cells, so the orthographic projection of the same matrix is used.
+    /// Legacy report from the affine-only lowering, which used the
+    /// orthographic projection in place of the perspective divide.
     PerspectiveDivide,
 }
 
@@ -140,6 +149,10 @@ impl TransformGap {
 /// integer into an attribute.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrameSlot {
+    /// The embedding element's used scheme is the child's media preference.
+    pub preferred_scheme: crate::ColorScheme,
+    /// Configured fallback, excluding the parent's top-level paper override.
+    pub normal_scheme: crate::NormalScheme,
     /// `LayoutDom::opaque_id` of the `<iframe>` element.
     pub owner_node: u64,
     /// The element's content box, in the parent document's coordinates. This
@@ -524,12 +537,14 @@ impl LiveryPaintList {
             walked_nodes: 0,
             queried_images: false,
             has_canvas_color: false,
+            root_canvas: None,
             nested_scroll_slot: None,
             fonts: Default::default(),
             images: Vec::new(),
             host_leaf_slots: Vec::new(),
             frame_slots: Vec::new(),
             text_paint_slots: Vec::new(),
+            canvas_slots: Vec::new(),
             next_slot_order: 0,
             transform_gaps: Vec::new(),
         }
@@ -1043,9 +1058,6 @@ fn emit_node<D>(
             fragments.get(id).and_then(|fragment| {
                 let parent = transform_parent(dom, styles, fragments, id);
                 let context = transform_context_for_node(dom, styles, fragments, id)?;
-                if let Some((_, unflattened)) = element_matrix(style, fragment, parent, context) {
-                    record_transform_gap(&unflattened, fragment, list);
-                }
                 transform_spec(style, fragment, parent, context)
             })
         });
@@ -1294,55 +1306,6 @@ fn rewrite_image_keys(command: &mut PaintCmd, remap: &HashMap<ImageKey, ImageKey
     }
 }
 
-/// Mark an `<iframe>`'s child browsing context in the current paint phase.
-///
-/// Recorded from the same two call sites as [`record_host_leaf_slot`], for the
-/// same reason: a positioned frame arrives through `emit_node` and a
-/// normal-flow one through `emit_normal_node`, and a marker left in only one
-/// of them silently drops half the frames on a page.
-///
-/// The recorded rectangle is the element's **content box**, which is both the
-/// child's viewport and the clip the composite applies. A frame with no
-/// computed style, no fragment, or an empty content box records nothing, so a
-/// `display: none` frame costs the composite nothing.
-fn record_frame_slot<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    fragments: &LiveryLayout<D::NodeId>,
-    id: D::NodeId,
-    list: &mut PaintBuilder<'_>,
-) where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    if dom.kind(id) != NodeKind::Element
-        || !dom
-            .element_name(id)
-            .is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("iframe"))
-    {
-        return;
-    }
-    let (Some(style), Some(fragment)) = (styles.get(id), fragments.get(id)) else {
-        return;
-    };
-    let (x, y, width, height) = crate::layout::content_box_rect(style, fragment);
-    if width <= 0.0 || height <= 0.0 {
-        return;
-    }
-    let command_index = list.commands.len();
-    let order = list.next_slot_order;
-    list.frame_slots.push(FrameSlot {
-        owner_node: dom.opaque_id(id),
-        content_rect: LayoutRect::new(
-            LayoutPoint::new(x, y),
-            LayoutPoint::new(x + width, y + height),
-        ),
-        command_index,
-        order,
-    });
-    list.next_slot_order += 1;
-}
-
 /// Flex and grid items are blockified for layout and paint even when their
 /// computed outside display was inline. Keep decoration selection aligned with
 /// the generated box tree, rather than treating a canvas flex item as an IFC
@@ -1390,7 +1353,7 @@ where
 /// fixup boxes carry no style; the owned table wrapper carries its table's
 /// transform context around both the grid and captions. `display: contents`
 /// contributes no box at all.
-fn generated_parent_node<Id>(fragments: &LiveryLayout<Id>, id: Id) -> Option<Id>
+pub(crate) fn generated_parent_node<Id>(fragments: &LiveryLayout<Id>, id: Id) -> Option<Id>
 where
     Id: Copy + Eq + Hash,
 {
@@ -1633,18 +1596,34 @@ fn emit_canvas_contents<D>(
             == Some(key)
     });
     list.queried_images = true;
-    let bitmap = list.image_sources.canvas_bitmap(dom.opaque_id(id));
-    if bitmap.is_none() && texture_key.is_none() {
-        return;
-    }
-    let Some(fragment) = fragments
+    // A GPU-backed 2D bitmap binds by its canvas, never by a DOM attribute.
+    let node = dom.opaque_id(id);
+    let gpu = list.image_sources.canvas_texture(node);
+    let bitmap = gpu
+        .is_none()
+        .then(|| list.image_sources.canvas_bitmap(node))
+        .flatten();
+    let texture_key = gpu.or(texture_key);
+    let painted = fragments
         .get(id)
         .filter(|fragment| paintable_fragment(fragment))
-    else {
+        .map(|fragment| crate::layout::content_box_rect(style, fragment))
+        .filter(|&(_, _, width, height)| width > 0.0 && height > 0.0);
+    let content = match (&painted, &bitmap, gpu, texture_key) {
+        (None, ..) => CanvasContent::Hidden,
+        (_, Some(bitmap), ..) => CanvasContent::Raster {
+            image: list.images.len(),
+            data: std::sync::Arc::clone(&bitmap.data),
+        },
+        (_, None, Some(key), _) => CanvasContent::Texture(key),
+        (_, None, None, Some(_)) => CanvasContent::External,
+        _ => CanvasContent::Nothing,
+    };
+    list.canvas_slots.push(CanvasSlot { node, content });
+    let Some((x, y, width, height)) = painted else {
         return;
     };
-    let (x, y, width, height) = crate::layout::content_box_rect(style, fragment);
-    if width <= 0.0 || height <= 0.0 {
+    if bitmap.is_none() && texture_key.is_none() {
         return;
     }
     let rect = LayoutRect::new(
@@ -1661,154 +1640,18 @@ fn emit_canvas_contents<D>(
         });
         list.push_replaced(&ReplacedSource::Raster(key), rect);
     } else if let Some(texture_key) = texture_key {
-        list.commands
-            .edit()
-            .push(PaintCmd::DrawExternalTexture(ExternalTextureItem {
-                // Canvas pixels paint in the replaced element's content box.
-                // Border and padding remain ordinary Livery commands around it.
-                placement: CommonPlacement::new(rect),
-                texture_key,
-                // `emit_node` already brackets this element in the matching
-                // `PushLayer`; adding the same opacity to the source would apply
-                // element opacity twice.
-                opacity: 1.0,
-                content_generation: None,
-            }));
-    }
-}
-
-fn emit_table_backgrounds<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    fragments: &LiveryLayout<D::NodeId>,
-    table: &TablePaintModel,
-    list: &mut PaintBuilder<'_>,
-) where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    for phase in 0..6 {
-        for table_fragment in table.fragments() {
-            let belongs_to_phase = match phase {
-                0 => table.is_collapsed() && matches!(table_fragment.role, TableFragmentRole::Grid),
-                1 => matches!(table_fragment.role, TableFragmentRole::ColumnGroup),
-                2 => matches!(table_fragment.role, TableFragmentRole::Column),
-                3 => matches!(table_fragment.role, TableFragmentRole::RowGroup(_)),
-                4 => matches!(table_fragment.role, TableFragmentRole::Row),
-                5 => matches!(table_fragment.role, TableFragmentRole::Cell),
-                _ => false,
-            };
-            if !belongs_to_phase {
-                continue;
-            }
-            let Some(box_id) = table_fragment.box_id else {
-                continue;
-            };
-            let Some(node) = fragments.boxes().origin_node(box_id) else {
-                continue;
-            };
-            let Some(style) = styles.get(node) else {
-                continue;
-            };
-            if style.display == Display::None || style.visibility != Visibility::Visible {
-                continue;
-            }
-            let Some(fragment) = fragments.fragments().fragments_for_box(box_id).next() else {
-                continue;
-            };
-            if !paintable_fragment(fragment) {
-                continue;
-            }
-            let empty_hidden = matches!(table_fragment.role, TableFragmentRole::Cell)
-                && style.border_collapse == BorderCollapse::Separate
-                && style.empty_cells == EmptyCells::Hide
-                && !table_cell_has_visible_content(dom, styles, node, true);
-            if empty_hidden {
-                continue;
-            }
-            let is_grid = matches!(table_fragment.role, TableFragmentRole::Grid);
-            if is_grid {
-                emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
-            }
-            emit_background(list, style, fragment);
-            if is_grid {
-                emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
-            }
-            // In the separated model `empty-cells: hide` hides the complete
-            // cell box. Structural tracks have background layers but no
-            // independently painted borders; the table and cell boxes own
-            // their borders.
-            if table.is_separated() && matches!(table_fragment.role, TableFragmentRole::Cell) {
-                emit_border(list, style, fragment);
-            }
-        }
-    }
-}
-
-/// Emit K4g5's already-resolved atomic border winners. Logical strip geometry
-/// reaches this boundary unchanged; `FlowAxes` performs the one physical
-/// conversion against the table fragment, and the paint list keeps fractional
-/// CSS pixels rather than device-rounding them.
-fn emit_collapsed_table_borders<Id>(
-    styles: &StylePlane<Id>,
-    fragments: &LiveryLayout<Id>,
-    table: &TablePaintModel,
-    list: &mut LiveryPaintList,
-) where
-    Id: Copy + Eq + Hash,
-{
-    if !crate::TABLE_LAYOUT {
-        return;
-    }
-    let Some(segments) = table.collapsed_segments() else {
-        return;
-    };
-    let table_box = table
-        .collapsed_table()
-        .expect("a collapsed table paint model owns its grid box");
-    let grid_fragment = fragments
-        .fragments()
-        .fragments_for_box(table_box)
-        .next()
-        .expect("a painted collapsed table owns its grid fragment");
-    let table_fragment = grid_fragment.id();
-    let grid_rect = grid_fragment.physical_rect();
-    let flow = grid_fragment.flow();
-    let grid_size = PhysicalSize {
-        width: grid_rect.width,
-        height: grid_rect.height,
-    };
-
-    for segment in segments {
-        debug_assert_eq!(segment.table, table_box);
-        let source = fragments
-            .boxes()
-            .origin_node(segment.winner)
-            .or_else(|| fragments.boxes().origin_node(table_box))
-            .expect("a collapsed-border winner or its table originates at a source node");
-        let context = styles
-            .used_color_context(source)
-            .expect("a collapsed-border winner has a retained used color context");
-        let color = resolve_color(&ComputedColor::Absolute(
-            segment.color.resolve_used(context),
-        ));
-        let local = flow.physical_rect(segment.rect, grid_size);
-        let rect = LayoutRect::new(
-            LayoutPoint::new(grid_rect.x + local.x, grid_rect.y + local.y),
-            LayoutPoint::new(
-                grid_rect.x + local.x + local.width,
-                grid_rect.y + local.y + local.height,
-            ),
-        );
-        let segment = FinalCollapsedBorderPaintSegment {
-            winner: segment.winner,
-            table_fragment,
-            rect,
-            orientation: segment.edge.orientation,
-            style: segment.style,
-            color,
-        };
-        emit_collapsed_border_style(list, &segment);
+        list.commands.edit().push(PaintCmd::DrawExternalTexture(ExternalTextureItem {
+            // Canvas pixels paint in the replaced element's content box.
+            // Border and padding remain ordinary Livery commands around it.
+            placement: CommonPlacement::new(rect),
+            texture_key,
+            // `emit_node` already brackets this element in the matching
+            // `PushLayer`; adding the same opacity to the source would apply
+            // element opacity twice.
+            opacity: 1.0,
+            // The host stages the texture with its own generation.
+            content_generation: None,
+        }));
     }
 }
 
@@ -3006,11 +2849,12 @@ impl<'a> DeferredCollapsedBorders<'a> {
 /// context is keyed off each item's own `preserve-3d` parent rather than off
 /// the walk's parent: a context whose own box establishes no stacking context
 /// still owns its children's depth order.
-fn sort_preserve_3d_runs<D>(
+pub(crate) fn sort_preserve_3d_runs<D, Item>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
     fragments: &LiveryLayout<D::NodeId>,
-    items: &mut [StackingItem<D::NodeId>],
+    items: &mut [Item],
+    stacking_key: impl Fn(&Item) -> (i32, D::NodeId),
 ) where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
@@ -3021,17 +2865,18 @@ fn sort_preserve_3d_runs<D>(
                 .is_some_and(TransformContextFacts::preserves_3d)
         })
     };
+    let run_key = |item: &Item| { let (level, id) = stacking_key(item); (level, context(id)) };
     let mut start = 0;
     while start < items.len() {
-        let key = (items[start].level, context(items[start].id));
+        let key = run_key(&items[start]);
         let mut end = start + 1;
-        while end < items.len() && (items[end].level, context(items[end].id)) == key {
+        while end < items.len() && run_key(&items[end]) == key {
             end += 1;
         }
         if key.1.is_some() && end - start > 1 {
             items[start..end].sort_by(|left, right| {
-                let left = transformed_depth(dom, styles, fragments, left.id);
-                let right = transformed_depth(dom, styles, fragments, right.id);
+                let left = transformed_depth(dom, styles, fragments, stacking_key(left).1);
+                let right = transformed_depth(dom, styles, fragments, stacking_key(right).1);
                 left.partial_cmp(&right)
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
@@ -3070,7 +2915,7 @@ fn emit_children_in_stacking_order<D>(
         None,
     );
     items.sort_by_key(|item| item.level);
-    sort_preserve_3d_runs(dom, styles, fragments, &mut items);
+    sort_preserve_3d_runs(dom, styles, fragments, &mut items, |item| (item.level, item.id));
     let roots = items
         .iter()
         .filter(|item| item.pseudo.is_none())
@@ -3544,7 +3389,7 @@ fn emit_normal_children<'a, D>(
     {
         return;
     }
-    let child_ids = order_modified_children(dom, styles, parent);
+    let child_ids = in_flow_children(dom, styles, fragments, parent);
 
     let mut inline_group = Vec::new();
     for child in child_ids {
@@ -3786,8 +3631,7 @@ fn flattens_own_matrix(
 /// order — translate, rotate, scale, then the `transform` list.
 ///
 /// The result is unflattened. `transform_spec` flattens it when the element is
-/// outside a 3D rendering context, and the perspective gap is read from the
-/// unflattened form because flattening is what discards the divide.
+/// outside a 3D rendering context.
 pub(crate) fn element_matrix(
     style: &ComputedValues,
     fragment: &Fragment,
@@ -3867,11 +3711,18 @@ pub(crate) fn transform_spec(
     // its transform flattened. The renderer composes the pushed 4x4s, so the
     // flattening has to happen here rather than at rasterization.
     let matrix = if flattens_own_matrix(context, parent) {
-        Matrix3D::from(matrix.to_affine_2d())
+        flatten_onto_plane(matrix)
     } else {
         matrix
     };
-    let transform = Matrix3D::translation(-origin.x, -origin.y, 0.0).multiply(&matrix);
+    // Affine consumers can factor the origin into a separate translation.
+    // A projective origin acts on the whole homogeneous row, so keep that
+    // translation in the resolved matrix instead of adding it to two cells.
+    let (origin, transform) = if matrix.is_affine() {
+        (origin, Matrix3D::translation(-origin.x, -origin.y, 0.0).multiply(&matrix))
+    } else {
+        (LayoutPoint::new(0.0, 0.0), matrix)
+    };
     Some(TransformSpec {
         origin,
         transform: layout_transform(&transform),
@@ -3924,7 +3775,7 @@ where
         };
         if let Some((_, matrix)) = element_matrix(style, fragment, parent, context) {
             let matrix = if flattens_own_matrix(context, parent) {
-                Matrix3D::from(matrix.to_affine_2d())
+                flatten_onto_plane(matrix)
             } else {
                 matrix
             };
@@ -4035,22 +3886,14 @@ where
     if depth.is_finite() { depth } else { 0.0 }
 }
 
-/// Record the affine approximation of a non-affine matrix as a named gap.
-fn record_transform_gap(matrix: &Matrix3D, fragment: &Fragment, list: &mut PaintBuilder<'_>) {
-    if matrix.is_affine() {
-        return;
-    }
-    let gap = TransformGap {
-        kind: TransformGapKind::PerspectiveDivide,
-        border_rect: LayoutRect::new(
-            LayoutPoint::new(fragment.x, fragment.y),
-            LayoutPoint::new(fragment.x + fragment.width, fragment.y + fragment.height),
-        ),
-        projection: [matrix.at(3, 0), matrix.at(3, 1), matrix.at(3, 2)],
-    };
-    if !list.transform_gaps.contains(&gap) {
-        list.transform_gaps.push(gap);
-    }
+/// Flatten depth at a flat rendering-context boundary, while keeping the
+/// projective mapping of both planes (the fourth row is not an affine row).
+fn flatten_onto_plane(matrix: Matrix3D) -> Matrix3D {
+    let m = matrix.0;
+    Matrix3D([
+        m[0], m[1], 0.0, m[3], m[4], m[5], 0.0, m[7], 0.0, 0.0, 1.0, 0.0,
+        m[12], m[13], 0.0, m[15],
+    ])
 }
 
 pub(crate) fn descendant_clip(
@@ -4559,6 +4402,42 @@ where
     })
 }
 
+/// Appendix E phases for split floats. Keep stacking-root collection
+/// untouched: equal-z descendants retain document order.
+pub(crate) fn in_flow_children<D: LayoutDom>(
+    dom: &D,
+    styles: &StylePlane<D::NodeId>,
+    fragments: &LiveryLayout<D::NodeId>,
+    parent: D::NodeId,
+) -> Vec<D::NodeId>
+where
+    D::NodeId: Copy + Eq + Hash,
+{
+    let mut children = order_modified_children(dom, styles, parent);
+    let floated = |id: D::NodeId| {
+        styles
+            .get(id)
+            .is_some_and(|s| s.float != livery::values::Float::None)
+    };
+    if children.iter().any(|id| {
+        floated(*id)
+            && fragments
+                .principal_fragment(*id)
+                .is_some_and(|piece| piece.fragmentainer().is_some())
+    }) {
+        children.sort_by_key(|id| {
+            if floated(*id) {
+                1
+            } else if is_inline_node(dom, styles, *id) {
+                2
+            } else {
+                0
+            }
+        });
+    }
+    children
+}
+
 fn is_inline_node<D>(dom: &D, styles: &StylePlane<D::NodeId>, id: D::NodeId) -> bool
 where
     D: LayoutDom,
@@ -4669,6 +4548,8 @@ where
     let root = crate::principal_flow::document_element(dom)?;
 
     let root_style = styles.get(root)?;
+    list.root_canvas = styles.frame_schemes(root).zip(styles.used_canvas_color(root))
+        .map(|((scheme, _), color)| (scheme, resolve_color(&ComputedColor::Absolute(color))));
     // CSS Backgrounds 3 section 2.11: if the element selected as the
     // canvas-background source has `display: none`, the canvas background is
     // transparent. There is no generated box whose absence may be replaced by
@@ -5207,6 +5088,11 @@ fn emit_fragment_column_rules(
         };
         let first = first.logical_rect();
         let second = second.logical_rect();
+        // Inline offsets restart after each spanner, including empty ones.
+        // A rule separates adjacent tracks in one set, never two sets.
+        if second.inline_start <= first.inline_start {
+            continue;
+        }
         let gap_middle = (first.inline_start + first.inline_size).midpoint(second.inline_start);
         let physical = flow.physical_rect(
             buckram::LogicalRect {

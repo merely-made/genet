@@ -4,30 +4,22 @@
 
 use super::pipeline::{f32_slice_to_bytes, u16_slice_to_bytes};
 use super::*;
+use webgl_api::BufferData;
+
+pub(super) const STATIC_DRAW: u32 = 0x88e4;
 
 impl WebGlContext {
     pub fn create_buffer(&mut self) -> WebGlBufferId {
-        let id = WebGlBufferId(self.next_buffer_id);
-        self.next_buffer_id += 1;
-        id
+        WebGlBufferId(self.allocate_object(ObjectKind::Buffer).0)
     }
 
     pub fn create_texture(&mut self) -> WebGlTextureId {
-        let id = WebGlTextureId(self.next_texture_id);
-        self.next_texture_id += 1;
-        id
+        WebGlTextureId(self.allocate_object(ObjectKind::Texture).0)
     }
 
     pub fn create_framebuffer(&mut self) -> WebGlFramebufferId {
-        let id = WebGlFramebufferId(self.next_framebuffer_id);
-        self.next_framebuffer_id += 1;
+        let id = WebGlFramebufferId(self.allocate_object(ObjectKind::Framebuffer).0);
         self.framebuffers.insert(id, FramebufferObject::default());
-        id
-    }
-
-    pub fn create_renderbuffer(&mut self) -> WebGlRenderbufferId {
-        let id = WebGlRenderbufferId(self.next_renderbuffer_id);
-        self.next_renderbuffer_id += 1;
         id
     }
 
@@ -36,10 +28,45 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
+        if let Some(buffer) = buffer
+            && let Err(error) = self.set_buffer_type(target, buffer)
+        {
+            self.record_error(error);
+            return;
+        }
         match target {
             BufferTarget::ArrayBuffer => self.bound_array_buffer = buffer,
-            BufferTarget::ElementArrayBuffer => self.bound_element_array_buffer = buffer,
+            BufferTarget::ElementArrayBuffer => self.vertex_array_mut().element_buffer = buffer,
+            BufferTarget::PixelUnpackBuffer => self.bound_pixel_unpack_buffer = buffer,
+            BufferTarget::PixelPackBuffer => self.bound_pixel_pack_buffer = buffer,
+            BufferTarget::TransformFeedbackBuffer => self.feedback.buffer = buffer,
+            BufferTarget::UniformBuffer => self.uniform_buffers.generic = buffer,
+            BufferTarget::CopyReadBuffer => self.feedback.copy_read = buffer,
+            BufferTarget::CopyWriteBuffer => self.feedback.copy_write = buffer,
         }
+    }
+
+    // Both profiles separate element arrays from other data. WebGL 2
+    // copy targets can access previously typed buffers of either kind.
+    pub(super) fn set_buffer_type(
+        &mut self,
+        target: BufferTarget,
+        buffer: WebGlBufferId,
+    ) -> Result<(), WebGlError> {
+        let requested = match target {
+            BufferTarget::ElementArrayBuffer => BufferTarget::ElementArrayBuffer,
+            _ => BufferTarget::ArrayBuffer,
+        };
+        let kind = self.buffer_types.entry(buffer).or_insert(requested);
+        if *kind != requested
+            && !matches!(
+                target,
+                BufferTarget::CopyReadBuffer | BufferTarget::CopyWriteBuffer
+            )
+        {
+            return Err(WebGlError::InvalidOperation);
+        }
+        Ok(())
     }
 
     pub fn bind_texture_2d(&mut self, texture: Option<WebGlTextureId>) {
@@ -47,7 +74,9 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        self.bound_texture_2d_units[self.active_texture_unit as usize] = texture;
+        if let Err(error) = self.set_texture_binding(TextureKind::Texture2D, texture) {
+            self.record_error(error);
+        }
     }
 
     pub fn bind_texture_cube(&mut self, texture: Option<WebGlTextureId>) {
@@ -55,7 +84,42 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        self.bound_texture_cube_units[self.active_texture_unit as usize] = texture;
+        if let Err(error) = self.set_texture_binding(TextureKind::TextureCube, texture) {
+            self.record_error(error);
+        }
+    }
+
+    pub(super) fn texture_units(
+        &self,
+        kind: TextureKind,
+    ) -> &[Option<WebGlTextureId>; MAX_TEXTURE_IMAGE_UNITS] {
+        match kind {
+            TextureKind::Texture2D => &self.bound_texture_2d_units,
+            TextureKind::TextureCube => &self.bound_texture_cube_units,
+            TextureKind::Texture3D => &self.bound_texture_3d_units,
+            TextureKind::Texture2DArray => &self.bound_texture_array_units,
+        }
+    }
+
+    pub(super) fn set_texture_binding(
+        &mut self,
+        kind: TextureKind,
+        texture: Option<WebGlTextureId>,
+    ) -> Result<(), WebGlError> {
+        if let Some(id) = texture {
+            let previous = self.texture_targets.entry(id).or_insert(kind);
+            if *previous != kind {
+                return Err(WebGlError::InvalidOperation);
+            }
+        }
+        let units = match kind {
+            TextureKind::Texture2D => &mut self.bound_texture_2d_units,
+            TextureKind::TextureCube => &mut self.bound_texture_cube_units,
+            TextureKind::Texture3D => &mut self.bound_texture_3d_units,
+            TextureKind::Texture2DArray => &mut self.bound_texture_array_units,
+        };
+        units[self.active_texture_unit as usize] = texture;
+        Ok(())
     }
 
     pub fn active_texture(&mut self, unit: u32) {
@@ -63,31 +127,11 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        if unit as usize >= MAX_TEXTURE_IMAGE_UNITS {
+        if unit >= self.texture_image_units() {
             self.record_error(WebGlError::InvalidEnum);
             return;
         }
         self.active_texture_unit = unit;
-    }
-
-    pub fn bind_framebuffer(&mut self, framebuffer: Option<WebGlFramebufferId>) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        if framebuffer.is_some_and(|id| !self.framebuffers.contains_key(&id)) {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        }
-        self.bound_framebuffer = framebuffer;
-    }
-
-    pub fn bind_renderbuffer(&mut self, renderbuffer: Option<WebGlRenderbufferId>) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        self.bound_renderbuffer = renderbuffer;
     }
 
     pub fn tex_image_2d_rgba8(&mut self, width: u32, height: u32, pixels: &[u8]) {
@@ -103,52 +147,16 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("webgl-wgpu rgba8 texture"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        self.canvas.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            pixels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 4),
-                rows_per_image: Some(height),
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.textures.insert(
+        self.sampling_views.invalidate(id);
+        if let Err(error) = self.define_mutable_2d(
             id,
-            TextureObject {
-                _texture: texture,
-                view,
-                kind: TextureKind::Texture2D,
-                size: (width, height),
-            },
-        );
+            0,
+            formats::rgba8_format(),
+            [width, height],
+            Some(pixels),
+        ) {
+            self.record_error(error);
+        }
     }
 
     /// Upload one face of the cube texture bound to the active
@@ -180,28 +188,41 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        // Drop any 2D entry with this id that was sized wrong
-        // for cube reuse.
-        if let Some(existing) = self.textures.get(&id) {
-            if existing.kind != TextureKind::TextureCube || existing.size != (width, height) {
-                self.textures.remove(&id);
-            }
+        if self
+            .textures
+            .get(&id)
+            .is_some_and(|existing| existing.immutable_levels != 0)
+        {
+            self.record_error(WebGlError::InvalidOperation);
+            return;
         }
-        if !self.textures.contains_key(&id) {
-            let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("webgl-wgpu cube texture"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 6,
+        self.sampling_views.invalidate(id);
+        if self.textures.get(&id).is_none_or(|existing| {
+            existing.kind != TextureKind::TextureCube || existing.size != (width, height)
+        }) {
+            let texture = match allocation::texture(
+                &self.canvas.device,
+                &wgpu::TextureDescriptor {
+                    label: Some("webgl-wgpu cube texture"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 6,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
                 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
+            ) {
+                Ok(texture) => texture,
+                Err(error) => {
+                    self.record_error(error);
+                    return;
+                },
+            };
             let view = texture.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("webgl-wgpu cube texture view"),
                 dimension: Some(wgpu::TextureViewDimension::Cube),
@@ -210,17 +231,25 @@ impl WebGlContext {
             self.textures.insert(
                 id,
                 TextureObject {
-                    _texture: texture,
-                    view,
+                    gpu: Some(TextureGpu { texture, view }),
+                    row: formats::rgba8_format(),
                     kind: TextureKind::TextureCube,
+                    renderable: false,
                     size: (width, height),
+                    depth_or_layers: 6,
+                    immutable_levels: 0,
                 },
             );
         }
         let texture_object = self.textures.get(&id).expect("texture just inserted");
+        self.pending_uploads = true;
         self.canvas.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: &texture_object._texture,
+                texture: &texture_object
+                    .gpu
+                    .as_ref()
+                    .expect("cube texture was allocated")
+                    .texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d {
                     x: 0,
@@ -243,104 +272,14 @@ impl WebGlContext {
         );
     }
 
-    pub fn renderbuffer_storage_rgba8(&mut self, width: u32, height: u32) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        if width == 0 || height == 0 {
-            self.record_error(WebGlError::InvalidValue);
-            return;
-        }
-        let Some(id) = self.bound_renderbuffer else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let texture = self.canvas.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("webgl-wgpu rgba8 renderbuffer"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        self.renderbuffers.insert(
-            id,
-            RenderbufferObject {
-                texture,
-                size: (width, height),
-                format: wgpu::TextureFormat::Rgba8Unorm,
-            },
-        );
-    }
-
-    pub fn framebuffer_texture_2d(&mut self, texture: Option<WebGlTextureId>) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        if texture.is_some_and(|texture| !self.textures.contains_key(&texture)) {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        }
-        let Some(framebuffer_id) = self.bound_framebuffer else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let Some(framebuffer) = self.framebuffers.get_mut(&framebuffer_id) else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        framebuffer.color_texture = texture;
-        framebuffer.color_renderbuffer = None;
-    }
-
-    pub fn framebuffer_renderbuffer(&mut self, renderbuffer: Option<WebGlRenderbufferId>) {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return;
-        }
-        if renderbuffer.is_some_and(|renderbuffer| !self.renderbuffers.contains_key(&renderbuffer))
-        {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        }
-        let Some(framebuffer_id) = self.bound_framebuffer else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        let Some(framebuffer) = self.framebuffers.get_mut(&framebuffer_id) else {
-            self.record_error(WebGlError::InvalidOperation);
-            return;
-        };
-        framebuffer.color_texture = None;
-        framebuffer.color_renderbuffer = renderbuffer;
-    }
-
-    pub fn check_framebuffer_status(&mut self) -> WebGlFramebufferStatus {
-        if self.lost {
-            self.record_error(WebGlError::ContextLostWebgl);
-            return WebGlFramebufferStatus::IncompleteAttachment;
-        }
-        self.current_framebuffer_status()
-    }
-
     pub fn viewport(&mut self, x: u32, y: u32, width: u32, height: u32) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        if width == 0 || height == 0 {
-            self.record_error(WebGlError::InvalidValue);
-            return;
+        if let Err(error) = self.viewport_signed(x as i32, y as i32, width as i32, height as i32) {
+            self.record_error(error);
         }
-        self.viewport = [x, y, width, height];
     }
 
     pub fn scissor(&mut self, x: u32, y: u32, width: u32, height: u32) {
@@ -348,11 +287,118 @@ impl WebGlContext {
             self.record_error(WebGlError::ContextLostWebgl);
             return;
         }
-        if width == 0 || height == 0 {
-            self.record_error(WebGlError::InvalidValue);
-            return;
+        if let Err(error) = self.scissor_signed(x as i32, y as i32, width as i32, height as i32) {
+            self.record_error(error);
+        }
+    }
+
+    pub(super) fn viewport_signed(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> Result<(), WebGlError> {
+        if width < 0 || height < 0 {
+            return Err(WebGlError::InvalidValue);
+        }
+        let limit = self.canvas.device.limits().max_texture_dimension_2d as i32;
+        self.viewport = [x, y, width.min(limit), height.min(limit)];
+        Ok(())
+    }
+
+    pub(super) fn scissor_signed(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> Result<(), WebGlError> {
+        if width < 0 || height < 0 {
+            return Err(WebGlError::InvalidValue);
         }
         self.scissor_box = [x, y, width, height];
+        Ok(())
+    }
+
+    pub(super) fn buffer_data_raw(
+        &mut self,
+        target: u32,
+        data: BufferData,
+        usage: u32,
+    ) -> Result<(), WebGlError> {
+        let target = super::buffer_read::buffer_target(self.profile, target)?;
+        if !matches!(usage, 0x88e0 | STATIC_DRAW | 0x88e8)
+            && !(self.profile == Profile::WebGl2
+                && matches!(usage, 0x88e1 | 0x88e2 | 0x88e5 | 0x88e6 | 0x88e9 | 0x88ea))
+        {
+            return Err(WebGlError::InvalidEnum);
+        }
+        let id = self
+            .bound_buffer_for_target(target)
+            .ok_or(WebGlError::InvalidOperation)?;
+        if self.feedback.output_bound(id)
+            || (self.feedback.bound_output(id)
+                && (target != BufferTarget::TransformFeedbackBuffer
+                    || self.feedback_buffer_conflicts(id)))
+        {
+            return Err(WebGlError::InvalidOperation);
+        }
+        let (byte_len, bytes) = match data {
+            BufferData::Size(size) => (
+                u64::try_from(size).map_err(|_| WebGlError::InvalidValue)?,
+                None,
+            ),
+            BufferData::Bytes(data) => (data.len() as u64, Some(data)),
+            BufferData::Null | BufferData::InvalidRange => return Err(WebGlError::InvalidValue),
+        };
+        self.replace_store(id, byte_len, bytes, usage)
+    }
+
+    fn replace_store(
+        &mut self,
+        id: WebGlBufferId,
+        byte_len: u64,
+        bytes: Option<Vec<u8>>,
+        usage: u32,
+    ) -> Result<(), WebGlError> {
+        if self.buffers.contains_key(&id) {
+            self.canvas.queue.flush();
+        }
+        let aligned = byte_len
+            .checked_next_multiple_of(4)
+            .ok_or(WebGlError::OutOfMemory)?;
+        let mut flags = wgpu::BufferUsages::VERTEX
+            | wgpu::BufferUsages::INDEX
+            | wgpu::BufferUsages::UNIFORM
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::COPY_SRC;
+        if self.profile == Profile::WebGl2 {
+            flags |= wgpu::BufferUsages::STORAGE;
+        }
+        let device = &self.canvas.device;
+        let buffer = match bytes.as_deref() {
+            Some(data) if !data.is_empty() => {
+                allocation::initialized(device, "WebGL buffer", data, flags)?
+            },
+            _ => allocation::buffer(device, "WebGL buffer", aligned, flags)?,
+        };
+        let previous = self.buffers.insert(
+            id,
+            BufferObject {
+                buffer,
+                byte_len,
+                usage,
+                bytes,
+                gpu_written: false,
+            },
+        );
+        if let Some(old) = previous {
+            for program in self.programs.values_mut() {
+                program.bindings.release_buffer(&old.buffer);
+            }
+        }
+        Ok(())
     }
 
     pub fn set_scissor_test_enabled(&mut self, enabled: bool) {
@@ -373,26 +419,9 @@ impl WebGlContext {
             return;
         };
         let bytes = f32_slice_to_bytes(data);
-        let buffer = self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("webgl-wgpu array buffer"),
-            size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: true,
-        });
-        buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("map range")
-            .copy_from_slice(&bytes);
-        buffer.unmap();
-        self.buffers.insert(
-            id,
-            BufferObject {
-                buffer,
-                byte_len: bytes.len() as u64,
-                index_u16: None,
-            },
-        );
+        if let Err(error) = self.replace_store(id, bytes.len() as u64, Some(bytes), STATIC_DRAW) {
+            self.record_error(error);
+        }
     }
 
     pub fn buffer_data_u16(&mut self, target: BufferTarget, data: &[u16], _usage: BufferUsage) {
@@ -409,28 +438,8 @@ impl WebGlContext {
             return;
         };
         let bytes = u16_slice_to_bytes(data);
-        let padded_size = bytes.len().div_ceil(4) * 4;
-        let mut padded_bytes = vec![0u8; padded_size];
-        padded_bytes[..bytes.len()].copy_from_slice(&bytes);
-        let buffer = self.canvas.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("webgl-wgpu element array buffer"),
-            size: padded_size as u64,
-            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: true,
-        });
-        buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("map range")
-            .copy_from_slice(&padded_bytes);
-        buffer.unmap();
-        self.buffers.insert(
-            id,
-            BufferObject {
-                buffer,
-                byte_len: bytes.len() as u64,
-                index_u16: Some(data.to_vec()),
-            },
-        );
+        if let Err(error) = self.replace_store(id, bytes.len() as u64, Some(bytes), STATIC_DRAW) {
+            self.record_error(error);
+        }
     }
 }

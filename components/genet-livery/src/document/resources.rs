@@ -46,11 +46,9 @@ where
     /// resolution and fetching. A source identity replaces prior bytes rather
     /// than registering another competing face in Parley's collection.
     pub fn set_font_resource(&mut self, url: impl Into<String>, bytes: Vec<u8>) {
-        let url = url.into();
-        if self.font_sources.get(&url) == Some(&bytes) {
+        if !self.font_ledger.set_source(url.into(), bytes) {
             return;
         }
-        self.font_sources.insert(url, bytes);
         self.rebuild_font_resources();
         self.invalidate_with_layout_damage(LayoutDamageKind::Resource);
     }
@@ -74,11 +72,9 @@ where
         &mut self,
         resources: impl IntoIterator<Item = (String, Vec<u8>)>,
     ) {
-        let next = resources.into_iter().collect::<HashMap<_, _>>();
-        if self.font_sources == next {
+        if !self.font_ledger.replace_sources(resources) {
             return;
         }
-        self.font_sources = next;
         self.rebuild_font_resources();
         self.invalidate_with_layout_damage(LayoutDamageKind::Resource);
     }
@@ -89,51 +85,28 @@ where
         &mut self,
         resources: impl IntoIterator<Item = (String, Vec<u8>)>,
     ) -> Result<(), crate::GenericFontError> {
-        let next = resources.into_iter().collect::<HashMap<_, _>>();
-        if self.generic_font_sources == next {
+        if !self.font_ledger.replace_generics(resources)? {
             return Ok(());
         }
-        let mut validation = TextSystem::new();
-        for (generic, bytes) in &next {
-            validation.register_generic_font_bytes(bytes.clone(), generic)?;
-        }
-        self.generic_font_sources = next;
         self.rebuild_font_resources();
         self.invalidate_with_layout_damage(LayoutDamageKind::Resource);
         Ok(())
     }
 
     pub(in crate::document) fn rebuild_font_resources(&mut self) {
-        self.text = self.text.fresh_font_context();
-        // These immutable entries were all validated before ledger admission.
-        for (generic, bytes) in &self.generic_font_sources {
-            self.text
-                .register_generic_font_bytes(bytes.clone(), generic)
-                .expect("admitted generic font resource");
-        }
-        let mut face_sources = HashSet::new();
-        for face in self.style_set.font_faces() {
-            if !face.is_host_loadable() {
-                continue;
-            }
-            let Some((source, bytes)) = face.sources().iter().find_map(|source| {
-                self.font_sources
-                    .get(source.as_ref())
-                    .map(|bytes| (source.as_ref(), bytes))
-            }) else {
-                continue;
-            };
-            face_sources.insert(source.to_owned());
-            self.text.register_font_face_bytes(
-                bytes.clone(),
-                face.family(),
-                face.feature_settings(),
-            );
-        }
-        for (source, bytes) in &self.font_sources {
-            if !face_sources.contains(source) {
-                self.text.register_font_bytes(bytes.clone());
-            }
-        }
+        let faces = self
+            .style_set
+            .font_faces()
+            .iter()
+            .filter(|face| face.is_host_loadable())
+            .map(|face| genet_fonts::FaceRequest {
+                family: face.family(),
+                sources: face.sources().iter().map(AsRef::as_ref).collect(),
+                features: crate::text::face_features(face.feature_settings()),
+            });
+        let fonts = self
+            .font_ledger
+            .build(genet_fonts::FontSet::new(), faces);
+        self.text = self.text.with_fonts(fonts);
     }
 }

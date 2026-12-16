@@ -25,6 +25,8 @@
 
 use super::*;
 
+mod samplers;
+
 #[test]
 fn canonical_essl_pair_translates_through_webgl_essl() {
     let translated = translate_canonical_essl_pair(
@@ -189,61 +191,9 @@ void main() {
             member_index: 0,
             block_offset: 0,
             block_size: 16,
+            array_length: None,
+            array_stride: None,
             matrix_stride: None,
-        }]
-    );
-}
-
-#[test]
-fn canonical_pair_lowers_texture_sampler_at_bindings_one_and_two() {
-    let vertex = r#"
-attribute vec2 a_position;
-attribute vec2 a_uv;
-varying vec2 v_uv;
-void main() {
-    v_uv = a_uv;
-    gl_Position = vec4(a_position, 0.0, 1.0);
-}
-"#;
-    let fragment = r#"
-precision mediump float;
-varying vec2 v_uv;
-uniform sampler2D u_texture;
-void main() {
-    gl_FragColor = texture2D(u_texture, v_uv);
-}
-"#;
-
-    let translated =
-        translate_canonical_essl_pair(vertex, fragment).expect("texture sampler pair translates");
-    assert!(translated.vertex_wgsl.contains("@location(1)"));
-    assert!(translated.fragment_wgsl.contains("@group(0)"));
-    // Uniform Block reserves @binding(0); image binds at (1),
-    // sampler at (2).
-    assert!(translated.fragment_wgsl.contains("@binding(1)"));
-    assert!(translated.fragment_wgsl.contains("@binding(2)"));
-    assert_eq!(
-        translated.reflection.attributes,
-        vec![
-            VertexAttributeReflection {
-                name: "a_position".to_string(),
-                location: 0,
-                kind: VertexAttributeKind::Float32x2,
-            },
-            VertexAttributeReflection {
-                name: "a_uv".to_string(),
-                location: 1,
-                kind: VertexAttributeKind::Float32x2,
-            },
-        ]
-    );
-    assert_eq!(
-        translated.reflection.samplers,
-        vec![SamplerReflection {
-            name: "u_texture".to_string(),
-            image_binding: 1,
-            sampler_binding: 2,
-            kind: UniformKind::Sampler2D,
         }]
     );
 }
@@ -304,38 +254,51 @@ void main() {
 }
 
 #[test]
-fn cache_key_normalizes_on_source_text() {
-    // The cache key is now source-derived (whitespace counts).
-    // Equal sources produce equal keys; differently-formatted
-    // sources do not. This stays correct — webgl-essl re-parses
-    // each unique key, so a normalization layer is optional
-    // future work, not a correctness requirement.
-    let same = canonical_essl_cache_key(
-        CANONICAL_TRIANGLE_VERTEX_SHADER,
-        CANONICAL_TRIANGLE_FRAGMENT_SHADER,
+fn cache_key_keeps_source_and_compile_time_extensions() {
+    let key = |vertex, extensions| {
+        canonical_essl_cache_key(vertex, CANONICAL_TRIANGLE_FRAGMENT_SHADER, extensions)
+    };
+    let same = key(CANONICAL_TRIANGLE_VERTEX_SHADER, Default::default());
+    assert_eq!(
+        same,
+        key(CANONICAL_TRIANGLE_VERTEX_SHADER, Default::default())
     );
-    let again = canonical_essl_cache_key(
-        CANONICAL_TRIANGLE_VERTEX_SHADER,
-        CANONICAL_TRIANGLE_FRAGMENT_SHADER,
-    );
-    assert_eq!(same, again);
+    let spaced = format!("{CANONICAL_TRIANGLE_VERTEX_SHADER} ");
+    assert_ne!(same, key(&spaced, Default::default()));
+    for enabled in [
+        webgl_essl::ShaderExtensions {
+            ext_frag_depth: true,
+            ..Default::default()
+        },
+        webgl_essl::ShaderExtensions {
+            oes_standard_derivatives: true,
+            ..Default::default()
+        },
+    ] {
+        for extensions in [[enabled, Default::default()], [Default::default(), enabled]] {
+            assert_ne!(same, key(CANONICAL_TRIANGLE_VERTEX_SHADER, extensions));
+        }
+    }
 }
 
 #[test]
-fn linked_program_allows_unused_bool_uniform() {
+fn unused_boolean_has_physical_storage_but_is_not_active() {
     let fragment = r#"
 precision mediump float;
 uniform bool u_unused;
 void main() { gl_FragColor = vec4(1.0); }
 "#;
     let translated = translate_canonical_essl_pair(CANONICAL_TRIANGLE_VERTEX_SHADER, fragment)
-        .expect("unused bool uniform is outside the uniform block");
-    assert!(translated.reflection.uniforms.is_empty());
-    assert_eq!(translated.reflection.uniform_block_size, 0);
+        .expect("unused Boolean declaration still links");
+    assert!(translated.reflection.active_uniforms.is_empty());
+    let uniform = &translated.reflection.uniforms[0];
+    assert_eq!(uniform.kind, UniformKind::Bool);
+    assert_eq!(uniform.block_offset, 0);
+    assert_eq!(uniform.block_size, 4);
 }
 
 #[test]
-fn unsupported_uniform_before_supported_uniform_does_not_shift_member_index() {
+fn active_scalar_reflects_its_offset_after_an_inactive_boolean() {
     let fragment = r#"
 precision mediump float;
 uniform bool u_unused;
@@ -343,11 +306,13 @@ uniform float u_alpha;
 void main() { gl_FragColor = vec4(u_alpha); }
 "#;
     let translated = translate_canonical_essl_pair(CANONICAL_TRIANGLE_VERTEX_SHADER, fragment)
-        .expect("unsupported unused uniform does not disturb linked block members");
-    assert_eq!(translated.reflection.uniforms.len(), 1);
-    assert_eq!(translated.reflection.uniforms[0].name, "u_alpha");
-    assert_eq!(translated.reflection.uniforms[0].member_index, 0);
-    assert_eq!(translated.reflection.uniforms[0].block_offset, 0);
+        .expect("linked Boolean and scalar share the emitted uniform block");
+    assert_eq!(translated.reflection.active_uniforms.len(), 1);
+    assert_eq!(translated.reflection.active_uniforms[0].name, "u_alpha");
+    assert_eq!(translated.reflection.uniforms.len(), 2);
+    assert_eq!(translated.reflection.uniforms[1].name, "u_alpha");
+    assert_eq!(translated.reflection.uniforms[1].member_index, 1);
+    assert_eq!(translated.reflection.uniforms[1].block_offset, 4);
 }
 
 #[test]
@@ -506,6 +471,8 @@ void main() {
                 member_index: 0,
                 block_offset: 0,
                 block_size: 16,
+                array_length: None,
+                array_stride: None,
                 matrix_stride: None,
             },
             UniformReflection {
@@ -515,6 +482,8 @@ void main() {
                 member_index: 1,
                 block_offset: 16,
                 block_size: 4,
+                array_length: None,
+                array_stride: None,
                 matrix_stride: None,
             },
         ]

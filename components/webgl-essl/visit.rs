@@ -50,15 +50,24 @@ pub trait Visitor<'tree> {
     fn visit_global_decl(&mut self, _node: &'tree GlobalDecl, _visit: Visit) -> Walk {
         Walk::Continue
     }
+    fn visit_function_prototype(&mut self, _node: &'tree FunctionPrototype, _visit: Visit) -> Walk {
+        Walk::Continue
+    }
     fn visit_function_def(&mut self, _node: &'tree FunctionDef, _visit: Visit) -> Walk {
         Walk::Continue
     }
     fn visit_struct_decl(&mut self, _node: &'tree StructDecl, _visit: Visit) -> Walk {
         Walk::Continue
     }
+    fn visit_uniform_block(&mut self, _node: &'tree UniformBlockDecl, _visit: Visit) -> Walk {
+        Walk::Continue
+    }
     fn visit_block(&mut self, _node: &'tree Block, _visit: Visit) -> Walk {
         Walk::Continue
     }
+    /// Enter or leave a lexical scope. A brace block can share a scope
+    /// already opened for function parameters or a loop header.
+    fn visit_scope(&mut self, _visit: Visit) {}
     fn visit_stmt(&mut self, _node: &'tree Stmt, _visit: Visit) -> Walk {
         Walk::Continue
     }
@@ -98,27 +107,83 @@ pub fn walk_external_decl<'tree, V: Visitor<'tree>>(v: &mut V, decl: &'tree Exte
             if matches!(v.visit_global_decl(g, Visit::Pre), Walk::Skip) {
                 return;
             }
+            if let Some(length) = &g.array_length_expr {
+                walk_expr(v, length);
+            }
+            if let Some(init) = &g.init {
+                walk_expr(v, init);
+            }
             v.visit_global_decl(g, Visit::Post);
         },
         ExternalDecl::Function(f) => walk_function_def(v, f),
+        ExternalDecl::FunctionPrototype(p) => {
+            if matches!(v.visit_function_prototype(p, Visit::Pre), Walk::Continue) {
+                walk_parameter_extents(v, &p.params);
+                v.visit_function_prototype(p, Visit::Post);
+            }
+        },
         ExternalDecl::Struct(s) => {
             if matches!(v.visit_struct_decl(s, Visit::Pre), Walk::Skip) {
                 return;
             }
+            for field in &s.fields {
+                if let Some(length) = &field.array_length {
+                    walk_expr(v, length);
+                }
+            }
             v.visit_struct_decl(s, Visit::Post);
         },
+        ExternalDecl::UniformBlock(block) => {
+            if matches!(v.visit_uniform_block(block, Visit::Pre), Walk::Skip) {
+                return;
+            }
+            for member in &block.members {
+                if let Some(length) = &member.field.array_length {
+                    walk_expr(v, length);
+                }
+            }
+            if let Some(length) = block
+                .instance
+                .as_ref()
+                .and_then(|instance| instance.array_length.as_ref())
+            {
+                walk_expr(v, length);
+            }
+            v.visit_uniform_block(block, Visit::Post);
+        },
+        ExternalDecl::UniformBlockDefaults(_) => {},
+    }
+}
+
+fn walk_parameter_extents<'tree, V: Visitor<'tree>>(v: &mut V, params: &'tree [Param]) {
+    for param in params {
+        if let Some(length) = &param.array_length {
+            walk_expr(v, length);
+        }
     }
 }
 
 pub fn walk_function_def<'tree, V: Visitor<'tree>>(v: &mut V, f: &'tree FunctionDef) {
-    if matches!(v.visit_function_def(f, Visit::Pre), Walk::Skip) {
-        return;
-    }
-    walk_block(v, &f.body);
-    v.visit_function_def(f, Visit::Post);
+    walk_parameter_extents(v, &f.params);
+    in_scope(v, |v| {
+        if matches!(v.visit_function_def(f, Visit::Pre), Walk::Continue) {
+            walk_block_contents(v, &f.body);
+            v.visit_function_def(f, Visit::Post);
+        }
+    });
 }
 
 pub fn walk_block<'tree, V: Visitor<'tree>>(v: &mut V, block: &'tree Block) {
+    in_scope(v, |v| walk_block_contents(v, block));
+}
+
+fn in_scope<'tree, V: Visitor<'tree>>(v: &mut V, f: impl FnOnce(&mut V)) {
+    v.visit_scope(Visit::Pre);
+    f(v);
+    v.visit_scope(Visit::Post);
+}
+
+fn walk_block_contents<'tree, V: Visitor<'tree>>(v: &mut V, block: &'tree Block) {
     if matches!(v.visit_block(block, Visit::Pre), Walk::Skip) {
         return;
     }
@@ -133,6 +198,14 @@ pub fn walk_block<'tree, V: Visitor<'tree>>(v: &mut V, block: &'tree Block) {
 }
 
 pub fn walk_stmt<'tree, V: Visitor<'tree>>(v: &mut V, stmt: &'tree Stmt) {
+    walk_stmt_inner(v, stmt, true);
+}
+
+fn walk_stmt_inner<'tree, V: Visitor<'tree>>(
+    v: &mut V,
+    stmt: &'tree Stmt,
+    block_opens_scope: bool,
+) {
     if matches!(v.visit_stmt(stmt, Visit::Pre), Walk::Skip) {
         return;
     }
@@ -141,25 +214,31 @@ pub fn walk_stmt<'tree, V: Visitor<'tree>>(v: &mut V, stmt: &'tree Stmt) {
         Stmt::Return { value: Some(e), .. } => walk_expr(v, e),
         Stmt::Return { value: None, .. } => {},
         Stmt::Decl(d) => walk_local_decl(v, d),
-        Stmt::Block(b) => walk_block(v, b),
+        Stmt::DeclList { declarations, .. } => {
+            for declaration in declarations {
+                walk_local_decl(v, declaration);
+            }
+        },
+        Stmt::Block(b) if block_opens_scope => walk_block(v, b),
+        Stmt::Block(b) => walk_block_contents(v, b),
         Stmt::If {
             cond, then, else_, ..
         } => {
             walk_expr(v, cond);
             v.visit_stmt(stmt, Visit::In);
-            walk_stmt(v, then);
+            in_scope(v, |v| walk_stmt_inner(v, then, false));
             if let Some(e) = else_ {
                 v.visit_stmt(stmt, Visit::In);
-                walk_stmt(v, e);
+                in_scope(v, |v| walk_stmt_inner(v, e, false));
             }
         },
-        Stmt::While { cond, body, .. } => {
+        Stmt::While { cond, body, .. } => in_scope(v, |v| {
             walk_expr(v, cond);
             v.visit_stmt(stmt, Visit::In);
-            walk_stmt(v, body);
-        },
+            walk_stmt_inner(v, body, false);
+        }),
         Stmt::Do { body, cond, .. } => {
-            walk_stmt(v, body);
+            in_scope(v, |v| walk_stmt_inner(v, body, false));
             v.visit_stmt(stmt, Visit::In);
             walk_expr(v, cond);
         },
@@ -169,10 +248,15 @@ pub fn walk_stmt<'tree, V: Visitor<'tree>>(v: &mut V, stmt: &'tree Stmt) {
             step,
             body,
             ..
-        } => {
+        } => in_scope(v, |v| {
             match init {
                 ForInit::Empty => {},
                 ForInit::Decl(d) => walk_local_decl(v, d),
+                ForInit::DeclList(declarations) => {
+                    for declaration in declarations {
+                        walk_local_decl(v, declaration);
+                    }
+                },
                 ForInit::Expr(e) => walk_expr(v, e),
             }
             if let Some(c) = cond {
@@ -181,8 +265,8 @@ pub fn walk_stmt<'tree, V: Visitor<'tree>>(v: &mut V, stmt: &'tree Stmt) {
             if let Some(s) = step {
                 walk_expr(v, s);
             }
-            walk_stmt(v, body);
-        },
+            walk_stmt_inner(v, body, false);
+        }),
         Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Discard { .. } => {},
         Stmt::Switch {
             discriminant, body, ..
@@ -201,6 +285,9 @@ pub fn walk_local_decl<'tree, V: Visitor<'tree>>(v: &mut V, decl: &'tree LocalDe
     if matches!(v.visit_local_decl(decl, Visit::Pre), Walk::Skip) {
         return;
     }
+    if let Some(length) = &decl.array_length {
+        walk_expr(v, length);
+    }
     if let Some(init) = &decl.init {
         walk_expr(v, init);
     }
@@ -212,8 +299,11 @@ pub fn walk_expr<'tree, V: Visitor<'tree>>(v: &mut V, expr: &'tree Expr) {
         return;
     }
     match expr {
-        Expr::IntLit { .. } | Expr::FloatLit { .. } | Expr::BoolLit { .. } | Expr::Ident { .. } => {
-        },
+        Expr::IntLit { .. }
+        | Expr::UintLit { .. }
+        | Expr::FloatLit { .. }
+        | Expr::BoolLit { .. }
+        | Expr::Ident { .. } => {},
         Expr::Call { args, .. } => {
             let n = args.len();
             for (i, a) in args.iter().enumerate() {
@@ -227,6 +317,21 @@ pub fn walk_expr<'tree, V: Visitor<'tree>>(v: &mut V, expr: &'tree Expr) {
             walk_expr(v, lhs);
             v.visit_expr(expr, Visit::In);
             walk_expr(v, rhs);
+        },
+        Expr::ArithmeticChain { first, steps, .. } => {
+            walk_expr(v, first);
+            for step in steps {
+                v.visit_expr(expr, Visit::In);
+                walk_expr(v, &step.rhs);
+            }
+        },
+        Expr::Sequence { operands, .. } => {
+            for (i, operand) in operands.iter().enumerate() {
+                if i > 0 {
+                    v.visit_expr(expr, Visit::In);
+                }
+                walk_expr(v, operand);
+            }
         },
         Expr::Unary { expr: inner, .. } => walk_expr(v, inner),
         Expr::Member { base, .. } => walk_expr(v, base),

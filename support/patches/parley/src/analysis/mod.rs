@@ -221,6 +221,7 @@ impl CharInfo {
         reason = "To be used in more complete emoji checking, in select_font"
     )]
     const REGION_INDICATOR_MASK: u8 = 1 << Self::REGION_INDICATOR_SHIFT;
+    #[cfg(test)]
     const CONTROL_MASK: u8 = 1 << Self::CONTROL_SHIFT;
     const EMOJI_OR_PICTOGRAPH_MASK: u8 = 1 << Self::EMOJI_OR_PICTOGRAPH_SHIFT;
     const CONTRIBUTES_TO_SHAPING_MASK: u8 = 1 << Self::CONTRIBUTES_TO_SHAPING_SHIFT;
@@ -272,6 +273,7 @@ impl CharInfo {
         self.flags & Self::REGION_INDICATOR_MASK != 0
     }
 
+    #[cfg(test)]
     #[inline(always)]
     pub(crate) fn is_control(self) -> bool {
         self.flags & Self::CONTROL_MASK != 0

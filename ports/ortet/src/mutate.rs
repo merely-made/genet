@@ -35,6 +35,8 @@ pub enum MutationKind {
     /// Rewrite the target's `class` attribute between two authored classes.
     /// Exercises selector matching rather than inline declarations.
     Class,
+    /// Replace the first direct text child of each matching element.
+    Text,
     /// Grow and shrink the subtree: append a child on even frames, remove the
     /// last one on odd frames. Exercises insertion and removal against the
     /// same target, and leaves the document where it started.
@@ -46,6 +48,7 @@ impl MutationKind {
         match self {
             Self::Style => "style",
             Self::Class => "class",
+            Self::Text => "text",
             Self::Child => "child",
         }
     }
@@ -55,18 +58,37 @@ impl MutationKind {
 /// loaded document.
 #[derive(Clone, Debug, Default)]
 pub struct MutationPlan {
-    streams: Vec<(MutationSpec, Vec<String>)>,
+    streams: Vec<(MutationSpec, Vec<HostTarget>)>,
 }
 
 impl MutationPlan {
     /// Resolve each spec's prefix through the session's own id enumeration.
     /// A prefix that matches nothing is kept with an empty target list so the
     /// receipt can say the stream was inert rather than silently dropping it.
-    pub fn resolve(specs: &[MutationSpec], ids_with_prefix: impl Fn(&str) -> Vec<String>) -> Self {
+    pub fn resolve_for_session(
+        specs: &[MutationSpec],
+        session: &dyn document_session_api::DocumentSession<netrender::Scene>,
+    ) -> Self {
+        Self::resolve_targets(specs, |spec| {
+            if spec.op == MutationKind::Text {
+                return session.as_any_ref().downcast_ref::<genet_documents::LiveryDocumentSession>()
+                    .map(|session| session.first_text_children_with_id_prefix(&spec.prefix)
+                        .into_iter().map(HostTarget::Node).collect()).unwrap_or_default();
+            }
+            session.element_ids_with_prefix(&spec.prefix).into_iter().map(HostTarget::Id).collect()
+        })
+    }
+
+    #[cfg(test)]
+    fn resolve(specs: &[MutationSpec], ids_with_prefix: impl Fn(&str) -> Vec<String>) -> Self {
+        Self::resolve_targets(specs, |spec| ids_with_prefix(&spec.prefix).into_iter().map(HostTarget::Id).collect())
+    }
+
+    fn resolve_targets(specs: &[MutationSpec], targets: impl Fn(&MutationSpec) -> Vec<HostTarget>) -> Self {
         Self {
             streams: specs
                 .iter()
-                .map(|spec| (spec.clone(), ids_with_prefix(&spec.prefix)))
+                .map(|spec| (spec.clone(), targets(spec)))
                 .collect(),
         }
     }
@@ -115,7 +137,7 @@ impl MutationPlan {
                 let cursor =
                     (u64::from(cycle) * u64::from(take) + u64::from(step)) % ids.len() as u64;
                 let target = &ids[cursor as usize];
-                batch.push(HostMutation::new(target, operation(spec.op, index, step)));
+                batch.push(HostMutation { target: target.clone(), op: operation(spec.op, index, step) });
             }
         }
         batch
@@ -145,6 +167,7 @@ fn operation(kind: MutationKind, index: u32, step: u32) -> HostMutationOp {
                 "ctl warm".to_owned()
             },
         },
+        MutationKind::Text => HostMutationOp::SetText { text: format!("Text {:04}", (index + step) % 10_000) },
         MutationKind::Child => {
             if index % 2 == 0 {
                 HostMutationOp::AppendChild {
@@ -178,6 +201,7 @@ fn parse_spec(stream: &str) -> Result<MutationSpec, String> {
     let op = match fields.next().map(str::trim) {
         Some("style") => MutationKind::Style,
         Some("class") => MutationKind::Class,
+        Some("text") => MutationKind::Text,
         Some("child") => MutationKind::Child,
         Some(other) => return Err(format!("unknown mutation op {other}")),
         None => return Err(format!("mutation {stream} needs an op after the prefix")),

@@ -17,6 +17,25 @@ pub enum ColorScheme {
     Dark,
 }
 
+/// Policy for elements that have not opted into a supported scheme list.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum NormalScheme {
+    #[default]
+    HostPreference,
+    Light,
+    Dark,
+}
+
+impl NormalScheme {
+    pub fn resolve(self, preference: ColorScheme) -> ColorScheme {
+        match self {
+            Self::HostPreference => preference,
+            Self::Light => ColorScheme::Light,
+            Self::Dark => ColorScheme::Dark,
+        }
+    }
+}
+
 impl fmt::Display for ColorScheme {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
@@ -58,9 +77,9 @@ impl ColorSchemeList {
     /// Select this element's used scheme without changing the host media
     /// preference. A supported preferred scheme wins; otherwise the author's
     /// first supported scheme does.
-    pub fn used_scheme(&self, host_preference: ColorScheme) -> ColorScheme {
+    pub fn used_scheme(&self, host_preference: ColorScheme, normal: NormalScheme) -> ColorScheme {
         match self {
-            Self::Normal => host_preference,
+            Self::Normal => normal.resolve(host_preference),
             Self::Supported { schemes, .. } => schemes
                 .iter()
                 .copied()
@@ -141,15 +160,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn normal_policy_only_changes_normal_color_scheme() {
+        use super::NormalScheme;
+        let dark = ColorScheme::Dark;
+        assert_eq!(super::ColorSchemeList::NORMAL.used_scheme(dark, NormalScheme::Light), ColorScheme::Light);
+        let list = "light dark".parse::<super::ColorSchemeList>().unwrap();
+        assert_eq!(list.used_scheme(dark, NormalScheme::Light), dark);
+    }
+
+    #[test]
     fn color_scheme_keeps_author_order_but_prefers_the_host_when_supported() {
         let value = "only light dark".parse::<ColorSchemeList>().unwrap();
         assert_eq!(value.to_string(), "only light dark");
         assert!(value.only());
-        assert_eq!(value.used_scheme(ColorScheme::Dark), ColorScheme::Dark);
+        assert_eq!(value.used_scheme(ColorScheme::Dark, super::NormalScheme::HostPreference), ColorScheme::Dark);
 
         let light_only = "light".parse::<ColorSchemeList>().unwrap();
         assert_eq!(
-            light_only.used_scheme(ColorScheme::Dark),
+            light_only.used_scheme(ColorScheme::Dark, super::NormalScheme::HostPreference),
             ColorScheme::Light
         );
     }

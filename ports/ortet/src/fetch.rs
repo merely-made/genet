@@ -99,7 +99,7 @@ impl ResourceFetcher for OrtetFetcher {
 
     fn fetch_request(&self, request: &ResourceRequest) -> Option<ResourceFetchResponse> {
         match lane_for(&request.url) {
-            FetchLane::Local if request.is_plain_get() => {
+            FetchLane::Local if request.is_url_only_get() => {
                 LocalFetcher.fetch_request(request)
             },
             FetchLane::Remote => self.remote.as_ref()?.fetch_request(request),
@@ -389,7 +389,9 @@ impl RemoteFetcher {
                     return Err(NativeFetchFailure::Network);
                 }
                 let metadata = response_metadata(&response, &requested_url);
-                if head || matches!(metadata.status, 0 | 101 | 103 | 204 | 205 | 304) {
+                // An opaque response (status 0) still streams: its internal
+                // body is for the user agent (an image decode); script sees none.
+                if head || matches!(metadata.status, 101 | 103 | 204 | 205 | 304) {
                     deliver(ResourceFetchEvent::Settle(Some(metadata)));
                     return Ok(());
                 }

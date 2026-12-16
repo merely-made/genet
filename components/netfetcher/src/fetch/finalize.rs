@@ -94,8 +94,9 @@ pub(super) async fn finalize_response(
         cors::Taint::Opaque => ResponseType::Opaque,
         cors::Taint::Blocked => return Response::network_error(),
     };
-    // An opaque (cross-origin no-cors) response is filtered: status 0, no headers,
-    // no exposed body — and never cached.
+    // An opaque (cross-origin no-cors) response is filtered: status 0, no
+    // headers, never cached. The body is the internal response's, kept for
+    // user-agent consumers (an image decode); script exposure drops it.
     if matches!(response_type, ResponseType::Opaque) {
         // An opaque body can't be read, so an enforced integrity check fails.
         if genet_sri::is_enforced(&request.integrity) {
@@ -104,7 +105,7 @@ pub(super) async fn finalize_response(
         return Response {
             status: 0,
             headers: Vec::new(),
-            body: ResponseBody::empty(),
+            body: ResponseBody::new(decode_stream(content_encoding.as_deref(), raw.body)),
             url_list,
             response_type: ResponseType::Opaque,
         };

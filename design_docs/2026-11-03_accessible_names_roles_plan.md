@@ -21,10 +21,32 @@ Bounded DOM names/descriptions and retained generated text work in scripted Boa/
 - November 22 shape rulings (Mark): "One grouped 'table' field" (`DocumentA11yNode::table`, serde default, so old projections deserialize); GridCell is "Its own role"; "Break and fix forward; add to each list" (no `#[non_exhaustive]`; the role-token lists in `roles.rs`, taproot, `accesskit_roles.rs` and both lowerings should become one).
 - November 22 native tables (Mark): "HTML's rule; native tables rebuild": a `th` with no valid scope is a header by WHATWG's header-cell definitions, and the retained session rebuilds on any mutation at or inside a native `<table>`. "Follow HTML-AAM; rebuild on a table's role write": `td`/non-header `th` in a grid or treegrid table is GridCell.
 - November 22 values (Mark): "Take that set": count -1 is Unknown and lowered as no count; `aria-sort=none` is kept explicit and lowered as absent; non-integer values, indexes below 1, counts below -1 and spans below 1 are absent; count 0 is kept as authored; native spans are clamped as HTML does; span 0 is 1, and `rowspan=0` to the end of the row group remains open; no required-context checking; indexes only when authored. "Grid and TreeGrid join the denylist" for name from content.
-- November 22 role tokens (Mark): "Follow the spec: first real ARIA role wins". `role` is a space-separated list; the first token that is any non-abstract WAI-ARIA 1.2 role (`ARIA_1_2_ROLES` in `components/genet-render/src/a11y/roles.rs`, from section 5.4; 5.3 omits `code`), or `image`, which the enum models, wins in roles, the name rules and taproot's fixture matcher. A winner Genet does not model (`presentation`, `none`, `marquee`) leaves the native role, as it does alone; a list with no real role falls back to the native role.
+- November 22 role tokens (Mark): "Follow the spec: first real ARIA role wins". `role` is a space-separated list; the first token that is any non-abstract WAI-ARIA 1.2 role (`ARIA_1_2_ROLES` in `components/genet-render/src/a11y/roles.rs`, from section 5.4; 5.3 omits `code`), a Graphics Module role (D2), or `image`, which the enum models, wins in roles, the name rules and taproot's fixture matcher. A winner Genet does not model (`presentation`, `none`, `marquee`) leaves the native role, as it does alone; a list with no real role falls back to the native role.
 - November 22 heading level (Mark): "Follow AccessKit's documented contract". AccessKit levels are zero-based, so both lowerings set `level - 1`. accesskit_windows 0.35.2 then writes aria-level one too low in UIA AriaProperties (`node.rs:500-501`, the raw value) while its UIA Level adds one back (`node.rs:695-699`): AccessKit's inconsistency, not ours, and not filed upstream.
 - October 7 Forms F3: native input/textarea accessibility values come from the shared form-control arena record; authored child text is default content, not native live value. Cambium app fields and committed value projection are Mere-owned. AccName family A consumes current values without taking ownership of Forms C.
 - October 21 Taproot contract: borrowed owner-computed semantic lookup, flattened DOM or complete AccessKit child order as appropriate; `SemanticTarget` distinguishes DOM nodes from contributed IDs. Role spelling bridge belongs to optional document-session-api/accesskit; target lifetime, coordinates and action admission belong to the host. Generated targets use owner routes, never fabricated DOM identities. Scoped matching host Hits are authoritative only for their family; Miss/Unsupported use existing preflight and no stale DOM fallback. Mere diagnostics plan owns ordered consumer migration and target generations.
+
+## Decisions
+
+### accessible_names_roles D1 (2026-12-12, new)
+
+Mark: "Keep TextRun (Recommended). Genet derives the run value and character lengths from the supplied text, preserving text-range access."
+
+Links: area accessibility · summary Preserve static text in AccessKit document ranges
+
+### accessible_names_roles D2 (2026-12-14, refines the November 22 role-token ruling)
+
+Mark: "Fix, extend, update". Extend the production parser as well as fixing the frozen selectors. The [Graphics Module](https://www.w3.org/TR/graphics-aria-1.0/) adds `graphics-document`, `graphics-object` and `graphics-symbol` alongside the core tokens. The first recognised token still wins. A graphics role has no dedicated neutral enum variant, so it retains the element's native role rather than taking a later token.
+
+Links: area accessibility · summary Recognise graphics roles in the shared production and fixture token reader
+
+## Findings and progress
+
+2026-12-14: The frozen instance selectors lost graphics tokens at `first_role_token` in `components/genet-render/src/a11y/roles.rs`. The synthetic matcher in `components/taproot/lib.rs` already calls that reader. Check source order, casing, unknown tokens, native fallback and hidden ancestors there, and require the unchanged Graphshell frozen suite to reach instances by identity and name. Projected selectors still use only host-supplied semantics.
+
+2026-12-12 (landed): Inker Smolweb supplies name-only static leaves for text beside links, among other blocks. AccessKit reads a run's value even for a collapsed range. The shared lowering in `components/shared/document-session-api/src/a11y/accesskit_text.rs` serves genet-render and Ortet. It preserves an explicit value (including empty), otherwise uses the name or empty text. UTF-8 lengths follow grapheme boundaries, splitting only clusters too long for one AccessKit length at scalar boundaries. This changes neither editable values nor DOM name computation.
+
+Verified: the consumer reads name-only, explicit and empty runs without losing text, lengths cover the bytes, and Turnstone's Windows browser chords and map labels scenarios finish with UI Automation attached on the synthesis checkout with the lowering fix applied to its held Genet source. Human screen-reader acceptance remains separate.
 
 ## Open work and done-conditions
 

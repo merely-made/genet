@@ -13,7 +13,68 @@
 //! `OpImageSampleImplicitLod` returning `vec4`.
 
 use webgl_essl::compile;
+use webgl_essl::compile_linked;
 use webgl_essl::validate::ShaderStage;
+
+#[test]
+fn vertex_and_fragment_share_linked_sampler_bindings() {
+    let vertex = "#version 300 es\n
+        in vec2 uv;
+        out vec4 shade;
+        uniform sampler2D vertex_only;
+        uniform sampler2D combined;
+        void main() {
+            shade = texture(vertex_only, uv) + textureLod(combined, uv, 1.0);
+            gl_Position = vec4(uv, 0.0, 1.0);
+        }";
+    let fragment = "#version 300 es\n
+        precision mediump float;
+        in vec4 shade;
+        out vec4 color;
+        uniform sampler2D fragment_only;
+        uniform sampler2D combined;
+        void main() {
+            color = shade + texture(fragment_only, vec2(0.0))
+                         + texture(combined, vec2(1.0));
+        }";
+    let program = compile_linked(vertex, fragment).expect("linked texture samplers");
+    let bindings = program
+        .reflection
+        .samplers
+        .iter()
+        .map(|sampler| {
+            (
+                sampler.name.as_str(),
+                sampler.image_binding,
+                sampler.sampler_binding,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        bindings,
+        [
+            ("vertex_only", 1, 2),
+            ("combined", 3, 4),
+            ("fragment_only", 5, 6)
+        ]
+    );
+    assert!(program.vertex_wgsl.contains("textureSampleLevel"));
+    assert!(!program.vertex_wgsl.contains("textureSample("));
+    for binding in [1, 2, 3, 4] {
+        assert!(
+            program
+                .vertex_wgsl
+                .contains(&format!("@binding({binding})"))
+        );
+    }
+    for binding in [3, 4, 5, 6] {
+        assert!(
+            program
+                .fragment_wgsl
+                .contains(&format!("@binding({binding})"))
+        );
+    }
+}
 
 #[test]
 fn sampler2d_plus_texture2d_lowers() {

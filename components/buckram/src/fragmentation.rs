@@ -247,6 +247,9 @@ pub enum BreakToken {
     #[cfg(feature = "experimental-fragmentation-kernel")]
     Block(BlockBreakToken),
     Deferred(DeferredBreakToken),
+    /// The next part of this same box starts in the set after a
+    /// column-spanning descendant. Its children have a fresh source origin.
+    ColumnSpanner,
     /// Resume at an already formatted block or line boundary in this flow.
     ColumnFlow {
         block_offset: f32,

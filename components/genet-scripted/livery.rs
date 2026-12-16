@@ -46,12 +46,7 @@ use script_runtime_api::{
 /// Author markup may name a texture key, but only a key minted by this
 /// runtime's live WebGL contexts is eligible for paint emission.
 fn trusted_canvas_textures(host: &HostState) -> HashMap<NodeId, u64> {
-    let allowed: HashSet<u64> = host
-        .webgl_contexts
-        .iter()
-        .flatten()
-        .filter_map(|context| context.external_texture_key())
-        .collect();
+    let allowed: HashSet<u64> = host.webgl_texture_keys().collect();
     if allowed.is_empty() {
         return HashMap::new();
     }
@@ -89,7 +84,6 @@ struct LiveryState {
     render_cursor: u64,
     render_generation: u64,
     cached_frame: Option<((u32, u32), LiveryPaintList)>,
-    canvas_generation: u64,
     external_textures: HashMap<NodeId, u64>,
     frame: Option<LiveFrame>,
     text: TextSystem,
@@ -122,6 +116,10 @@ impl ImageSourceLookup for LivePaintImages<'_> {
     fn canvas_bitmap(&self, node: u64) -> Option<ImagePixels> {
         let (width, height, data) = self.host.canvas_2d_bitmap(NodeId::from_raw(node))?;
         Some(ImagePixels { width, height, data })
+    }
+
+    fn canvas_texture(&self, node: u64) -> Option<u64> {
+        self.host.canvas_2d_texture(NodeId::from_raw(node))
     }
 }
 
@@ -158,7 +156,13 @@ struct LiveFrame {
     shifts: HashMap<NodeId, (f32, f32)>,
 }
 
+mod author_sheets;
+mod embedded;
+mod authoring_geometry;
+use author_sheets::{DraftOverride, overlay_stylesheet_drafts};
+
 struct LiveStylesheetSource {
+    draft_overrides: Vec<DraftOverride>,
     document_url: String,
     arena_id: u32,
     fetcher: Rc<dyn ResourceFetcher>,
@@ -387,12 +391,20 @@ fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
                 &pending[offset..],
             );
         }
-        let resources = live.acquisition.reconcile(
+        let resolved = live.acquisition.reconcile(
             &host.dom,
             Some(&document_url),
             live.fetcher.as_ref(),
             live.limits,
         );
+        let mut edited;
+        let resources = if live.draft_overrides.is_empty() {
+            resolved
+        } else {
+            edited = resolved.clone();
+            overlay_stylesheet_drafts(&mut live.draft_overrides, &mut edited);
+            &edited
+        };
         let changed = resources != &live.resources;
         if changed {
             let resource_delta = resources.resource_delta_from(&live.resources);
@@ -411,19 +423,12 @@ fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
     };
     if changed || arena_changed {
         let resources = resources.expect("changed live resource ledger");
-        replace_resource_ledger(state, &resources);
-        state.styles.replace_author_sheets(&resources.stylesheets);
-        state
-            .styles
-            .set_document_base_url(resources.document_url.as_deref());
-        state.document_sheets = state.styles.document_sheet_indexes();
-        state.session.invalidate();
+        state.apply_resolved_author_sheets(&resources);
         if arena_changed {
             // Sequence numbers are local to a DOM, so an equal cursor cannot
             // carry retained styles or geometry across document identities.
             state.mutation_cursor = base;
         }
-        state.invalidate_frame();
     }
 }
 
@@ -474,7 +479,6 @@ impl LiveryCssom {
             render_cursor: 0,
             render_generation: 0,
             cached_frame: None,
-            canvas_generation: 0,
             external_textures: HashMap::new(),
             frame: None,
             text: TextSystem::new(),
@@ -580,7 +584,7 @@ impl LiveryCssom {
             device,
             resource_sink,
         );
-        Self::install_child_providers(runtime, fetcher, limits);
+        cssom.install_child_providers(runtime, fetcher, limits);
         cssom
     }
 
@@ -646,7 +650,6 @@ impl LiveryCssom {
             render_cursor: mutation_cursor,
             render_generation: 0,
             cached_frame: None,
-            canvas_generation: 0,
             external_textures: HashMap::new(),
             frame: None,
             text: TextSystem::new(),
@@ -657,6 +660,7 @@ impl LiveryCssom {
             selection_anchor: None,
             selection_range: None,
             live_sheets: Some(LiveStylesheetSource {
+                draft_overrides: Vec::new(),
                 document_url,
                 arena_id,
                 fetcher,
@@ -678,74 +682,8 @@ impl LiveryCssom {
         state: Rc<RefCell<LiveryState>>,
     ) -> Self {
         let cssom = Self::install_state_for_host(runtime.host(), state);
-        Self::install_child_providers(runtime, Rc::new(NoResourceFetch), ResourceLimits::default());
+        cssom.install_child_providers(runtime, Rc::new(NoResourceFetch), ResourceLimits::default());
         cssom
-    }
-
-    /// A child is a separate document arena. Bind its own live stylesheet
-    /// source before authored child script, including hosts using this CSSOM
-    /// adapter directly rather than LiveryScriptedDocument's paint registry.
-    fn install_child_providers<E: ScriptEngine>(
-        runtime: &mut Runtime<E>,
-        fetcher: Rc<dyn ResourceFetcher>,
-        limits: ResourceLimits,
-    ) {
-        let initialize = Rc::new(move |_: script_engine_api::RealmId, host: &SharedHost| {
-            let (url, viewport) = {
-                let h = host.borrow();
-                (
-                    h.document_base_url()
-                        .unwrap_or_else(|| "about:blank".to_owned()),
-                    h.viewport_size,
-                )
-            };
-            Self::install_live_host_with_optional_sink(
-                host,
-                fetcher.clone(),
-                url,
-                limits,
-                Device::screen(viewport.0.max(1.0), viewport.1.max(1.0)),
-                None,
-            );
-        });
-        let future = initialize.clone();
-        runtime.set_child_host_initializer(move |realm, host| future(realm, host));
-        // A host can install CSSOM after parsing a document which already has
-        // children. Bind those arenas as well as future inserted frames.
-        let mut parents = vec![runtime.top_realm()];
-        while let Some(parent) = parents.pop() {
-            let style = runtime
-                .host_in_realm(parent)
-                .ok()
-                .and_then(|host| host.borrow().computed_style.clone());
-            for (owner, realm) in runtime.frame_realms(parent) {
-                if let Ok(host) = runtime.host_in_realm(realm) {
-                    // Eager frame creation can precede installing this adapter.
-                    // Resolve the existing child's viewport against its parent's
-                    // newly installed provider before constructing its device.
-                    let dimension = |name: &str, fallback: f32| {
-                        style
-                            .as_ref()
-                            .and_then(|handler| handler.computed_value(owner, name))
-                            .and_then(|value| {
-                                value
-                                    .trim()
-                                    .strip_suffix("px")
-                                    .and_then(|value| value.parse::<f32>().ok())
-                            })
-                            .filter(|value| value.is_finite() && *value >= 0.0)
-                            .unwrap_or(fallback)
-                    };
-                    let viewport = host.borrow().viewport_size;
-                    host.borrow_mut().viewport_size = (
-                        dimension("width", viewport.0),
-                        dimension("height", viewport.1),
-                    );
-                    initialize(realm, &host);
-                }
-                parents.push(realm);
-            }
-        }
     }
 
     fn install_state_for_host(shared: &SharedHost, state: Rc<RefCell<LiveryState>>) -> Self {
@@ -797,27 +735,6 @@ impl LiveryCssom {
         state.device_moved();
     }
 
-    /// The retained generation stamp for one author sheet.
-    pub fn generation(&self, sheet: usize) -> Option<u64> {
-        let state = self.state.borrow();
-        let sheet = *state.document_sheets.get(sheet)?;
-        state
-            .styles
-            .author_sheets()
-            .get(sheet)
-            .map(|sheet| sheet.generation())
-    }
-
-    /// The shared resource ledger for a live CSSOM installation. Static
-    /// `install` sessions have no resource owner and return `None`.
-    pub fn resource_set(&self) -> Option<ResolvedDocumentResources> {
-        self.state
-            .borrow()
-            .live_sheets
-            .as_ref()
-            .map(|live| live.resources.clone())
-    }
-
     /// Work performed by the latest scripted computed-style read.
     pub fn last_restyle_stats(&self) -> RestyleStats {
         self.state.borrow().session.last_stats()
@@ -854,10 +771,18 @@ impl LiveryCssom {
         let mut state = self.state.borrow_mut();
         refresh_layout(&host, &mut state, viewport)?;
 
-        let canvas_generation = host.canvas_2d_generation();
-        if state.canvas_generation != canvas_generation {
-            state.canvas_generation = canvas_generation;
-            state.cached_frame = None;
+        host.flush_canvases();
+        // Canvases that only redrew patch the cached frame (retained canvas
+        // items); one that changed what it shows needs the list again.
+        let LiveryState { cached_frame, image_sources, render_generation, .. } = &mut *state;
+        if let Some((_, frame)) = cached_frame {
+            let generation = render_generation.saturating_add(1);
+            let lookup = LivePaintImages { images: image_sources, host: &host };
+            match frame.refresh_canvases(&lookup, generation) {
+                Some(true) => *render_generation = generation,
+                Some(false) => {},
+                None => *cached_frame = None,
+            }
         }
         if state.render_cursor == end
             && let Some((cached_viewport, frame)) = &state.cached_frame
@@ -1270,17 +1195,7 @@ impl LiveryCssom {
         };
         let position = self.fragment_rect(target).map(|[left, top, _, _]|
             ((x - left).max(0.0).floor() as u32, (y - top).max(0.0).floor() as u32));
-        let proceed = runtime
-            .dispatch_form_activation(target.raw(), position)
-            .unwrap_or(false);
-        if !proceed {
-            return ScriptedClick::Handled;
-        }
-        let href = {
-            let host = runtime.host().borrow();
-            link_href(&host.dom, target)
-        };
-        let Some(href) = href else {
+        let Ok((true, Some(href))) = runtime.dispatch_pointer_activation(target.raw(), position) else {
             return ScriptedClick::Handled;
         };
         if let Some(fragment) = href.strip_prefix('#') {
@@ -1520,11 +1435,6 @@ fn link_target<D: LayoutDom>(dom: &D, mut node: D::NodeId) -> Option<D::NodeId> 
     }
 }
 
-fn link_href<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<String> {
-    let link = link_target(dom, node)?;
-    dom.attribute(link, &Namespace::default(), &LocalName::from("href"))
-        .map(str::to_owned)
-}
 /// A layout hit can land on a text fragment, but DOM pointer listeners are
 /// attached to elements. Walk that text node to the nearest element before
 /// dispatching through the scripted runtime.

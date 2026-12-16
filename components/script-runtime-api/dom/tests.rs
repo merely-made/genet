@@ -3046,12 +3046,12 @@ fn dom_throwing_works<E: ScriptEngine>() {
         rt.host().borrow().console,
         vec![
             "InvalidCharacterError", // createElement('1foo')
-            "InvalidCharacterError", // createElement('f<oo')
+            "no-throw",              // createElement('f<oo'): valid element local name (DOM name validation relaxed, WPT Document-createElement)
             "div",                   // createElement('DIV') lowercases
             ":foo",                  // ':foo' is a valid Name, not lowercased away
             "InvalidCharacterError", // setAttribute('a b', ...)
             "NamespaceError",        // createElementNS(null, 'p:q') — prefix needs ns
-            "InvalidCharacterError", // 'a:b:c' — malformed qualified name
+            "no-throw",              // 'a:b:c': prefix 'a', local name 'b:c' (WPT Document-createElementNS 'f::oo')
             "a:b",                   // valid NS element, tagName not upper (non-HTML ns)
             "HierarchyRequestError", // c.appendChild(p) — p is ancestor of c
             "HierarchyRequestError", // p.appendChild(p) — self

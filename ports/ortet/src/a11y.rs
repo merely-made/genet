@@ -243,15 +243,7 @@ fn lower_node(
     {
         access.set_level(usize::from(level) - 1); // AccessKit is zero-based.
     }
-    if let Some(name) = &node.name {
-        access.set_label(name.clone());
-    }
-    if let Some(description) = &node.description {
-        access.set_description(description.clone());
-    }
-    if let Some(value) = &node.value {
-        access.set_value(value.clone());
-    }
+    document_session_api::a11y::lower_accesskit_text(&mut access, node);
     if node.state.disabled {
         access.set_disabled();
     }

@@ -6,8 +6,8 @@
 //! that recognize types / storage qualifiers / precision qualifiers.
 
 use crate::ast::{
-    ExternalDecl, FunctionDef, GlobalDecl, Param, PrecisionDecl, PrecisionQualifier,
-    StorageQualifier, StructDecl, StructField, TypeKind, TypeSpec,
+    ExternalDecl, FunctionDef, FunctionPrototype, GlobalDecl, Param, ParamDirection, PrecisionDecl,
+    PrecisionQualifier, StorageQualifier, StructField, TypeKind, TypeSpec,
 };
 use crate::error::{Error, ErrorKind};
 use crate::span::Span;
@@ -16,67 +16,50 @@ use crate::token::{Keyword, Punct, TokenKind};
 use super::Parser;
 
 impl Parser {
-    pub(super) fn external_decl(&mut self) -> Result<ExternalDecl, Error> {
-        if let Some(start) = self.eat_keyword(Keyword::Precision) {
-            return self.precision_decl(start);
-        }
-        if let Some(start) = self.eat_keyword(Keyword::Struct) {
-            return self.struct_decl(start);
-        }
-        if let Some(storage) = self.peek_storage_qualifier() {
-            return self.global_decl(storage);
-        }
-        // A type starts either a function definition or a global decl
-        // without a storage qualifier. The next-after-name token picks:
-        // `(` => function, `;` => global.
-        self.type_starting_decl()
-    }
-
-    fn struct_decl(&mut self, start: Span) -> Result<ExternalDecl, Error> {
-        let (name, name_span) = match self.peek_kind() {
-            Some(TokenKind::Ident(_)) => {
-                let (n, s) = self.expect_ident("struct name")?;
-                (Some(n), Some(s))
-            },
-            _ => (None, None),
-        };
-        // Register the name in the parser's struct-index map so
-        // subsequent `type_spec` calls accept it as a user type.
-        // The index matches the order this StructDecl will appear
-        // in the translation unit's decls list (counting only
-        // Struct ExternalDecls).
-        if let Some(n) = &name {
-            let idx = self.struct_indices.len() as u32;
-            self.struct_indices.insert(n.clone(), idx);
-        }
-        self.expect_punct(Punct::LBrace, "`{` (struct body)")?;
-        let mut fields = Vec::new();
-        loop {
-            match self.peek_kind() {
-                Some(TokenKind::Punct(Punct::RBrace)) | None => break,
-                _ => self.struct_field_line(&mut fields)?,
+    pub(super) fn external_decl(
+        &mut self,
+        declarations: &mut Vec<ExternalDecl>,
+    ) -> Result<(), Error> {
+        let declaration = if let Some(start) = self.eat_keyword(Keyword::Precision) {
+            self.precision_decl(start)?
+        } else if let Some(start) = self.eat_keyword(Keyword::Layout) {
+            self.expect_punct(Punct::LParen, "`(` after layout")?;
+            let qualifier = self.expect_ident("layout qualifier")?;
+            if qualifier.0 == "location" {
+                return self.location_decl(start, declarations);
             }
-        }
-        self.expect_punct(Punct::RBrace, "`}` (struct body)")?;
-        let semi = self.expect_punct(Punct::Semi, "`;` after struct")?;
-        Ok(ExternalDecl::Struct(StructDecl {
-            name,
-            name_span,
-            fields,
-            span: start.merge(semi),
-        }))
+            self.layout_uniform_block(start, qualifier)?
+        } else if matches!(self.peek_kind(), Some(TokenKind::Keyword(Keyword::Uniform)))
+            && matches!(self.peek_at(1), Some(TokenKind::Ident(_)))
+            && matches!(self.peek_at(2), Some(TokenKind::Punct(Punct::LBrace)))
+        {
+            let start = self.bump().expect("uniform keyword").span;
+            self.uniform_block(start, self.uniform_matrix_order)?
+        } else if let Some(storage) = self.peek_storage_qualifier() {
+            return self.global_decl(storage, None, declarations);
+        } else {
+            return self.type_starting_decl(declarations);
+        };
+        declarations.push(declaration);
+        Ok(())
     }
 
-    fn struct_field_line(&mut self, fields: &mut Vec<StructField>) -> Result<(), Error> {
+    pub(super) fn struct_field_line(&mut self, fields: &mut Vec<StructField>) -> Result<(), Error> {
         // `<type> <name> [, <name>]* ;` — multiple fields can share one type.
+        let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
         loop {
             let (name, name_span) = self.expect_ident("field name")?;
-            let field_span = ty.span.merge(name_span);
+            let array = self.optional_array_length()?;
+            let field_span = ty
+                .span
+                .merge(array.as_ref().map_or(name_span, |(_, span)| *span));
             fields.push(StructField {
                 ty: ty.clone(),
+                precision,
                 name,
                 name_span,
+                array_length: array.map(|(length, _)| length),
                 span: field_span,
             });
             match self.peek_kind() {
@@ -181,59 +164,182 @@ impl Parser {
         }
     }
 
-    fn global_decl(&mut self, storage: (StorageQualifier, Span)) -> Result<ExternalDecl, Error> {
-        let (sq, start_span) = storage;
+    fn location_decl(
+        &mut self,
+        start: Span,
+        declarations: &mut Vec<ExternalDecl>,
+    ) -> Result<(), Error> {
+        self.expect_punct(Punct::Assign, "`=` after location")?;
+        let location = match self.peek_kind() {
+            Some(TokenKind::IntLit(value)) => u32::try_from(*value).ok(),
+            Some(TokenKind::UintLit(value)) => Some(*value),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            Error::new(
+                ErrorKind::Expected {
+                    wanted: "a nonnegative integer location",
+                    got: self
+                        .peek_kind()
+                        .map_or("end of file".into(), TokenKind::label),
+                },
+                self.peek_span(),
+            )
+        })?;
         self.bump();
+        self.expect_punct(Punct::RParen, "`)` after location")?;
+        let storage = self
+            .peek_storage_qualifier()
+            .filter(|(qualifier, _)| {
+                matches!(qualifier, StorageQualifier::In | StorageQualifier::Out)
+            })
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorKind::Expected {
+                        wanted: "`in` or `out` after layout",
+                        got: self
+                            .peek_kind()
+                            .map_or("end of file".into(), TokenKind::label),
+                    },
+                    self.peek_span(),
+                )
+            })?;
+        self.global_decl((storage.0, start), Some(location), declarations)
+    }
+
+    fn global_decl(
+        &mut self,
+        storage: (StorageQualifier, Span),
+        location: Option<u32>,
+        declarations: &mut Vec<ExternalDecl>,
+    ) -> Result<(), Error> {
+        let (mut sq, start_span) = storage;
+        self.bump();
+        let interpolation =
+            if matches!(
+                sq,
+                StorageQualifier::Flat | StorageQualifier::Smooth | StorageQualifier::Centroid
+            ) && let Some((direction @ (StorageQualifier::In | StorageQualifier::Out), _)) =
+                self.peek_storage_qualifier()
+            {
+                self.bump();
+                Some(std::mem::replace(&mut sq, direction))
+            } else {
+                None
+            };
         let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
         let (name, name_span) = self.expect_ident("variable name")?;
-        let semi = self.expect_punct(Punct::Semi, "`;`")?;
-        Ok(ExternalDecl::Global(GlobalDecl {
-            storage: sq,
-            precision,
-            ty,
-            name,
-            name_span,
-            span: start_span.merge(semi),
-        }))
+        self.global_declarators(
+            declarations,
+            GlobalDecl {
+                storage: sq,
+                location,
+                interpolation,
+                precision,
+                ty,
+                name,
+                name_span,
+                array_length: None,
+                array_length_expr: None,
+                init: None,
+                span: start_span,
+            },
+        )
     }
 
-    fn type_starting_decl(&mut self) -> Result<ExternalDecl, Error> {
+    fn global_array_length(&mut self) -> Result<(Option<u32>, Option<crate::ast::Expr>), Error> {
+        let Some((length, _)) = self.optional_array_length()? else {
+            return Ok((None, None));
+        };
+        let Some(value) = length.integer_literal() else {
+            return Ok((None, Some(length)));
+        };
+        let elements = u32::try_from(value)
+            .ok()
+            .filter(|&value| value > 0)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorKind::Unsupported {
+                        what: "global array bounds must be positive integral constant expressions",
+                    },
+                    length.span(),
+                )
+            })?;
+        Ok((Some(elements), None))
+    }
+
+    pub(super) fn global_initializer(
+        &mut self,
+        storage: StorageQualifier,
+    ) -> Result<Option<crate::ast::Expr>, Error> {
+        if matches!(storage, StorageQualifier::None | StorageQualifier::Const)
+            && self.eat_punct(Punct::Assign).is_some()
+        {
+            return self.assignment_expr().map(Some);
+        }
+        Ok(None)
+    }
+
+    fn type_starting_decl(&mut self, declarations: &mut Vec<ExternalDecl>) -> Result<(), Error> {
+        let start = self.peek_span();
+        let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
         let (name, name_span) = self.expect_ident("function or variable name")?;
-        match self.peek_kind() {
-            Some(TokenKind::Punct(Punct::LParen)) => self.function_def_tail(ty, name, name_span),
-            Some(TokenKind::Punct(Punct::Semi)) => {
-                let semi = self.peek_span();
-                self.bump();
-                Ok(ExternalDecl::Global(GlobalDecl {
-                    storage: StorageQualifier::None,
-                    precision: None,
-                    ty: ty.clone(),
-                    name,
-                    name_span,
-                    span: ty.span.merge(semi),
-                }))
+        if matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::LParen))) {
+            declarations.push(self.function_tail(ty, precision, name, name_span)?);
+            return Ok(());
+        }
+        self.global_declarators(
+            declarations,
+            GlobalDecl {
+                storage: StorageQualifier::None,
+                location: None,
+                interpolation: None,
+                precision,
+                ty,
+                name,
+                name_span,
+                array_length: None,
+                array_length_expr: None,
+                init: None,
+                span: start,
             },
-            Some(k) => Err(Error::new(
-                ErrorKind::Expected {
-                    wanted: "`(` (function) or `;` (variable)",
-                    got: k.label(),
-                },
-                self.peek_span(),
-            )),
-            None => Err(Error::new(
-                ErrorKind::UnexpectedEof {
-                    wanted: "`(` or `;`",
-                },
-                self.peek_span(),
-            )),
+        )
+    }
+
+    pub(super) fn global_declarators(
+        &mut self,
+        declarations: &mut Vec<ExternalDecl>,
+        mut declaration: GlobalDecl,
+    ) -> Result<(), Error> {
+        loop {
+            let (array_length, array_length_expr) = self.global_array_length()?;
+            let init = self.global_initializer(declaration.storage)?;
+            let comma = self.eat_punct(Punct::Comma);
+            let end = match comma {
+                Some(span) => span,
+                None => self.expect_punct(Punct::Semi, "`,` or `;` after declarator")?,
+            };
+            declarations.push(ExternalDecl::Global(GlobalDecl {
+                array_length,
+                array_length_expr,
+                init,
+                span: declaration.span.merge(end),
+                ..declaration.clone()
+            }));
+            if comma.is_none() {
+                return Ok(());
+            }
+            (declaration.name, declaration.name_span) = self.expect_ident("variable name")?;
+            declaration.span = declaration.name_span;
         }
     }
 
-    fn function_def_tail(
+    fn function_tail(
         &mut self,
         return_ty: TypeSpec,
+        precision: Option<PrecisionQualifier>,
         name: String,
         name_span: Span,
     ) -> Result<ExternalDecl, Error> {
@@ -241,10 +347,21 @@ impl Parser {
         self.expect_punct(Punct::LParen, "`(`")?;
         let params = self.parse_params()?;
         self.expect_punct(Punct::RParen, "`)`")?;
-        let body = self.block()?;
+        if let Some(end) = self.eat_punct(Punct::Semi) {
+            return Ok(ExternalDecl::FunctionPrototype(FunctionPrototype {
+                return_ty,
+                precision,
+                name,
+                name_span,
+                params,
+                span: start.merge(end),
+            }));
+        }
+        let body = self.function_body(&params)?;
         let body_span = body.span;
         Ok(ExternalDecl::Function(FunctionDef {
             return_ty,
+            precision,
             name,
             name_span,
             params,
@@ -267,13 +384,61 @@ impl Parser {
         }
         let mut params = Vec::new();
         loop {
+            let start = self.peek_span();
+            let is_const = matches!(self.peek_kind(), Some(TokenKind::Keyword(Keyword::Const)));
+            if is_const {
+                self.bump();
+            }
+            let direction = match self.peek_kind() {
+                Some(TokenKind::Keyword(Keyword::Out)) => {
+                    self.bump();
+                    ParamDirection::Out
+                },
+                Some(TokenKind::Keyword(Keyword::InOut)) => {
+                    self.bump();
+                    ParamDirection::InOut
+                },
+                Some(TokenKind::Keyword(Keyword::In)) => {
+                    self.bump();
+                    ParamDirection::In
+                },
+                _ => ParamDirection::In,
+            };
+            if is_const && direction.writes() {
+                return Err(Error::new(
+                    ErrorKind::Expected {
+                        wanted: "input direction for a const parameter",
+                        got: format!("{direction:?}"),
+                    },
+                    start,
+                ));
+            }
+            let precision = self.maybe_precision_qualifier();
             let ty = self.type_spec()?;
-            let (name, name_span) = self.expect_ident("parameter name")?;
-            let ty_span = ty.span;
+            if ty.kind == TypeKind::Void {
+                return Err(Error::new(
+                    ErrorKind::Unsupported {
+                        what: "void parameter",
+                    },
+                    ty.span,
+                ));
+            }
+            let (name, name_span) = if matches!(self.peek_kind(), Some(TokenKind::Ident(_))) {
+                self.expect_ident("parameter name")?
+            } else {
+                (String::new(), ty.span)
+            };
+            let (array_length, end) = self
+                .optional_array_length()?
+                .map_or((None, name_span), |(length, span)| (Some(length), span));
             params.push(Param {
                 ty,
                 name,
-                span: ty_span.merge(name_span),
+                precision,
+                array_length,
+                direction,
+                is_const,
+                span: start.merge(end),
             });
             match self.peek_kind() {
                 Some(TokenKind::Punct(Punct::Comma)) => {
@@ -337,7 +502,7 @@ impl Parser {
             Some(TokenKind::Ident(name)) => {
                 // Accept identifiers that name a previously-declared
                 // struct as user types.
-                if let Some(&idx) = self.struct_indices.get(name) {
+                if let Some(idx) = self.struct_index(name) {
                     let span = self.peek_span();
                     self.bump();
                     Ok(TypeSpec {

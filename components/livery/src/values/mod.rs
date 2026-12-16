@@ -22,7 +22,7 @@ pub use color::{
     Color, ColorSpace, ComputedColor, HueInterpolation, SpecifiedColor, SystemColor,
     UsedColorContext,
 };
-pub use color_scheme::{ColorScheme, ColorSchemeList};
+pub use color_scheme::{ColorScheme, ColorSchemeList, NormalScheme};
 pub use content::{Content, ContentItem};
 pub use counters::{CounterIncrement, CounterOperation, CounterReset, CounterSet};
 pub use length::{
@@ -36,7 +36,7 @@ pub use property::{
     BackgroundAttachment, BackgroundBox, BackgroundImage, BackgroundPosition, BackgroundRepeat,
     BackgroundSize, BackgroundSizeComponent, BorderCollapse, BorderStyle, BorderWidth,
     BoxDecorationBreak, BoxShadow, BoxShadowValue, BoxSizing, BreakAfter, BreakBefore, BreakInside,
-    CaptionSide, Clear, Clip, ClipEdge, ClipPath, ColumnCount, ColumnFill, ColumnWidth, Contain,
+    CaptionSide, Clear, Clip, ClipEdge, ClipPath, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain,
     ContainIntrinsicSize, ContainerName, ContainerType, Direction, Display, Duration, EmptyCells,
     Filter, FilterFunction, FlexBasis, FlexDirection, FlexFactor, FlexWrap, Float, FontFamily,
     FontFeatureSetting, FontFeatureSettings, FontSize, FontStyle, FontVariantLigatures, FontWeight,
@@ -141,6 +141,7 @@ unchanged_viewport_resolution!(
     ColorSchemeList,
     ColumnCount,
     ColumnFill,
+    ColumnSpan,
     Contain,
     ContainerName,
     ContainerType,
@@ -616,6 +617,7 @@ discrete_interpolation!(
     ColorSchemeList,
     ColumnCount,
     ColumnFill,
+    ColumnSpan,
     ColumnWidth,
     Contain,
     ContainIntrinsicSize,

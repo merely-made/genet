@@ -6,7 +6,7 @@
 //! local declarations, and the block body each function definition
 //! consumes.
 
-use crate::ast::{Block, ForInit, LocalDecl, Stmt, TypeKind};
+use crate::ast::{Block, ExternalDecl, ForInit, LocalDecl, Param, Stmt, TypeKind, TypeSpec};
 use crate::error::{Error, ErrorKind};
 use crate::token::{Keyword, Punct, TokenKind};
 
@@ -23,6 +23,31 @@ enum JumpKind {
 
 impl Parser {
     pub(super) fn block(&mut self) -> Result<Block, Error> {
+        self.in_struct_scope(Self::block_scoped)
+    }
+
+    pub(super) fn function_body(&mut self, params: &[Param]) -> Result<Block, Error> {
+        self.in_struct_scope(|parser| {
+            for param in params {
+                if !param.name.is_empty() {
+                    parser.declare_local_value(&param.name, param.span)?;
+                }
+            }
+            parser.block_scoped()
+        })
+    }
+
+    fn in_struct_scope<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.struct_scopes.push(Default::default());
+        let result = parse(self);
+        self.struct_scopes.pop();
+        result
+    }
+
+    fn block_scoped(&mut self) -> Result<Block, Error> {
         let lbrace = self.expect_punct(Punct::LBrace, "`{`")?;
         let mut stmts = Vec::new();
         loop {
@@ -61,10 +86,22 @@ impl Parser {
                 let b = self.block()?;
                 return Ok(Stmt::Block(b));
             },
+            Some(TokenKind::Punct(Punct::Semi)) => {
+                let span = self.expect_punct(Punct::Semi, "semicolon")?;
+                return Ok(Stmt::Block(Block {
+                    stmts: Vec::new(),
+                    span,
+                }));
+            },
             _ => {},
         }
         if self.peek_starts_local_decl() {
-            return self.local_decl();
+            let (mut declarations, span) = self.local_declarations()?;
+            return Ok(if declarations.len() == 1 {
+                Stmt::Decl(declarations.remove(0))
+            } else {
+                Stmt::DeclList { declarations, span }
+            });
         }
         let e = self.expr()?;
         self.expect_punct(Punct::Semi, "`;`")?;
@@ -92,10 +129,10 @@ impl Parser {
         self.expect_punct(Punct::LParen, "`(`")?;
         let cond = self.expr()?;
         self.expect_punct(Punct::RParen, "`)`")?;
-        let then = Box::new(self.stmt()?);
+        let then = Box::new(self.in_struct_scope(Self::stmt)?);
         let else_ = if matches!(self.peek_kind(), Some(TokenKind::Keyword(Keyword::Else))) {
             self.bump();
-            Some(Box::new(self.stmt()?))
+            Some(Box::new(self.in_struct_scope(Self::stmt)?))
         } else {
             None
         };
@@ -117,7 +154,7 @@ impl Parser {
         self.expect_punct(Punct::LParen, "`(`")?;
         let cond = self.expr()?;
         self.expect_punct(Punct::RParen, "`)`")?;
-        let body = Box::new(self.stmt()?);
+        let body = Box::new(self.in_struct_scope(Self::stmt)?);
         let span = start.merge(body.span());
         Ok(Stmt::While { cond, body, span })
     }
@@ -125,7 +162,7 @@ impl Parser {
     fn parse_do(&mut self) -> Result<Stmt, Error> {
         let start = self.peek_span();
         self.bump();
-        let body = Box::new(self.stmt()?);
+        let body = Box::new(self.in_struct_scope(Self::stmt)?);
         match self.peek_kind() {
             Some(TokenKind::Keyword(Keyword::While)) => {
                 self.bump();
@@ -152,6 +189,10 @@ impl Parser {
     }
 
     fn parse_for(&mut self) -> Result<Stmt, Error> {
+        self.in_struct_scope(Self::parse_for_scoped)
+    }
+
+    fn parse_for_scoped(&mut self) -> Result<Stmt, Error> {
         let start = self.peek_span();
         self.bump();
         self.expect_punct(Punct::LParen, "`(`")?;
@@ -159,9 +200,11 @@ impl Parser {
             self.bump();
             ForInit::Empty
         } else if self.peek_starts_local_decl() {
-            match self.local_decl()? {
-                Stmt::Decl(d) => ForInit::Decl(d),
-                _ => unreachable!("local_decl always returns Stmt::Decl"),
+            let (mut declarations, _) = self.local_declarations()?;
+            if declarations.len() == 1 {
+                ForInit::Decl(declarations.remove(0))
+            } else {
+                ForInit::DeclList(declarations)
             }
         } else {
             let e = self.expr()?;
@@ -180,7 +223,12 @@ impl Parser {
             Some(self.expr()?)
         };
         self.expect_punct(Punct::RParen, "`)`")?;
-        let body = Box::new(self.stmt()?);
+        // A braced for-body shares the initializer's scope.
+        let body = if matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::LBrace))) {
+            Box::new(Stmt::Block(self.block_scoped()?))
+        } else {
+            Box::new(self.stmt()?)
+        };
         let span = start.merge(body.span());
         Ok(Stmt::For {
             init,
@@ -208,7 +256,11 @@ impl Parser {
             Some(TokenKind::Keyword(k)) => {
                 if matches!(
                     k,
-                    Keyword::Const | Keyword::Lowp | Keyword::Mediump | Keyword::Highp
+                    Keyword::Const
+                        | Keyword::Lowp
+                        | Keyword::Mediump
+                        | Keyword::Highp
+                        | Keyword::Struct
                 ) {
                     return true;
                 }
@@ -221,7 +273,7 @@ impl Parser {
             // User-defined struct types: an Ident that names a
             // known struct followed by an Ident (the variable
             // name) starts a local decl.
-            Some(TokenKind::Ident(name)) if self.struct_indices.contains_key(name) => {
+            Some(TokenKind::Ident(name)) if self.struct_index(name).is_some() => {
                 let next = self.peek_at(1);
                 matches!(next, Some(TokenKind::Ident(_)))
             },
@@ -264,27 +316,60 @@ impl Parser {
         })
     }
 
-    fn local_decl(&mut self) -> Result<Stmt, Error> {
+    fn local_declarations(&mut self) -> Result<(Vec<LocalDecl>, crate::span::Span), Error> {
         let const_start = self.eat_keyword(Keyword::Const);
         let precision = self.maybe_precision_qualifier();
-        let ty = self.type_spec()?;
-        let (name, name_span) = self.expect_ident("variable name")?;
-        let init = if matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::Assign))) {
-            self.bump();
-            Some(self.expr()?)
+        let ty = if let Some(start) = self.eat_keyword(Keyword::Struct) {
+            let (structure, kind) = self.struct_body(start)?;
+            let ty = TypeSpec {
+                kind,
+                span: structure.span,
+            };
+            // A standalone named type specifier creates no object, even if
+            // the fully specified type carries a qualifier such as const.
+            let type_only = structure.name.is_some();
+            self.local_structs.push(ExternalDecl::Struct(structure));
+            if type_only && let Some(end) = self.eat_punct(Punct::Semi) {
+                return Ok((Vec::new(), start.merge(end)));
+            }
+            ty
         } else {
-            None
+            self.type_spec()?
         };
-        let semi = self.expect_punct(Punct::Semi, "`;`")?;
         let start = const_start.unwrap_or(ty.span);
-        Ok(Stmt::Decl(LocalDecl {
-            is_const: const_start.is_some(),
-            precision,
-            ty,
-            name,
-            name_span,
-            init,
-            span: start.merge(semi),
-        }))
+        let mut declarations = Vec::new();
+        loop {
+            let (name, name_span) = self.expect_ident("variable name")?;
+            let array_length = self.optional_array_length()?.map(|(expr, _)| expr);
+            let init = if self.eat_punct(Punct::Assign).is_some() {
+                Some(self.assignment_expr()?)
+            } else {
+                None
+            };
+            self.declare_local_value(&name, name_span)?;
+            let comma = self.eat_punct(Punct::Comma);
+            let end = match comma {
+                Some(span) => span,
+                None => self.expect_punct(Punct::Semi, "`,` or `;` after declarator")?,
+            };
+            declarations.push(LocalDecl {
+                is_const: const_start.is_some(),
+                precision,
+                ty: ty.clone(),
+                name,
+                name_span,
+                array_length,
+                init,
+                span: if declarations.is_empty() {
+                    start
+                } else {
+                    name_span
+                }
+                .merge(end),
+            });
+            if comma.is_none() {
+                return Ok((declarations, start.merge(end)));
+            }
+        }
     }
 }

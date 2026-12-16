@@ -270,12 +270,15 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
             );
         }
         let doc_url = test.disk_doc_url();
+        let files = || -> Option<Box<dyn script_runtime_api::FetchHandler>> {
+            Some(Box::new(crate::disk_fetch::DiskFetch { tests_root: tests_root.into() }))
+        };
         if let Some(template) = ctx.nova_template.as_mut() {
             return template.run_test_with_encoding_and_style(
                 &html,
                 &disk,
                 Some(&doc_url),
-                None,
+                files(),
                 None,
                 None,
                 None,
@@ -288,7 +291,7 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
             &html,
             &disk,
             Some(&doc_url),
-            None,
+            files(),
             None,
             None,
             None,
@@ -685,6 +688,9 @@ fn run_worker(
     if !args.harness_gc {
         command.arg("--no-harness-gc");
     }
+    if args.canvas_gpu {
+        command.arg("--canvas-gpu");
+    }
     if let Some(base) = server_base {
         command.arg("--server-base").arg(base);
     }
@@ -777,6 +783,7 @@ addEventListener('load',function(){for(var i=0;i<complete.length;i++)complete[i]
             engine,
             renderer: ReftestRenderer::Livery,
             device_scale: 1.0,
+            canvas_gpu: false,
             server_base: None,
             server_https_base: None,
             server_h2_base: None,

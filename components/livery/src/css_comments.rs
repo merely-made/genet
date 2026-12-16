@@ -75,16 +75,72 @@ fn comment_edits(css: &str, edits: &mut Vec<CommentEdit>) {
 }
 
 pub(crate) fn without_comments(css: &str) -> String {
+    strip_comments(css).clean
+}
+
+pub(crate) struct CommentMap {
+    pub clean: String,
+    edits: Vec<MappedEdit>,
+}
+
+struct MappedEdit {
+    clean: Range<usize>,
+    original: Range<usize>,
+}
+
+pub(crate) fn strip_comments(css: &str) -> CommentMap {
     let mut edits = Vec::new();
     comment_edits(css, &mut edits);
 
     let mut clean = String::with_capacity(css.len());
+    let mut mapped = Vec::with_capacity(edits.len());
     let mut cursor = 0;
     for edit in edits {
         clean.push_str(&css[cursor..edit.range.start]);
+        let start = clean.len();
         clean.push_str(edit.replacement);
         cursor = edit.range.end;
+        mapped.push(MappedEdit {
+            clean: start..clean.len(),
+            original: edit.range,
+        });
     }
     clean.push_str(&css[cursor..]);
-    clean
+    CommentMap {
+        clean,
+        edits: mapped,
+    }
+}
+
+impl CommentMap {
+    /// Inverse image of a span in the cleaned text. Keep comments within the
+    /// span, but not a deleted comment exactly on one of its boundaries.
+    pub(crate) fn project(&self, cleaned: Range<usize>) -> Range<usize> {
+        let start = self.project_boundary(cleaned.start, true);
+        if cleaned.is_empty() {
+            return start..start;
+        }
+        start..self.project_boundary(cleaned.end, false)
+    }
+
+    fn project_boundary(&self, offset: usize, before_text: bool) -> usize {
+        let index = self.edits.partition_point(|edit| {
+            edit.clean.end < offset || (before_text && edit.clean.end == offset)
+        });
+        if let Some(edit) = self
+            .edits
+            .get(index)
+            .filter(|edit| edit.clean.start <= offset)
+        {
+            if offset == edit.clean.start || (before_text && offset < edit.clean.end) {
+                return edit.original.start;
+            }
+            return edit.original.end;
+        }
+        self.edits
+            .get(index.wrapping_sub(1))
+            .map_or(offset, |previous| {
+                previous.original.end + (offset - previous.clean.end)
+            })
+    }
 }

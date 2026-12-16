@@ -32,12 +32,12 @@ pub(crate) fn install_streams_surface<E: ScriptEngine>(
     Ok(())
 }
 
-/// Structured clone is installed after Fetch's Blob/File constructors. Finish
-/// its private capture before any script can run; remove the one-shot bridge.
+/// FileReader and IndexedDB also capture the agent's private brand maps.
+/// Remove both bridges after their last consumer, before any script can run.
 pub(crate) fn finish_streams_install<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
-    engine.eval("delete globalThis.__finishStreamsClone")?;
+    engine.eval("delete globalThis.__streamsFetch; delete globalThis.__finishStreamsClone")?;
     Ok(())
 }
 

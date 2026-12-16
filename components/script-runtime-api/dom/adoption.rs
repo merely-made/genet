@@ -40,6 +40,19 @@ impl AgentDomState {
     pub(crate) fn retire_reflector(&mut self, raw: u64) {
         self.relocated_reflectors.remove(&raw);
     }
+
+    pub(crate) fn custody_of(&self, raw: u64) -> Option<RealmId> {
+        self.relocated_reflectors.get(&raw).copied()
+    }
+
+    /// Record that `raw`'s canonical reflector lives in `realm`.
+    pub(crate) fn note_custody(&mut self, raw: u64, realm: RealmId) {
+        self.relocated_reflectors.insert(raw, realm);
+    }
+
+    pub(crate) fn creation_realm(&self, arena: u32) -> Option<RealmId> {
+        self.creation_realms.get(&arena).copied()
+    }
 }
 
 /// A reflector resolved to the host that **physically owns** its node, together
@@ -147,10 +160,12 @@ pub(crate) fn owner_host(start: &SharedHost, id: NodeId) -> Option<(RealmId, Sha
         // arena does not identify its physical owner after adoption.
         if local {
             if let Some(&realm) = state.dom_adoption.creation_realms.get(&arena) {
-                if state
-                    .hosts
-                    .get(&realm)
-                    .is_some_and(|host| Rc::ptr_eq(host, start))
+                let registered = state.hosts.get(&realm).is_some_and(|host| Rc::ptr_eq(host, start))
+                    || state
+                        .retired_hosts
+                        .get(&realm)
+                        .is_some_and(|store| Rc::ptr_eq(&store.host, start));
+                if registered
                     && state
                         .dom_adoption
                         .creation_realms
@@ -167,11 +182,7 @@ pub(crate) fn owner_host(start: &SharedHost, id: NodeId) -> Option<(RealmId, Sha
                 .creation_realms
                 .contains_key(&id.origin_arena_id())
         {
-            return state
-                .hosts
-                .iter()
-                .find(|(_, host)| host.borrow().dom.is_live(id))
-                .map(|(&realm, host)| (realm, host.clone()));
+            return find_store(&state, id);
         }
     }
     // Public HostState.dom replacement can introduce an arena outside register.
@@ -186,9 +197,15 @@ pub(crate) fn owner_host(start: &SharedHost, id: NodeId) -> Option<(RealmId, Sha
     for (realm, arena) in arenas {
         state.dom_adoption.register_realm(realm, arena);
     }
+    find_store(&state, id)
+}
+
+/// The live document store holding `id`, then the retired ones.
+fn find_store(state: &crate::AgentState, id: NodeId) -> Option<(RealmId, SharedHost)> {
     state
         .hosts
         .iter()
+        .chain(state.retired_hosts.iter().map(|(realm, store)| (realm, &store.host)))
         .find(|(_, host)| host.borrow().dom.is_live(id))
         .map(|(&realm, host)| (realm, host.clone()))
 }
@@ -213,7 +230,8 @@ pub(crate) fn reflector_realm(start: &SharedHost, id: NodeId) -> Option<RealmId>
                 .get(&id.origin_arena_id())
                 .copied()
         })
-        .filter(|realm| state.hosts.contains_key(realm));
+        .filter(|realm| state.hosts.contains_key(realm))
+        .or_else(|| super::retained::custody_for(&state, owner));
     realm.or(Some(owner))
 }
 
@@ -221,14 +239,24 @@ pub(crate) fn reflector_realm(start: &SharedHost, id: NodeId) -> Option<RealmId>
 /// entries for nodes adopted into surviving stores. Pins enumerate reflected
 /// nodes, including detached shadow/template components; the destination's next
 /// GC pass reclassifies the transferred roots against current tree ownership.
+///
+/// With `retain`, the retiring stores themselves stay reachable: their
+/// reflectors, and those of stores retired earlier under a retiring custody
+/// realm, move to a surviving same-origin custody realm. The returned plan
+/// names each store's custody; `None` drops a store with its realm.
 pub(crate) fn preserve_reflectors<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     agent: &Rc<std::cell::RefCell<crate::AgentState>>,
     retiring: &[RealmId],
-) -> Result<(), E::Error> {
+    retain: bool,
+) -> Result<super::retained::CustodyPlan, E::Error> {
     let mut moves: BTreeMap<(RealmId, RealmId), Vec<u64>> = BTreeMap::new();
+    let current = cx.current_realm();
+    let plan;
     {
         let state = agent.borrow();
+        plan = super::retained::plan(&state, current, retiring, retain);
+        super::retained::custody_moves(&state, retiring, &plan, &mut moves);
         for (&owner, host) in &state.hosts {
             if retiring.contains(&owner) {
                 continue;
@@ -263,7 +291,8 @@ pub(crate) fn preserve_reflectors<E: ScriptEngine>(
                 .insert(raw, destination);
         }
     }
-    Ok(())
+    super::retained::rehome(&mut agent.borrow_mut(), &plan);
+    Ok(plan)
 }
 
 pub(crate) fn host_for_call<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<SharedHost> {
@@ -530,7 +559,7 @@ impl<E: ScriptEngine> NativeFn<E> for AgentDispatch {
                         } else {
                             a.dom_adoption.observing.remove(&realm);
                         }
-                        (a.hosts.clone(), !a.dom_adoption.observing.is_empty())
+                        (super::retained::all_stores(&a), !a.dom_adoption.observing.is_empty())
                     };
                     for host in hosts.values() {
                         host.borrow_mut().dom.set_observing(any);
@@ -550,7 +579,7 @@ impl<E: ScriptEngine> NativeFn<E> for AgentDispatch {
                         } else {
                             a.dom_adoption.reacting.remove(&realm);
                         }
-                        (a.hosts.clone(), !a.dom_adoption.reacting.is_empty())
+                        (super::retained::all_stores(&a), !a.dom_adoption.reacting.is_empty())
                     };
                     for host in hosts.values() {
                         host.borrow_mut().dom.set_reaction_recording(any);
@@ -565,8 +594,11 @@ impl<E: ScriptEngine> NativeFn<E> for AgentDispatch {
                 let Some(agent) = current_host(cx).and_then(|h| h.borrow().agent.upgrade()) else {
                     return Ok(cx.undefined());
                 };
-                let hosts = agent.borrow().hosts.clone();
-                for (source, host) in &hosts {
+                let (stores, hosts) = {
+                    let a = agent.borrow();
+                    (super::retained::all_stores(&a), a.hosts.clone())
+                };
+                for (source, host) in &stores {
                     let encoded = {
                         let mut host = host.borrow_mut();
                         if !host.dom.has_reaction_candidates() {
@@ -591,8 +623,11 @@ impl<E: ScriptEngine> NativeFn<E> for AgentDispatch {
                 let Some(agent) = current_host(cx).and_then(|h| h.borrow().agent.upgrade()) else {
                     return Ok(cx.undefined());
                 };
-                let hosts = agent.borrow().hosts.clone();
-                for (source, host) in &hosts {
+                let (stores, hosts) = {
+                    let a = agent.borrow();
+                    (super::retained::all_stores(&a), a.hosts.clone())
+                };
+                for (source, host) in &stores {
                     if agent
                         .borrow()
                         .dom_adoption

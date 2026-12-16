@@ -506,6 +506,9 @@ async fn cross_origin_no_cors_is_opaque() {
     let res = fetch(req, &cx).await;
 
     assert_eq!(res.response_type, ResponseType::Opaque);
+    assert!(res.status == 0 && res.headers.is_empty());
+    // The internal body stays for user-agent consumers (image decoding).
+    assert_eq!(&res.bytes().await.unwrap()[..], b"data");
 }
 
 #[test]

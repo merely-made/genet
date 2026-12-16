@@ -6,6 +6,10 @@
 use std::ops::Range;
 
 mod nested_lines;
+pub(crate) mod rows;
+mod table;
+pub(crate) use table::TableRows;
+pub use table::TableSlice;
 
 const MAX_SPLITS_PER_RUN: usize = 4096;
 
@@ -27,14 +31,31 @@ pub struct ColumnLineMeasure {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ColumnBreakAvoidance {
+    pub force_before: bool,
+    pub force_after: bool,
     pub before: bool,
     pub after: bool,
     pub inside: bool,
 }
 
+/// A contiguous set of sibling boxes in the multicolumn source flow.
+/// Spanners are ordinary in-flow boxes between sets, not fragmentainers.
+#[derive(Clone, Debug)]
+pub struct ColumnSection {
+    pub children: Range<usize>,
+    pub block_start: f32,
+    pub source_start: f32,
+    /// Exclusive end of this set's piece in the original measured flow.
+    pub source_end: f32,
+    pub columns: Option<LineColumns>,
+}
+
 #[derive(Clone, Debug)]
 pub struct BlockColumnLayout {
+    /// Tracks and used container extent. With spanners each individual
+    /// column set supplies its own break positions and occupied extent.
     pub plan: LineColumns,
+    pub sections: Vec<ColumnSection>,
     pub content_offset: crate::PhysicalOffset,
     pub source_size: crate::PhysicalSize,
     pub available_inline: f32,
@@ -67,6 +88,8 @@ pub(crate) struct ColumnRun {
     pub start: f32,
     pub end: f32,
     pub kind: ColumnRunKind,
+    pub force_before: bool,
+    pub force_after: bool,
 }
 
 impl ColumnRun {
@@ -95,7 +118,10 @@ impl BlockColumnLayout {
         block_edges: crate::LogicalSides<f32>,
     ) -> Self {
         let balance = fill != crate::MulticolFill::Auto;
-        let plan = if runs.iter().any(|run| run.divisible(block_limit)) {
+        let plan = if runs
+            .iter()
+            .any(|run| run.divisible(block_limit) || run.force_before || run.force_after)
+        {
             format_block_runs(tracks, &runs, 0.0, block_limit, balance, false).0
         } else {
             let boundaries: Vec<_> = runs.iter().map(|run| (run.start, run.end)).collect();
@@ -103,6 +129,7 @@ impl BlockColumnLayout {
         };
         Self {
             plan,
+            sections: Vec::new(),
             content_offset,
             source_size,
             available_inline,
@@ -192,7 +219,7 @@ impl BlockColumnLayout {
     }
 }
 
-fn format_block_runs(
+pub(crate) fn format_block_runs(
     tracks: ColumnTracks,
     runs: &[ColumnRun],
     source: f32,
@@ -203,8 +230,27 @@ fn format_block_runs(
     let end = runs.last().map_or(source, |last| last.end.max(source));
     let first = runs.partition_point(|run| run.end <= source);
     let total = end - runs.get(first).map_or(source, |run| run.start.max(source));
-    let mut height = block_limit.unwrap_or(total);
-    if balance && tracks.count > 1 && total > 0.0 {
+    // Even an exhausted container must make progress in overflow columns.
+    // The one-pixel floor applies to the break calculation, not its box.
+    let mut height = block_limit.map_or(total, |limit| limit.max(1.0));
+    // A forced edge is a mandatory partition, independent of available
+    // space. Auto fill without a definite limit needs just the longest
+    // partition. If forced partitions overflow the track count there is
+    // no feasible balance with fewer columns.
+    let mut section_start = runs.get(first).map_or(source, |run| run.start.max(source));
+    let mut partitions = 1;
+    let mut longest = 0.0_f32;
+    for pair in runs[first..].windows(2) {
+        if pair[0].force_after || pair[1].force_before {
+            longest = longest.max(pair[0].end - section_start);
+            section_start = pair[1].start;
+            partitions += 1;
+        }
+    }
+    if partitions > 1 && block_limit.is_none() {
+        height = longest.max(end - section_start);
+    }
+    if balance && tracks.count > partitions && total > 0.0 {
         let tallest = runs[first..]
             .iter()
             .filter(|run| !run.divisible(block_limit))
@@ -271,6 +317,9 @@ fn block_columns(
         let ceiling = start + height;
         let mut end = start;
         while let Some(run) = runs.get(index) {
+            if index != first && (run.force_before || runs[index - 1].force_after) {
+                break;
+            }
             let run_start = offset.max(run.start);
             if run.end > ceiling {
                 if run.divisible(block_limit)

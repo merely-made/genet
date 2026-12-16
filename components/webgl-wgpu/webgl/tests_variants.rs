@@ -279,7 +279,9 @@ fn webgl_first_gate_triangle_error_resize_receipt() {
     context.clear(wgpu::Color::BLACK);
     context.draw_arrays(PrimitiveMode::Triangles, 0, 3);
     assert_eq!(
-        &context.read_pixels(8, 8, 1, 1).expect("scissored draw read")[0..4],
+        &context
+            .read_pixels(13, 17, 1, 1)
+            .expect("viewport draw read")[0..4],
         &[0, 255, 0, 255]
     );
     context.resize(16, 16).expect("resize");

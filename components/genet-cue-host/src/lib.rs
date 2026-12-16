@@ -31,6 +31,16 @@ pub struct GenetSurface {
 fn backend(e: impl std::fmt::Display) -> Error {
     Error::Backend(e.to_string())
 }
+/// The core's device handles. `RenderCore::renderer` is native-only, so a
+/// wasm32 build compiles and refuses construction until it has a renderer path.
+#[cfg(not(target_arch = "wasm32"))]
+fn device_handles(core: &RenderCore) -> Result<netrender::WgpuHandles> {
+    Ok(core.renderer().wgpu_device.core.clone())
+}
+#[cfg(target_arch = "wasm32")]
+fn device_handles(_core: &RenderCore) -> Result<netrender::WgpuHandles> {
+    Err(Error::Unsupported("genet-cue has no wasm32 renderer path".into()))
+}
 impl GenetSurface {
     /// Own private renderer/quality state on the core's existing device. The
     /// host and other producers may draw and poll their own renderers freely.
@@ -43,8 +53,7 @@ impl GenetSurface {
         core: Arc<RenderCore>,
     ) -> Result<Self> {
         let viewport = viewport.validate()?;
-        let rasterizer =
-            crate::SceneRasterizer::new(core.renderer().wgpu_device.core.clone())?;
+        let rasterizer = crate::SceneRasterizer::new(device_handles(&core)?)?;
         let document = GenetDocument::new(viewport, address, html, resources)?;
         let identity = BackendIdentity {
             engine: "genet.livery".into(),

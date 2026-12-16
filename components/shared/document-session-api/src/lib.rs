@@ -23,6 +23,9 @@
 /// Accessibility capability contract (R0 invariant: every surface declares
 /// what it can expose to the a11y tree; degradation is declared, never silent).
 pub mod a11y;
+pub mod authoring_reads;
+pub mod authoring_stylesheet;
+pub mod source_revisions;
 
 /// Shared retained/hosted document-control capability vocabulary.
 pub mod capabilities;

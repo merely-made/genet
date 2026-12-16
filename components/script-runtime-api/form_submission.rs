@@ -63,18 +63,30 @@ impl<E: ScriptEngine> NativeFn<E> for ControlInfo {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let v = cx.arg(0);
         let Some(node) = cx.owned_node(&v)? else {
-            return cx.make_string("null");
+            return cx.make_string("disabled");
         };
-        let (submit, disabled, implicit) = node.with_dom(|dom| {
-            (
-                dom.is_form_submit_button(node.id()),
-                dom.form_control_is_disabled(node.id()).unwrap_or(false),
-                dom.form_control_implicit_submit_eligible(node.id()),
-            )
+        let key = cx.arg(1);
+        let key = cx.value_to_string(&key)?;
+        let phase = cx.arg(2);
+        let phase = cx.value_to_string(&phase)?;
+        let action = node.with_dom(|dom| {
+            let id = node.id();
+            if dom.form_control_is_disabled(id) == Some(true) {
+                return "disabled";
+            }
+            if key.is_empty() {
+                return "";
+            }
+            let (enter, space) = dom.activation_keys(id);
+            match (key.as_str(), phase.as_str()) {
+                (" ", "down") if space => "arm",
+                (" ", "release") if space => "click",
+                ("Enter", "down" | "repeat") if enter => "click",
+                ("Enter", "down" | "repeat") if dom.form_control_implicit_submit_eligible(id) => "implicit",
+                _ => "",
+            }
         });
-        cx.make_string(&format!(
-            "{{\"submit\":{submit},\"disabled\":{disabled},\"implicit\":{implicit}}}"
-        ))
+        cx.make_string(action)
     }
 }
 pub(crate) struct SubmitterCheck;
@@ -140,7 +152,7 @@ fn attr(dom: &genet_scripted_dom::ScriptedDom, id: NodeId, key: &str) -> Option<
     dom.attribute(id, &Namespace::from(""), &LocalName::from(key))
         .map(str::to_owned)
 }
-fn fallback_target(dom: &genet_scripted_dom::ScriptedDom) -> String {
+pub(crate) fn fallback_target(dom: &genet_scripted_dom::ScriptedDom) -> String {
     let mut stack = vec![dom.document()];
     while let Some(node) = stack.pop() {
         if dom.element_name(node).is_some_and(|name| {
@@ -334,7 +346,7 @@ pub(crate) fn install<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.set_function::<HostFormEdit>("__hostFormEdit", 3)?;
-    engine.set_function::<ControlInfo>("__formControlInfo", 1)?;
+    engine.set_function::<ControlInfo>("__formControlInfo", 3)?;
     engine.set_function::<SubmitterCheck>("__formSubmitterCheck", 2)?;
     engine.set_function::<ImplicitDecision>("__formImplicitDecision", 1)?;
     engine.set_function::<FormMeta>("__formMeta", 2)?;
@@ -368,10 +380,12 @@ impl<E: ScriptEngine> crate::Runtime<E> {
             .engine
             .eval_in_realm(realm, "void 0")
             .map_err(|e| self.engine_error(&e.to_string()))?;
-        let result = self
-            .engine
-            .call_function(function, &this, &[op, id, details])
-            .map_err(|e| self.engine_error(&e.to_string()))?;
+        // Host input is a task: its events are dispatched from one.
+        let result = {
+            let _task = crate::checkpoint::EventTask::enter(&self.agent);
+            self.engine.call_function(function, &this, &[op, id, details])
+        }
+        .map_err(|e| self.engine_error(&e.to_string()))?;
         let result = self
             .engine
             .value_to_string(&result)
@@ -382,7 +396,7 @@ impl<E: ScriptEngine> crate::Runtime<E> {
     fn private_form_host(&mut self, raw: u64, op: &str, details: &str) -> Result<bool, E::Error> {
         Ok(self.private_form_host_result(raw, op, details, true)?.is_some_and(|value| value != "false"))
     }
-    /// A host input turn finishes its defaults before this checkpoint.
+    /// A host input turn finishes its defaults before this final checkpoint.
     pub fn finish_host_input(&mut self) { self.perform_microtask_checkpoint(); }
     pub fn dispatch_host_focus_step(&mut self, raw: u64, focused: bool) -> Result<bool, E::Error> {
         Ok(self.private_form_host_result(raw, "formFocusRaw", if focused { "true" } else { "false" }, false)?.is_some_and(|value| value != "false"))
@@ -423,17 +437,31 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         )
     }
     /// Dispatch a trusted pointer click, then its cancellation/default action,
-    /// before the host microtask checkpoint. The position is relative to an image.
+    /// before the turn's final microtask checkpoint (each listener also gets
+    /// its own). The position is relative to an image.
     pub fn dispatch_form_activation(
         &mut self,
         raw_node_id: u64,
         image_position: Option<(u32, u32)>,
     ) -> Result<bool, E::Error> {
+        Ok(self.dispatch_pointer_activation(raw_node_id, image_position)?.0)
+    }
+    /// Return whether the click was allowed and the live href, if the walk
+    /// actually selected a link. The embedding host owns that navigation.
+    pub fn dispatch_pointer_activation(
+        &mut self,
+        raw_node_id: u64,
+        image_position: Option<(u32, u32)>,
+    ) -> Result<(bool, Option<String>), E::Error> {
         let (x, y) = image_position.unwrap_or((0, 0));
-        self.private_form_host(raw_node_id, "formActivateRaw", &format!("{x},{y}"))
+        let result = self.private_form_host_result(raw_node_id, "formActivateRaw", &format!("{x},{y}"), true)?;
+        Ok(match result.as_deref() {
+            Some(value) => (value != "false", value.strip_prefix('@').map(str::to_owned)),
+            None => (false, None),
+        })
     }
     /// Dispatch a trusted keydown and, for unmodified Enter, use the shared
-    /// native implicit-submission decision before the microtask checkpoint.
+    /// native implicit-submission decision before the turn's final checkpoint.
     /// A key reaches the focused control, so the target is host-focused first.
     pub fn dispatch_form_keydown(
         &mut self,
@@ -452,13 +480,38 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         );
         self.private_form_host(raw_node_id, "formKeyRaw", &text)
     }
-    /// Dispatch a host keyboard event without checkpointing; the embedding
-    /// document still has to apply Tab and text defaults for this same turn.
+    /// Dispatch a host keyboard event without the turn's final checkpoint; the
+    /// embedding document still has to apply Tab and text defaults for this
+    /// same turn. Each listener's own checkpoint has already run by then.
     pub fn dispatch_host_key_step(&mut self, raw: u64, key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> Result<bool, E::Error> {
-        let details = format!(
-            "{{\"key\":{},\"down\":{},\"repeat\":{},\"alt\":{},\"ctrl\":{},\"meta\":{},\"shift\":{}}}",
-            crate::js_str(key), down, repeat, modifiers.alt, modifiers.ctrl, modifiers.meta, modifiers.shift
-        );
+        let details = key_details(key, down, repeat, modifiers);
         Ok(self.private_form_host_result(raw, "hostKeyRaw", &details, false)?.is_some_and(|value| value != "false"))
     }
+
+    /// Focus established by native input or the document's focusing steps.
+    pub fn focused_node(&self) -> Option<NodeId> {
+        let host = self.host.borrow();
+        host.focused_node.filter(|&id| {
+            genet_events::focus::FocusScope::new(&host.dom, host.dom.document()).available(id)
+        })
+    }
+
+    /// Resolve the target afresh on every step. In particular, the target of a
+    /// Tab keyup can differ from that of its keydown.
+    pub fn dispatch_focused_key(&mut self, key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> Result<bool, E::Error> {
+        let raw = self.host.borrow().dom.document().raw();
+        self.private_form_host(raw, "focusKey", &key_details(key, down, repeat, modifiers))
+    }
+
+    /// Default action of an uncanceled pointer press.
+    pub fn dispatch_pointer_focus(&mut self, raw: u64) -> Result<bool, E::Error> {
+        self.private_form_host(raw, "focusPointer", "")
+    }
+}
+
+fn key_details(key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> String {
+    format!(
+        "{{\"key\":{},\"down\":{},\"repeat\":{},\"alt\":{},\"ctrl\":{},\"meta\":{},\"shift\":{}}}",
+        crate::js_str(key), down, repeat, modifiers.alt, modifiers.ctrl, modifiers.meta, modifiers.shift
+    )
 }

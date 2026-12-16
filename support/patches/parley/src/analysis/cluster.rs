@@ -43,8 +43,6 @@ pub(crate) struct SourceRange {
 pub(crate) struct Char {
     /// The character.
     pub ch: char,
-    /// Whether the character
-    pub is_control_character: bool,
     /// True if the character should be considered when mapping glyphs.
     pub contributes_to_shaping: bool,
     /// Nominal glyph identifier.
@@ -227,7 +225,7 @@ impl CharCluster {
         }
         ratio = Mapper {
             chars: &mut self.chars[..len],
-            map_len: self.map_len.max(1),
+            map_len: self.map_len,
         }
         .map(&f, &mut glyph_ids, self.best_ratio);
         if ratio > self.best_ratio {
@@ -319,12 +317,11 @@ impl Form {
 
     #[inline(always)]
     fn setup(&mut self) {
-        self.map_len = (self
+        self.map_len = self
             .chars()
             .iter()
-            .filter(|c| !c.is_control_character)
-            .count() as u8)
-            .max(1);
+            .filter(|c| c.contributes_to_shaping)
+            .count() as u8;
     }
 
     #[inline(always)]
@@ -354,30 +351,81 @@ impl<'a> Mapper<'a> {
         glyphs: &mut [u16; MAX_CLUSTER_SIZE],
         best_ratio: f32,
     ) -> f32 {
-        if self.map_len == 0 {
-            return 1.;
+        // A failed composition has no candidate; a nonempty cluster of
+        // controls needs no coverage, but must still retain its glyph IDs.
+        if self.chars.is_empty() {
+            return 0.;
         }
         let mut mapped = 0;
         for (c, g) in self.chars.iter().zip(glyphs.iter_mut()) {
-            if !c.contributes_to_shaping {
-                *g = f(c.ch);
-                if self.map_len == 1 {
-                    mapped += 1;
-                }
-            } else {
-                let gid = f(c.ch);
-                *g = gid;
-                if gid != 0 {
-                    mapped += 1;
-                }
+            *g = f(c.ch);
+            // Count only characters included in the denominator. Otherwise
+            // a variation selector can satisfy a missing base all by itself.
+            if c.contributes_to_shaping && *g != 0 {
+                mapped += 1;
             }
         }
-        let ratio = mapped as f32 / self.map_len as f32;
+        let ratio = if self.map_len == 0 {
+            1.
+        } else {
+            mapped as f32 / self.map_len as f32
+        };
         if ratio > best_ratio {
             for (ch, glyph) in self.chars.iter_mut().zip(glyphs) {
                 ch.glyph_id = *glyph;
             }
         }
         ratio
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Char, Form, MAX_CLUSTER_SIZE, Mapper};
+
+    #[test]
+    fn selectors_cannot_supply_coverage_for_their_base() {
+        let base = Char {
+            ch: '\u{270c}',
+            contributes_to_shaping: true,
+            ..Char::default()
+        };
+        let selector = Char {
+            ch: '\u{fe0f}',
+            ..Char::default()
+        };
+        let mut chars = [base, selector];
+        let mut glyphs = [0; MAX_CLUSTER_SIZE];
+        let mut original = Mapper {
+            chars: &mut chars,
+            map_len: 1,
+        };
+        let only_selector = |ch| u16::from(ch == selector.ch);
+        let only_base = |ch| u16::from(ch == base.ch);
+        assert_eq!(original.map(&only_selector, &mut glyphs, 0.), 0.);
+        assert_eq!(original.map(&only_base, &mut glyphs, 0.), 1.);
+
+        let mut form = Form::new();
+        // A failed composition cannot win against a real cluster.
+        form.setup();
+        assert_eq!(form.map(&only_selector, &mut glyphs, 0.), 0.);
+        form.chars = [base, selector];
+        form.len = 2;
+        form.setup();
+        assert_eq!(form.map_len, 1);
+        assert_eq!(form.map(&only_selector, &mut glyphs, 0.), 0.);
+        assert_eq!(form.map(&only_base, &mut glyphs, 0.), 1.);
+    }
+
+    #[test]
+    fn join_controls_alone_keep_the_selected_face_and_glyphs() {
+        let mut form = Form::new();
+        form.chars[0].ch = '\u{200c}';
+        form.len = 1;
+        form.setup();
+        assert_eq!(form.map_len, 0);
+        assert_eq!(form.map(&|_| 0, &mut [0; MAX_CLUSTER_SIZE], 0.), 1.);
+        assert_eq!(form.map(&|_| 7, &mut [0; MAX_CLUSTER_SIZE], 0.), 1.);
+        assert_eq!(form.chars[0].glyph_id, 7);
     }
 }

@@ -20,6 +20,9 @@ frames, scroll, click, settle), implementing `document-session-api`.
   layout, and paint. The session also exposes the retained animation clock for
   host-driven opacity frames, bounded CSS opacity/background-color/color
   transitions, and opacity-only `@keyframes` with named timing functions.
+  Find searches retained text across inline formatting and soft line wraps.
+  Each match carries both source endpoints so selection and copy include
+  the entire phrase. Paragraphs and explicit line breaks separate matches.
   Nested scroll chaining is routed through the retained session and chains at
   its boundary. The session asks the host `ResourceFetcher`
   for CSS/DOM image URLs and feeds returned bytes into the neutral image side

@@ -90,6 +90,7 @@ pub fn scripted_dom_instances() -> usize {
         Doc::activate_text_directives as *const (),
         Doc::scroll_to_element_fragment as *const (),
         Doc::links_for_selection as *const (),
+        Doc::find_text_ranges as *const (),
         Doc::text_target as *const (),
         Doc::click_at as *const (),
         Doc::invalidate as *const (),

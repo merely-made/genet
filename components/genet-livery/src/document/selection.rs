@@ -219,6 +219,15 @@ where
         links
     }
 
+    /// All matches in retained logical text, with source endpoints suitable
+    /// for the same selection and copy path as a pointer drag.
+    pub fn find_text_ranges(&self, text: &str, match_case: bool) -> Vec<TextRange<D::NodeId>> {
+        self.layout
+            .as_ref()
+            .and_then(|layout| layout.fragments.text_frame())
+            .map_or_else(Vec::new, |frame| frame.find_text_ranges(text, match_case))
+    }
+
     /// Resolve the first retained occurrence of `text` to viewport pointer
     /// endpoints for Genet Probe and find-to-select consumers.
     pub fn text_target(&self, text: &str) -> Option<([f32; 2], [f32; 2])> {

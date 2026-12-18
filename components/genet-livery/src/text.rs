@@ -14,6 +14,7 @@ pub(crate) use cache::ShapeKey;
 #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
 mod parallel;
 pub(crate) mod prepared;
+mod search;
 mod shaping;
 mod stats;
 pub use stats::{TextShapingOptions, TextShapingStats};
@@ -1172,7 +1173,7 @@ impl TextSystem {
             range: 0..text.len(),
         }];
         if selectable && !text.is_empty() {
-            frame.record_text_group(vec![(node, text.clone())]);
+            frame.record_text_group(&text, [(node, 0..text.len())]);
             if let Some(offsets) = password_offsets {
                 frame.password_offsets.insert(node, offsets);
             }
@@ -1639,9 +1640,8 @@ impl TextSystem {
         let text_sources = spans
             .iter()
             .filter(|span| matches!(span.kind, SpanKind::Text))
-            .filter_map(|span| Some((span.source?, text.get(span.range.clone())?.to_owned())))
-            .collect();
-        frame.record_text_group(text_sources);
+            .filter_map(|span| Some((span.source?, span.range.clone())));
+        frame.record_text_group(&text, text_sources);
         let shaped = self.shape(
             &text,
             &mut spans,
@@ -3424,14 +3424,8 @@ where
         let text_sources = self
             .text_sources
             .iter()
-            .filter_map(|source| {
-                Some((
-                    node_for(source.source)?,
-                    self.text.get(source.range.clone())?.to_owned(),
-                ))
-            })
-            .collect();
-        frame.record_text_group(text_sources);
+            .filter_map(|source| Some((node_for(source.source)?, source.range.clone())));
+        frame.record_text_group(&self.text, text_sources);
 
         for item in &self.items {
             match item {
@@ -4109,18 +4103,32 @@ where
         line_keys.push(line_y);
     }
 
-    fn record_text_group(&mut self, sources: Vec<(Id, String)>) {
-        if sources.is_empty() {
-            return;
-        }
-        let group = self.next_text_group;
-        self.next_text_group = self.next_text_group.saturating_add(1);
-        for (source, text) in sources {
+    fn record_text_group(
+        &mut self,
+        text: &str,
+        sources: impl IntoIterator<Item = (Id, Range<usize>)>,
+    ) {
+        let mut previous_end = None;
+        let mut group = self.next_text_group;
+        for (source, range) in sources {
+            let Some(value) = text.get(range.clone()) else {
+                continue;
+            };
+            // A <br> contributes a newline to shaping but has no text node.
+            // Keep it as a group boundary for selection, Find and text fragments.
+            // Soft wraps introduce no gap in the logical source.
+            if previous_end.is_none_or(|end| {
+                text.get(end..range.start).is_some_and(|gap| gap.contains('\n'))
+            }) {
+                group = self.next_text_group;
+                self.next_text_group = self.next_text_group.saturating_add(1);
+            }
+            previous_end = Some(range.end);
             if self.text_values.contains_key(&source) {
                 continue;
             }
             self.text_order.push(source);
-            self.text_values.insert(source, text);
+            self.text_values.insert(source, value.to_owned());
             self.text_groups.insert(source, group);
         }
     }
@@ -4178,122 +4186,6 @@ where
             .get(&cluster.source)
             .map_or(offset, |offsets| offsets.source_offset(offset));
         Some((cluster.source, offset))
-    }
-
-    pub(crate) fn find_text_range(&self, needle: &str) -> Option<TextRange<Id>> {
-        let needle = needle.to_ascii_lowercase();
-        if needle.is_empty() {
-            return None;
-        }
-        self.text_order.iter().find_map(|source| {
-            let text = self.text_values.get(source)?;
-            let start = text.to_ascii_lowercase().find(&needle)?;
-            Some(TextRange {
-                anchor_node: *source,
-                anchor_offset: self.source_offset(*source, start),
-                focus_node: *source,
-                focus_offset: self.source_offset(*source, start + needle.len()),
-            })
-        })
-    }
-
-    /// Resolve a parsed URL Text Directive against the retained logical text.
-    ///
-    /// Text sources in one retained inline group stay contiguous. A group
-    /// boundary contributes a newline, which lets range ends and context cross
-    /// blocks through whitespace without allowing one directive term to bridge
-    /// non-whitespace content that Livery never shaped together.
-    pub(crate) fn find_text_directive_range(
-        &self,
-        directive: &TextDirective,
-    ) -> Option<TextRange<Id>> {
-        let mut logical = String::new();
-        let mut segments = Vec::new();
-        let mut previous_group = None;
-        for source in &self.text_order {
-            let text = self.text_values.get(source)?;
-            let group = self.text_groups.get(source).copied();
-            if !logical.is_empty() && previous_group != group {
-                logical.push('\n');
-            }
-            let start = logical.len();
-            logical.push_str(text);
-            let end = logical.len();
-            if start != end {
-                segments.push((start, end, *source));
-            }
-            previous_group = group;
-        }
-        if logical.is_empty() {
-            return None;
-        }
-
-        let whitespace = |character: char| character.is_whitespace();
-        let has_prefix = |start: usize| {
-            directive.prefix.as_ref().is_none_or(|prefix| {
-                logical[..start]
-                    .trim_end_matches(whitespace)
-                    .ends_with(prefix)
-            })
-        };
-        let has_suffix = |end: usize| {
-            directive.suffix.as_ref().is_none_or(|suffix| {
-                logical[end..]
-                    .trim_start_matches(whitespace)
-                    .starts_with(suffix)
-            })
-        };
-
-        let mut search_start = 0;
-        while search_start < logical.len() {
-            let relative = logical[search_start..].find(&directive.start)?;
-            let range_start = search_start + relative;
-            let after_start = range_start + directive.start.len();
-            if has_prefix(range_start) {
-                let range_end = match directive.end.as_deref() {
-                    Some(end_term) => {
-                        let mut end_search_start = after_start;
-                        let mut found = None;
-                        while end_search_start < logical.len() {
-                            let Some(relative_end) = logical[end_search_start..].find(end_term)
-                            else {
-                                break;
-                            };
-                            let end_start = end_search_start + relative_end;
-                            let end = end_start + end_term.len();
-                            if has_suffix(end) {
-                                found = Some(end);
-                                break;
-                            }
-                            end_search_start = next_char_boundary(&logical, end_start);
-                        }
-                        found
-                    },
-                    None => has_suffix(after_start).then_some(after_start),
-                };
-                if let Some(range_end) = range_end
-                    && let (Some(anchor), Some(focus)) = (
-                        position_in_segment(&segments, range_start, false),
-                        position_in_segment(&segments, range_end, true),
-                    )
-                {
-                    return Some(TextRange {
-                        anchor_node: anchor.0,
-                        anchor_offset: self.source_offset(anchor.0, anchor.1),
-                        focus_node: focus.0,
-                        focus_offset: self.source_offset(focus.0, focus.1),
-                    });
-                }
-            }
-            search_start = next_char_boundary(&logical, range_start);
-        }
-        None
-    }
-
-    fn source_offset(&self, source: Id, display: usize) -> usize {
-        self.password_offsets
-            .get(&source)
-            .map_or(display, |offsets| offsets.source_offset(display))
     }
 
     pub(crate) fn text_selection<F>(
@@ -4437,28 +4329,6 @@ where
             text,
         })
     }
-}
-
-fn next_char_boundary(text: &str, index: usize) -> usize {
-    index
-        .checked_add(text[index..].chars().next().map_or(1, char::len_utf8))
-        .unwrap_or(text.len())
-        .min(text.len())
-}
-
-fn position_in_segment<Id: Copy>(
-    segments: &[(usize, usize, Id)],
-    position: usize,
-    is_end: bool,
-) -> Option<(Id, usize)> {
-    segments.iter().find_map(|(start, end, source)| {
-        let contains = if is_end {
-            *start < position && position <= *end
-        } else {
-            *start <= position && position < *end
-        };
-        contains.then_some((*source, position - *start))
-    })
 }
 
 #[derive(Clone, Debug)]

@@ -6,6 +6,8 @@
 
 use super::*;
 #[cfg(feature = "livery")]
+mod find;
+#[cfg(feature = "livery")]
 mod page_defaults;
 #[cfg(feature = "livery")]
 #[path = "tests/text_input.rs"]

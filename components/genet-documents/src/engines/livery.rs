@@ -1653,48 +1653,19 @@ impl LiveryDocumentSession {
         &self.resources.diagnostics
     }
 
-    fn find_occurrences(text: &str, query: &DocumentFindQuery) -> Vec<std::ops::Range<usize>> {
-        if query.text.is_empty() {
-            return Vec::new();
-        }
-        if query.match_case {
-            return text
-                .match_indices(&query.text)
-                .map(|(start, matched)| start..start + matched.len())
-                .collect();
-        }
-        if text.is_ascii() && query.text.is_ascii() {
-            let haystack = text.to_ascii_lowercase();
-            let needle = query.text.to_ascii_lowercase();
-            return haystack
-                .match_indices(&needle)
-                .map(|(start, matched)| start..start + matched.len())
-                .collect();
-        }
-
-        let needle = query.text.to_lowercase();
-        let width = query.text.chars().count();
-        let boundaries: Vec<_> = text
-            .char_indices()
-            .map(|(index, _)| index)
-            .chain(std::iter::once(text.len()))
-            .collect();
-        (0..boundaries.len().saturating_sub(1))
-            .filter_map(|start_index| {
-                let end_index = start_index.checked_add(width)?;
-                let end = *boundaries.get(end_index)?;
-                let start = boundaries[start_index];
-                (text[start..end].to_lowercase() == needle).then_some(start..end)
-            })
-            .collect()
-    }
-
     fn find_structural_context(
         &self,
-        source: genet_scripted_dom::NodeId,
+        range: genet_livery::TextRange<genet_scripted_dom::NodeId>,
         matched: &str,
     ) -> (Option<String>, String) {
-        let mut node = self.doc.dom().parent(source);
+        let dom = self.doc.dom();
+        let mut node = dom.parent(range.anchor_node);
+        // A link containing only the start of a phrase is not its context.
+        if range.anchor_node != range.focus_node {
+            let ancestors: Vec<_> =
+                std::iter::successors(dom.parent(range.focus_node), |&n| dom.parent(n)).collect();
+            node = std::iter::successors(node, |&n| dom.parent(n)).find(|n| ancestors.contains(n));
+        }
         let mut fallback = None;
         while let Some(candidate) = node {
             if let Some(tag) = self.tag(candidate) {
@@ -1740,47 +1711,21 @@ impl LiveryDocumentSession {
         Vec<DocumentFindMatch>,
         Vec<genet_livery::TextRange<genet_scripted_dom::NodeId>>,
     ) {
-        fn collect_text_nodes(
-            dom: &genet_scripted_dom::ScriptedDom,
-            node: genet_scripted_dom::NodeId,
-            out: &mut Vec<genet_scripted_dom::NodeId>,
-        ) {
-            if dom.kind(node) == NodeKind::Text {
-                out.push(node);
-            }
-            for child in dom.dom_children(node) {
-                collect_text_nodes(dom, child, out);
-            }
-        }
-
-        let mut sources = Vec::new();
-        collect_text_nodes(self.doc.dom(), self.doc.dom().document(), &mut sources);
         let mut matches = Vec::new();
         let mut ranges = Vec::new();
-        for source in sources {
-            let Some(text) = self.doc.dom().text(source) else {
+        for range in self.doc.find_text_ranges(&query.text, query.match_case) {
+            let Some(caret) = self.doc.caret_rect(range.anchor_node, range.anchor_offset) else {
                 continue;
             };
-            for range in Self::find_occurrences(text, query) {
-                let Some(caret) = self.doc.caret_rect(source, range.start) else {
-                    continue;
-                };
-                let matched = &text[range.clone()];
-                let (role, label) = self.find_structural_context(source, matched);
-                matches.push(DocumentFindMatch {
-                    label,
-                    role,
-                    reveal: DocumentFindReveal::ScrollY(
-                        self.to_presentation_length((self.doc.scroll().1 + caret.y).max(0.0)),
-                    ),
-                });
-                ranges.push(genet_livery::TextRange {
-                    anchor_node: source,
-                    anchor_offset: range.start,
-                    focus_node: source,
-                    focus_offset: range.end,
-                });
-            }
+            let (role, label) = self.find_structural_context(range, &query.text);
+            matches.push(DocumentFindMatch {
+                label,
+                role,
+                reveal: DocumentFindReveal::ScrollY(
+                    self.to_presentation_length((self.doc.scroll().1 + caret.y).max(0.0)),
+                ),
+            });
+            ranges.push(range);
         }
         (matches, ranges)
     }

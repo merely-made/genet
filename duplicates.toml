@@ -34,7 +34,7 @@ holders = [
 
 [[duplicate]]
 crate = "block-buffer"
-copies = ["0.10.4 from crates.io", "0.12.2 from crates.io"]
+copies = ["0.10.4 from crates.io", "0.12.3 from crates.io"]
 holders = [
   { holds = "0.10.4", holder = "digest 0.10.7", class = "goes with it" },
 ]
@@ -51,7 +51,7 @@ crate = "cpufeatures"
 copies = ["0.2.17 from crates.io", "0.3.2 from crates.io"]
 holders = [
   { holds = "0.2.17", holder = "aes 0.8.4", class = "drops it", newer = "0.9.4" },
-  { holds = "0.2.17", holder = "keccak 0.1.6", class = "drops it", newer = "0.2.3" },
+  { holds = "0.2.17", holder = "keccak 0.1.6", class = "drops it", newer = "0.2.4" },
   { holds = "0.2.17", holder = "sha1 0.10.7", class = "goes with it" },
 ]
 
@@ -99,8 +99,8 @@ holders = [
   { holds = "0.14.5", holder = "gc-arena 0.5.3", class = "drops it", newer = "0.7.0" },
   { holds = "0.15.5", holder = "petgraph 0.8.3", class = "latest" },
   { holds = "0.16.1", holder = "gpu-allocator 0.28.0", class = "family" },
-  { holds = "0.16.1", holder = "oxc_allocator 0.124.0", class = "drops it", newer = "0.162.0" },
-  { holds = "0.16.1", holder = "oxc_str 0.124.0", class = "drops it", newer = "0.162.0" },
+  { holds = "0.16.1", holder = "oxc_allocator 0.124.0", class = "drops it", newer = "0.163.0" },
+  { holds = "0.16.1", holder = "oxc_str 0.124.0", class = "drops it", newer = "0.163.0" },
 ]
 
 [[duplicate]]
@@ -115,7 +115,7 @@ crate = "itertools"
 copies = ["0.14.0 from crates.io", "0.15.0 from crates.io"]
 holders = [
   { holds = "0.14.0", holder = "lalrpop 0.22.2", class = "drops it", newer = "0.23.2" },
-  { holds = "0.14.0", holder = "oxc_semantic 0.124.0", class = "drops it", newer = "0.162.0" },
+  { holds = "0.14.0", holder = "oxc_semantic 0.124.0", class = "drops it", newer = "0.163.0" },
   { holds = "0.14.0", holder = "wesl 0.4.0", class = "drops it", newer = "0.6.0" },
   { holds = "0.14.0", holder = "wesl-macros 0.4.0", class = "drops it", newer = "0.6.0" },
   { holds = "0.14.0", holder = "wgsl-parse 0.4.0", class = "drops it", newer = "0.6.0" },
@@ -159,8 +159,8 @@ crate = "num-bigint"
 copies = ["0.4.8 from crates.io", "0.5.1 from crates.io"]
 holders = [
   { holds = "0.4.8", holder = "der-parser 9.0.0", class = "still needs it", newer = "10.0.0" },
-  { holds = "0.4.8", holder = "oxc_ecmascript 0.124.0", class = "drops it", newer = "0.162.0" },
-  { holds = "0.4.8", holder = "oxc_parser 0.124.0", class = "drops it", newer = "0.162.0" },
+  { holds = "0.4.8", holder = "oxc_ecmascript 0.124.0", class = "drops it", newer = "0.163.0" },
+  { holds = "0.4.8", holder = "oxc_parser 0.124.0", class = "drops it", newer = "0.163.0" },
 ]
 
 [[duplicate]]
@@ -189,7 +189,7 @@ holders = [
 
 [[duplicate]]
 crate = "pem"
-copies = ["3.0.6 from crates.io", "4.0.0 from crates.io"]
+copies = ["3.0.6 from crates.io", "4.0.1 from crates.io"]
 holders = [
   { holds = "3.0.6", holder = "rtc 0.21.1", class = "family" },
   { holds = "3.0.6", holder = "rtc-dtls 0.21.1", class = "family" },
@@ -206,9 +206,9 @@ holders = [
 crate = "phf"
 copies = ["0.13.1 from crates.io", "0.14.0 from crates.io"]
 holders = [
-  { holds = "0.13.1", holder = "oxc_ast_macros 0.124.0", class = "drops it", newer = "0.162.0" },
-  { holds = "0.13.1", holder = "oxc_regular_expression 0.124.0", class = "drops it", newer = "0.162.0" },
-  { holds = "0.13.1", holder = "oxc_syntax 0.124.0", class = "drops it", newer = "0.162.0" },
+  { holds = "0.13.1", holder = "oxc_ast_macros 0.124.0", class = "drops it", newer = "0.163.0" },
+  { holds = "0.13.1", holder = "oxc_regular_expression 0.124.0", class = "drops it", newer = "0.163.0" },
+  { holds = "0.13.1", holder = "oxc_syntax 0.124.0", class = "drops it", newer = "0.163.0" },
 ]
 
 [[duplicate]]
@@ -262,7 +262,7 @@ copies = ["0.10.1 from crates.io", "0.6.4 from crates.io", "0.9.5 from crates.io
 holders = [
   { holds = "0.6.4", holder = "crypto-common 0.1.7", class = "goes with it" },
   { holds = "0.9.5", holder = "rand 0.9.5", class = "goes with it" },
-  { holds = "0.9.5", holder = "rand_chacha 0.9.0", class = "drops it", newer = "0.10.0" },
+  { holds = "0.9.5", holder = "rand_chacha 0.9.0", class = "drops it", newer = "0.10.1" },
 ]
 
 [[duplicate]]
@@ -274,7 +274,7 @@ holders = [
 
 [[duplicate]]
 crate = "rustc-hash"
-copies = ["1.1.0 from crates.io", "2.1.4 from crates.io"]
+copies = ["1.1.0 from crates.io", "2.1.5 from crates.io"]
 holders = [
   { holds = "1.1.0", holder = "naga 30.0.2", class = "still needs it", newer = "31.0.1" },
   { holds = "1.1.0", holder = "naga-types 30.0.2", class = "still needs it", newer = "31.0.1" },
@@ -316,12 +316,11 @@ holders = [
   { holds = "2.0.119", holder = "enumn 0.1.14", class = "latest" },
   { holds = "2.0.119", holder = "equator-macro 0.4.2", class = "drops it", newer = "0.6.0" },
   { holds = "2.0.119", holder = "genet-runtime 0.2.0", class = "family" },
-  { holds = "2.0.119", holder = "jni-macros 0.22.4", class = "latest" },
   { holds = "2.0.119", holder = "jni-sys-macros 0.4.1", class = "latest" },
   { holds = "2.0.119", holder = "munge_macro 0.4.7", class = "latest" },
   { holds = "2.0.119", holder = "num_enum_derive 0.7.6", class = "latest" },
   { holds = "2.0.119", holder = "oxc-miette-derive 2.7.1", class = "still needs it", newer = "3.0.1" },
-  { holds = "2.0.119", holder = "oxc_ast_macros 0.124.0", class = "drops it", newer = "0.162.0" },
+  { holds = "2.0.119", holder = "oxc_ast_macros 0.124.0", class = "drops it", newer = "0.163.0" },
   { holds = "2.0.119", holder = "phf_macros 0.13.1", class = "goes with it" },
   { holds = "2.0.119", holder = "phf_macros 0.14.0", class = "latest" },
   { holds = "2.0.119", holder = "serde_tokenstream 0.2.3", class = "drops it", newer = "0.3.0" },
@@ -375,7 +374,7 @@ holders = [
   { holds = "0.62.2", holder = "genet-compositor 0.3.0", class = "family" },
   { holds = "0.62.2", holder = "genet-fontique 0.11.0", class = "family" },
   { holds = "0.62.2", holder = "gpu-allocator 0.28.0", class = "family" },
-  { holds = "0.62.2", holder = "grafting 0.6.5", class = "latest" },
+  { holds = "0.62.2", holder = "grafting 0.6.5", class = "still needs it", newer = "0.7.0" },
   { holds = "0.62.2", holder = "grafting-frame 0.1.2", class = "latest" },
   { holds = "0.62.2", holder = "ipc-channel 0.23.2", class = "latest" },
   { holds = "0.62.2", holder = "wgpu-hal 30.0.2", class = "still needs it", newer = "31.0.1" },
@@ -425,10 +424,10 @@ holders = [
 
 [[duplicate]]
 crate = "windows-link"
-copies = ["0.101.0 from crates.io", "0.2.1 from crates.io"]
+copies = ["0.100.0 from crates.io", "0.101.0 from crates.io", "0.2.1 from crates.io"]
 holders = [
+  { holds = "0.100.0", holder = "jni 0.22.5", class = "latest" },
   { holds = "0.2.1", holder = "gethostname 1.1.0", class = "latest" },
-  { holds = "0.2.1", holder = "jni 0.22.4", class = "latest" },
   { holds = "0.2.1", holder = "libloading 0.8.9", class = "goes with it" },
   { holds = "0.2.1", holder = "libloading 0.9.1", class = "latest" },
   { holds = "0.2.1", holder = "parking_lot_core 0.9.12", class = "still needs it", newer = "0.10.0" },
@@ -469,7 +468,6 @@ copies = ["0.101.0 from crates.io", "0.52.0 from crates.io", "0.61.2 from crates
 holders = [
   { holds = "0.52.0", holder = "ring 0.17.14", class = "latest" },
   { holds = "0.61.2", holder = "arboard 3.7.0", class = "latest" },
-  { holds = "0.61.2", holder = "async-io 2.6.0", class = "latest" },
   { holds = "0.61.2", holder = "errno 0.3.15", class = "latest" },
   { holds = "0.61.2", holder = "genet-runtime 0.2.0", class = "family" },
   { holds = "0.61.2", holder = "gio-sys 0.22.11", class = "latest" },
@@ -487,7 +485,7 @@ holders = [
   { holds = "0.61.2", holder = "uds_windows 1.2.1", class = "latest" },
   { holds = "0.61.2", holder = "winapi-util 0.1.11", class = "latest" },
   { holds = "0.61.2", holder = "winit-win32 0.31.0-beta.5", class = "latest" },
-  { holds = "0.61.2", holder = "zbus 5.19.0", class = "still needs it", newer = "6.6.0" },
+  { holds = "0.61.2", holder = "zbus 5.19.0", class = "drops it", newer = "6.8.0" },
 ]
 
 [[duplicate]]
